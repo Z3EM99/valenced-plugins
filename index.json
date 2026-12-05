@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "name": "Z3EM99 Plugins",
-  "description": "Plugins made by Z3EM99 for Valenced.",
+  "name": "Z3EM_EGY",
+  "description": "Plugins made by Z3EM_EGY for Valenced.",
   "plugins": {
     "com.z3em99.muted-folder-mentions": {
       "name": "Muted Folder Mentions",
@@ -9,12 +9,25 @@
       "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
       "icon": "BellSlashIcon",
       "channels": {
-        "latest": "0.1.0"
+        "latest": "0.1.1"
       },
       "versions": {
         "0.1.0": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.0.zip",
           "sha256": "659f6bf8e66fb47deb9045831705e1d9d6f1a976ba81923dd032687884765dcc",
+          "size": 1782,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "0.1.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.1.zip",
+          "sha256": "d60f720494a7e1a1a521e8c9b08e6a27784fe581fc38a5493eae758082855c59",
           "size": 1782,
           "dependencies": {
             "valenced.api": {
