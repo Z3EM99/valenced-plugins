@@ -9,7 +9,7 @@
       "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
       "icon": "BellSlashIcon",
       "channels": {
-        "latest": "0.1.1"
+        "latest": "0.1.2"
       },
       "versions": {
         "0.1.0": {
@@ -29,6 +29,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.1.zip",
           "sha256": "d60f720494a7e1a1a521e8c9b08e6a27784fe581fc38a5493eae758082855c59",
           "size": 1782,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "0.1.2": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.2.zip",
+          "sha256": "a162497dcf71e2b908276d64c9c895519f44df622f6cedf65f776f1dc7516472",
+          "size": 2025,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
