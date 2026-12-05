@@ -70,3 +70,24 @@ export function methodNames(store: any): string[] {
 	}
 	return [...names]
 }
+
+/**
+ * One guild's read state with the counts this plugin hides taken out.
+ *
+ * The server bar reads these entries when it draws a folder's own badge: it sums
+ * `highImportanceMentionCount` and `lowImportanceMentionCount` over every server
+ * in the folder, so a zeroed entry stops counting toward the folder.
+ */
+export function zeroedGuildState(state: any, hideUnread: boolean): any {
+	const next = { ...state }
+	next.highImportanceMentionCount = 0
+	next.lowImportanceMentionCount = 0
+	next.ncMentionCount = 0
+	next.mentionCounts = {}
+	if (hideUnread) {
+		next.unread = false
+		next.unreadChannelId = null
+		next.unreadByType = {}
+	}
+	return next
+}
