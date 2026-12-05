@@ -52,10 +52,32 @@ export function isMuted(guildId: string): boolean {
 	return false
 }
 
-/** Muted and inside a folder: the one case this plugin hides. */
-export function shouldHide(guildId: unknown): boolean {
-	if (typeof guildId !== 'string' || guildId.length === 0) return false
-	if (!guildsInFolders().has(guildId)) return false
+/** The guild a channel belongs to, for the channel-level counts. */
+export function guildIdForChannel(channelId: string): string | null {
+	try {
+		const channel = stores().ChannelStore?.getChannel?.(channelId)
+		const guildId = channel?.guild_id ?? channel?.guildId
+		if (typeof guildId === 'string' && guildId.length > 0) return guildId
+	} catch {
+		/* ignore */
+	}
+	return null
+}
+
+/**
+ * Muted and inside a folder: the one case this plugin hides.
+ *
+ * Accepts a guild id or a channel id: the channel header and the channel list ask
+ * for counts by channel, so a channel is resolved to its guild first.
+ */
+export function shouldHide(id: unknown): boolean {
+	if (typeof id !== 'string' || id.length === 0) return false
+
+	const inFolders = guildsInFolders()
+	if (inFolders.has(id)) return isMuted(id)
+
+	const guildId = guildIdForChannel(id)
+	if (!guildId || !inFolders.has(guildId)) return false
 	return isMuted(guildId)
 }
 
