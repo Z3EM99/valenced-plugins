@@ -1,0 +1,16 @@
+{
+    "format": 1,
+    "id": "com.z3em99.clear-chat",
+    "name": "Clear Chat",
+    "description": "Adds Clear chat and Select messages, so a conversation or single messages can be hidden on this phone only.",
+    "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+    "icon": "TrashIcon",
+    "version": "0.1.0",
+    "dependencies": {
+        "valenced.api": { "version": ">=1" },
+        "discord": { "version": "*" }
+    },
+    "dist": {
+        "script": "index.js"
+    }
+}
