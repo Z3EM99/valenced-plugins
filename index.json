@@ -65,30 +65,6 @@
           }
         }
       }
-    },
-    "com.z3em99.self-unmute": {
-      "name": "Self Unmute",
-      "description": "Removes a server mute or server deafen from you when you have the permission to do it.",
-      "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
-      "icon": "MicrophoneSlashIcon",
-      "channels": {
-        "latest": "0.1.0"
-      },
-      "versions": {
-        "0.1.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.self-unmute@0.1.0.zip",
-          "sha256": "e09bafd94e4bf603b01e59eb4d492cdbc22d5fd2e3d1cfaae0b254b30c7bd060",
-          "size": 2793,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
-      }
     }
   }
 }
