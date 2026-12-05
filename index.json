@@ -65,6 +65,30 @@
           }
         }
       }
+    },
+    "com.z3em99.shop-search": {
+      "name": "Shop Search",
+      "description": "Browse and filter the collectibles shop from your phone: item types, colours and sorting, with paging.",
+      "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+      "icon": "ShopIcon",
+      "channels": {
+        "latest": "0.1.0"
+      },
+      "versions": {
+        "0.1.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.shop-search@0.1.0.zip",
+          "sha256": "8d87de45f1af3fc1fb6966796dbec25f0b05566e0ee9ff45729cd1f896860058",
+          "size": 3776,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
     }
   }
 }
