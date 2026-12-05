@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "name": "Z3EM99 Plugins",
+  "description": "Plugins made by Z3EM99 for Valenced.",
+  "plugins": {
+    "com.z3em99.muted-folder-mentions": {
+      "name": "Muted Folder Mentions",
+      "description": "Hides the mention count on muted servers that sit inside a folder.",
+      "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+      "icon": "BellSlashIcon",
+      "channels": {
+        "latest": "0.1.0"
+      },
+      "versions": {
+        "0.1.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.0.zip",
+          "sha256": "659f6bf8e66fb47deb9045831705e1d9d6f1a976ba81923dd032687884765dcc",
+          "size": 1782,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    }
+  }
+}
