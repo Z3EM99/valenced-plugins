@@ -3,12 +3,18 @@ import { Design } from '@valenced/discord/design'
 import { messagesOf, repaint } from './hide'
 import { clearChannel, hideMessages } from './storage'
 
-const { AlertModal, AlertActionButton, TableRowGroup, TableCheckboxRow } = Design as any
-
 type Log = (message: string) => void
 
 /** What the select dialog currently has ticked. */
 let picked: string[] = []
+
+function design(name: string): any {
+	try {
+		return (Design as any)?.[name]
+	} catch {
+		return null
+	}
+}
 
 function closeAlert(key: string) {
 	try {
@@ -21,69 +27,102 @@ function closeAlert(key: string) {
 }
 
 function preview(message: any): string {
-	const author = message?.author?.username ?? message?.author?.globalName ?? ''
-	const content = String(message?.content ?? '').replace(/\s+/g, ' ').trim()
-	const body = content
-		? content.length > 48
-			? `${content.slice(0, 48)}...`
-			: content
-		: '(no text)'
-	return author ? `${author}: ${body}` : body
+	try {
+		const author = message?.author?.username ?? message?.author?.globalName ?? ''
+		const content = String(message?.content ?? '').replace(/\s+/g, ' ').trim()
+		const body = content
+			? content.length > 48
+				? `${content.slice(0, 48)}...`
+				: content
+			: '(no text)'
+		return author ? `${author}: ${body}` : body
+	} catch {
+		return '(message)'
+	}
 }
 
+/** The tick list. Renders nothing rather than throwing if the app's components are missing. */
 function SelectList({ channelId, initial }: { channelId: string; initial: string[] }) {
-	const React = (globalThis as any).valenced?.react?.React
-	const [selected, setSelected] = React.useState<string[]>(initial)
-	picked = selected
+	try {
+		const Group = design('TableRowGroup')
+		const CheckboxRow = design('TableCheckboxRow')
+		if (!Group || !CheckboxRow) return null
 
-	const messages = messagesOf(channelId).slice(0, 25)
+		const React = (globalThis as any).valenced?.react?.React
+		const [selected, setSelected] = React.useState<string[]>(initial)
+		picked = selected
 
-	return (
-		<TableRowGroup title="Pick the messages to hide">
-			{messages.map((message: any) => {
-				const id = String(message?.id ?? '')
-				if (!id) return null
-				return (
-					<TableCheckboxRow
-						key={id}
-						label={preview(message)}
-						value={selected.indexOf(id) !== -1}
-						onValueChange={(on: boolean) =>
-							setSelected((previous: string[]) =>
-								on ? [...previous, id] : previous.filter(value => value !== id),
-							)
-						}
-					/>
-				)
-			})}
-		</TableRowGroup>
-	)
+		const messages = messagesOf(channelId).slice(0, 25)
+
+		return (
+			<Group title="Pick the messages to hide">
+				{messages.map((message: any) => {
+					const id = String(message?.id ?? '')
+					if (!id) return null
+					return (
+						<CheckboxRow
+							key={id}
+							label={preview(message)}
+							value={selected.indexOf(id) !== -1}
+							onValueChange={(on: boolean) => {
+								try {
+									setSelected((previous: string[]) =>
+										on ? [...previous, id] : previous.filter(value => value !== id),
+									)
+								} catch {
+									/* ignore */
+								}
+							}}
+						/>
+					)
+				})}
+			</Group>
+		)
+	} catch {
+		return null
+	}
 }
 
 /** Asks before hiding a whole conversation. */
 export function confirmClear(channelId: string, log: Log) {
-	if (!channelId) {
-		log('no channel to clear')
-		return
-	}
-	const key = `z3em-clear-${channelId}`
 	try {
+		if (!channelId) {
+			log('no channel to clear')
+			return
+		}
+		const Modal = design('AlertModal')
+		const Action = design('AlertActionButton')
+		if (!Modal || !Action) {
+			log('alert components are missing')
+			return
+		}
+
+		const key = `z3em-clear-${channelId}`
 		AlertActionCreators.openAlert(
 			key,
-			<AlertModal
+			<Modal
 				title="Clear chat"
 				content="Hides this whole conversation on your phone. The other person keeps their copy and nothing is sent to Discord. New messages still show up."
 				actions={
 					<>
-						<AlertActionButton text="Cancel" onPress={() => closeAlert(key)} />
-						<AlertActionButton
+						<Action
+							text="Cancel"
+							onPress={() => {
+								closeAlert(key)
+							}}
+						/>
+						<Action
 							text="Clear"
 							variant="danger"
 							onPress={() => {
-								clearChannel(channelId)
-								repaint()
+								try {
+									clearChannel(channelId)
+									repaint()
+									log(`cleared ${channelId}`)
+								} catch {
+									/* ignore */
+								}
 								closeAlert(key)
-								log(`cleared ${channelId}`)
 							}}
 						/>
 					</>
@@ -97,31 +136,48 @@ export function confirmClear(channelId: string, log: Log) {
 
 /** Opens the multi-select list and hides whatever is ticked. */
 export function openSelect(channelId: string, messageId: string, log: Log) {
-	if (!channelId) {
-		log('no channel to select in')
-		return
-	}
-	const key = `z3em-select-${channelId}`
-	const initial = messageId ? [messageId] : []
-	picked = initial
 	try {
+		if (!channelId) {
+			log('no channel to select in')
+			return
+		}
+		const Modal = design('AlertModal')
+		const Action = design('AlertActionButton')
+		if (!Modal || !Action) {
+			log('alert components are missing')
+			return
+		}
+
+		const key = `z3em-select-${channelId}`
+		const initial = messageId ? [messageId] : []
+		picked = initial
+
 		AlertActionCreators.openAlert(
 			key,
-			<AlertModal
+			<Modal
 				title="Select messages"
 				content={<SelectList channelId={channelId} initial={initial} />}
 				actions={
 					<>
-						<AlertActionButton text="Cancel" onPress={() => closeAlert(key)} />
-						<AlertActionButton
+						<Action
+							text="Cancel"
+							onPress={() => {
+								closeAlert(key)
+							}}
+						/>
+						<Action
 							text="Delete for me"
 							variant="danger"
 							onPress={() => {
-								const ids = picked.slice()
-								hideMessages(channelId, ids)
-								repaint()
+								try {
+									const ids = picked.slice()
+									hideMessages(channelId, ids)
+									repaint()
+									log(`hid ${ids.length} message(s) in ${channelId}`)
+								} catch {
+									/* ignore */
+								}
 								closeAlert(key)
-								log(`hid ${ids.length} message(s) in ${channelId}`)
 							}}
 						/>
 					</>
