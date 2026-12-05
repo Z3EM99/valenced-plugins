@@ -65,56 +65,6 @@
           }
         }
       }
-    },
-    "com.z3em99.shop-search": {
-      "name": "Shop Search",
-      "description": "Browse the collectibles shop from your phone with the desktop filter panel: item types, colours, themes, orbs-only, collabs, sorting, paging and a search box.",
-      "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
-      "icon": "ShopIcon",
-      "channels": {
-        "latest": "0.2.2"
-      },
-      "versions": {
-        "0.1.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.shop-search@0.1.0.zip",
-          "sha256": "8d87de45f1af3fc1fb6966796dbec25f0b05566e0ee9ff45729cd1f896860058",
-          "size": 3776,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "0.2.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.shop-search@0.2.0.zip",
-          "sha256": "d6b5edbf62989d6fdcfe46be1912628141c42de415b98c6c2bf46e81bd15a8f1",
-          "size": 5322,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "0.2.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.shop-search@0.2.2.zip",
-          "sha256": "ae5a2f94b147ffdeb4494ba709893ec93cd5a3271271c9488cb41781edeb1adf",
-          "size": 5777,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
-      }
     }
   }
 }
