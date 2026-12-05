@@ -13,17 +13,41 @@ export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: { load: true, default: { channels: {} } },
 
 	start({ cleanup, jsonStorage, logger }) {
-		const log = (message: string) => logger.log(message)
+		const log = (message: string) => {
+			try {
+				logger.log(message)
+			} catch {
+				/* ignore */
+			}
+		}
 
-		bind(jsonStorage)
-		patchMessages(cleanup, log)
-		watchOpeners(cleanup, log)
-		injectRows(cleanup, log, {
-			onClear: channelId => confirmClear(channelId, log),
-			onSelect: (channelId, messageId) => openSelect(channelId, messageId, log),
-		})
+		// Every step stands alone: if one fails, the rest of the plugin still loads
+		// and Discord keeps working.
+		try {
+			bind(jsonStorage)
+		} catch (error) {
+			log(`storage unavailable: ${String(error)}`)
+		}
+		try {
+			patchMessages(cleanup, log)
+		} catch (error) {
+			log(`message filter unavailable: ${String(error)}`)
+		}
+		try {
+			watchOpeners(cleanup, log)
+		} catch (error) {
+			log(`menu watchers unavailable: ${String(error)}`)
+		}
+		try {
+			injectRows(cleanup, log, {
+				onClear: channelId => confirmClear(channelId, log),
+				onSelect: (channelId, messageId) => openSelect(channelId, messageId, log),
+			})
+		} catch (error) {
+			log(`menu rows unavailable: ${String(error)}`)
+		}
 
-		logger.log('Clear Chat started')
+		log('Clear Chat started')
 	},
 
 	SettingsComponent({ api }) {
@@ -41,7 +65,12 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		}
 
-		const hidden = Object.keys(settings?.channels ?? {}).length
+		let hidden = 0
+		try {
+			hidden = Object.keys(settings?.channels ?? {}).length
+		} catch {
+			hidden = 0
+		}
 
 		return (
 			<TableRowGroup title="Clear Chat">
@@ -58,7 +87,13 @@ export default plugin<{ jsonStorage: Settings }>({
 				<TableRow
 					label="Show everything again"
 					subLabel={hidden ? `${hidden} chat(s) hidden` : 'Nothing is hidden'}
-					onPress={() => restoreAll()}
+					onPress={() => {
+						try {
+							restoreAll()
+						} catch {
+							/* ignore */
+						}
+					}}
 				/>
 			</TableRowGroup>
 		)
