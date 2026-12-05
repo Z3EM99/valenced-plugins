@@ -1,6 +1,6 @@
 import { Design } from '@valenced/discord/design'
 import { Stores, getStore } from '@valenced/discord/flux'
-import { patchGuildStates, patchStore } from './patches'
+import { patchGuildStates, patchMentionTotal, patchStore } from './patches'
 
 interface Settings {
 	enabled: boolean
@@ -18,18 +18,23 @@ export default plugin<{ jsonStorage: Settings }>({
 
 		const log = (message: string) => logger.log(message)
 
+		// Order matters: the total is patched before the guild-state map, so it can
+		// still read the real counts it has to subtract.
+		const patch = (store: any, name: string) => {
+			patchStore(store, name, cleanup, isOn, log)
+			patchMentionTotal(store, name, cleanup, mentionOn, log)
+			patchGuildStates(store, name, cleanup, mentionOn, unreadOn, log)
+		}
+
 		for (const name of ['ReadStateStore', 'GuildReadStateStore']) {
 			const store = (Stores as any)[name]
 			if (store) {
-				patchStore(store, name, cleanup, isOn, log)
-				patchGuildStates(store, name, cleanup, mentionOn, unreadOn, log)
+				patch(store, name)
 				continue
 			}
 			cleanup(
 				getStore<any>(name, store => {
-					if (!store) return
-					patchStore(store, name, cleanup, isOn, log)
-					patchGuildStates(store, name, cleanup, mentionOn, unreadOn, log)
+					if (store) patch(store, name)
 				}),
 			)
 		}
