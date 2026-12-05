@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "id": "com.z3em99.shop-search",
+  "name": "Shop Search",
+  "description": "Browse the collectibles shop from your phone with the desktop filter panel: item types, colours, themes, orbs-only, collabs, sorting, paging and a search box.",
+  "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+  "icon": "ShopIcon",
+  "version": "0.2.2",
+  "dependencies": {
+    "valenced.api": {
+      "version": ">=1"
+    },
+    "discord": {
+      "version": "*"
+    }
+  },
+  "dist": {
+    "script": "index.js"
+  }
+}
