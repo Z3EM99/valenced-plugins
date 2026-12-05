@@ -22,9 +22,13 @@ export function watchOpeners(cleanup: Cleanup, log: Log) {
 		if (mod?.default) {
 			cleanup(
 				instead(mod, 'default', (args, original) => {
-					const props = args[0]
-					if (props?.channelId) {
-						sheetChannel = { id: String(props.channelId), at: Date.now() }
+					try {
+						const props = args?.[0]
+						if (props?.channelId) {
+							sheetChannel = { id: String(props.channelId), at: Date.now() }
+						}
+					} catch {
+						/* ignore */
 					}
 					return original.apply(this, args)
 				}),
@@ -42,13 +46,17 @@ export function watchOpeners(cleanup: Cleanup, log: Log) {
 		if (mod?.showLongPressMessageActionSheet) {
 			cleanup(
 				instead(mod, 'showLongPressMessageActionSheet', (args, original) => {
-					const arg = args[0]
-					const channelId = String(
-						arg?.channelId ?? arg?.channel?.id ?? arg?.message?.channelId ?? '',
-					)
-					const messageId = String(arg?.messageId ?? arg?.message?.id ?? '')
-					if (channelId) {
-						sheetMessage = { channelId, messageId, at: Date.now() }
+					try {
+						const arg = args?.[0]
+						const channelId = String(
+							arg?.channelId ?? arg?.channel?.id ?? arg?.message?.channelId ?? '',
+						)
+						const messageId = String(arg?.messageId ?? arg?.message?.id ?? '')
+						if (channelId) {
+							sheetMessage = { channelId, messageId, at: Date.now() }
+						}
+					} catch {
+						/* ignore */
 					}
 					return original.apply(this, args)
 				}),
@@ -65,15 +73,16 @@ export function watchOpeners(cleanup: Cleanup, log: Log) {
 /**
  * Adds the two rows to Discord's own action sheets.
  *
- * The rows are appended as their own section when the sheet that is being drawn
- * belongs to the conversation or the message that was just long-pressed. If the
- * app's ActionSheet cannot be found, nothing is added and the settings page keeps
- * the same two actions working.
+ * Runs inside the app's render, so the whole hook is wrapped: on any error it hands
+ * back the untouched arguments and the menu simply has no extra rows.
  */
 export function injectRows(
 	cleanup: Cleanup,
 	log: Log,
-	handlers: { onClear: (channelId: string) => void; onSelect: (channelId: string, messageId: string) => void },
+	handlers: {
+		onClear: (channelId: string) => void
+		onSelect: (channelId: string, messageId: string) => void
+	},
 ) {
 	let sheetModule: any = null
 	try {
@@ -93,51 +102,67 @@ export function injectRows(
 	try {
 		cleanup(
 			beforeJSX(Sheet, (args: any[]) => {
-				const props = args?.[1]
-				if (!props || props.__z3emRows) return args
+				try {
+					const props = args?.[1]
+					if (!props || props.__z3emRows) return args
 
-				const channel = isFresh(sheetChannel) ? sheetChannel : null
-				const message = isFresh(sheetMessage) ? sheetMessage : null
-				if (!channel && !message) return args
+					const channel = isFresh(sheetChannel) ? sheetChannel : null
+					const message = isFresh(sheetMessage) ? sheetMessage : null
+					if (!channel && !message) return args
 
-				const rows: any[] = []
-				if (channel) {
-					rows.push(
-						<Row
-							key="z3em-clear"
-							variant="danger"
-							label="Clear chat"
-							onPress={() => handlers.onClear(channel.id)}
-						/>,
+					const rows: any[] = []
+					if (channel) {
+						rows.push(
+							<Row
+								key="z3em-clear"
+								variant="danger"
+								label="Clear chat"
+								onPress={() => {
+									try {
+										handlers.onClear(channel.id)
+									} catch {
+										/* ignore */
+									}
+								}}
+							/>,
+						)
+					}
+					if (message) {
+						rows.push(
+							<Row
+								key="z3em-select"
+								label="Select messages"
+								onPress={() => {
+									try {
+										handlers.onSelect(message.channelId, message.messageId)
+									} catch {
+										/* ignore */
+									}
+								}}
+							/>,
+						)
+					}
+					if (!rows.length) return args
+
+					const existing = Array.isArray(props.children)
+						? props.children
+						: props.children
+							? [props.children]
+							: []
+					const group = Group ? (
+						<Group key="z3em-actions" hasIcons={false}>
+							{rows}
+						</Group>
+					) : (
+						rows[0]
 					)
-				}
-				if (message) {
-					rows.push(
-						<Row
-							key="z3em-select"
-							label="Select messages"
-							onPress={() => handlers.onSelect(message.channelId, message.messageId)}
-						/>,
-					)
-				}
-				if (!rows.length) return args
 
-				const existing = Array.isArray(props.children)
-					? props.children
-					: props.children
-						? [props.children]
-						: []
-				const group = Group ? (
-					<Group key="z3em-actions" hasIcons={false}>
-						{rows}
-					</Group>
-				) : (
-					rows[0]
-				)
-
-				props.children = [...existing, group]
-				props.__z3emRows = true
-				return args
+					props.children = [...existing, group]
+					props.__z3emRows = true
+					return args
+				} catch {
+					return args
+				}
 			}),
 		)
 		log('ActionSheet: Clear chat and Select messages are added to the menus')
