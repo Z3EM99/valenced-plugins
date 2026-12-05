@@ -9,13 +9,26 @@
       "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
       "icon": "TrashIcon",
       "channels": {
-        "latest": "0.1.0"
+        "latest": "0.1.1"
       },
       "versions": {
         "0.1.0": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.clear-chat@0.1.0.zip",
           "sha256": "d6bd85880c327868378bfc966a4d7b8bcb776f4a947ba620a0ad2b69b9d0e661",
           "size": 4135,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "0.1.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.clear-chat@0.1.1.zip",
+          "sha256": "656d924b74a3b7efa8e9065c18142a10de737404988c70a6283e4aa05173ff73",
+          "size": 3889,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
