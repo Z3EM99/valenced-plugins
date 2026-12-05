@@ -56,6 +56,55 @@ export function patchStore(
 }
 
 /**
+ * Patches the one number the channel header shows.
+ *
+ * The header's back icon draws a badge from `getTotalMentionCount()`, a sum over
+ * every guild, minus the mentions of the channel that is open. Nothing here takes
+ * a guild id, so the count has to be reduced by the hidden servers' share instead.
+ *
+ * Call this before {@link patchGuildStates}: it keeps a reference to the untouched
+ * guild-state map, and that map is the one it needs to read the real counts from.
+ */
+export function patchMentionTotal(
+	store: any,
+	storeName: string,
+	cleanup: Cleanup,
+	isMentionOn: () => boolean,
+	log: (message: string) => void,
+) {
+	if (!store || typeof store.getTotalMentionCount !== 'function') return
+
+	const rawStates =
+		typeof store.getMutableGuildStates === 'function'
+			? store.getMutableGuildStates.bind(store)
+			: null
+	if (!rawStates) return
+
+	try {
+		cleanup(
+			instead(store, 'getTotalMentionCount', (args, original, self) => {
+				const total = original.apply(self, args)
+				if (!isMentionOn() || typeof total !== 'number') return total
+
+				let hidden = 0
+				const states = rawStates()
+				if (!states || typeof states !== 'object') return total
+
+				for (const id of Object.keys(states)) {
+					if (!shouldHide(id)) continue
+					hidden += Number(states[id]?.highImportanceMentionCount ?? 0)
+				}
+
+				return hidden > 0 ? Math.max(0, total - hidden) : total
+			}),
+		)
+		log(`${storeName}: patched getTotalMentionCount (channel header badge)`)
+	} catch (error) {
+		log(`could not patch ${storeName}.getTotalMentionCount: ${String(error)}`)
+	}
+}
+
+/**
  * Patches the guild-state map the server bar sums for a folder's own badge.
  *
  * A folder's badge is not one of the mention methods: the folder draws it by
