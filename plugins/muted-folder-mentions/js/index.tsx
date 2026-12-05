@@ -1,6 +1,6 @@
 import { Design } from '@valenced/discord/design'
 import { Stores, getStore } from '@valenced/discord/flux'
-import { patchStore } from './patches'
+import { patchGuildStates, patchStore } from './patches'
 
 interface Settings {
 	enabled: boolean
@@ -11,10 +11,10 @@ export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: { load: true, default: { enabled: true, hideUnreadDot: false } },
 
 	start({ cleanup, jsonStorage, logger }) {
+		const mentionOn = () => jsonStorage.cache?.enabled ?? true
+		const unreadOn = () => jsonStorage.cache?.hideUnreadDot ?? false
 		const isOn = (name: string) =>
-			/mention/i.test(name)
-				? (jsonStorage.cache?.enabled ?? true)
-				: (jsonStorage.cache?.hideUnreadDot ?? false)
+			/mention/i.test(name) ? mentionOn() : unreadOn()
 
 		const log = (message: string) => logger.log(message)
 
@@ -22,11 +22,14 @@ export default plugin<{ jsonStorage: Settings }>({
 			const store = (Stores as any)[name]
 			if (store) {
 				patchStore(store, name, cleanup, isOn, log)
+				patchGuildStates(store, name, cleanup, mentionOn, unreadOn, log)
 				continue
 			}
 			cleanup(
 				getStore<any>(name, store => {
-					if (store) patchStore(store, name, cleanup, isOn, log)
+					if (!store) return
+					patchStore(store, name, cleanup, isOn, log)
+					patchGuildStates(store, name, cleanup, mentionOn, unreadOn, log)
 				}),
 			)
 		}
