@@ -1,4 +1,4 @@
-# Z3EM99 Valenced Plugins
+# Z3EM_EGY Valenced Plugins
 
 My plugins for [Valenced](https://valenced.app).
 
