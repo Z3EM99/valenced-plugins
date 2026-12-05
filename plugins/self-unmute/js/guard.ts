@@ -16,7 +16,63 @@ const DEDUPE_MS = 60_000
 /** How often the voice states are swept, to catch a state that was already there. */
 const SWEEP_MS = 15_000
 
+/** At most this many requests per guild in any minute. */
+const PER_MINUTE = 5
+
+/** At most this many requests per guild in any rolling ten minutes. */
+const PER_TEN_MINUTES = 20
+
+const TEN_MINUTES_MS = 10 * 60_000
+
 const seen = new Map<string, number>()
+
+/** When each guild last had a request sent, for the rate cap. */
+const history = new Map<string, number[]>()
+
+/** When the back-off line was last logged per guild, so it is not repeated. */
+const backoffLogged = new Map<string, number>()
+
+/**
+ * Whether one more request fits under the cap for this guild.
+ *
+ * The first clear always fits: the lists are empty until something is sent.
+ * When the cap is hit the plugin backs off and picks the state up again on the
+ * next event or sweep, so it resumes on its own once the window has passed.
+ */
+function allow(guildId: string, log: Log): boolean {
+	try {
+		const t = Date.now()
+		const list = (history.get(guildId) ?? []).filter(at => t - at < TEN_MINUTES_MS)
+		history.set(guildId, list)
+
+		const inMinute = list.filter(at => t - at < 60_000).length
+		if (inMinute < PER_MINUTE && list.length < PER_TEN_MINUTES) return true
+
+		const oldest = list.length ? list[0] : t
+		const waitMs = Math.max(1_000, TEN_MINUTES_MS - (t - oldest))
+		const last = backoffLogged.get(guildId) ?? 0
+		if (t - last > 60_000) {
+			backoffLogged.set(guildId, t)
+			log(
+				`backing off in ${guildId}: ${inMinute} request(s) in the last minute, ${list.length} in the last ten; resuming within ${Math.ceil(waitMs / 1000)}s`,
+			)
+		}
+		return false
+	} catch {
+		return false
+	}
+}
+
+/** Counts one request against the guild's cap. */
+function record(guildId: string) {
+	try {
+		const list = history.get(guildId) ?? []
+		list.push(Date.now())
+		history.set(guildId, list)
+	} catch {
+		/* ignore */
+	}
+}
 
 function prune() {
 	const t = Date.now()
@@ -144,8 +200,12 @@ function clearOne(state: any, log: Log, isOn: () => boolean) {
 		if (mute) {
 			if (!hasPermission(guildId, channelId, 'MUTE_MEMBERS')) {
 				log(`no Mute Members in ${guildId}, leaving the server mute alone`)
+			} else if (!allow(guildId, log)) {
+				// Let the next event or sweep try again once the window has passed.
+				seen.delete(key)
 			} else {
 				try {
+					record(guildId)
 					report(creator.setServerMute(guildId, userId, false), 'server unmute', guildId, log)
 					log(`cleared the server mute on you in ${guildId}`)
 				} catch (error) {
@@ -157,8 +217,11 @@ function clearOne(state: any, log: Log, isOn: () => boolean) {
 		if (deaf) {
 			if (!hasPermission(guildId, channelId, 'DEAFEN_MEMBERS')) {
 				log(`no Deafen Members in ${guildId}, leaving the server deafen alone`)
+			} else if (!allow(guildId, log)) {
+				seen.delete(key)
 			} else {
 				try {
+					record(guildId)
 					report(creator.setServerDeaf(guildId, userId, false), 'server undeafen', guildId, log)
 					log(`cleared the server deafen on you in ${guildId}`)
 				} catch (error) {
