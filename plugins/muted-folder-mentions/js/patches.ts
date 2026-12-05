@@ -1,5 +1,5 @@
 import { instead } from '@valenced/patcher'
-import { methodNames, shouldHide } from './core'
+import { methodNames, shouldHide, zeroedGuildState } from './core'
 
 const MENTION = /mention/i
 const UNREAD = /unread/i
@@ -53,4 +53,48 @@ export function patchStore(
 	}
 
 	log(`${storeName}: patched ${patched.join(', ') || 'nothing'}`)
+}
+
+/**
+ * Patches the guild-state map the server bar sums for a folder's own badge.
+ *
+ * A folder's badge is not one of the mention methods: the folder draws it by
+ * reading `getMutableGuildStates()` and adding up every server inside it. Zeroing
+ * the entries of the hidden servers is what removes the number on the folder.
+ */
+export function patchGuildStates(
+	store: any,
+	storeName: string,
+	cleanup: Cleanup,
+	isMentionOn: () => boolean,
+	isUnreadOn: () => boolean,
+	log: (message: string) => void,
+) {
+	if (!store || typeof store.getMutableGuildStates !== 'function') return
+
+	try {
+		cleanup(
+			instead(store, 'getMutableGuildStates', (args, original, self) => {
+				const states = original.apply(self, args)
+				if (!isMentionOn() || !states || typeof states !== 'object') return states
+
+				const hideUnread = isUnreadOn()
+				const next: Record<string, any> = { ...states }
+				let changed = false
+
+				for (const id of Object.keys(next)) {
+					if (!shouldHide(id)) continue
+					const state = next[id]
+					if (!state || typeof state !== 'object') continue
+					next[id] = zeroedGuildState(state, hideUnread)
+					changed = true
+				}
+
+				return changed ? next : states
+			}),
+		)
+		log(`${storeName}: patched getMutableGuildStates (folder badge)`)
+	} catch (error) {
+		log(`could not patch ${storeName}.getMutableGuildStates: ${String(error)}`)
+	}
 }
