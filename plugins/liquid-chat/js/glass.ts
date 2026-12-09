@@ -290,8 +290,13 @@ export function buildGlass(settings: Settings): Glass {
 	const tint = tintFor(settings)
 	const strength = clamp(settings.strength, 0, 100) / 100
 	const opacity = clamp(settings.opacity, 0, 100) / 100
-	const highlightAlpha = (clamp(settings.highlight, 0, 100) / 100) * 0.45
-	const borderAlpha = (clamp(settings.border, 0, 100) / 100) * 0.45
+	// Opacity owns every colour the glass puts on the surface: the tint, the
+	// hairline, the sheen along the top edge and the line at the bottom. At zero
+	// the surface carries no colour of its own at all. Darkness, Brightness and
+	// Shadow stay on their own sliders, because they are not the glass's colour:
+	// they darken, lift and cast a shadow whatever the tint is doing.
+	const highlightAlpha = (clamp(settings.highlight, 0, 100) / 100) * 0.45 * opacity
+	const borderAlpha = (clamp(settings.border, 0, 100) / 100) * 0.45 * opacity
 	const shadowAlpha = (clamp(settings.shadow, 0, 100) / 100) * 0.55
 	// The haze is the glass's own thickness, so Strength owns it. Blur is not in
 	// here at all: that slider only blurs the photos set behind the surfaces, so
