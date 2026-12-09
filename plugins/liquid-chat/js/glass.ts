@@ -49,6 +49,12 @@ export interface Settings {
 	previewImage: string
 	/** A photo painted behind the chat itself. */
 	chatImage: string
+	/**
+	 * Experimental: aim Discord's own blur view at the screen behind the bar, so
+	 * what sits behind it smears instead of sitting under a haze. Off by default,
+	 * and nothing changes while it is off.
+	 */
+	realBlur: boolean
 	/** The reply banner's own glass. */
 	reply: ReplySettings
 }
@@ -101,6 +107,7 @@ export const TINT_CHOICES: Array<[string, string]> = [
 
 export const DefaultSettings: Settings = {
 	enabled: true,
+	realBlur: false,
 	strength: 45,
 	colour: 'blue',
 	opacity: 70,
