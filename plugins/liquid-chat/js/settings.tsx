@@ -122,11 +122,10 @@ function SettingsScreen({ api }: Props) {
 							This phone
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
-							The bar blurs the chat behind it with Discord's own blur view, so what
-							sits behind it smears rather than sitting under a flat layer. Strength
-							sets how thick the glass reads, Opacity how strong its colour is,
-							Brightness and Darkness lift or deepen it, and Blur only blurs the
-							photos you set behind the bar and the reply banner.
+							Strength sets how thick the glass reads, Opacity how strong its colour
+							is, and Brightness and Darkness lift or deepen it. Blur only blurs the
+							photos you set behind the bar and the reply banner, which is heavy work
+							for the GPU, so it is for strong phones.
 						</Text>
 					</View>
 
@@ -209,31 +208,6 @@ function SettingsScreen({ api }: Props) {
 						<Text variant="text-xs/medium" color="text-muted">
 							The banner that shows while you are replying. It has its own screen,
 							with its own strength, colour, blur and photo.
-						</Text>
-					</Pressable>
-
-					<Pressable
-						style={styles.card}
-						onPress={() => {
-							const next = !settings.realBlur
-							record('log', `real blur ${next ? 'on' : 'off'}`)
-							set({ realBlur: next, blurPending: false })
-						}}
-					>
-						<View style={styles.rowHeader}>
-							<Text variant="text-md/semibold" color="text-default">
-								Blur behind the bar (strong phones)
-							</Text>
-							<View style={styles.spacer} />
-							<Text variant="text-md/semibold" color="text-muted">
-								{settings.realBlur ? 'ON' : 'OFF'}
-							</Text>
-						</View>
-						<Text variant="text-xs/medium" color="text-muted">
-							Smears the chat behind the bar instead of a flat layer. It is heavy, and
-							on some phones it can close the app, so it ships off. If the app closes
-							while it is on, it turns itself off the next time the app opens and says
-							so in the log below. Only Android 12 and up can do this.
 						</Text>
 					</Pressable>
 
