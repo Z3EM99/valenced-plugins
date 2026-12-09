@@ -3,6 +3,15 @@ import type { ViewStyle } from 'react-native'
 export type Strength = 'clear' | 'regular' | 'strong'
 export type Colour = 'white' | 'blue' | 'violet' | 'rose' | 'mint'
 
+/** The reply banner carries its own tint, so it can be styled apart. */
+export interface ReplySettings {
+	/** How strong the banner's own tint reads, 0 to 100. */
+	strength: number
+	opacity: number
+	/** The banner's tint: 'auto' follows the colour preset, otherwise a hex. */
+	veilColour: string
+}
+
 export interface Settings {
 	enabled: boolean
 	/** How thick the glass reads, 0 to 100. The presets are points on this scale. */
@@ -20,6 +29,8 @@ export interface Settings {
 	previewImage: string
 	/** A photo painted behind the chat itself. */
 	chatImage: string
+	/** The reply banner's own glass. */
+	reply: ReplySettings
 }
 
 export const STRENGTH_PRESETS: Array<{
@@ -81,6 +92,7 @@ export const DefaultSettings: Settings = {
 	veilColour: 'auto',
 	previewImage: '',
 	chatImage: '',
+	reply: { strength: 55, opacity: 80, veilColour: 'auto' },
 }
 
 /** The preset the current strength sits on, or null when it sits between two. */
@@ -181,6 +193,26 @@ const alpha = (value: number) => Math.min(1, Math.max(0, value))
 
 const rgba = (rgb: [number, number, number], value: number) =>
 	`rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha(value).toFixed(3)})`
+
+/**
+ * The panel behind the reply banner, drawn in place of Discord's own opaque
+ * navy one. It takes the banner's own strength, opacity and tint, so reply mode
+ * can read differently from the bar under it.
+ */
+export function replyBannerStyle(settings: Settings): ViewStyle {
+	const reply = { ...DefaultSettings.reply, ...(settings.reply ?? {}) }
+	const tint = tintFor({ ...settings, veilColour: reply.veilColour })
+	const strength = clamp(reply.strength, 0, 100) / 100
+	const opacity = clamp(reply.opacity, 0, 100) / 100
+	const radius = clamp(settings.corner, 0, 28)
+
+	return {
+		backgroundColor: rgba(tint, strength * 0.5 * opacity),
+		borderTopLeftRadius: radius,
+		borderTopRightRadius: radius,
+		overflow: 'hidden',
+	}
+}
 
 export interface Glass {
 	/** The bar itself: tint, hairline border and drop shadow. */
