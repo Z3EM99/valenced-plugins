@@ -3,6 +3,30 @@
   "name": "Z3EM_EGY",
   "description": "Plugins made by Z3EM_EGY for Valenced.",
   "plugins": {
+    "com.z3em99.liquid-chat": {
+      "name": "Liquid Chat",
+      "description": "Frosted liquid-glass message bar, with strength, colour and fine tuning.",
+      "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "0.1.0"
+      },
+      "versions": {
+        "0.1.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@0.1.0.zip",
+          "sha256": "72119ff880a3491267d8fb984777facb42e4b9c31e876ba11fb8fc27ca32f99c",
+          "size": 3989,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.muted-folder-mentions": {
       "name": "Muted Folder Mentions",
       "description": "Hides the mention count on muted servers that sit inside a folder.",
