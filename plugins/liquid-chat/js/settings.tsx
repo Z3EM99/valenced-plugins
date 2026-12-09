@@ -24,7 +24,28 @@ const { Slider, TableRadioGroup, TableRadioRow, Text } = Design
 
 type Props = { api: PluginApi<{ jsonStorage: Settings }> }
 
-export default function SettingsComponent({ api }: Props) {
+export default function SettingsComponent(props: Props) {
+	// A settings screen that throws takes the whole plugin row down with it, so
+	// the screen draws a plain message instead of letting the error escape.
+	try {
+		return <SettingsScreen {...props} />
+	} catch (error) {
+		return (
+			<Page>
+				<View style={styles.page}>
+					<Text variant="text-md/semibold" color="text-default">
+						Liquid Chat
+					</Text>
+					<Text variant="text-sm/medium" color="text-muted">
+						The settings screen could not be drawn: {String(error)}
+					</Text>
+				</View>
+			</Page>
+		)
+	}
+}
+
+function SettingsScreen({ api }: Props) {
 	const settings: Settings = { ...DefaultSettings, ...api.jsonStorage.use() }
 	const set = (patch: Partial<Settings>) =>
 		api.jsonStorage.set({ ...settings, ...patch })
