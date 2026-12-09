@@ -5,7 +5,7 @@ import {
 } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
 import { Fragment, cloneElement, isValidElement } from 'react'
-import { View } from 'react-native'
+import { Image, View } from 'react-native'
 import SettingsComponent from './settings'
 import { DefaultSettings, buildGlass } from './glass'
 import type { JsonStorage } from '@valenced/json-storage'
@@ -63,11 +63,76 @@ export default plugin<{ jsonStorage: Settings }>({
 			logger.warn(`could not find ChatInput: ${String(error)}`)
 		}
 
+		// The chat background is the chat screen's own render output: the photo is
+		// painted behind everything the screen draws, so it covers the message
+		// list and stays put when the keyboard pushes the input up.
+		try {
+			cleanup(
+				getModules(withNamedDefault('ChatView'), exports => {
+					const screen = exports?.default ?? exports
+					if (typeof screen?.type !== 'function') return
+
+					try {
+						const hook = function (
+							this: unknown,
+							args: unknown[],
+							original: (...params: unknown[]) => unknown,
+						) {
+							const tree = Reflect.apply(original, this, args)
+							const current = settings()
+							if (!current.enabled || !current.chatImage) return tree
+							try {
+								return paintBackground(tree as ReactNode, current.chatImage)
+							} catch (error) {
+								logger.warn(`could not paint the chat background: ${String(error)}`)
+								return tree
+							}
+						}
+
+						cleanup(instead(screen, 'type', hook as any))
+						logger.log('Liquid Chat can paint the chat background')
+					} catch (error) {
+						logger.warn(`could not patch ChatView: ${String(error)}`)
+					}
+				}),
+			)
+		} catch (error) {
+			logger.warn(`could not find ChatView: ${String(error)}`)
+		}
+
 		logger.log('Liquid Chat started')
 	},
 
 	SettingsComponent,
 })
+
+/** Puts the photo behind everything the chat screen draws. */
+function paintBackground(node: ReactNode, uri: string): ReactNode {
+	if (!isValidElement(node)) return node
+
+	const element = node as ReactElement<{ children?: ReactNode }>
+	const photo = (
+		<Image
+			key="liquid-chat-chat-photo"
+			source={{ uri }}
+			style={photoStyle as any}
+			resizeMode="cover"
+		/>
+	)
+
+	return cloneElement(element, {
+		children: [photo, element.props.children as ReactNode],
+	})
+}
+
+/** Fills the chat screen, under its content. */
+const photoStyle: ViewStyle = {
+	position: 'absolute',
+	top: 0,
+	left: 0,
+	right: 0,
+	bottom: 0,
+}
 
 /** Walks the message bar's own render output and adds the glass to its box. */
 function decorate(node: ReactNode): ReactNode {
@@ -253,6 +318,23 @@ type WithName = FilterGenerator<
 		Scopes: [typeof FilterScopes.Initialized]
 	}>
 >
+
+/**
+ * Finds a module whose default export is a memoized component with that name,
+ * which is how the chat screen is exported.
+ */
+const withNamedDefault = (name: string): Filter<{ Result: any; Scopes: any }> => {
+	const filter = createFilterGenerator(
+		([wanted], _id, exports: any) => {
+			const type = exports?.default?.type
+			if (typeof type !== 'function') return false
+			return type.displayName === wanted || type.name === wanted
+		},
+		([wanted]) => `com.z3em99.liquid-chat.default(${wanted})`,
+		FilterScopes.Initialized,
+	) as unknown as (name: string) => Filter<{ Result: any; Scopes: any }>
+	return filter(name)
+}
 
 /**
  * Finds a module by the name its component carries. Discord sets displayName on
