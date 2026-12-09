@@ -9,7 +9,7 @@
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.16"
+        "latest": "1.0.17"
       },
       "versions": {
         "0.1.0": {
@@ -211,6 +211,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.16.zip",
           "sha256": "05d9df16ddd31fe2e99f2117393d76ec34c171ece5d36f9011fae73f7c53ebaa",
           "size": 9833,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.17": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.17.zip",
+          "sha256": "25624577830855d6dc396a5e378945c35585c2ef067aa704647fe1172a021975",
+          "size": 9009,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
