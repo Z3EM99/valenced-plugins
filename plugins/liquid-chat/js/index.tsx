@@ -11,6 +11,7 @@ import { DefaultSettings, buildGlass } from './glass'
 import type { JsonStorage } from '@valenced/json-storage'
 import type { Filter, FilterGenerator } from '@valenced/modules/finders/filters'
 import type { FC, MemoExoticComponent, ReactElement, ReactNode } from 'react'
+import type { ViewStyle } from 'react-native'
 import type { Settings } from './glass'
 
 let storage: JsonStorage<Settings>
@@ -75,9 +76,25 @@ function decorate(node: ReactNode): ReactNode {
 	if (isMessageBar(props)) return dress(element)
 
 	const children = decorate(props.children)
-	return children === props.children
+	// The view the bar sits in carries Discord's own chat-input colour, which is
+	// the unthemed strip that shows under the bar. Clearing it lets the chat
+	// behind the bar show through instead.
+	const holdsBar = hasMessageBar(props.children)
+	const style = holdsBar ? [props.style, CLEAR] : props.style
+
+	return children === props.children && !holdsBar
 		? node
-		: cloneElement(element, { children })
+		: cloneElement(element, { style, children })
+}
+
+const CLEAR: ViewStyle = { backgroundColor: 'transparent' }
+
+/** True when one of the direct children is the message bar itself. */
+function hasMessageBar(node: ReactNode): boolean {
+	if (Array.isArray(node)) return node.some(hasMessageBar)
+	if (!isValidElement(node)) return false
+	const props = (node as ReactElement<BarProps>).props
+	return !!props && isMessageBar(props)
 }
 
 /** The glass itself: the tinted box, plus a frost layer that softens the highlight. */
@@ -90,8 +107,44 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 			<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost}>
 				<View style={glass.glow} />
 			</View>,
-			<Fragment key="liquid-chat-content">{element.props.children}</Fragment>,
+			<Fragment key="liquid-chat-content">
+				{clearBackgrounds(element.props.children)}
+			</Fragment>,
 		],
+	})
+}
+
+/**
+ * The bar's own panels paint over the glass, which leaves a bare patch where the
+ * chat shows through unfrosted. Every background inside the bar is cleared so the
+ * glass covers the whole bar in one piece.
+ */
+function clearBackgrounds(node: ReactNode): ReactNode {
+	if (Array.isArray(node)) {
+		let changed = false
+		const next = node.map(child => {
+			const out = clearBackgrounds(child as ReactNode)
+			if (out !== child) changed = true
+			return out
+		})
+		return changed ? next : node
+	}
+
+	if (!isValidElement(node)) return node
+
+	const element = node as ReactElement<{ style?: unknown; children?: ReactNode }>
+	const props = element.props
+	if (!props) return node
+
+	const flat = flatten(props.style)
+	const paints = typeof flat?.backgroundColor === 'string'
+	const children = clearBackgrounds(props.children)
+
+	if (!paints && children === props.children) return node
+
+	return cloneElement(element, {
+		style: paints ? [props.style, CLEAR] : props.style,
+		children,
 	})
 }
 
