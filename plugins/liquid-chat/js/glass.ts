@@ -9,6 +9,8 @@ export interface ReplySettings {
 	opacity: number
 	blur: number
 	darkness: number
+	/** How far the glass is lifted towards white, on its own slider. */
+	brightness: number
 	corner: number
 	highlight: number
 	border: number
@@ -33,6 +35,8 @@ export interface Settings {
 	blur: number
 	/** How much the glass darkens what sits behind it, on its own slider. */
 	darkness: number
+	/** How far the glass is lifted towards white, on its own slider. */
+	brightness: number
 	corner: number
 	highlight: number
 	border: number
@@ -102,6 +106,7 @@ export const DefaultSettings: Settings = {
 	opacity: 70,
 	blur: 10,
 	darkness: 10,
+	brightness: 0,
 	corner: 20,
 	highlight: 30,
 	border: 18,
@@ -115,6 +120,7 @@ export const DefaultSettings: Settings = {
 		opacity: 80,
 		blur: 10,
 		darkness: 10,
+		brightness: 0,
 		corner: 20,
 		highlight: 30,
 		border: 18,
@@ -243,6 +249,7 @@ export function buildReplyGlass(settings: Settings): Glass {
 		opacity: reply.opacity,
 		blur: reply.blur,
 		darkness: reply.darkness,
+		brightness: reply.brightness,
 		corner: reply.corner,
 		highlight: reply.highlight,
 		border: reply.border,
@@ -259,6 +266,8 @@ export interface Glass {
 	frost: ViewStyle
 	/** A full-size dark layer under the content, on its own slider. */
 	shade: ViewStyle
+	/** A full-size white lift under the content, on its own slider. */
+	lift: ViewStyle
 	/**
 	 * A full-size tint painted over the content. Discord draws its own panels
 	 * inside the bar (the input row, the reply banner), and those are rendered
@@ -288,6 +297,9 @@ export function buildGlass(settings: Settings): Glass {
 	// in the glass tint and never white, and Darkness is a plain black layer.
 	const hazeAlpha = 0.45 * blur ** 0.9
 	const shadeAlpha = 0.55 * (clamp(settings.darkness, 0, 100) / 100)
+	// Brightness is the opposite lever: a white lift, off at zero so the glass
+	// only brightens when the slider is actually raised.
+	const liftAlpha = 0.4 * (clamp(settings.brightness, 0, 100) / 100)
 	const radius = clamp(settings.corner, 0, 28)
 
 	// The hairline has a colour of its own, and at zero it is gone: no width, no
@@ -331,6 +343,16 @@ export function buildGlass(settings: Settings): Glass {
 		backgroundColor: `rgba(0, 0, 0, ${alpha(shadeAlpha).toFixed(3)})`,
 	}
 
+	const lift: ViewStyle = {
+		position: 'absolute',
+		top: 0,
+		left: 0,
+		right: 0,
+		bottom: 0,
+		borderRadius: Math.max(0, radius - 1),
+		backgroundColor: `rgba(255, 255, 255, ${alpha(liftAlpha).toFixed(3)})`,
+	}
+
 	const veil: ViewStyle = {
 		position: 'absolute',
 		top: 0,
@@ -362,5 +384,5 @@ export function buildGlass(settings: Settings): Glass {
 		backgroundColor: borderOn ? rgba(borderRgb, borderAlpha * 0.6) : 'transparent',
 	}
 
-	return { box, frost, shade, veil, glow, lip }
+	return { box, frost, shade, lift, veil, glow, lip }
 }
