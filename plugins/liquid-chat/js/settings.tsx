@@ -210,6 +210,31 @@ function SettingsScreen({ api }: Props) {
 						</Text>
 					</Pressable>
 
+					<Pressable
+						style={styles.card}
+						onPress={() => {
+							const next = !settings.realBlur
+							record('log', `real blur ${next ? 'on' : 'off'}`)
+							set({ realBlur: next })
+						}}
+					>
+						<View style={styles.rowHeader}>
+							<Text variant="text-md/semibold" color="text-default">
+								Real blur (experimental)
+							</Text>
+							<View style={styles.spacer} />
+							<Text variant="text-md/semibold" color="text-muted">
+								{settings.realBlur ? 'ON' : 'OFF'}
+							</Text>
+						</View>
+						<Text variant="text-xs/medium" color="text-muted">
+							Aims Discord's own blur view at the chat behind the bar, so what is
+							behind it smears instead of sitting under a haze. It is an experiment:
+							if the app misbehaves, turn it off here, or disable Liquid Chat in
+							Settings - Valenced - Plugins.
+						</Text>
+					</Pressable>
+
 					<LogCard />
 					<ReloadCard />
 				</View>
