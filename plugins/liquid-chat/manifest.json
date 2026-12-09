@@ -1,0 +1,16 @@
+{
+    "format": 1,
+    "id": "com.z3em99.liquid-chat",
+    "name": "Liquid Chat",
+    "description": "Frosted liquid-glass message bar, with strength, colour and fine tuning.",
+    "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+    "icon": "SparklesIcon",
+    "version": "0.1.0",
+    "dependencies": {
+        "valenced.api": { "version": ">=1" },
+        "discord": { "version": "*" }
+    },
+    "dist": {
+        "script": "index.js"
+    }
+}
