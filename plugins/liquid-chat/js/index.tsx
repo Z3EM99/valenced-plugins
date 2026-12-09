@@ -6,6 +6,7 @@ import {
 import { instead } from '@valenced/patcher'
 import { Fragment, cloneElement, isValidElement } from 'react'
 import { Image, View } from 'react-native'
+import { record } from './log'
 import SettingsComponent from './settings'
 import { DefaultSettings, buildGlass } from './glass'
 import type { JsonStorage } from '@valenced/json-storage'
@@ -22,9 +23,19 @@ export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: { load: true, default: DefaultSettings },
 
 	start({ cleanup, jsonStorage, logger }) {
+		// Everything the plugin logs also lands in the in-memory buffer the settings
+		// screen copies from, so a log can be shared without a screenshot.
+		const say = (message: string) => {
+			record('log', message)
+			logger.log(message)
+		}
+		const warn = (message: string) => {
+			record('warn', message)
+			logger.warn(message)
+		}
 		// First line on purpose: if this never shows in the Valenced log, the
 		// plugin did not load at all, which is a different problem from a throw.
-		logger.log('Liquid Chat start called')
+		say('Liquid Chat start called')
 		storage = jsonStorage
 
 		// Nothing in here may throw: Valenced stops and disables a plugin whose
@@ -47,20 +58,20 @@ export default plugin<{ jsonStorage: Settings }>({
 							try {
 								return decorate(tree as ReactNode)
 							} catch (error) {
-								logger.warn(`could not dress the message bar: ${String(error)}`)
+								warn(`could not dress the message bar: ${String(error)}`)
 								return tree
 							}
 						}
 
 						cleanup(instead(ChatInput, 'type', hook as any))
-						logger.log('Liquid Chat is dressing the message bar')
+						say('Liquid Chat is dressing the message bar')
 					} catch (error) {
-						logger.warn(`could not patch ChatInput: ${String(error)}`)
+						warn(`could not patch ChatInput: ${String(error)}`)
 					}
 				}),
 			)
 		} catch (error) {
-			logger.warn(`could not find ChatInput: ${String(error)}`)
+			warn(`could not find ChatInput: ${String(error)}`)
 		}
 
 		// The chat background is the chat screen's own render output: the photo is
@@ -84,23 +95,23 @@ export default plugin<{ jsonStorage: Settings }>({
 							try {
 								return paintBackground(tree as ReactNode, current.chatImage)
 							} catch (error) {
-								logger.warn(`could not paint the chat background: ${String(error)}`)
+								warn(`could not paint the chat background: ${String(error)}`)
 								return tree
 							}
 						}
 
 						cleanup(instead(screen, 'type', hook as any))
-						logger.log('Liquid Chat can paint the chat background')
+						say('Liquid Chat can paint the chat background')
 					} catch (error) {
-						logger.warn(`could not patch ChatView: ${String(error)}`)
+						warn(`could not patch ChatView: ${String(error)}`)
 					}
 				}),
 			)
 		} catch (error) {
-			logger.warn(`could not find ChatView: ${String(error)}`)
+			warn(`could not find ChatView: ${String(error)}`)
 		}
 
-		logger.log('Liquid Chat started')
+		say('Liquid Chat started')
 	},
 
 	SettingsComponent,
