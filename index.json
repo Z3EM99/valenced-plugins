@@ -1,107 +1,120 @@
 {
-  "format": 1,
-  "name": "Z3EM_EGY",
-  "description": "Plugins made by Z3EM_EGY for Valenced.",
-  "plugins": {
-    "com.z3em99.liquid-chat": {
-      "name": "Liquid Chat",
-      "description": "Frosted liquid-glass message bar, with strength, colour and fine tuning.",
-      "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
-      "icon": "SparklesIcon",
-      "channels": {
-        "latest": "0.1.2"
+ "format": 1,
+ "name": "Z3EM_EGY",
+ "description": "Plugins made by Z3EM_EGY for Valenced.",
+ "plugins": {
+  "com.z3em99.liquid-chat": {
+   "name": "Liquid Chat",
+   "description": "Frosted liquid-glass message bar, with strength, colour and fine tuning.",
+   "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+   "icon": "SparklesIcon",
+   "channels": {
+    "latest": "0.1.3"
+   },
+   "versions": {
+    "0.1.0": {
+     "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@0.1.0.zip",
+     "sha256": "72119ff880a3491267d8fb984777facb42e4b9c31e876ba11fb8fc27ca32f99c",
+     "size": 3989,
+     "dependencies": {
+      "valenced.api": {
+       "version": ">=1"
       },
-      "versions": {
-        "0.1.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@0.1.0.zip",
-          "sha256": "72119ff880a3491267d8fb984777facb42e4b9c31e876ba11fb8fc27ca32f99c",
-          "size": 3989,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "0.1.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@0.1.2.zip",
-          "sha256": "0e865bff6c8329532a154affb31ff92535543bbbfff19796c15e3592583ed66e",
-          "size": 4180,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
+      "discord": {
+       "version": "*"
       }
+     }
     },
-    "com.z3em99.muted-folder-mentions": {
-      "name": "Muted Folder Mentions",
-      "description": "Hides the mention count on muted servers that sit inside a folder.",
-      "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
-      "icon": "BellSlashIcon",
-      "channels": {
-        "latest": "0.1.3"
+    "0.1.2": {
+     "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@0.1.2.zip",
+     "sha256": "0e865bff6c8329532a154affb31ff92535543bbbfff19796c15e3592583ed66e",
+     "size": 4180,
+     "dependencies": {
+      "valenced.api": {
+       "version": ">=1"
       },
-      "versions": {
-        "0.1.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.0.zip",
-          "sha256": "659f6bf8e66fb47deb9045831705e1d9d6f1a976ba81923dd032687884765dcc",
-          "size": 1782,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "0.1.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.1.zip",
-          "sha256": "d60f720494a7e1a1a521e8c9b08e6a27784fe581fc38a5493eae758082855c59",
-          "size": 1782,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "0.1.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.2.zip",
-          "sha256": "a162497dcf71e2b908276d64c9c895519f44df622f6cedf65f776f1dc7516472",
-          "size": 2025,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "0.1.3": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.3.zip",
-          "sha256": "b2551677bb0c7e911d28945a979cf655eea86e6234db27b0ba77d501489a34c1",
-          "size": 2237,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
+      "discord": {
+       "version": "*"
       }
+     }
+    },
+    "0.1.3": {
+     "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@0.1.3.zip",
+     "sha256": "6368e5429a0693452663bea45e0b70d414259c2cb878d7a7a109d02eb927e7f0",
+     "size": 4571,
+     "dependencies": {
+      "valenced.api": {
+       "version": ">=1"
+      },
+      "discord": {
+       "version": "*"
+      }
+     }
     }
+   }
+  },
+  "com.z3em99.muted-folder-mentions": {
+   "name": "Muted Folder Mentions",
+   "description": "Hides the mention count on muted servers that sit inside a folder.",
+   "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+   "icon": "BellSlashIcon",
+   "channels": {
+    "latest": "0.1.3"
+   },
+   "versions": {
+    "0.1.0": {
+     "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.0.zip",
+     "sha256": "659f6bf8e66fb47deb9045831705e1d9d6f1a976ba81923dd032687884765dcc",
+     "size": 1782,
+     "dependencies": {
+      "valenced.api": {
+       "version": ">=1"
+      },
+      "discord": {
+       "version": "*"
+      }
+     }
+    },
+    "0.1.1": {
+     "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.1.zip",
+     "sha256": "d60f720494a7e1a1a521e8c9b08e6a27784fe581fc38a5493eae758082855c59",
+     "size": 1782,
+     "dependencies": {
+      "valenced.api": {
+       "version": ">=1"
+      },
+      "discord": {
+       "version": "*"
+      }
+     }
+    },
+    "0.1.2": {
+     "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.2.zip",
+     "sha256": "a162497dcf71e2b908276d64c9c895519f44df622f6cedf65f776f1dc7516472",
+     "size": 2025,
+     "dependencies": {
+      "valenced.api": {
+       "version": ">=1"
+      },
+      "discord": {
+       "version": "*"
+      }
+     }
+    },
+    "0.1.3": {
+     "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.3.zip",
+     "sha256": "b2551677bb0c7e911d28945a979cf655eea86e6234db27b0ba77d501489a34c1",
+     "size": 2237,
+     "dependencies": {
+      "valenced.api": {
+       "version": ">=1"
+      },
+      "discord": {
+       "version": "*"
+      }
+     }
+    }
+   }
   }
+ }
 }
