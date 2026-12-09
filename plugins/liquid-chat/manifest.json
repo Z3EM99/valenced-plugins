@@ -5,7 +5,7 @@
     "description": "Frosted liquid-glass message bar, with strength, colour and fine tuning.",
     "author": "Z3EM_EGY",
     "icon": "SparklesIcon",
-    "version": "1.0.15",
+    "version": "1.0.16",
     "dependencies": {
         "valenced.api": { "version": ">=1" },
         "discord": { "version": "*" }
