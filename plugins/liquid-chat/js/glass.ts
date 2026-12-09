@@ -14,6 +14,12 @@ export interface Settings {
 	highlight: number
 	border: number
 	shadow: number
+	/** The glass tint: 'auto' follows the colour preset, otherwise a hex colour. */
+	veilColour: string
+	/** A photo used only inside the settings preview. */
+	previewImage: string
+	/** A photo painted behind the chat itself. */
+	chatImage: string
 }
 
 export const STRENGTH_PRESETS: Array<{
@@ -50,6 +56,18 @@ export const COLOURS: Array<[Colour, string]> = [
 	['mint', 'Mint'],
 ]
 
+/** Colours offered for the glass tint, the first one follows the preset. */
+export const TINT_CHOICES: Array<[string, string]> = [
+	['auto', 'Preset'],
+	['#ffffff', 'White'],
+	['#c8ccd4', 'Grey'],
+	['#7aa2ff', 'Blue'],
+	['#b79bff', 'Violet'],
+	['#ff9ec4', 'Rose'],
+	['#7fe3c8', 'Mint'],
+	['#ffc27a', 'Amber'],
+]
+
 export const DefaultSettings: Settings = {
 	enabled: true,
 	strength: 45,
@@ -60,6 +78,9 @@ export const DefaultSettings: Settings = {
 	highlight: 45,
 	border: 18,
 	shadow: 30,
+	veilColour: 'auto',
+	previewImage: '',
+	chatImage: '',
 }
 
 /** The preset the current strength sits on, or null when it sits between two. */
@@ -81,6 +102,23 @@ const TINT: Record<Colour, [number, number, number]> = {
 /** Keeps a slider inside the range the style values expect. */
 export const clamp = (value: number, min: number, max: number) =>
 	Math.min(max, Math.max(min, Math.round(value)))
+
+/** '#7aa2ff' to [122, 162, 255], or null when the value is not a hex colour. */
+const hexToRgb = (hex: string): [number, number, number] | null => {
+	const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+	if (!match) return null
+	const value = parseInt(match[1], 16)
+	return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
+}
+
+/** The tint the glass uses: the chosen colour, or the colour preset. */
+const tintFor = (settings: Settings): [number, number, number] => {
+	const chosen =
+		settings.veilColour && settings.veilColour !== 'auto'
+			? hexToRgb(settings.veilColour)
+			: null
+	return chosen ?? TINT[settings.colour] ?? TINT.white
+}
 
 const alpha = (value: number) => Math.min(1, Math.max(0, value))
 
@@ -107,7 +145,7 @@ export interface Glass {
 }
 
 export function buildGlass(settings: Settings): Glass {
-	const tint = TINT[settings.colour] ?? TINT.white
+	const tint = tintFor(settings)
 	const strength = clamp(settings.strength, 0, 100) / 100
 	const opacity = clamp(settings.opacity, 0, 100) / 100
 	const highlightAlpha = (clamp(settings.highlight, 0, 100) / 100) * 0.55
