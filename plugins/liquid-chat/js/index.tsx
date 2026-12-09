@@ -315,7 +315,7 @@ function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
 						blurRadius={photoBlur(replyFor(current).blur)}
 					/>
 				) : null}
-				{realBlurLayer(glass.frost, replyFor(current).blur) ?? (
+				{realBlurLayer(glass.frost) ?? (
 					<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
 				)}
 				<View key="liquid-chat-reply-shade" pointerEvents="none" style={glass.shade} />
@@ -419,7 +419,7 @@ function hasMessageBar(node: ReactNode): boolean {
  * painting a colour. Anything unexpected here falls back to nothing at all, and
  * the caller then draws the plain haze instead.
  */
-function realBlurLayer(style: ViewStyle, blur: number) {
+function realBlurLayer(style: ViewStyle) {
 	try {
 		const Blur = BlurView
 		if (!Blur || blurTarget == null) return null
@@ -428,7 +428,7 @@ function realBlurLayer(style: ViewStyle, blur: number) {
 				key="liquid-chat-real-blur"
 				style={style}
 				blurTheme="dark"
-				blurAmount={Math.max(0.02, Math.min(1, clamp(blur, 0, 100) / 100))}
+				blurAmount={1}
 				android_blurTargetViewNativeId={blurTarget}
 			/>
 		)
@@ -456,7 +456,7 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 					blurRadius={photoBlur(current.blur)}
 				/>
 			) : null,
-			realBlurLayer(glass.frost, current.blur) ?? (
+			realBlurLayer(glass.frost) ?? (
 				<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />
 			),
 			<View key="liquid-chat-shade" pointerEvents="none" style={glass.shade} />,
