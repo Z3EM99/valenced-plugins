@@ -4,10 +4,11 @@ import {
 	COLOURS,
 	DefaultSettings,
 	STRENGTH_PRESETS,
-	TINT_CHOICES,
 	buildGlass,
 	clamp,
+	hslToHex,
 	levelFor,
+	normaliseHex,
 	presetFor,
 } from './glass'
 import { copyLog, logLines, record } from './log'
@@ -60,13 +61,43 @@ const TableRadioRow = (props: any) => {
  * is looked up the same way the message bar is. Both the lookup and the
  * callback are guarded: a settings row that throws takes the plugin row down.
  */
+const PICKER_CALLS = [
+	'launchImageLibrary',
+	'launchImageLibraryAsync',
+	'openImageLibrary',
+	'openImagePicker',
+	'showImagePicker',
+	'pickImage',
+]
+
+/** The picker function these exports offer, on the module or its default. */
+function pickerCall(exports: any): { owner: any; name: string } | null {
+	if (!exports) return null
+	for (const owner of [exports, exports?.default]) {
+		if (!owner || typeof owner !== 'object') continue
+		for (const name of PICKER_CALLS) {
+			if (typeof owner[name] === 'function') return { owner, name }
+		}
+	}
+	return null
+}
+
 const withImagePicker = createFilterGenerator(
-	(_args, _id, exports: any) =>
-		typeof exports?.launchImageLibrary === 'function' ||
-		typeof exports?.default?.launchImageLibrary === 'function',
+	(_args, _id, exports: any) => pickerCall(exports) !== null,
 	() => 'com.z3em99.liquid-chat.imagePicker',
 	FilterScopes.Initialized,
 )
+
+/** A short, safe preview of whatever the picker answered with. */
+function describe(value: any): string {
+	try {
+		if (value == null) return 'nothing came back'
+		const text = JSON.stringify(value)
+		return text.length > 120 ? `${text.slice(0, 120)}...` : text
+	} catch {
+		return String(value)
+	}
+}
 
 /** The picked file as a uri, whatever shape the picker answers in. */
 function firstUri(result: any): string | null {
@@ -85,35 +116,49 @@ function firstUri(result: any): string | null {
 }
 
 /**
- * Opens the phone's photo picker. Returns null when it opened, or a short
- * reason when this build of Discord has no picker the plugin can reach.
+ * Opens the phone's photo picker. Returns null when the call went out, or a
+ * short reason when this build of Discord has no picker the plugin can reach.
+ * `onEvent` reports every step, so a tap that goes nowhere says so on screen.
  */
-function pickImage(onPicked: (uri: string) => void): string | null {
+function pickImage(
+	onPicked: (uri: string) => void,
+	onEvent: (line: string) => void,
+): string | null {
 	try {
 		const found: any = lookupModule(withImagePicker() as any)
-		const exports: any = found?.[0]
-		const picker =
-			typeof exports?.launchImageLibrary === 'function'
-				? exports
-				: typeof exports?.default?.launchImageLibrary === 'function'
-					? exports.default
-					: null
+		const call = pickerCall(found?.[0])
 
-		if (!picker) {
+		if (!call) {
 			return 'This build of Discord has no photo picker the plugin can reach.'
 		}
 
-		picker.launchImageLibrary({ mediaType: 'photo' }, (result: any) => {
-			try {
-				const uri = firstUri(result)
-				if (uri) onPicked(uri)
-			} catch {
-				// A picker callback that throws must not reach the settings screen.
+		let answered = false
+		const finish = (result: any) => {
+			if (answered) return
+			answered = true
+			const uri = firstUri(result)
+			if (uri) {
+				record('log', 'the picker returned a photo')
+				onEvent('The picker returned a photo. It is set below.')
+				onPicked(uri)
+				return
 			}
-		})
+			record('warn', `the picker answered without a photo: ${describe(result)}`)
+			onEvent(`The picker closed without a photo (${describe(result)}).`)
+		}
 
+		record('log', `calling ${call.name}`)
+		onEvent(`Asked ${call.name} to open. Pick a photo and it will be set here.`)
+		const returned = call.owner[call.name]({ mediaType: 'photo' }, finish)
+		if (returned && typeof returned.then === 'function') {
+			returned.then(finish).catch((error: unknown) => {
+				record('warn', `the picker failed: ${String(error)}`)
+				onEvent(`The picker failed: ${String(error)}`)
+			})
+		}
 		return null
 	} catch (error) {
+		record('warn', `the picker threw: ${String(error)}`)
 		return String(error)
 	}
 }
@@ -180,9 +225,9 @@ function SettingsScreen({ api }: Props) {
 							This phone
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
-							Android can not blur what sits behind the message bar, so the bar
-							gets a frosted see-through look instead. The tint, the highlight
-							and the shadow still follow your settings.
+							Android can not blur what sits behind the message bar, so Blur
+							paints a milky frost under the bar instead. It runs from 0 to 100,
+							and the top of the range hides the chat almost completely.
 						</Text>
 					</View>
 
@@ -196,14 +241,14 @@ function SettingsScreen({ api }: Props) {
 							max={100}
 							onChange={opacity => set({ opacity })}
 						/>
-						<SwatchRow
+						<ColourPicker
 							value={settings.veilColour}
 							onPick={value => set({ veilColour: value })}
 						/>
 						<SliderRow
 							label="Blur"
 							value={settings.blur}
-							max={40}
+							max={100}
 							onChange={blur => set({ blur })}
 						/>
 						<SliderRow
@@ -279,46 +324,114 @@ function PillRow({
 	)
 }
 
-/** The glass tint as tappable colour circles, drawn with plain views. */
-function SwatchRow({
+/**
+ * Every colour in one grid: twelve hues across, eight shades down. Each square
+ * is a plain Pressable, so a tap always lands, and a hex field takes any colour
+ * the grid does not show.
+ */
+const HUE_COLUMNS = 12
+const SHADE_ROWS: Array<{ lightness: number; saturation: number }> = [
+	{ lightness: 0.88, saturation: 0.45 },
+	{ lightness: 0.76, saturation: 0.7 },
+	{ lightness: 0.64, saturation: 0.9 },
+	{ lightness: 0.54, saturation: 1 },
+	{ lightness: 0.44, saturation: 0.92 },
+	{ lightness: 0.34, saturation: 0.82 },
+	{ lightness: 0.24, saturation: 0.72 },
+	{ lightness: 0.13, saturation: 0.62 },
+]
+
+function ColourPicker({
 	value,
 	onPick,
 }: {
 	value: string
 	onPick: (value: string) => void
 }) {
-	const current = TINT_CHOICES.find(([hex]) => hex === value)?.[1] ?? 'Custom'
+	const [typed, setTyped] = useState('')
+	const chosen = value && value !== 'auto' ? value.toLowerCase() : ''
 
 	return (
 		<View style={styles.pillWrap}>
 			<Text variant="text-sm/semibold" color="text-default">
 				Glass colour
 			</Text>
-			<View style={styles.swatchRow}>
-				{TINT_CHOICES.map(([hex, label]) => {
-					const selected = value === hex
-					return (
-						<Pressable
-							key={hex}
-							accessibilityLabel={label}
-							style={[
-								styles.swatch,
-								{ backgroundColor: hex === 'auto' ? '#8ea1c9' : hex },
-								selected ? styles.swatchOn : null,
-							]}
-							onPress={() => {
-								record('log', `tapped glass colour: ${label}`)
-								onPick(hex)
-							}}
-						/>
-					)
-				})}
-			</View>
 			<Text variant="text-xs/medium" color="text-muted">
-				{current === 'Preset'
-					? 'Preset follows the colour preset above.'
-					: `Glass colour: ${current}`}
+				{chosen
+					? `Using ${chosen}. Tap any square, or type a hex colour below.`
+					: 'Following the colour preset. Tap any square for a colour of your own.'}
 			</Text>
+			<View style={styles.grid}>
+				{SHADE_ROWS.map((shade, row) => (
+					<View key={row} style={styles.gridRow}>
+						{Array.from({ length: HUE_COLUMNS }).map((_, column) => {
+							const hex = hslToHex(
+								Math.round((column * 360) / HUE_COLUMNS),
+								shade.saturation,
+								shade.lightness,
+							)
+							const selected = chosen === hex
+							return (
+								<Pressable
+									key={column}
+									accessibilityLabel={`Colour ${hex}`}
+									style={[
+										styles.cell,
+										{ backgroundColor: hex },
+										selected ? styles.cellOn : null,
+									]}
+									onPress={() => {
+										record('log', `tapped glass colour ${hex}`)
+										onPick(hex)
+									}}
+								/>
+							)
+						})}
+					</View>
+				))}
+			</View>
+			<View style={styles.urlRow}>
+				<TextInput
+					style={styles.input}
+					placeholder="Or type a colour, like #7aa2ff"
+					placeholderTextColor="rgba(255, 255, 255, 0.45)"
+					value={typed}
+					onChangeText={setTyped}
+					autoCapitalize="none"
+					autoCorrect={false}
+				/>
+				<Pressable
+					style={styles.button}
+					onPress={() => {
+						const hex = normaliseHex(typed)
+						record('log', `typed a glass colour: ${typed}`)
+						if (!hex) {
+							record('warn', `not a hex colour: ${typed}`)
+							setTyped('')
+							return
+						}
+						onPick(hex)
+						setTyped('')
+					}}
+				>
+					<Text variant="text-sm/semibold" color="text-default">
+						Set
+					</Text>
+				</Pressable>
+			</View>
+			<View style={styles.buttonRow}>
+				<Pressable
+					style={styles.button}
+					onPress={() => {
+						record('log', 'glass colour back to the preset')
+						onPick('auto')
+					}}
+				>
+					<Text variant="text-sm/medium" color="text-muted">
+						Follow preset
+					</Text>
+				</Pressable>
+			</View>
 		</View>
 	)
 }
@@ -338,11 +451,15 @@ function PhotoCard({
 
 	const choose = (key: 'previewImage' | 'chatImage') => {
 		record('log', `tapped Choose for ${key}`)
-		const problem = pickImage(uri => {
-			record('log', `picker returned a photo for ${key}`)
-			setNote('')
-			set({ [key]: uri } as Partial<Settings>)
-		})
+		setNote('Looking for the phone photo picker...')
+		const problem = pickImage(
+			uri => {
+				record('log', `${key} set from the picker`)
+				setNote('')
+				set({ [key]: uri } as Partial<Settings>)
+			},
+			line => setNote(line),
+		)
 		if (problem) {
 			record('warn', `${key} picker failed: ${problem}`)
 			setNote(`${problem} Paste a link below instead.`)
@@ -681,6 +798,16 @@ const styles: Record<string, any> = {
 	photoBlock: { gap: 8 },
 	pillWrap: { gap: 8 },
 	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+	grid: { gap: 4 },
+	gridRow: { flexDirection: 'row', gap: 4 },
+	cell: {
+		flex: 1,
+		aspectRatio: 1,
+		borderRadius: 4,
+		borderWidth: 1,
+		borderColor: 'rgba(255, 255, 255, 0.10)',
+	},
+	cellOn: { borderWidth: 2, borderColor: '#ffffff' },
 	swatch: {
 		width: 34,
 		height: 34,
