@@ -8,7 +8,7 @@ import { Fragment, cloneElement, isValidElement } from 'react'
 import { Image, View } from 'react-native'
 import { record } from './log'
 import SettingsComponent from './settings'
-import { DefaultSettings, buildGlass, replyBannerStyle } from './glass'
+import { DefaultSettings, buildGlass, buildReplyGlass, replyFor } from './glass'
 import type { JsonStorage } from '@valenced/json-storage'
 import type { Filter, FilterGenerator } from '@valenced/modules/finders/filters'
 import type { FC, MemoExoticComponent, ReactElement, ReactNode } from 'react'
@@ -17,7 +17,6 @@ import type { Settings } from './glass'
 
 let storage: JsonStorage<Settings>
 /** The same module can be matched twice; a patch must be applied once. */
-let chatViewPatched = false
 let stripPatched = false
 let replyPatched = false
 
@@ -76,49 +75,6 @@ export default plugin<{ jsonStorage: Settings }>({
 			)
 		} catch (error) {
 			warn(`could not find ChatInput: ${String(error)}`)
-		}
-
-		// The chat background is the chat screen's own render output: the photo is
-		// painted behind everything the screen draws, so it covers the message
-		// list and stays put when the keyboard pushes the input up.
-		try {
-			cleanup(
-				getModules(withNamedDefault('ChatView'), exports => {
-					if (chatViewPatched) return
-					const screen = exports?.default ?? exports
-					if (typeof screen?.type !== 'function') return
-
-					try {
-						const hook = function (
-							this: unknown,
-							args: unknown[],
-							original: (...params: unknown[]) => unknown,
-						) {
-							const tree = Reflect.apply(original, this, args)
-							const current = settings()
-							if (!current.enabled || !current.chatImage) {
-								noteChatPaint('none')
-								return tree
-							}
-							noteChatPaint(current.chatImage)
-							try {
-								return paintBackground(tree as ReactNode, current.chatImage)
-							} catch (error) {
-								warn(`could not paint the chat background: ${String(error)}`)
-								return tree
-							}
-						}
-
-						cleanup(instead(screen, 'type', hook as any))
-						chatViewPatched = true
-						say('Liquid Chat can paint the chat background')
-					} catch (error) {
-						warn(`could not patch ChatView: ${String(error)}`)
-					}
-				}),
-			)
-		} catch (error) {
-			warn(`could not find ChatView: ${String(error)}`)
 		}
 
 		// The reply, edit and scheduled-message banners are drawn by Discord's own
@@ -206,80 +162,6 @@ export default plugin<{ jsonStorage: Settings }>({
 	SettingsComponent,
 })
 
-/** Keeps the chat-paint line out of the log unless what is painted changed. */
-let chatPaintNote = ''
-const noteChatPaint = (value: string) => {
-	if (chatPaintNote === value) return
-	chatPaintNote = value
-	if (value === 'none') {
-		record('log', 'no chat background set, nothing to paint')
-		return
-	}
-	record('log', `painting the chat background from ${value.slice(0, 48)}`)
-}
-
-/** Puts the photo behind everything the chat screen draws. */
-function paintBackground(node: ReactNode, uri: string): ReactNode {
-	if (!isValidElement(node)) return node
-
-	const element = node as ReactElement<{ children?: ReactNode }>
-	const photo = (
-		<Image
-			key="liquid-chat-chat-photo"
-			source={{ uri }}
-			style={photoStyle as any}
-			resizeMode="cover"
-		/>
-	)
-
-	// The screen and the message list both paint Discord's own chat colour, and
-	// that is what hid the photo: it was drawn, just under an opaque layer. Only
-	// full-size backgrounds are cleared, so bubbles, cards and buttons keep theirs.
-	return cloneElement(element, {
-		children: [photo, clearFill(element.props.children)],
-	})
-}
-
-/** Clears the background of the views that fill the screen or a whole layer. */
-function clearFill(node: ReactNode): ReactNode {
-	if (Array.isArray(node)) {
-		let changed = false
-		const next = node.map(child => {
-			const out = clearFill(child as ReactNode)
-			if (out !== child) changed = true
-			return out
-		})
-		return changed ? next : node
-	}
-
-	if (!isValidElement(node)) return node
-
-	const element = node as ReactElement<{ style?: unknown; children?: ReactNode }>
-	const props = element.props
-	if (!props) return node
-
-	const flat = flatten(props.style)
-	const fills =
-		!!flat &&
-		typeof flat.backgroundColor === 'string' &&
-		(flat.flex === 1 ||
-			flat.flexGrow === 1 ||
-			(flat.position === 'absolute' &&
-				flat.top === 0 &&
-				flat.left === 0 &&
-				flat.right === 0 &&
-				flat.bottom === 0))
-
-	const children = clearFill(props.children)
-	const style = fills
-		? [props.style, { backgroundColor: 'transparent' }]
-		: props.style
-
-	if (!fills && children === props.children) return node
-
-	return cloneElement(element, { style, children })
-}
-
 /**
  * Paints every background in a small tree transparent, keeping its layout. The
  * strip draws either a flat colour or a gradient, so both are cleared: a
@@ -327,7 +209,8 @@ function clearBackgrounds(node: ReactNode): ReactNode {
  * Replaces each context-bar row's own panel with the reply glass. Discord draws
  * those rows in a view whose background is an animated style, which a plugin
  * can not override, so the row's children are drawn in a plain view instead and
- * the panel goes away with it.
+ * the panel goes away with it. The reply screen's own numbers build that glass,
+ * so reply mode can be styled on its own.
  */
 function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
 	if (Array.isArray(node)) {
@@ -346,9 +229,23 @@ function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
 	const children = element.props?.children as ReactNode
 
 	if (typeName(element.type) === 'ContextBarItem') {
+		const glass = buildReplyGlass(current)
+		const photo = replyFor(current).image
 		return (
-			<View key={element.key ?? undefined} style={replyBannerStyle(current)}>
-				{children}
+			<View key={element.key ?? undefined} style={[glass.box, { overflow: 'hidden' }]}>
+				{photo ? (
+					<Image
+						key="liquid-chat-reply-photo"
+						source={{ uri: photo }}
+						style={photoStyle as any}
+						resizeMode="cover"
+					/>
+				) : null}
+				<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
+				<View key="liquid-chat-reply-content">{children}</View>
+				<View key="liquid-chat-reply-veil" pointerEvents="none" style={glass.veil} />
+				<View key="liquid-chat-reply-glow" pointerEvents="none" style={glass.glow} />
+				<View key="liquid-chat-reply-lip" pointerEvents="none" style={glass.lip} />
 			</View>
 		)
 	}
@@ -439,11 +336,22 @@ function hasMessageBar(node: ReactNode): boolean {
  * no matter which panels Discord draws inside it.
  */
 function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>) {
-	const glass = buildGlass(settings())
+	const current = settings()
+	const glass = buildGlass(current)
 
 	return cloneElement(element, {
 		style: [element.props.style, glass.box],
 		children: [
+			// The photo behind the bar, inside its own rounded box: the area being
+			// edited gets the picture, the rest of the chat does not.
+			current.chatImage ? (
+				<Image
+					key="liquid-chat-bar-photo"
+					source={{ uri: current.chatImage }}
+					style={photoStyle as any}
+					resizeMode="cover"
+				/>
+			) : null,
 			<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />,
 			<Fragment key="liquid-chat-content">
 				{adjust(element.props.children)}
