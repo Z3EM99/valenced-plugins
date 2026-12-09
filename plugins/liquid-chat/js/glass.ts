@@ -293,20 +293,16 @@ export function buildGlass(settings: Settings): Glass {
 	const highlightAlpha = (clamp(settings.highlight, 0, 100) / 100) * 0.45
 	const borderAlpha = (clamp(settings.border, 0, 100) / 100) * 0.45
 	const shadowAlpha = (clamp(settings.shadow, 0, 100) / 100) * 0.55
-	// The blur slider runs 0 to 100. React Native has no backdrop blur, so the
-	// value drives the frost layer below instead; the square root keeps a low
-	// setting visible instead of wasting the top of the range.
-	const blur = clamp(settings.blur, 0, 100) / 100
-	// Two separate layers, on two sliders: Blur is the mistiness and Darkness is a
-	// plain black layer. The haze carries no hue of its own: it is the glass tint's
-	// own brightness with the colour taken out, so raising Blur fogs the glass
-	// without reading as more colour. That is what keeps Blur off the Opacity
-	// slider, which owns the tint's strength.
+	// The haze is the glass's own thickness, so Strength owns it. Blur is not in
+	// here at all: that slider only blurs the photos set behind the surfaces, so
+	// moving it can not change the colour or the thickness of the glass.
+	// The haze carries no hue of its own either: it is the tint's own brightness
+	// with the colour taken out, so it fogs without reading as more colour.
 	const tintLuma = Math.round(
 		0.65 * (0.299 * tint[0] + 0.587 * tint[1] + 0.114 * tint[2]),
 	)
 	const hazeRgb: [number, number, number] = [tintLuma, tintLuma, tintLuma]
-	const hazeAlpha = 0.22 * blur ** 0.9
+	const hazeAlpha = 0.06 + 0.18 * strength
 	const shadeAlpha = 0.55 * (clamp(settings.darkness, 0, 100) / 100)
 	// Brightness is the opposite lever: a white lift, off at zero so the glass
 	// only brightens when the slider is actually raised.
