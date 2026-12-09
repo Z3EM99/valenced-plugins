@@ -25,7 +25,7 @@ export default plugin<{ jsonStorage: Settings }>({
 		storage = jsonStorage
 
 		cleanup(
-			getModules(withDisplayName('ChatInput'), ChatInput => {
+			getModules(withName('ChatInput'), ChatInput => {
 				if (typeof ChatInput?.type !== 'function') return
 
 				// The patcher calls a component hook with (args, original) and binds
@@ -49,6 +49,25 @@ export default plugin<{ jsonStorage: Settings }>({
 
 				logger.log('Liquid Chat is dressing the message bar')
 			}),
+		)
+
+		// The gradient scrim Discord paints behind the input is a plain navy fade
+		// that has nothing to do with the glass, and it is what shows as the
+		// unthemed strip under the chat. It sits outside the bar, so it is removed
+		// here rather than being cleared from the bar's own tree.
+		let scrimFound = false
+		cleanup(
+			getModules(withName('ChatInputScrimGradient'), Scrim => {
+				if (typeof Scrim?.type !== 'function') return
+				scrimFound = true
+				cleanup(instead(Scrim, 'type', (() => null) as any))
+			}),
+		)
+
+		logger.log(
+			scrimFound
+				? 'Liquid Chat hid the chat-input scrim'
+				: 'Liquid Chat could not find the chat-input scrim',
 		)
 	},
 
@@ -76,11 +95,11 @@ function decorate(node: ReactNode): ReactNode {
 	if (isMessageBar(props)) return dress(element)
 
 	const children = decorate(props.children)
-	// The view the bar sits in carries Discord's own chat-input colour, which is
-	// the unthemed strip that shows under the bar. Clearing it lets the chat
-	// behind the bar show through instead.
+	// The view the bar sits in keeps Discord's own chat-input colour, which is the
+	// unthemed band under the bar. Tinting it lets the glass read as one surface
+	// from the bar down to the edge of the input area.
 	const holdsBar = hasMessageBar(props.children)
-	const style = holdsBar ? [props.style, CLEAR] : props.style
+	const style = holdsBar ? [props.style, backdrop()] : props.style
 
 	return children === props.children && !holdsBar
 		? node
@@ -88,6 +107,11 @@ function decorate(node: ReactNode): ReactNode {
 }
 
 const CLEAR: ViewStyle = { backgroundColor: 'transparent' }
+
+/** The tint the bar carries, at a low alpha, for the view it sits in. */
+function backdrop(): ViewStyle {
+	return { backgroundColor: buildGlass(settings()).veil.backgroundColor }
+}
 
 /** True when one of the direct children is the message bar itself. */
 function hasMessageBar(node: ReactNode): boolean {
@@ -97,27 +121,32 @@ function hasMessageBar(node: ReactNode): boolean {
 	return !!props && isMessageBar(props)
 }
 
-/** The glass itself: the tinted box, plus a frost layer that softens the highlight. */
+/**
+ * The glass itself: the tinted box, the frost layer under the content, and the
+ * veil, highlight and lip painted over the content so the whole bar is covered
+ * no matter which panels Discord draws inside it.
+ */
 function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>) {
 	const glass = buildGlass(settings())
 
 	return cloneElement(element, {
 		style: [element.props.style, glass.box],
 		children: [
-			<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost}>
-				<View style={glass.glow} />
-			</View>,
+			<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />,
 			<Fragment key="liquid-chat-content">
 				{clearBackgrounds(element.props.children)}
 			</Fragment>,
+			<View key="liquid-chat-veil" pointerEvents="none" style={glass.veil} />,
+			<View key="liquid-chat-glow" pointerEvents="none" style={glass.glow} />,
+			<View key="liquid-chat-lip" pointerEvents="none" style={glass.lip} />,
 		],
 	})
 }
 
 /**
  * The bar's own panels paint over the glass, which leaves a bare patch where the
- * chat shows through unfrosted. Every background inside the bar is cleared so the
- * glass covers the whole bar in one piece.
+ * chat shows through unfrosted. Every background the walk can reach is cleared;
+ * the ones rendered inside child components are covered by the veil instead.
  */
 function clearBackgrounds(node: ReactNode): ReactNode {
 	if (Array.isArray(node)) {
@@ -197,7 +226,7 @@ function flatten(style: unknown): Record<string, unknown> | null {
 	return style as Record<string, unknown>
 }
 
-type WithDisplayName = FilterGenerator<
+type WithName = FilterGenerator<
 	<P = object>(
 		name: string,
 	) => Filter<{
@@ -206,8 +235,16 @@ type WithDisplayName = FilterGenerator<
 	}>
 >
 
-const withDisplayName = createFilterGenerator(
-	([name], _id, exports: any) => exports?.type?.displayName === name,
-	([name]) => `com.z3em99.liquid-chat.displayName(${name})`,
+/**
+ * Finds a module by the name its component carries. Discord sets displayName on
+ * most of them; the rest are named functions, so both are checked.
+ */
+const withName = createFilterGenerator(
+	([name], _id, exports: any) => {
+		const type = exports?.type
+		if (typeof type !== 'function') return false
+		return type.displayName === name || type.name === name
+	},
+	([name]) => `com.z3em99.liquid-chat.name(${name})`,
 	FilterScopes.Initialized,
-) as WithDisplayName
+) as WithName
