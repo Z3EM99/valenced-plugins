@@ -5,11 +5,17 @@ export type Colour = 'white' | 'blue' | 'violet' | 'rose' | 'mint'
 
 /** The reply banner carries its own tint, so it can be styled apart. */
 export interface ReplySettings {
-	/** How strong the banner's own tint reads, 0 to 100. */
 	strength: number
 	opacity: number
+	blur: number
+	corner: number
+	highlight: number
+	border: number
+	shadow: number
 	/** The banner's tint: 'auto' follows the colour preset, otherwise a hex. */
 	veilColour: string
+	/** A photo drawn behind the reply banner only. */
+	image: string
 }
 
 export interface Settings {
@@ -92,7 +98,17 @@ export const DefaultSettings: Settings = {
 	veilColour: 'auto',
 	previewImage: '',
 	chatImage: '',
-	reply: { strength: 55, opacity: 80, veilColour: 'auto' },
+	reply: {
+		strength: 55,
+		opacity: 80,
+		blur: 10,
+		corner: 20,
+		highlight: 30,
+		border: 18,
+		shadow: 30,
+		veilColour: 'auto',
+		image: '',
+	},
 }
 
 /** The preset the current strength sits on, or null when it sits between two. */
@@ -194,24 +210,29 @@ const alpha = (value: number) => Math.min(1, Math.max(0, value))
 const rgba = (rgb: [number, number, number], value: number) =>
 	`rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha(value).toFixed(3)})`
 
-/**
- * The panel behind the reply banner, drawn in place of Discord's own opaque
- * navy one. It takes the banner's own strength, opacity and tint, so reply mode
- * can read differently from the bar under it.
- */
-export function replyBannerStyle(settings: Settings): ViewStyle {
-	const reply = { ...DefaultSettings.reply, ...(settings.reply ?? {}) }
-	const tint = tintFor({ ...settings, veilColour: reply.veilColour })
-	const strength = clamp(reply.strength, 0, 100) / 100
-	const opacity = clamp(reply.opacity, 0, 100) / 100
-	const radius = clamp(settings.corner, 0, 28)
+/** The reply banner's own numbers, filled in from the defaults. */
+export const replyFor = (settings: Settings): ReplySettings => ({
+	...DefaultSettings.reply,
+	...(settings.reply ?? {}),
+})
 
-	return {
-		backgroundColor: rgba(tint, strength * 0.5 * opacity),
-		borderTopLeftRadius: radius,
-		borderTopRightRadius: radius,
-		overflow: 'hidden',
-	}
+/**
+ * The reply banner's glass. It is the same glass the bar uses, built from the
+ * reply screen's own numbers, so reply mode can be styled on its own.
+ */
+export function buildReplyGlass(settings: Settings): Glass {
+	const reply = replyFor(settings)
+	return buildGlass({
+		...settings,
+		strength: reply.strength,
+		opacity: reply.opacity,
+		blur: reply.blur,
+		corner: reply.corner,
+		highlight: reply.highlight,
+		border: reply.border,
+		shadow: reply.shadow,
+		veilColour: reply.veilColour,
+	})
 }
 
 export interface Glass {
@@ -244,18 +265,17 @@ export function buildGlass(settings: Settings): Glass {
 	// value drives the frost layer below instead; the square root keeps a low
 	// setting visible instead of wasting the top of the range.
 	const blur = clamp(settings.blur, 0, 100) / 100
-	// A tint that is close to white reads as a milky wash, so it is held back
-	// harder than a coloured tint at the same setting.
-	const whiteish = tint[0] > 232 && tint[1] > 232 && tint[2] > 232
-	const frostAlpha = (whiteish ? 0.24 : 0.34) * blur ** 0.75
+	// Blur adds no white at all: it darkens the glass, which is the only thing
+	// that reads as frost when the layer can not actually blur what is behind it.
+	const frostAlpha = 0.34 * blur ** 0.8
 	const radius = clamp(settings.corner, 0, 28)
 
 	const box: ViewStyle = {
 		backgroundColor: rgba(tint, strength * 0.5 * opacity),
 		borderRadius: radius,
 		borderWidth: 1,
-		borderColor: rgba([255, 255, 255], borderAlpha),
-		borderTopColor: rgba([255, 255, 255], borderAlpha + highlightAlpha),
+		borderColor: rgba(tint, borderAlpha),
+		borderTopColor: rgba(tint, borderAlpha + highlightAlpha * 0.6),
 		boxShadow: `0px 10px 26px rgba(0, 0, 0, ${alpha(shadowAlpha).toFixed(3)})`,
 	}
 
@@ -271,7 +291,7 @@ export function buildGlass(settings: Settings): Glass {
 		bottom: 0,
 		borderRadius: Math.max(0, radius - 1),
 		overflow: 'hidden',
-		backgroundColor: rgba(tint, frostAlpha),
+		backgroundColor: `rgba(0, 0, 0, ${alpha(frostAlpha).toFixed(3)})`,
 	}
 
 	const veil: ViewStyle = {
@@ -281,10 +301,7 @@ export function buildGlass(settings: Settings): Glass {
 		right: 0,
 		bottom: 0,
 		borderRadius: Math.max(0, radius - 1),
-		backgroundColor: rgba(
-			tint,
-			Math.min(0.45, strength * 0.22 * opacity + frostAlpha * 0.14),
-		),
+		backgroundColor: rgba(tint, Math.min(0.5, strength * 0.3 * opacity)),
 	}
 
 	const glow: ViewStyle = {
@@ -293,7 +310,8 @@ export function buildGlass(settings: Settings): Glass {
 		left: 0,
 		right: 0,
 		height: Math.max(10, Math.round(radius * 0.9)),
-		backgroundColor: rgba([255, 255, 255], highlightAlpha * 0.45),
+		// The sheen along the top edge is the glass tint, never white.
+		backgroundColor: rgba(tint, highlightAlpha * 0.35),
 		borderTopLeftRadius: Math.max(0, radius - 1),
 		borderTopRightRadius: Math.max(0, radius - 1),
 	}
@@ -304,7 +322,7 @@ export function buildGlass(settings: Settings): Glass {
 		right: Math.max(0, radius - 1),
 		bottom: 0,
 		height: 1,
-		backgroundColor: rgba([255, 255, 255], borderAlpha * 0.7),
+		backgroundColor: rgba(tint, borderAlpha * 0.6),
 	}
 
 	return { box, frost, veil, glow, lip }
