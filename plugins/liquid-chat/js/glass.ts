@@ -282,6 +282,10 @@ export interface Glass {
 	lip: ViewStyle
 }
 
+/** The Blur slider also smears the bar's own photo, the one real blur the platform gives us. */
+export const photoBlur = (blur: number): number =>
+	Math.round((clamp(blur, 0, 100) / 100) * 30)
+
 export function buildGlass(settings: Settings): Glass {
 	const tint = tintFor(settings)
 	const strength = clamp(settings.strength, 0, 100) / 100
