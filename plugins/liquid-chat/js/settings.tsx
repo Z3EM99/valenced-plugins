@@ -55,6 +55,7 @@ export default function SettingsComponent({ api }: Props) {
 							max={100}
 							onChange={strength => set({ strength })}
 						/>
+						<Preview settings={settings} />
 					</View>
 
 					<TableRadioGroup
@@ -76,14 +77,6 @@ export default function SettingsComponent({ api }: Props) {
 							gets a frosted see-through look instead. The tint, the highlight
 							and the shadow still follow your settings.
 						</Text>
-					</View>
-
-					<View style={styles.preview}>
-						<Text variant="text-md/semibold" color="text-default">
-							Preview
-						</Text>
-						<Sample settings={{ ...settings, enabled: false }} label="None" />
-						<Sample settings={settings} label={labelFor(settings)} />
 					</View>
 
 					<View style={styles.card}>
@@ -142,27 +135,65 @@ function labelFor(settings: Settings) {
 	return `${name} ${settings.strength} · ${colour}`
 }
 
-/** One bar drawn with the real glass styles over a stand-in for the chat. */
+/** The preview sits right under the strength slider, so it moves while dragging. */
+function Preview({ settings }: { settings: Settings }) {
+	return (
+		<View style={styles.preview}>
+			<Text variant="text-md/semibold" color="text-default">
+				Preview
+			</Text>
+			<Sample settings={{ ...settings, enabled: false }} label="No glass" />
+			<Sample settings={settings} label={labelFor(settings)} />
+		</View>
+	)
+}
+
+/**
+ * One message bar drawn with the same glass styles the plugin puts on the real
+ * bar, over a dark chat so the preview shows what the bar will look like.
+ */
 function Sample({ settings, label }: { settings: Settings; label: string }) {
 	const glass = buildGlass(settings)
 
 	return (
-		<View style={styles.sample}>
-			<View style={styles.chat}>
-				<View style={[styles.line, styles.lineWide]} />
-				<View style={[styles.line, styles.lineNarrow]} />
-				<View style={[styles.line, styles.lineMid]} />
-			</View>
-			<View style={styles.sampleBar}>
-				<View style={[styles.sampleBox, glass.box]}>
-					{settings.enabled ? (
-						<View pointerEvents="none" style={glass.frost}>
-							<View style={glass.glow} />
+		<View style={styles.sampleWrap}>
+			<Text variant="text-xs/medium" color="text-muted">
+				{label}
+			</Text>
+			<View style={styles.sample}>
+				<View style={styles.chat}>
+					<View style={styles.chatRow}>
+						<View style={styles.avatar} />
+						<View style={[styles.line, styles.lineWide]} />
+					</View>
+					<View style={styles.chatRow}>
+						<View style={styles.avatar} />
+						<View style={[styles.line, styles.lineMid]} />
+					</View>
+					<View style={styles.chatRow}>
+						<View style={styles.avatar} />
+						<View style={[styles.line, styles.lineNarrow]} />
+					</View>
+				</View>
+				<View style={styles.sampleBar}>
+					<View
+						style={[
+							styles.sampleBox,
+							settings.enabled ? glass.box : styles.plainBox,
+						]}
+					>
+						{settings.enabled ? (
+							<View pointerEvents="none" style={glass.frost}>
+								<View style={glass.glow} />
+							</View>
+						) : null}
+						<View style={styles.sampleRow}>
+							<View style={styles.plus} />
+							<Text variant="text-sm/medium" color="text-muted">
+								Message #chat
+							</Text>
 						</View>
-					) : null}
-					<Text variant="text-sm/medium" color="text-default">
-						{label}
-					</Text>
+					</View>
 				</View>
 			</View>
 		</View>
@@ -240,32 +271,61 @@ const styles: Record<string, ViewStyle> = {
 		padding: 16,
 		gap: 14,
 	},
+	sampleWrap: { gap: 6 },
+	// A dark chat behind the bar, so the glass reads the way it does in the app.
 	sample: {
 		borderRadius: 12,
 		overflow: 'hidden',
-		backgroundColor: '#4b45c9',
+		backgroundColor: '#0c0f16',
 	},
 	chat: {
-		paddingHorizontal: 14,
+		paddingHorizontal: 12,
 		paddingTop: 12,
-		paddingBottom: 34,
-		gap: 7,
+		paddingBottom: 30,
+		gap: 9,
+	},
+	chatRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 8,
+	},
+	avatar: {
+		width: 14,
+		height: 14,
+		borderRadius: 7,
+		backgroundColor: 'rgba(255, 255, 255, 0.16)',
 	},
 	line: {
-		height: 9,
-		borderRadius: 5,
-		backgroundColor: 'rgba(255, 255, 255, 0.28)',
+		height: 8,
+		borderRadius: 4,
+		backgroundColor: 'rgba(255, 255, 255, 0.22)',
 	},
-	lineWide: { width: '78%' },
-	lineNarrow: { width: '46%' },
-	lineMid: { width: '62%' },
+	lineWide: { width: '70%' },
+	lineNarrow: { width: '40%' },
+	lineMid: { width: '55%' },
 	sampleBar: {
-		paddingHorizontal: 10,
-		paddingBottom: 10,
+		paddingHorizontal: 8,
+		paddingBottom: 8,
 	},
 	sampleBox: {
 		paddingHorizontal: 14,
 		paddingVertical: 12,
+	},
+	// What the bar looks like with the plugin off: Discord's own input colour.
+	plainBox: {
+		backgroundColor: '#1c2333',
+		borderRadius: 20,
+	},
+	sampleRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 12,
+	},
+	plus: {
+		width: 16,
+		height: 16,
+		borderRadius: 8,
+		backgroundColor: 'rgba(255, 255, 255, 0.35)',
 	},
 	sliderRow: { gap: 4 },
 	sliderHeader: {
