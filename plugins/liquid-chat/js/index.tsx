@@ -8,7 +8,7 @@ import { Fragment, cloneElement, isValidElement } from 'react'
 import { Image, View } from 'react-native'
 import { record } from './log'
 import SettingsComponent from './settings'
-import { DefaultSettings, buildGlass, buildReplyGlass, replyFor } from './glass'
+import { DefaultSettings, buildGlass, buildReplyGlass, photoBlur, replyFor } from './glass'
 import type { JsonStorage } from '@valenced/json-storage'
 import type { Filter, FilterGenerator } from '@valenced/modules/finders/filters'
 import type { FC, MemoExoticComponent, ReactElement, ReactNode } from 'react'
@@ -239,6 +239,7 @@ function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
 						source={{ uri: photo }}
 						style={photoStyle as any}
 						resizeMode="cover"
+						blurRadius={photoBlur(replyFor(current).blur)}
 					/>
 				) : null}
 				<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
@@ -352,6 +353,7 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 					source={{ uri: current.chatImage }}
 					style={photoStyle as any}
 					resizeMode="cover"
+					blurRadius={photoBlur(current.blur)}
 				/>
 			) : null,
 			<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />,
