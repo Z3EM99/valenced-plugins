@@ -14,8 +14,12 @@ export interface ReplySettings {
 	shadow: number
 	/** The banner's tint: 'auto' follows the colour preset, otherwise a hex. */
 	veilColour: string
+	/** The banner's hairline colour: 'auto' follows the tint, otherwise a hex. */
+	borderColour: string
 	/** A photo drawn behind the reply banner only. */
 	image: string
+	/** A photo drawn inside the reply preview only, apart from the chat one. */
+	previewImage: string
 }
 
 export interface Settings {
@@ -31,6 +35,8 @@ export interface Settings {
 	shadow: number
 	/** The glass tint: 'auto' follows the colour preset, otherwise a hex colour. */
 	veilColour: string
+	/** The hairline's own colour: 'auto' follows the tint, otherwise a hex. */
+	borderColour: string
 	/** A photo used only inside the settings preview. */
 	previewImage: string
 	/** A photo painted behind the chat itself. */
@@ -96,6 +102,7 @@ export const DefaultSettings: Settings = {
 	border: 18,
 	shadow: 30,
 	veilColour: 'auto',
+	borderColour: 'auto',
 	previewImage: '',
 	chatImage: '',
 	reply: {
@@ -107,7 +114,9 @@ export const DefaultSettings: Settings = {
 		border: 18,
 		shadow: 30,
 		veilColour: 'auto',
+		borderColour: 'auto',
 		image: '',
+		previewImage: '',
 	},
 }
 
@@ -232,6 +241,7 @@ export function buildReplyGlass(settings: Settings): Glass {
 		border: reply.border,
 		shadow: reply.shadow,
 		veilColour: reply.veilColour,
+		borderColour: reply.borderColour,
 	})
 }
 
@@ -270,12 +280,19 @@ export function buildGlass(settings: Settings): Glass {
 	const frostAlpha = 0.34 * blur ** 0.8
 	const radius = clamp(settings.corner, 0, 28)
 
+	// The hairline has a colour of its own, and at zero it is gone: no width, no
+	// colour and no line at the bottom, so nothing faint is left behind.
+	const borderOn = clamp(settings.border, 0, 100) > 0
+	const borderRgb =
+		settings.borderColour && settings.borderColour !== 'auto'
+			? (hexToRgb(settings.borderColour) ?? tint)
+			: tint
+
 	const box: ViewStyle = {
 		backgroundColor: rgba(tint, strength * 0.5 * opacity),
 		borderRadius: radius,
-		borderWidth: 1,
-		borderColor: rgba(tint, borderAlpha),
-		borderTopColor: rgba(tint, borderAlpha + highlightAlpha * 0.6),
+		borderWidth: borderOn ? 1 : 0,
+		borderColor: borderOn ? rgba(borderRgb, borderAlpha) : 'transparent',
 		boxShadow: `0px 10px 26px rgba(0, 0, 0, ${alpha(shadowAlpha).toFixed(3)})`,
 	}
 
@@ -321,8 +338,8 @@ export function buildGlass(settings: Settings): Glass {
 		left: Math.max(0, radius - 1),
 		right: Math.max(0, radius - 1),
 		bottom: 0,
-		height: 1,
-		backgroundColor: rgba(tint, borderAlpha * 0.6),
+		height: borderOn ? 1 : 0,
+		backgroundColor: borderOn ? rgba(borderRgb, borderAlpha * 0.6) : 'transparent',
 	}
 
 	return { box, frost, veil, glow, lip }
