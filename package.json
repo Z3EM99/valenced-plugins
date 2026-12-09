@@ -26,6 +26,7 @@
 		"typescript": "^7.0.2"
 	},
 	"overrides": {
+		"@react-native/babel-preset": "npm:dry-uninstall",
 		"@react-native/community-cli-plugin": "npm:dry-uninstall",
 		"@react-native/codegen": "npm:dry-uninstall",
 		"babel-jest": "npm:dry-uninstall",
