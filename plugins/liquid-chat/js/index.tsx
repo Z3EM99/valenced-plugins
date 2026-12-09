@@ -258,12 +258,21 @@ type WithName = FilterGenerator<
  * Finds a module by the name its component carries. Discord sets displayName on
  * most of them; the rest are named functions, so both are checked.
  */
-const withName = createFilterGenerator(
-	([name], _id, exports: any) => {
-		const type = exports?.type
-		if (typeof type !== 'function') return false
-		return type.displayName === name || type.name === name
-	},
-	([name]) => `com.z3em99.liquid-chat.name(${name})`,
-	FilterScopes.Initialized,
-) as WithName
+let nameFilter: WithName | undefined
+
+/**
+ * Built on first use rather than at module scope: the script is evaluated at
+ * the preInit stage, and nothing here should run before the plugin starts.
+ */
+const withName = (name: string): Filter<{ Result: any; Scopes: any }> => {
+	nameFilter ??= createFilterGenerator(
+		([wanted], _id, exports: any) => {
+			const type = exports?.type
+			if (typeof type !== 'function') return false
+			return type.displayName === wanted || type.name === wanted
+		},
+		([wanted]) => `com.z3em99.liquid-chat.name(${wanted})`,
+		FilterScopes.Initialized,
+	) as WithName
+	return nameFilter(name)
+}
