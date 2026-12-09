@@ -1,5 +1,3 @@
-import PageComponent from '@valenced/components/Page'
-import { Design } from '@valenced/discord/design'
 import { ScrollView, View } from 'react-native'
 import {
 	COLOURS,
@@ -15,12 +13,39 @@ import type { ReactElement, ReactNode } from 'react'
 import type { ViewStyle } from 'react-native'
 import type { Colour, Settings, Strength } from './glass'
 
-// The types package has no declaration for this subpath, so it is typed here.
-const Page = PageComponent as unknown as (props: {
-	children?: ReactNode
-}) => ReactElement
+/**
+ * Valenced evaluates the plugin script at the preInit stage, where `components`
+ * and `discord.design` are not up yet and reading them throws. That throw
+ * happened before start() ran, which is why the plugin never logged a line and
+ * never showed its gear. Every design component below is therefore resolved
+ * when the screen draws, not when the module is evaluated.
+ */
+const design = () => (valenced as any).discord.design.Design
 
-const { Slider, TableRadioGroup, TableRadioRow, Text } = Design
+const Page = ((props: { children?: ReactNode }) => {
+	const RealPage = (valenced as any).components.Page
+	return <RealPage {...props} />
+}) as unknown as (props: { children?: ReactNode }) => ReactElement
+
+const Text = (props: any) => {
+	const Real = design().Text
+	return <Real {...props} />
+}
+
+const Slider = (props: any) => {
+	const Real = design().Slider
+	return <Real {...props} />
+}
+
+const TableRadioGroup = (props: any) => {
+	const Real = design().TableRadioGroup
+	return <Real {...props} />
+}
+
+const TableRadioRow = (props: any) => {
+	const Real = design().TableRadioRow
+	return <Real {...props} />
+}
 
 type Props = { api: PluginApi<{ jsonStorage: Settings }> }
 
@@ -57,7 +82,7 @@ function SettingsScreen({ api }: Props) {
 					<TableRadioGroup
 						title="Strength"
 						value={presetFor(settings.strength) ?? ''}
-						onChange={value => set({ strength: levelFor(value as Strength) })}
+						onChange={(value: string) => set({ strength: levelFor(value as Strength) })}
 					>
 						{STRENGTH_PRESETS.map(preset => (
 							<TableRadioRow
@@ -82,7 +107,7 @@ function SettingsScreen({ api }: Props) {
 					<TableRadioGroup
 						title="Colour"
 						value={settings.colour}
-						onChange={value => set({ colour: value as Colour })}
+						onChange={(value: string) => set({ colour: value as Colour })}
 					>
 						{COLOURS.map(([value, label]) => (
 							<TableRadioRow key={value} value={value} label={label} />
