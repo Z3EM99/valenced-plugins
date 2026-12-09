@@ -4,6 +4,7 @@ import {
 	COLOURS,
 	DefaultSettings,
 	STRENGTH_PRESETS,
+	TINT_CHOICES,
 	buildGlass,
 	clamp,
 	hslToHex,
@@ -88,6 +89,25 @@ const withImagePicker = createFilterGenerator(
 	FilterScopes.Initialized,
 )
 
+/**
+ * Discord's own picker is a plain object with the library, the camera and the
+ * cropper on it. Looking for that exact shape first matters: the bundle also
+ * contains the bare native module, which exposes `launchImageLibrary` too and
+ * accepts the call without ever opening anything.
+ */
+const withDiscordPicker = createFilterGenerator(
+	(_args, _id, exports: any) => {
+		const picker = exports?.default
+		return (
+			!!picker &&
+			typeof picker.launchImageLibrary === 'function' &&
+			typeof picker.launchCropper === 'function'
+		)
+	},
+	() => 'com.z3em99.liquid-chat.discordPicker',
+	FilterScopes.Initialized,
+)
+
 /** A short, safe preview of whatever the picker answered with. */
 function describe(value: any): string {
 	try {
@@ -125,8 +145,17 @@ function pickImage(
 	onEvent: (line: string) => void,
 ): string | null {
 	try {
-		const found: any = lookupModule(withImagePicker() as any)
-		const call = pickerCall(found?.[0])
+		let call: { owner: any; name: string } | null = null
+		let moduleId = ''
+
+		for (const filter of [withDiscordPicker(), withImagePicker()]) {
+			const found: any = lookupModule(filter as any)
+			const candidate = pickerCall(found?.[0])
+			if (!candidate) continue
+			call = candidate
+			moduleId = String(found?.[1] ?? '')
+			break
+		}
 
 		if (!call) {
 			return 'This build of Discord has no photo picker the plugin can reach.'
@@ -147,8 +176,10 @@ function pickImage(
 			onEvent(`The picker closed without a photo (${describe(result)}).`)
 		}
 
-		record('log', `calling ${call.name}`)
-		onEvent(`Asked ${call.name} to open. Pick a photo and it will be set here.`)
+		record('log', `calling ${call.name} on module ${moduleId}`)
+		onEvent(
+			`Called ${call.name} on module ${moduleId || 'unknown'}. If nothing opens, send this line to me.`,
+		)
 		const returned = call.owner[call.name]({ mediaType: 'photo' }, finish)
 		if (returned && typeof returned.then === 'function') {
 			returned.then(finish).catch((error: unknown) => {
@@ -281,6 +312,7 @@ function SettingsScreen({ api }: Props) {
 					<PhotoCard settings={settings} set={set} />
 
 					<LogCard />
+					<ReloadCard />
 				</View>
 			</ScrollView>
 		</Page>
@@ -324,23 +356,17 @@ function PillRow({
 	)
 }
 
-/**
- * Every colour in one grid: twelve hues across, eight shades down. Each square
- * is a plain Pressable, so a tap always lands, and a hex field takes any colour
- * the grid does not show.
- */
-const HUE_COLUMNS = 12
-const SHADE_ROWS: Array<{ lightness: number; saturation: number }> = [
-	{ lightness: 0.88, saturation: 0.45 },
-	{ lightness: 0.76, saturation: 0.7 },
-	{ lightness: 0.64, saturation: 0.9 },
-	{ lightness: 0.54, saturation: 1 },
-	{ lightness: 0.44, saturation: 0.92 },
-	{ lightness: 0.34, saturation: 0.82 },
-	{ lightness: 0.24, saturation: 0.72 },
-	{ lightness: 0.13, saturation: 0.62 },
-]
+/** The quick colours beside the wheel, the first one follows the preset. */
+const SWATCHES = TINT_CHOICES
 
+const WHEEL_RINGS = 5
+const WHEEL_SECTORS = 16
+const WHEEL_SIZE = 208
+
+/**
+ * The glass tint: the quick swatches, a rainbow circle that opens a wheel, and
+ * a hex field. Everything is a plain Pressable, so a tap always lands.
+ */
 function ColourPicker({
 	value,
 	onPick,
@@ -349,6 +375,7 @@ function ColourPicker({
 	onPick: (value: string) => void
 }) {
 	const [typed, setTyped] = useState('')
+	const [wheel, setWheel] = useState(false)
 	const chosen = value && value !== 'auto' ? value.toLowerCase() : ''
 
 	return (
@@ -358,38 +385,49 @@ function ColourPicker({
 			</Text>
 			<Text variant="text-xs/medium" color="text-muted">
 				{chosen
-					? `Using ${chosen}. Tap any square, or type a hex colour below.`
-					: 'Following the colour preset. Tap any square for a colour of your own.'}
+					? `Using ${chosen}. Tap a swatch, open the wheel, or type a colour.`
+					: 'Following the colour preset. Tap a swatch or open the wheel.'}
 			</Text>
-			<View style={styles.grid}>
-				{SHADE_ROWS.map((shade, row) => (
-					<View key={row} style={styles.gridRow}>
-						{Array.from({ length: HUE_COLUMNS }).map((_, column) => {
-							const hex = hslToHex(
-								Math.round((column * 360) / HUE_COLUMNS),
-								shade.saturation,
-								shade.lightness,
-							)
-							const selected = chosen === hex
-							return (
-								<Pressable
-									key={column}
-									accessibilityLabel={`Colour ${hex}`}
-									style={[
-										styles.cell,
-										{ backgroundColor: hex },
-										selected ? styles.cellOn : null,
-									]}
-									onPress={() => {
-										record('log', `tapped glass colour ${hex}`)
-										onPick(hex)
-									}}
-								/>
-							)
-						})}
-					</View>
+			<View style={styles.swatchRow}>
+				{SWATCHES.map(([hex, label]) => (
+					<Pressable
+						key={hex}
+						accessibilityLabel={label}
+						style={[
+							styles.swatch,
+							{ backgroundColor: hex === 'auto' ? '#8ea1c9' : hex },
+							chosen === hex ? styles.swatchOn : null,
+						]}
+						onPress={() => {
+							record('log', `tapped glass colour: ${label}`)
+							onPick(hex)
+						}}
+					/>
 				))}
+				<Pressable
+					accessibilityLabel="Colour wheel"
+					style={[styles.swatch, styles.rainbow, wheel ? styles.swatchOn : null]}
+					onPress={() => {
+						record('log', `tapped the colour wheel: ${wheel ? 'closing' : 'opening'}`)
+						setWheel(!wheel)
+					}}
+				>
+					{RAINBOW.map(colour => (
+						<View
+							key={colour}
+							style={[styles.rainbowBand, { backgroundColor: colour }]}
+						/>
+					))}
+				</Pressable>
 			</View>
+			{wheel ? (
+				<ColourWheel
+					onPick={colour => {
+						record('log', `the wheel picked ${colour}`)
+						onPick(colour)
+					}}
+				/>
+			) : null}
 			<View style={styles.urlRow}>
 				<TextInput
 					style={styles.input}
@@ -432,6 +470,59 @@ function ColourPicker({
 					</Text>
 				</Pressable>
 			</View>
+		</View>
+	)
+}
+
+const RAINBOW = ['#ff3b30', '#ffcc00', '#34c759', '#32ade6', '#5856d6', '#ff2d95']
+
+/**
+ * A round wheel of tappable dots: the angle picks the hue, the distance from
+ * the middle picks how strong the colour is. Drawn from plain views, so every
+ * dot responds to a tap.
+ */
+function ColourWheel({ onPick }: { onPick: (colour: string) => void }) {
+	const radius = WHEEL_SIZE / 2
+	const dots: ReactElement[] = []
+
+	for (let ring = 0; ring < WHEEL_RINGS; ring += 1) {
+		const mid = radius * (1 - (ring + 0.5) / WHEEL_RINGS)
+		const size = Math.max(16, Math.round((radius / WHEEL_RINGS) * 1.2))
+		const saturation = Math.max(0.25, 1 - ring * 0.18)
+
+		for (let sector = 0; sector < WHEEL_SECTORS; sector += 1) {
+			const angle = (sector / WHEEL_SECTORS) * Math.PI * 2
+			const colour = hslToHex(
+				Math.round((sector / WHEEL_SECTORS) * 360),
+				saturation,
+				0.55,
+			)
+			dots.push(
+				<Pressable
+					key={`${ring}-${sector}`}
+					accessibilityLabel={`Colour ${colour}`}
+					style={{
+						position: 'absolute',
+						left: radius + Math.cos(angle) * mid - size / 2,
+						top: radius + Math.sin(angle) * mid - size / 2,
+						width: size,
+						height: size,
+						borderRadius: size / 2,
+						backgroundColor: colour,
+					}}
+					onPress={() => onPick(colour)}
+				/>,
+			)
+		}
+	}
+
+	return (
+		<View style={styles.wheelWrap}>
+			<View style={{ width: WHEEL_SIZE, height: WHEEL_SIZE }}>{dots}</View>
+			<Text variant="text-xs/medium" color="text-muted">
+				Tap a dot: the angle is the hue, how far out it sits is how strong it
+				reads.
+			</Text>
 		</View>
 	)
 }
@@ -578,6 +669,66 @@ function PhotoRow({
 			) : null}
 		</View>
 	)
+}
+
+/**
+ * Asks Discord to reload itself, which is the reliable way to pick up a change
+ * that only shows after the app restarts. Every shape is tried and every
+ * failure is shown, so the button never looks dead.
+ */
+function ReloadCard() {
+	const [note, setNote] = useState('')
+
+	return (
+		<View style={styles.card}>
+			<Text variant="text-md/semibold" color="text-default">
+				Reload Discord
+			</Text>
+			<Text variant="text-xs/medium" color="text-muted">
+				Use this after changing a setting that needs a restart, or after turning
+				the plugin on.
+			</Text>
+			<View style={styles.buttonRow}>
+				<Pressable
+					style={styles.button}
+					onPress={() => {
+						record('log', 'tapped Reload Discord')
+						const problem = reloadDiscord()
+						setNote(problem ? problem : 'Asked Discord to reload.')
+					}}
+				>
+					<Text variant="text-sm/semibold" color="text-default">
+						Reload now
+					</Text>
+				</Pressable>
+			</View>
+			{note ? (
+				<Text variant="text-xs/medium" color="text-muted">
+					{note}
+				</Text>
+			) : null}
+		</View>
+	)
+}
+
+/** Reloads the app. Returns null when the request went out, or why it did not. */
+function reloadDiscord(): string | null {
+	try {
+		const native = (valenced as any)?.discord?.native
+		const updater =
+			native?.BundleUpdaterManager ??
+			native?.nativeModules?.BundleUpdaterManager ??
+			native?.default?.BundleUpdaterManager
+		if (typeof updater?.reload === 'function') {
+			updater.reload()
+			return null
+		}
+		record('warn', 'no reload the plugin can reach')
+		return 'This build has no reload the plugin can reach. Close Discord from the recents list and open it again.'
+	} catch (error) {
+		record('warn', `reload failed: ${String(error)}`)
+		return `Reload failed: ${String(error)}`
+	}
 }
 
 /** The recent log lines, with a one-tap copy so nothing has to be screenshotted. */
@@ -798,6 +949,9 @@ const styles: Record<string, any> = {
 	photoBlock: { gap: 8 },
 	pillWrap: { gap: 8 },
 	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+	rainbow: { overflow: 'hidden', padding: 0, flexDirection: 'row' },
+	rainbowBand: { flex: 1, height: '100%' },
+	wheelWrap: { gap: 8, alignItems: 'center' },
 	grid: { gap: 4 },
 	gridRow: { flexDirection: 'row', gap: 4 },
 	cell: {
