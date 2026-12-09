@@ -579,8 +579,8 @@ function PhotoCard({
 				onSetLink={link => setLink('previewImage', link)}
 			/>
 			<PhotoRow
-				title="Chat background"
-				detail="Painted behind the chat itself, and it shows in the preview."
+				title="Bar background"
+				detail="Painted behind the message bar only, under the glass. It stops at the bar's edges."
 				value={settings.chatImage}
 				onClear={() => {
 					record('log', 'cleared the chat background')
