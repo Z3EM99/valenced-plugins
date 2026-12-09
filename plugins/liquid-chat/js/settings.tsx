@@ -122,9 +122,11 @@ function SettingsScreen({ api }: Props) {
 							This phone
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
-							Android can not blur what sits behind the message bar. Blur darkens
-							the glass and Strength thickens its tint instead, so no white layer
-							is ever painted over the chat. Blur runs from 0 to 100.
+							The bar blurs the chat behind it with Discord's own blur view, so what
+							sits behind it smears rather than sitting under a flat layer. Strength
+							sets how thick the glass reads, Opacity how strong its colour is,
+							Brightness and Darkness lift or deepen it, and Blur only blurs the
+							photos you set behind the bar and the reply banner.
 						</Text>
 					</View>
 
@@ -143,7 +145,7 @@ function SettingsScreen({ api }: Props) {
 							onPick={value => set({ veilColour: value })}
 						/>
 						<SliderRow
-							label="Blur (haze)"
+							label="Blur (photos)"
 							value={settings.blur}
 							max={100}
 							onChange={blur => set({ blur })}
@@ -279,7 +281,7 @@ function ReplyScreen({
 							onPick={veilColour => patch({ veilColour })}
 						/>
 						<SliderRow
-							label="Blur (haze)"
+							label="Blur (photos)"
 							value={reply.blur}
 							max={100}
 							onChange={blur => patch({ blur })}
@@ -946,7 +948,7 @@ function Sample({
 						) : null}
 						<View style={styles.sampleRow}>
 							<View style={styles.plus} />
-							<Text variant="text-md/medium" color="text-muted">
+							<Text variant="text-sm/medium" color="text-muted">
 								Message #chat
 							</Text>
 							<View style={styles.spacer} />
@@ -1129,13 +1131,13 @@ const styles: Record<string, any> = {
 	lineMid: { width: '55%' },
 	sampleBar: {
 		paddingHorizontal: 8,
-		paddingBottom: 8,
+		paddingBottom: 10,
 	},
 	// Short and compact, the size the real bar is pulled to.
 	sampleBox: {
 		justifyContent: 'center',
-		paddingHorizontal: 14,
-		paddingVertical: 8,
+		paddingHorizontal: 12,
+		paddingVertical: 4,
 	},
 	// The reply banner drawn above the bar, the way Discord stacks them.
 	replySample: { overflow: 'hidden' },
