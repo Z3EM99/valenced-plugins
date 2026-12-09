@@ -22,53 +22,48 @@ export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: { load: true, default: DefaultSettings },
 
 	start({ cleanup, jsonStorage, logger }) {
+		// First line on purpose: if this never shows in the Valenced log, the
+		// plugin did not load at all, which is a different problem from a throw.
+		logger.log('Liquid Chat start called')
 		storage = jsonStorage
 
-		cleanup(
-			getModules(withName('ChatInput'), ChatInput => {
-				if (typeof ChatInput?.type !== 'function') return
+		// Nothing in here may throw: Valenced stops and disables a plugin whose
+		// lifecycle throws, which leaves the plugin enabled-looking but dead.
+		try {
+			cleanup(
+				getModules(withName('ChatInput'), ChatInput => {
+					if (typeof ChatInput?.type !== 'function') return
 
-				// The patcher calls a component hook with (args, original) and binds
-				// `this` to the component, which is what the original is applied to.
-				const hook = function (
-					this: unknown,
-					args: unknown[],
-					original: (...params: unknown[]) => unknown,
-				) {
-					const tree = Reflect.apply(original, this, args)
-					if (!settings().enabled) return tree
 					try {
-						return decorate(tree as ReactNode)
+						// The patcher calls a component hook with (args, original) and
+						// binds `this` to the component, which the original is applied to.
+						const hook = function (
+							this: unknown,
+							args: unknown[],
+							original: (...params: unknown[]) => unknown,
+						) {
+							const tree = Reflect.apply(original, this, args)
+							if (!settings().enabled) return tree
+							try {
+								return decorate(tree as ReactNode)
+							} catch (error) {
+								logger.warn(`could not dress the message bar: ${String(error)}`)
+								return tree
+							}
+						}
+
+						cleanup(instead(ChatInput, 'type', hook as any))
+						logger.log('Liquid Chat is dressing the message bar')
 					} catch (error) {
-						logger.warn(`could not dress the message bar: ${String(error)}`)
-						return tree
+						logger.warn(`could not patch ChatInput: ${String(error)}`)
 					}
-				}
+				}),
+			)
+		} catch (error) {
+			logger.warn(`could not find ChatInput: ${String(error)}`)
+		}
 
-				cleanup(instead(ChatInput, 'type', hook as any))
-
-				logger.log('Liquid Chat is dressing the message bar')
-			}),
-		)
-
-		// The gradient scrim Discord paints behind the input is a plain navy fade
-		// that has nothing to do with the glass, and it is what shows as the
-		// unthemed strip under the chat. It sits outside the bar, so it is removed
-		// here rather than being cleared from the bar's own tree.
-		let scrimFound = false
-		cleanup(
-			getModules(withName('ChatInputScrimGradient'), Scrim => {
-				if (typeof Scrim?.type !== 'function') return
-				scrimFound = true
-				cleanup(instead(Scrim, 'type', (() => null) as any))
-			}),
-		)
-
-		logger.log(
-			scrimFound
-				? 'Liquid Chat hid the chat-input scrim'
-				: 'Liquid Chat could not find the chat-input scrim',
-		)
+		logger.log('Liquid Chat started')
 	},
 
 	SettingsComponent,
@@ -91,6 +86,12 @@ function decorate(node: ReactNode): ReactNode {
 	const element = node as ReactElement<{ style?: unknown; children?: ReactNode }>
 	const props = element.props
 	if (!props) return node
+
+	// Discord's gradient scrim behind the input is a plain navy fade that has
+	// nothing to do with the glass, and it is what shows as the unthemed strip
+	// under the chat. Dropping the element here keeps it out of the tree without
+	// patching another module, which is what threw on a real device.
+	if (isScrim(element)) return null
 
 	if (isMessageBar(props)) return dress(element)
 
@@ -183,6 +184,16 @@ function adjust(node: ReactNode): ReactNode {
 		style: changed ? [props.style, patch] : props.style,
 		children,
 	})
+}
+
+/** True for the scrim element Discord renders behind the chat input. */
+function isScrim(element: ReactElement<unknown>): boolean {
+	const type = element.type as any
+	if (!type) return false
+
+	const name =
+		type.displayName ?? type.name ?? type.type?.displayName ?? type.type?.name
+	return name === 'ChatInputScrimGradient'
 }
 
 interface BarProps {
