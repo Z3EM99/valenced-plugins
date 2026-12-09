@@ -3,9 +3,9 @@
     "id": "com.z3em99.muted-folder-mentions",
     "name": "Muted Folder Mentions",
     "description": "Hides the mention count on muted servers that sit inside a folder.",
-    "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+    "author": "Z3EM_EGY",
     "icon": "BellSlashIcon",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "dependencies": {
         "valenced.api": { "version": ">=1" },
         "discord": { "version": "*" }
