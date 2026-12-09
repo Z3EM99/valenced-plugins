@@ -142,10 +142,16 @@ function SettingsScreen({ api }: Props) {
 							onPick={value => set({ veilColour: value })}
 						/>
 						<SliderRow
-							label="Blur"
+							label="Blur (haze)"
 							value={settings.blur}
 							max={100}
 							onChange={blur => set({ blur })}
+						/>
+						<SliderRow
+							label="Darkness"
+							value={settings.darkness}
+							max={100}
+							onChange={darkness => set({ darkness })}
 						/>
 						<SliderRow
 							label="Corner radius"
@@ -266,10 +272,16 @@ function ReplyScreen({
 							onPick={veilColour => patch({ veilColour })}
 						/>
 						<SliderRow
-							label="Blur (darkens)"
+							label="Blur (haze)"
 							value={reply.blur}
 							max={100}
 							onChange={blur => patch({ blur })}
+						/>
+						<SliderRow
+							label="Darkness"
+							value={reply.darkness}
+							max={100}
+							onChange={darkness => patch({ darkness })}
 						/>
 						<SliderRow
 							label="Corner radius"
@@ -868,6 +880,9 @@ function Sample({
 							{settings.enabled ? (
 								<View pointerEvents="none" style={replyGlass.frost} />
 							) : null}
+							{settings.enabled ? (
+								<View pointerEvents="none" style={replyGlass.shade} />
+							) : null}
 							{settings.enabled && background ? (
 								<Image
 									source={{ uri: background }}
@@ -904,6 +919,9 @@ function Sample({
 						) : null}
 						{settings.enabled ? (
 							<View pointerEvents="none" style={glass.frost} />
+						) : null}
+						{settings.enabled ? (
+							<View pointerEvents="none" style={glass.shade} />
 						) : null}
 						<View style={styles.sampleRow}>
 							<View style={styles.plus} />
