@@ -239,7 +239,11 @@ function clearFill(node: ReactNode): ReactNode {
 	return cloneElement(element, { style, children })
 }
 
-/** Paints every background in a small tree transparent, keeping its layout. */
+/**
+ * Paints every background in a small tree transparent, keeping its layout. The
+ * strip draws either a flat colour or a gradient, so both are cleared: a
+ * gradient is a child whose `colors` prop is the thing that shows.
+ */
 function clearBackgrounds(node: ReactNode): ReactNode {
 	if (Array.isArray(node)) {
 		let changed = false
@@ -253,20 +257,29 @@ function clearBackgrounds(node: ReactNode): ReactNode {
 
 	if (!isValidElement(node)) return node
 
-	const element = node as ReactElement<{ style?: unknown; children?: ReactNode }>
-	const props = element.props
+	const element = node as ReactElement<Record<string, unknown>>
+	const props = element.props as Record<string, unknown> | undefined
 	if (!props) return node
 
 	const flat = flatten(props.style)
-	const painted = !!flat && typeof flat.backgroundColor === 'string'
-	const children = clearBackgrounds(props.children)
-	const style = painted
-		? [props.style, { backgroundColor: 'transparent' }]
-		: props.style
+	const patch: Record<string, unknown> = {}
+	if (flat && typeof flat.backgroundColor === 'string') {
+		patch.backgroundColor = 'transparent'
+		patch.style = [props.style, { backgroundColor: 'transparent' }]
+	}
+	if (Array.isArray(props.colors)) {
+		patch.colors = (props.colors as unknown[]).map(() => 'transparent')
+	}
+	if (Array.isArray(props.locations)) {
+		patch.locations = (props.locations as unknown[]).map(() => 0)
+	}
 
-	if (!painted && children === props.children) return node
+	const children = clearBackgrounds(props.children as ReactNode)
+	const changed = Object.keys(patch).length > 0
 
-	return cloneElement(element, { style, children })
+	if (!changed && children === props.children) return node
+
+	return cloneElement(element as ReactElement<any>, { ...patch, children })
 }
 
 /** Fills the chat screen, under its content. */
