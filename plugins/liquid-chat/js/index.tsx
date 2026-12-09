@@ -5,7 +5,7 @@ import {
 } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
 import { Fragment, cloneElement, isValidElement } from 'react'
-import { Image, View } from 'react-native'
+import { Image, Platform, View } from 'react-native'
 import { record } from './log'
 import SettingsComponent from './settings'
 import { DefaultSettings, buildGlass, buildReplyGlass, clamp, photoBlur, replyFor } from './glass'
@@ -19,6 +19,24 @@ let storage: JsonStorage<Settings>
 /** The same module can be matched twice; a patch must be applied once. */
 let stripPatched = false
 let replyPatched = false
+let actionsPatched = false
+/**
+ * Discord's own blur view, on iOS only. There it is a real backdrop blur that
+ * needs no target view and no patch of the chat screen, so the bar can simply
+ * draw it. On Android the same view only blurs when it is handed a view id, and
+ * aiming one at the chat screen crashed the app, so that path is never
+ * registered there at all.
+ */
+let BlurView: any = null
+
+/** The backdrop blur is an iOS path and nothing else. */
+const iosBlur = (): boolean => {
+	try {
+		return Platform.OS === 'ios' && BlurView != null
+	} catch {
+		return false
+	}
+}
 const settings = (): Settings => ({ ...DefaultSettings, ...storage?.cache })
 
 export default plugin<{ jsonStorage: Settings }>({
@@ -74,6 +92,61 @@ export default plugin<{ jsonStorage: Settings }>({
 			)
 		} catch (error) {
 			warn(`could not find ChatInput: ${String(error)}`)
+		}
+
+		// The backdrop blur, on iOS only. On Android this block returns before any
+		// lookup is registered, so that build can not reach the blur at all.
+		if (Platform.OS !== 'ios') {
+			say('the backdrop blur is iOS only, so nothing is registered here')
+		} else {
+			try {
+				cleanup(
+					getModules(withComponentDefault('VisualEffectView'), exports => {
+						const found = exports?.default
+						if (found == null) return
+						BlurView = found
+						say('Liquid Chat found the blur view')
+					}),
+				)
+			} catch (error) {
+				warn(`could not look up the blur view: ${String(error)}`)
+			}
+		}
+
+		// The action buttons on the right of the input row (apps, gift, expression,
+		// emoji, send) each carry the app's secondary card colour, so they sit on
+		// their own opaque strip while the rest of the bar is glass. They are drawn
+		// by their own component, which the bar's tree walk can not reach, so that
+		// colour is stripped where the row is rendered.
+		try {
+			cleanup(
+				getModules(withNamedDefault('ChatInputActions'), exports => {
+					if (actionsPatched) return
+					const Actions = (exports as any)?.default ?? exports
+					if (typeof Actions?.type !== 'function') return
+
+					const hook = function (
+						this: unknown,
+						args: unknown[],
+						original: (...params: unknown[]) => unknown,
+					) {
+						const tree = Reflect.apply(original, this, args)
+						if (!settings().enabled) return tree
+						try {
+							return clearActionButtons(tree as ReactNode)
+						} catch (error) {
+							warn(`could not clear the action buttons: ${String(error)}`)
+							return tree
+						}
+					}
+
+					cleanup(instead(Actions, 'type', hook as any))
+					actionsPatched = true
+					say('Liquid Chat can clear the action buttons')
+				}),
+			)
+		} catch (error) {
+			warn(`could not find the action buttons: ${String(error)}`)
 		}
 
 		// The reply, edit and scheduled-message banners are drawn by Discord's own
@@ -241,7 +314,9 @@ function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
 						blurRadius={photoBlur(replyFor(current).blur)}
 					/>
 				) : null}
-				<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
+				{realBlurLayer(glass.frost) ?? (
+					<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
+				)}
 				<View key="liquid-chat-reply-shade" pointerEvents="none" style={glass.shade} />
 				<View key="liquid-chat-reply-lift" pointerEvents="none" style={glass.lift} />
 				<View key="liquid-chat-reply-content">{children}</View>
@@ -337,6 +412,60 @@ function hasMessageBar(node: ReactNode): boolean {
  * veil, highlight and lip painted over the content so the whole bar is covered
  * no matter which panels Discord draws inside it.
  */
+/**
+ * Discord's own blur view, drawn as the bar's glass. On iOS it blurs whatever is
+ * behind it, so it needs no target view and nothing about the chat screen is
+ * touched. Anywhere else, or if the lookup failed, the caller draws the haze.
+ */
+function realBlurLayer(style: ViewStyle) {
+	try {
+		if (!iosBlur()) return null
+		const Blur = BlurView
+		return <Blur key="liquid-chat-real-blur" style={style} blurTheme="dark" blurAmount={1} />
+	} catch (error) {
+		record('warn', `the blur layer could not be drawn: ${String(error)}`)
+		return null
+	}
+}
+
+/**
+ * Strips the card colour off the action buttons so they sit on the glass. Only
+ * backgrounds are touched: every other part of each button's style is kept, so
+ * the row keeps its size and spacing.
+ */
+function clearActionButtons(node: ReactNode): ReactNode {
+	if (Array.isArray(node)) {
+		let changed = false
+		const next = node.map(child => {
+			const out = clearActionButtons(child as ReactNode)
+			if (out !== child) changed = true
+			return out
+		})
+		return changed ? next : node
+	}
+
+	if (!isValidElement(node)) return node
+
+	const element = node as ReactElement<any>
+	const props = element.props
+	if (!props) return node
+
+	const patch: Record<string, unknown> = {}
+	for (const key of ['styleButton', 'styleButtonWrapper', 'style']) {
+		const value = props[key]
+		if (value === undefined) continue
+		const flat = flatten(value)
+		if (typeof flat?.backgroundColor === 'string') {
+			patch[key] = [value, { backgroundColor: 'transparent' }]
+		}
+	}
+
+	const children = clearActionButtons(props.children as ReactNode)
+	if (!Object.keys(patch).length && children === props.children) return node
+
+	return cloneElement(element, { ...patch, children } as any)
+}
+
 function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>) {
 	const current = settings()
 	const glass = buildGlass(current)
@@ -355,7 +484,9 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 					blurRadius={photoBlur(current.blur)}
 				/>
 			) : null,
-			<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />,
+			realBlurLayer(glass.frost) ?? (
+				<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />
+			),
 			<View key="liquid-chat-shade" pointerEvents="none" style={glass.shade} />,
 			<View key="liquid-chat-lift" pointerEvents="none" style={glass.lift} />,
 			<Fragment key="liquid-chat-content">
@@ -507,6 +638,25 @@ const withNamedDefault = (name: string): Filter<{ Result: any; Scopes: any }> =>
 			return type.displayName === wanted || type.name === wanted
 		},
 		([wanted]) => `com.z3em99.liquid-chat.default(${wanted})`,
+		FilterScopes.Initialized,
+	) as unknown as (name: string) => Filter<{ Result: any; Scopes: any }>
+	return filter(name)
+}
+
+/**
+ * Finds a module whose default export is a component with that name, whether it
+ * is a plain function or wrapped in memo, which is how the blur view ships.
+ */
+const withComponentDefault = (name: string): Filter<{ Result: any; Scopes: any }> => {
+	const filter = createFilterGenerator(
+		([wanted], _id, exports: any) => {
+			const candidate = exports?.default
+			if (candidate == null) return false
+			const component = typeof candidate === 'function' ? candidate : candidate.type
+			if (typeof component !== 'function') return false
+			return component.displayName === wanted || component.name === wanted
+		},
+		([wanted]) => `com.z3em99.liquid-chat.fn(${wanted})`,
 		FilterScopes.Initialized,
 	) as unknown as (name: string) => Filter<{ Result: any; Scopes: any }>
 	return filter(name)
