@@ -6,10 +6,10 @@
     "com.z3em99.liquid-chat": {
       "name": "Liquid Chat",
       "description": "Frosted liquid-glass message bar, with strength, colour and fine tuning.",
-      "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+      "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.6"
+        "latest": "1.0.7"
       },
       "versions": {
         "0.1.0": {
@@ -185,6 +185,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.6.zip",
           "sha256": "a353ce66a964b5749e8f644982e6f564ead54cffbf781e640e9054943ff737a5",
           "size": 8661,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.7": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.7.zip",
+          "sha256": "7ec6d19661c6e7de028acd10882eeb6209e74ef6dec7139b94a7f8d9c12a1942",
+          "size": 8637,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
