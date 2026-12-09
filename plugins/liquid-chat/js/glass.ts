@@ -304,9 +304,16 @@ export function buildGlass(settings: Settings): Glass {
 	// value drives the frost layer below instead; the square root keeps a low
 	// setting visible instead of wasting the top of the range.
 	const blur = clamp(settings.blur, 0, 100) / 100
-	// Two separate layers, on two sliders: Blur is the mistiness, drawn as a haze
-	// in the glass tint and never white, and Darkness is a plain black layer.
-	const hazeAlpha = 0.45 * blur ** 0.9
+	// Two separate layers, on two sliders: Blur is the mistiness and Darkness is a
+	// plain black layer. The haze carries no hue of its own: it is the glass tint's
+	// own brightness with the colour taken out, so raising Blur fogs the glass
+	// without reading as more colour. That is what keeps Blur off the Opacity
+	// slider, which owns the tint's strength.
+	const tintLuma = Math.round(
+		0.65 * (0.299 * tint[0] + 0.587 * tint[1] + 0.114 * tint[2]),
+	)
+	const hazeRgb: [number, number, number] = [tintLuma, tintLuma, tintLuma]
+	const hazeAlpha = 0.22 * blur ** 0.9
 	const shadeAlpha = 0.55 * (clamp(settings.darkness, 0, 100) / 100)
 	// Brightness is the opposite lever: a white lift, off at zero so the glass
 	// only brightens when the slider is actually raised.
@@ -341,7 +348,7 @@ export function buildGlass(settings: Settings): Glass {
 		bottom: 0,
 		borderRadius: Math.max(0, radius - 1),
 		overflow: 'hidden',
-		backgroundColor: rgba(tint, hazeAlpha),
+		backgroundColor: rgba(hazeRgb, hazeAlpha),
 	}
 
 	const shade: ViewStyle = {
