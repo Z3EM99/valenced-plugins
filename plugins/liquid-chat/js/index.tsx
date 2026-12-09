@@ -5,7 +5,7 @@ import {
 } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
 import { Fragment, cloneElement, isValidElement, useState } from 'react'
-import { Image, View, findNodeHandle } from 'react-native'
+import { Image, Platform, View, findNodeHandle } from 'react-native'
 import { record } from './log'
 import SettingsComponent from './settings'
 import { DefaultSettings, buildGlass, buildReplyGlass, clamp, photoBlur, replyFor } from './glass'
@@ -20,6 +20,29 @@ let storage: JsonStorage<Settings>
 let stripPatched = false
 let replyPatched = false
 let realBlurPatched = false
+/** Set when the last run died with the blur live, so this run leaves it alone. */
+let blurBlocked = false
+/** The blur has been marked live once this run, so it is not written every frame. */
+let blurMarked = false
+
+/** The app itself only blurs behind a view on Android 12 and up. */
+const blurCapable = (): boolean => {
+	try {
+		return Platform.OS === 'android' && Number(Platform.Version) >= 31
+	} catch {
+		return false
+	}
+}
+
+/** Whether the blur should be drawn at all right now. */
+const blurArmed = (): boolean => {
+	try {
+		const current = settings()
+		return current.realBlur === true && !blurBlocked && blurCapable()
+	} catch {
+		return false
+	}
+}
 /** The native id of the view the blur should smear, recorded by the chat patch. */
 let blurTarget: number | null = null
 /** Discord's own blur view, looked up at runtime. Null until it is found. */
@@ -45,6 +68,26 @@ export default plugin<{ jsonStorage: Settings }>({
 		// plugin did not load at all, which is a different problem from a throw.
 		say('Liquid Chat start called')
 		storage = jsonStorage
+
+		// A launch that finds the blur still marked live means the previous run
+		// ended while it was drawing, which in practice means it crashed the app.
+		// The blur turns itself off here so the app keeps opening, and the log says
+		// so plainly, so it can be turned back on from the settings page.
+		try {
+			if (settings().blurPending) {
+				blurBlocked = true
+				say('the real blur was on when the last run ended, so it is off now')
+				void storage?.set({ realBlur: false, blurPending: false })
+			}
+		} catch (error) {
+			warn(`could not check the blur guard: ${String(error)}`)
+		}
+
+		try {
+			if (!blurCapable()) say('this Android version can not blur behind the bar')
+		} catch {
+			// nothing to say, the guard above already refuses the blur
+		}
 
 		// Nothing in here may throw: Valenced stops and disables a plugin whose
 		// lifecycle throws, which leaves the plugin enabled-looking but dead.
@@ -113,9 +156,9 @@ export default plugin<{ jsonStorage: Settings }>({
 						// Always called, so the hook order never changes when the switch does.
 						const [, setTag] = useState<number | null>(null)
 						const tree = Reflect.apply(original, this, args)
-						// Nothing is wrapped unless the blur view itself was found, so a
-						// device without it keeps exactly the layout it has today.
-						if (!BlurView) return tree
+						// Nothing is wrapped unless the blur view was found and the blur is
+						// armed, so a phone that can not hold it keeps today's layout.
+						if (!BlurView || !blurArmed()) return tree
 						try {
 							return (
 								<View
@@ -315,7 +358,7 @@ function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
 						blurRadius={photoBlur(replyFor(current).blur)}
 					/>
 				) : null}
-				{realBlurLayer(glass.frost) ?? (
+				{(blurArmed() ? realBlurLayer(glass.frost) : null) ?? (
 					<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
 				)}
 				<View key="liquid-chat-reply-shade" pointerEvents="none" style={glass.shade} />
@@ -422,7 +465,16 @@ function hasMessageBar(node: ReactNode): boolean {
 function realBlurLayer(style: ViewStyle) {
 	try {
 		const Blur = BlurView
-		if (!Blur || blurTarget == null) return null
+		if (!Blur || blurTarget == null || !blurArmed()) return null
+		if (!blurMarked) {
+			// Marked live until the run survives long enough to count as healthy, so
+			// a crash while this is drawing turns the blur off on the next launch.
+			blurMarked = true
+			void storage?.set({ blurPending: true })
+			setTimeout(() => {
+				void storage?.set({ blurPending: false })
+			}, 12000)
+		}
 		return (
 			<Blur
 				key="liquid-chat-real-blur"
@@ -456,7 +508,7 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 					blurRadius={photoBlur(current.blur)}
 				/>
 			) : null,
-			realBlurLayer(glass.frost) ?? (
+			(blurArmed() ? realBlurLayer(glass.frost) : null) ?? (
 				<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />
 			),
 			<View key="liquid-chat-shade" pointerEvents="none" style={glass.shade} />,
