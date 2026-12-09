@@ -242,6 +242,7 @@ function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
 					/>
 				) : null}
 				<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
+				<View key="liquid-chat-reply-shade" pointerEvents="none" style={glass.shade} />
 				<View key="liquid-chat-reply-content">{children}</View>
 				<View key="liquid-chat-reply-veil" pointerEvents="none" style={glass.veil} />
 				<View key="liquid-chat-reply-glow" pointerEvents="none" style={glass.glow} />
@@ -353,6 +354,7 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 				/>
 			) : null,
 			<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />,
+			<View key="liquid-chat-shade" pointerEvents="none" style={glass.shade} />,
 			<Fragment key="liquid-chat-content">
 				{adjust(element.props.children)}
 			</Fragment>,
