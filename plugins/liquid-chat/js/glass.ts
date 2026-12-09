@@ -75,7 +75,7 @@ export const DefaultSettings: Settings = {
 	opacity: 70,
 	blur: 10,
 	corner: 20,
-	highlight: 45,
+	highlight: 30,
 	border: 18,
 	shadow: 30,
 	veilColour: 'auto',
@@ -205,18 +205,21 @@ export function buildGlass(settings: Settings): Glass {
 	const tint = tintFor(settings)
 	const strength = clamp(settings.strength, 0, 100) / 100
 	const opacity = clamp(settings.opacity, 0, 100) / 100
-	const highlightAlpha = (clamp(settings.highlight, 0, 100) / 100) * 0.55
+	const highlightAlpha = (clamp(settings.highlight, 0, 100) / 100) * 0.45
 	const borderAlpha = (clamp(settings.border, 0, 100) / 100) * 0.45
 	const shadowAlpha = (clamp(settings.shadow, 0, 100) / 100) * 0.55
 	// The blur slider runs 0 to 100. React Native has no backdrop blur, so the
 	// value drives the frost layer below instead; the square root keeps a low
 	// setting visible instead of wasting the top of the range.
 	const blur = clamp(settings.blur, 0, 100) / 100
-	const frostAlpha = 0.55 * blur ** 0.6
+	// A tint that is close to white reads as a milky wash, so it is held back
+	// harder than a coloured tint at the same setting.
+	const whiteish = tint[0] > 232 && tint[1] > 232 && tint[2] > 232
+	const frostAlpha = (whiteish ? 0.24 : 0.34) * blur ** 0.75
 	const radius = clamp(settings.corner, 0, 28)
 
 	const box: ViewStyle = {
-		backgroundColor: rgba(tint, strength * 0.6 * opacity),
+		backgroundColor: rgba(tint, strength * 0.5 * opacity),
 		borderRadius: radius,
 		borderWidth: 1,
 		borderColor: rgba([255, 255, 255], borderAlpha),
@@ -248,7 +251,7 @@ export function buildGlass(settings: Settings): Glass {
 		borderRadius: Math.max(0, radius - 1),
 		backgroundColor: rgba(
 			tint,
-			Math.min(0.6, strength * 0.35 * opacity + frostAlpha * 0.22),
+			Math.min(0.45, strength * 0.22 * opacity + frostAlpha * 0.14),
 		),
 	}
 
@@ -258,7 +261,7 @@ export function buildGlass(settings: Settings): Glass {
 		left: 0,
 		right: 0,
 		height: Math.max(10, Math.round(radius * 0.9)),
-		backgroundColor: rgba([255, 255, 255], highlightAlpha * 0.75),
+		backgroundColor: rgba([255, 255, 255], highlightAlpha * 0.45),
 		borderTopLeftRadius: Math.max(0, radius - 1),
 		borderTopRightRadius: Math.max(0, radius - 1),
 	}
