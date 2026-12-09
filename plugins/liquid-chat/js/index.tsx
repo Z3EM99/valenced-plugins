@@ -82,9 +82,9 @@ export default plugin<{ jsonStorage: Settings }>({
 			warn(`could not find ChatInput: ${String(error)}`)
 		}
 
-		// Experimental, off by default: find Discord's own blur view and the chat
-		// screen behind the bar, so the blur slider can smear what is really there.
-		// With the switch off nothing is wrapped and nothing is drawn differently.
+		// Find Discord's own blur view and the chat screen behind the bar, so the
+		// blur slider can smear what is really there. If either is missing the bar
+		// keeps the haze it always had and nothing else changes.
 		try {
 			cleanup(
 				getModules(withComponentDefault('VisualEffectView'), exports => {
@@ -113,7 +113,9 @@ export default plugin<{ jsonStorage: Settings }>({
 						// Always called, so the hook order never changes when the switch does.
 						const [, setTag] = useState<number | null>(null)
 						const tree = Reflect.apply(original, this, args)
-						if (!settings().realBlur) return tree
+						// Nothing is wrapped unless the blur view itself was found, so a
+						// device without it keeps exactly the layout it has today.
+						if (!BlurView) return tree
 						try {
 							return (
 								<View
@@ -313,9 +315,7 @@ function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
 						blurRadius={photoBlur(replyFor(current).blur)}
 					/>
 				) : null}
-				{current.realBlur && BlurView && blurTarget != null ? (
-					realBlurLayer(glass.frost, replyFor(current).blur)
-				) : (
+				{realBlurLayer(glass.frost, replyFor(current).blur) ?? (
 					<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
 				)}
 				<View key="liquid-chat-reply-shade" pointerEvents="none" style={glass.shade} />
@@ -414,10 +414,10 @@ function hasMessageBar(node: ReactNode): boolean {
  * no matter which panels Discord draws inside it.
  */
 /**
- * The experimental blur layer. It is Discord's own blur view with the chat
- * screen as its target, so on Android 12 and up it smears what sits behind the
- * bar instead of painting a colour. Anything unexpected here falls back to
- * nothing at all, and the haze underneath still shows.
+ * The blur layer. It is Discord's own blur view with the chat screen as its
+ * target, so on Android 12 and up it smears what sits behind the bar instead of
+ * painting a colour. Anything unexpected here falls back to nothing at all, and
+ * the caller then draws the plain haze instead.
  */
 function realBlurLayer(style: ViewStyle, blur: number) {
 	try {
@@ -456,9 +456,7 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 					blurRadius={photoBlur(current.blur)}
 				/>
 			) : null,
-			current.realBlur && BlurView && blurTarget != null ? (
-				realBlurLayer(glass.frost, current.blur)
-			) : (
+			realBlurLayer(glass.frost, current.blur) ?? (
 				<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />
 			),
 			<View key="liquid-chat-shade" pointerEvents="none" style={glass.shade} />,
