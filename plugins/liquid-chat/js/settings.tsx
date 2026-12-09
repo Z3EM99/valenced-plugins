@@ -148,6 +148,12 @@ function SettingsScreen({ api }: Props) {
 							onChange={blur => set({ blur })}
 						/>
 						<SliderRow
+							label="Brightness"
+							value={settings.brightness}
+							max={100}
+							onChange={brightness => set({ brightness })}
+						/>
+						<SliderRow
 							label="Darkness"
 							value={settings.darkness}
 							max={100}
@@ -276,6 +282,12 @@ function ReplyScreen({
 							value={reply.blur}
 							max={100}
 							onChange={blur => patch({ blur })}
+						/>
+						<SliderRow
+							label="Brightness"
+							value={reply.brightness}
+							max={100}
+							onChange={brightness => patch({ brightness })}
 						/>
 						<SliderRow
 							label="Darkness"
@@ -883,6 +895,9 @@ function Sample({
 							{settings.enabled ? (
 								<View pointerEvents="none" style={replyGlass.shade} />
 							) : null}
+							{settings.enabled ? (
+								<View pointerEvents="none" style={replyGlass.lift} />
+							) : null}
 							{settings.enabled && background ? (
 								<Image
 									source={{ uri: background }}
@@ -922,6 +937,9 @@ function Sample({
 						) : null}
 						{settings.enabled ? (
 							<View pointerEvents="none" style={glass.shade} />
+						) : null}
+						{settings.enabled ? (
+							<View pointerEvents="none" style={glass.lift} />
 						) : null}
 						<View style={styles.sampleRow}>
 							<View style={styles.plus} />
