@@ -10,6 +10,7 @@ import {
 	levelFor,
 	presetFor,
 } from './glass'
+import { copyLog, logLines } from './log'
 import { lookupModule } from '@valenced/modules/finders'
 import {
 	createFilterGenerator,
@@ -249,6 +250,8 @@ function SettingsScreen({ api }: Props) {
 					</View>
 
 					<PhotoCard settings={settings} set={set} />
+
+					<LogCard />
 				</View>
 			</ScrollView>
 		</Page>
@@ -341,6 +344,46 @@ function PhotoRow({
 					</Pressable>
 				) : null}
 			</View>
+		</View>
+	)
+}
+
+/** The recent log lines, with a one-tap copy so nothing has to be screenshotted. */
+function LogCard() {
+	const [note, setNote] = useState('')
+	const recent = logLines()
+
+	return (
+		<View style={styles.card}>
+			<Text variant="text-md/semibold" color="text-default">
+				Log
+			</Text>
+			<Text variant="text-xs/medium" color="text-muted">
+				Liquid Chat keeps the last {recent.length} lines it logged in memory.
+			</Text>
+			<View style={styles.buttonRow}>
+				<Pressable
+					style={styles.button}
+					onPress={() => {
+						const problem = copyLog()
+						setNote(problem ? problem : 'Copied to the clipboard.')
+					}}
+				>
+					<Text variant="text-sm/semibold" color="text-default">
+						Copy log
+					</Text>
+				</Pressable>
+			</View>
+			{note ? (
+				<Text variant="text-xs/medium" color="text-muted">
+					{note}
+				</Text>
+			) : null}
+			{recent.slice(-6).map((line, index) => (
+				<Text key={index} variant="text-xs/medium" color="text-muted">
+					{line}
+				</Text>
+			))}
 		</View>
 	)
 }
