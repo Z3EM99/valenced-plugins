@@ -119,6 +119,7 @@ export default function SettingsComponent({ api }: Props) {
 							max={100}
 							onChange={shadow => set({ shadow })}
 						/>
+						<Preview settings={settings} />
 					</View>
 				</View>
 			</ScrollView>
@@ -135,7 +136,10 @@ function labelFor(settings: Settings) {
 	return `${name} ${settings.strength} · ${colour}`
 }
 
-/** The preview sits right under the strength slider, so it moves while dragging. */
+/**
+ * One preview under the strength slider and another under the fine tuning
+ * sliders, so a preview is always in view while a control is being dragged.
+ */
 function Preview({ settings }: { settings: Settings }) {
 	return (
 		<View style={styles.preview}>
@@ -149,8 +153,8 @@ function Preview({ settings }: { settings: Settings }) {
 }
 
 /**
- * One message bar drawn with the same glass styles the plugin puts on the real
- * bar, over a dark chat so the preview shows what the bar will look like.
+ * One message bar drawn with the same glass styles and the same layer order the
+ * plugin puts on the real bar, at the same height, over a dark chat.
  */
 function Sample({ settings, label }: { settings: Settings; label: string }) {
 	const glass = buildGlass(settings)
@@ -183,16 +187,27 @@ function Sample({ settings, label }: { settings: Settings; label: string }) {
 						]}
 					>
 						{settings.enabled ? (
-							<View pointerEvents="none" style={glass.frost}>
-								<View style={glass.glow} />
-							</View>
+							<View pointerEvents="none" style={glass.frost} />
 						) : null}
 						<View style={styles.sampleRow}>
 							<View style={styles.plus} />
-							<Text variant="text-sm/medium" color="text-muted">
+							<Text variant="text-md/medium" color="text-muted">
 								Message #chat
 							</Text>
+							<View style={styles.spacer} />
+							<View style={styles.icon} />
+							<View style={styles.icon} />
+							<View style={styles.icon} />
 						</View>
+						{settings.enabled ? (
+							<View pointerEvents="none" style={glass.veil} />
+						) : null}
+						{settings.enabled ? (
+							<View pointerEvents="none" style={glass.glow} />
+						) : null}
+						{settings.enabled ? (
+							<View pointerEvents="none" style={glass.lip} />
+						) : null}
 					</View>
 				</View>
 			</View>
@@ -281,7 +296,7 @@ const styles: Record<string, ViewStyle> = {
 	chat: {
 		paddingHorizontal: 12,
 		paddingTop: 12,
-		paddingBottom: 30,
+		paddingBottom: 26,
 		gap: 9,
 	},
 	chatRow: {
@@ -307,9 +322,11 @@ const styles: Record<string, ViewStyle> = {
 		paddingHorizontal: 8,
 		paddingBottom: 8,
 	},
+	// Short and compact, the size the real bar is pulled to.
 	sampleBox: {
+		justifyContent: 'center',
 		paddingHorizontal: 14,
-		paddingVertical: 12,
+		paddingVertical: 8,
 	},
 	// What the bar looks like with the plugin off: Discord's own input colour.
 	plainBox: {
@@ -321,11 +338,18 @@ const styles: Record<string, ViewStyle> = {
 		alignItems: 'center',
 		gap: 12,
 	},
+	spacer: { flex: 1 },
 	plus: {
 		width: 16,
 		height: 16,
 		borderRadius: 8,
 		backgroundColor: 'rgba(255, 255, 255, 0.35)',
+	},
+	icon: {
+		width: 14,
+		height: 14,
+		borderRadius: 7,
+		backgroundColor: 'rgba(255, 255, 255, 0.25)',
 	},
 	sliderRow: { gap: 4 },
 	sliderHeader: {
