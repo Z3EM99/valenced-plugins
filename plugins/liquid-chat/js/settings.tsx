@@ -7,7 +7,8 @@ import {
 	TINT_CHOICES,
 	buildGlass,
 	clamp,
-	replyBannerStyle,
+	buildReplyGlass,
+	replyFor,
 	hslToHex,
 	levelFor,
 	normaliseHex,
@@ -79,9 +80,13 @@ export default function SettingsComponent(props: Props) {
 
 function SettingsScreen({ api }: Props) {
 	const settings: Settings = { ...DefaultSettings, ...api.jsonStorage.use() }
-	const reply = { ...DefaultSettings.reply, ...(settings.reply ?? {}) }
+	const [screen, setScreen] = useState<'chat' | 'reply'>('chat')
 	const set = (patch: Partial<Settings>) =>
 		api.jsonStorage.set({ ...settings, ...patch })
+
+	if (screen === 'reply') {
+		return <ReplyScreen settings={settings} set={set} onBack={() => setScreen('chat')} />
+	}
 
 	return (
 		<Page>
@@ -116,9 +121,9 @@ function SettingsScreen({ api }: Props) {
 							This phone
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
-							Android can not blur what sits behind the message bar, so Blur
-							thickens the glass tint in the colour you picked instead of washing
-							the bar white. It runs from 0 to 100.
+							Android can not blur what sits behind the message bar. Blur darkens
+							the glass and Strength thickens its tint instead, so no white layer
+							is ever painted over the chat. Blur runs from 0 to 100.
 						</Text>
 					</View>
 
@@ -171,37 +176,138 @@ function SettingsScreen({ api }: Props) {
 
 					<PhotoCard settings={settings} set={set} />
 
-					<View style={styles.card}>
+					<Pressable style={styles.card} onPress={() => setScreen('reply')}>
+						<View style={styles.rowHeader}>
+							<Text variant="text-md/semibold" color="text-default">
+								Reply Settings
+							</Text>
+							<View style={styles.spacer} />
+							<Text variant="text-md/semibold" color="text-muted">
+								›
+							</Text>
+						</View>
+						<Text variant="text-xs/medium" color="text-muted">
+							The banner that shows while you are replying. It has its own screen,
+							with its own strength, colour, blur and photo.
+						</Text>
+					</Pressable>
+
+					<LogCard />
+					<ReloadCard />
+				</View>
+			</ScrollView>
+		</Page>
+	)
+}
+
+/** Reply mode's own screen: the same controls the chat has, for the banner only. */
+function ReplyScreen({
+	settings,
+	set,
+	onBack,
+}: {
+	settings: Settings
+	set: (patch: Partial<Settings>) => void
+	onBack: () => void
+}) {
+	const reply = replyFor(settings)
+	const patch = (change: Partial<typeof reply>) =>
+		set({ reply: { ...reply, ...change } })
+
+	return (
+		<Page>
+			<ScrollView>
+				<View style={styles.page}>
+					<Pressable style={styles.button} onPress={onBack}>
+						<Text variant="text-sm/semibold" color="text-default">
+							‹ Liquid Chat
+						</Text>
+					</Pressable>
+
+					<View style={styles.note}>
 						<Text variant="text-md/semibold" color="text-default">
 							Reply
 						</Text>
-						<Text variant="text-xs/medium" color="text-muted">
-							The banner that sits on top of the bar while you are replying. It
-							uses the same glass, with its own tint, so reply mode can read
-							differently from the bar under it.
+						<Text variant="text-sm/medium" color="text-muted">
+							Everything here changes the banner that shows while you are replying,
+							and nothing else. The bar under it keeps the settings on the main
+							screen.
 						</Text>
+					</View>
+
+					<View style={styles.card}>
 						<SliderRow
 							label="Reply strength"
 							value={reply.strength}
 							max={100}
-							onChange={strength => set({ reply: { ...reply, strength } })}
-						/>
-						<SliderRow
-							label="Reply opacity"
-							value={reply.opacity}
-							max={100}
-							onChange={opacity => set({ reply: { ...reply, opacity } })}
-						/>
-						<ColourPicker
-							label="Reply colour"
-							value={reply.veilColour}
-							onPick={veilColour => set({ reply: { ...reply, veilColour } })}
+							onChange={strength => patch({ strength })}
 						/>
 						<Preview settings={settings} reply />
 					</View>
 
-					<LogCard />
-					<ReloadCard />
+					<View style={styles.card}>
+						<Text variant="text-md/semibold" color="text-default">
+							Fine tuning
+						</Text>
+						<SliderRow
+							label="Opacity"
+							value={reply.opacity}
+							max={100}
+							onChange={opacity => patch({ opacity })}
+						/>
+						<ColourPicker
+							label="Reply colour"
+							value={reply.veilColour}
+							onPick={veilColour => patch({ veilColour })}
+						/>
+						<SliderRow
+							label="Blur (darkens)"
+							value={reply.blur}
+							max={100}
+							onChange={blur => patch({ blur })}
+						/>
+						<SliderRow
+							label="Corner radius"
+							value={reply.corner}
+							max={28}
+							onChange={corner => patch({ corner })}
+						/>
+						<SliderRow
+							label="Highlight"
+							value={reply.highlight}
+							max={100}
+							onChange={highlight => patch({ highlight })}
+						/>
+						<SliderRow
+							label="Border"
+							value={reply.border}
+							max={100}
+							onChange={border => patch({ border })}
+						/>
+						<SliderRow
+							label="Shadow"
+							value={reply.shadow}
+							max={100}
+							onChange={shadow => patch({ shadow })}
+						/>
+						<Preview settings={settings} reply />
+					</View>
+
+					<View style={styles.card}>
+						<Text variant="text-md/semibold" color="text-default">
+							Photo
+						</Text>
+						<PhotoRow
+							title="Reply background"
+							detail="Painted behind the reply banner only."
+							value={reply.image}
+							onClear={() => patch({ image: '' })}
+							onSetLink={link => {
+								const trimmed = link.trim()
+								if (trimmed) patch({ image: trimmed })
+							}}
+						/>
+					</View>
 				</View>
 			</ScrollView>
 		</Page>
@@ -251,9 +357,10 @@ const SWATCHES = TINT_CHOICES.filter(([hex]) => hex !== '#ffffff')
 
 const RAINBOW = ['#ff3b30', '#ffcc00', '#34c759', '#32ade6', '#5856d6', '#ff2d95']
 
-const WHEEL_RINGS = 6
-const WHEEL_SECTORS = 20
-const WHEEL_SIZE = 288
+const SPECTRUM_COLUMNS = 18
+const SPECTRUM_ROWS = 8
+const SPECTRUM_WIDTH = 272
+const SPECTRUM_HEIGHT = 190
 
 /**
  * The glass tint: the quick swatches with the rainbow in the first row, a hex
@@ -318,12 +425,11 @@ function ColourPicker({
 			</Text>
 			<View style={styles.swatchRow}>
 				{first ? swatch(first[0], first[1]) : null}
-				{rainbow}
 				{rest.map(([hex, label]) => swatch(hex, label))}
+				{rainbow}
 			</View>
 			{wheel ? (
-				<ColourWheel
-					value={chosen}
+				<SpectrumPanel
 					onPick={colour => {
 						record('log', `the wheel picked ${colour}`)
 						onPick(colour)
@@ -377,47 +483,33 @@ function ColourPicker({
 }
 
 /**
- * The round wheel: the angle is the hue, the rings run from the palest shade
- * outside to the deepest in the middle, and the middle shows the colour in use.
- * Every cell is a plain Pressable, so any shade is one tap away.
+ * The panel the rainbow opens: the full spectrum across, and from the deepest
+ * shade at the top down to the full colour at the bottom, the way his
+ * screenshot shows it. Every cell is a plain Pressable, so a tap always lands.
  */
-function ColourWheel({
-	value,
-	onPick,
-}: {
-	value: string
-	onPick: (colour: string) => void
-}) {
-	const radius = WHEEL_SIZE / 2
-	const ringWidth = radius / WHEEL_RINGS
-	const middle = 20
+function SpectrumPanel({ onPick }: { onPick: (colour: string) => void }) {
 	const cells: ReactElement[] = []
+	const width = SPECTRUM_WIDTH / SPECTRUM_COLUMNS
+	const height = SPECTRUM_HEIGHT / SPECTRUM_ROWS
 
-	for (let ring = 0; ring < WHEEL_RINGS; ring += 1) {
-		const depth = WHEEL_RINGS > 1 ? ring / (WHEEL_RINGS - 1) : 0
-		const lightness = 0.86 - depth * 0.4
-		const saturation = 0.74 + depth * 0.26
-		const mid = radius - ringWidth * (ring + 0.5)
-		const height = Math.round((2 * Math.PI * mid) / WHEEL_SECTORS) + 2
-		const width = Math.round(ringWidth) + 2
+	for (let row = 0; row < SPECTRUM_ROWS; row += 1) {
+		const depth = SPECTRUM_ROWS > 1 ? row / (SPECTRUM_ROWS - 1) : 1
+		const lightness = 0.1 + depth * 0.42
 
-		for (let sector = 0; sector < WHEEL_SECTORS; sector += 1) {
-			const hue = (sector / WHEEL_SECTORS) * 360
-			const colour = hslToHex(hue, saturation, lightness)
-			const angle = (hue * Math.PI) / 180
+		for (let column = 0; column < SPECTRUM_COLUMNS; column += 1) {
+			const hue = (column / SPECTRUM_COLUMNS) * 360
+			const colour = hslToHex(hue, 0.92, lightness)
 			cells.push(
 				<Pressable
-					key={`${ring}-${sector}`}
+					key={`${row}-${column}`}
 					accessibilityLabel={`Colour ${colour}`}
 					style={{
 						position: 'absolute',
-						left: radius + Math.cos(angle) * mid - width / 2,
-						top: radius + Math.sin(angle) * mid - height / 2,
-						width,
-						height,
-						borderRadius: 2,
+						left: column * width,
+						top: row * height,
+						width: width + 1,
+						height: height + 1,
 						backgroundColor: colour,
-						transform: [{ rotate: `${hue + 90}deg` }],
 					}}
 					onPress={() => onPick(colour)}
 				/>,
@@ -427,26 +519,19 @@ function ColourWheel({
 
 	return (
 		<View style={styles.wheelWrap}>
-			<View style={{ width: WHEEL_SIZE, height: WHEEL_SIZE }}>
+			<View
+				style={{
+					width: SPECTRUM_WIDTH,
+					height: SPECTRUM_HEIGHT,
+					borderRadius: 10,
+					overflow: 'hidden',
+				}}
+			>
 				{cells}
-				<View
-					pointerEvents="none"
-					style={[
-						styles.wheelMiddle,
-						{
-							left: radius - middle / 2,
-							top: radius - middle / 2,
-							width: middle,
-							height: middle,
-							borderRadius: middle / 2,
-							backgroundColor: value || '#8ea1c9',
-						},
-					]}
-				/>
 			</View>
 			<Text variant="text-xs/medium" color="text-muted">
-				Tap a shade: the angle is the hue, the rings run from the palest outside
-				to the deepest in the middle.
+				Tap a shade: the width is the hue, and the panel runs from the deepest
+				shade at the top to the full colour at the bottom.
 			</Text>
 		</View>
 	)
@@ -713,8 +798,9 @@ function Sample({
 	reply?: boolean
 }) {
 	const glass = buildGlass(settings)
-	// The chat background shows here too, so the preview reads like the real bar.
-	const background = settings.previewImage || settings.chatImage
+	const replyGlass = buildReplyGlass(settings)
+	// The photo sits inside the bar's own box, exactly where the plugin puts it.
+	const background = reply ? replyFor(settings).image : settings.chatImage
 
 	return (
 		<View style={styles.sampleWrap}>
@@ -722,9 +808,9 @@ function Sample({
 				{label}
 			</Text>
 			<View style={styles.sample}>
-				{background ? (
+				{settings.previewImage ? (
 					<Image
-						source={{ uri: background }}
+						source={{ uri: settings.previewImage }}
 						style={styles.sampleImage as any}
 						resizeMode="cover"
 					/>
@@ -748,16 +834,31 @@ function Sample({
 						<View
 							style={[
 								styles.replySample,
-								settings.enabled ? replyBannerStyle(settings) : styles.plainBox,
+								settings.enabled ? replyGlass.box : styles.plainBox,
 							]}
 						>
-							<Text variant="text-xs/medium" color="text-muted">
-								Replying to Muhammad.
-							</Text>
-							<View style={styles.spacer} />
-							<Text variant="text-xs/medium" color="text-muted">
-								@ ON
-							</Text>
+							{settings.enabled ? (
+								<View pointerEvents="none" style={replyGlass.frost} />
+							) : null}
+							{settings.enabled && background ? (
+								<Image
+									source={{ uri: background }}
+									style={styles.sampleImage as any}
+									resizeMode="cover"
+								/>
+							) : null}
+							<View style={styles.replySampleRow}>
+								<Text variant="text-xs/medium" color="text-muted">
+									Replying to Someone
+								</Text>
+								<View style={styles.spacer} />
+								<Text variant="text-xs/medium" color="text-muted">
+									@ ON
+								</Text>
+							</View>
+							{settings.enabled ? (
+								<View pointerEvents="none" style={replyGlass.veil} />
+							) : null}
 						</View>
 					) : null}
 					<View
@@ -766,6 +867,13 @@ function Sample({
 							settings.enabled ? glass.box : styles.plainBox,
 						]}
 					>
+						{settings.enabled && background && !reply ? (
+							<Image
+								source={{ uri: background }}
+								style={styles.sampleImage as any}
+								resizeMode="cover"
+							/>
+						) : null}
 						{settings.enabled ? (
 							<View pointerEvents="none" style={glass.frost} />
 						) : null}
@@ -963,12 +1071,14 @@ const styles: Record<string, any> = {
 		paddingVertical: 8,
 	},
 	// The reply banner drawn above the bar, the way Discord stacks them.
-	replySample: {
+	replySample: { overflow: 'hidden' },
+	replySampleRow: {
 		flexDirection: 'row',
 		alignItems: 'center',
 		paddingHorizontal: 14,
 		paddingVertical: 10,
 	},
+	rowHeader: { flexDirection: 'row', alignItems: 'center' },
 	// What the bar looks like with the plugin off: Discord's own input colour.
 	plainBox: {
 		backgroundColor: '#1c2333',
