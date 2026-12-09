@@ -1,13 +1,16 @@
-import { ScrollView, View } from 'react-native'
+import { useState } from 'react'
+import { Image, Pressable, ScrollView, View } from 'react-native'
 import {
 	COLOURS,
 	DefaultSettings,
 	STRENGTH_PRESETS,
+	TINT_CHOICES,
 	buildGlass,
 	clamp,
 	levelFor,
 	presetFor,
 } from './glass'
+import { pickImage } from './picker'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { ReactElement, ReactNode } from 'react'
 import type { ViewStyle } from 'react-native'
@@ -135,6 +138,15 @@ function SettingsScreen({ api }: Props) {
 							max={100}
 							onChange={opacity => set({ opacity })}
 						/>
+						<TableRadioGroup
+							title="Glass colour"
+							value={settings.veilColour}
+							onChange={(value: string) => set({ veilColour: value })}
+						>
+							{TINT_CHOICES.map(([value, label]) => (
+								<TableRadioRow key={value} value={value} label={label} />
+							))}
+						</TableRadioGroup>
 						<SliderRow
 							label="Blur"
 							value={settings.blur}
@@ -167,9 +179,101 @@ function SettingsScreen({ api }: Props) {
 						/>
 						<Preview settings={settings} />
 					</View>
+
+					<PhotoCard settings={settings} set={set} />
 				</View>
 			</ScrollView>
 		</Page>
+	)
+}
+
+/**
+ * The two photo rows. The preview one is drawn inside the preview block only,
+ * the chat one is painted behind the chat by the plugin itself.
+ */
+function PhotoCard({
+	settings,
+	set,
+}: {
+	settings: Settings
+	set: (patch: Partial<Settings>) => void
+}) {
+	const [note, setNote] = useState('')
+
+	const choose = (key: 'previewImage' | 'chatImage') => {
+		const problem = pickImage(uri => {
+			setNote('')
+			set({ [key]: uri } as Partial<Settings>)
+		})
+		if (problem) setNote(problem)
+	}
+
+	return (
+		<View style={styles.card}>
+			<Text variant="text-md/semibold" color="text-default">
+				Photos
+			</Text>
+			<PhotoRow
+				title="Preview background"
+				detail="Drawn inside the preview only, nowhere else in the app."
+				value={settings.previewImage}
+				onChoose={() => choose('previewImage')}
+				onClear={() => set({ previewImage: '' })}
+			/>
+			<PhotoRow
+				title="Chat background"
+				detail="Painted behind the chat itself, and it stays while the keyboard is open."
+				value={settings.chatImage}
+				onChoose={() => choose('chatImage')}
+				onClear={() => set({ chatImage: '' })}
+			/>
+			{note ? (
+				<Text variant="text-sm/medium" color="text-muted">
+					{note}
+				</Text>
+			) : null}
+		</View>
+	)
+}
+
+function PhotoRow({
+	title,
+	detail,
+	value,
+	onChoose,
+	onClear,
+}: {
+	title: string
+	detail: string
+	value: string
+	onChoose: () => void
+	onClear: () => void
+}) {
+	return (
+		<View style={styles.photoRow}>
+			<View style={styles.photoText}>
+				<Text variant="text-sm/semibold" color="text-default">
+					{title}
+				</Text>
+				<Text variant="text-xs/medium" color="text-muted">
+					{value ? detail : `${detail} No photo chosen yet.`}
+				</Text>
+			</View>
+			<View style={styles.buttonRow}>
+				<Pressable style={styles.button} onPress={onChoose}>
+					<Text variant="text-sm/semibold" color="text-default">
+						Choose
+					</Text>
+				</Pressable>
+				{value ? (
+					<Pressable style={styles.button} onPress={onClear}>
+						<Text variant="text-sm/medium" color="text-muted">
+							Clear
+						</Text>
+					</Pressable>
+				) : null}
+			</View>
+		</View>
 	)
 }
 
@@ -211,6 +315,13 @@ function Sample({ settings, label }: { settings: Settings; label: string }) {
 				{label}
 			</Text>
 			<View style={styles.sample}>
+				{settings.previewImage ? (
+					<Image
+						source={{ uri: settings.previewImage }}
+						style={styles.sampleImage as any}
+						resizeMode="cover"
+					/>
+				) : null}
 				<View style={styles.chat}>
 					<View style={styles.chatRow}>
 						<View style={styles.avatar} />
@@ -333,6 +444,27 @@ const styles: Record<string, ViewStyle> = {
 		gap: 14,
 	},
 	sampleWrap: { gap: 6 },
+	// Stays inside the sample box, which clips it.
+	sampleImage: {
+		position: 'absolute',
+		top: 0,
+		left: 0,
+		right: 0,
+		bottom: 0,
+	},
+	photoRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 12,
+	},
+	photoText: { flex: 1, gap: 2 },
+	buttonRow: { flexDirection: 'row', gap: 8 },
+	button: {
+		paddingHorizontal: 14,
+		paddingVertical: 8,
+		borderRadius: 10,
+		backgroundColor: 'rgba(255, 255, 255, 0.10)',
+	},
 	// A dark chat behind the bar, so the glass reads the way it does in the app.
 	sample: {
 		borderRadius: 12,
