@@ -4,8 +4,8 @@ import {
 	FilterScopes,
 } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
-import { Fragment, cloneElement, isValidElement, useState } from 'react'
-import { Image, Platform, View, findNodeHandle } from 'react-native'
+import { Fragment, cloneElement, isValidElement } from 'react'
+import { Image, View } from 'react-native'
 import { record } from './log'
 import SettingsComponent from './settings'
 import { DefaultSettings, buildGlass, buildReplyGlass, clamp, photoBlur, replyFor } from './glass'
@@ -19,35 +19,6 @@ let storage: JsonStorage<Settings>
 /** The same module can be matched twice; a patch must be applied once. */
 let stripPatched = false
 let replyPatched = false
-let realBlurPatched = false
-/** Set when the last run died with the blur live, so this run leaves it alone. */
-let blurBlocked = false
-/** The blur has been marked live once this run, so it is not written every frame. */
-let blurMarked = false
-
-/** The app itself only blurs behind a view on Android 12 and up. */
-const blurCapable = (): boolean => {
-	try {
-		return Platform.OS === 'android' && Number(Platform.Version) >= 31
-	} catch {
-		return false
-	}
-}
-
-/** Whether the blur should be drawn at all right now. */
-const blurArmed = (): boolean => {
-	try {
-		const current = settings()
-		return current.realBlur === true && !blurBlocked && blurCapable()
-	} catch {
-		return false
-	}
-}
-/** The native id of the view the blur should smear, recorded by the chat patch. */
-let blurTarget: number | null = null
-/** Discord's own blur view, looked up at runtime. Null until it is found. */
-let BlurView: any = null
-
 const settings = (): Settings => ({ ...DefaultSettings, ...storage?.cache })
 
 export default plugin<{ jsonStorage: Settings }>({
@@ -68,26 +39,6 @@ export default plugin<{ jsonStorage: Settings }>({
 		// plugin did not load at all, which is a different problem from a throw.
 		say('Liquid Chat start called')
 		storage = jsonStorage
-
-		// A launch that finds the blur still marked live means the previous run
-		// ended while it was drawing, which in practice means it crashed the app.
-		// The blur turns itself off here so the app keeps opening, and the log says
-		// so plainly, so it can be turned back on from the settings page.
-		try {
-			if (settings().blurPending) {
-				blurBlocked = true
-				say('the real blur was on when the last run ended, so it is off now')
-				void storage?.set({ realBlur: false, blurPending: false })
-			}
-		} catch (error) {
-			warn(`could not check the blur guard: ${String(error)}`)
-		}
-
-		try {
-			if (!blurCapable()) say('this Android version can not blur behind the bar')
-		} catch {
-			// nothing to say, the guard above already refuses the blur
-		}
 
 		// Nothing in here may throw: Valenced stops and disables a plugin whose
 		// lifecycle throws, which leaves the plugin enabled-looking but dead.
@@ -123,74 +74,6 @@ export default plugin<{ jsonStorage: Settings }>({
 			)
 		} catch (error) {
 			warn(`could not find ChatInput: ${String(error)}`)
-		}
-
-		// Find Discord's own blur view and the chat screen behind the bar, so the
-		// blur slider can smear what is really there. If either is missing the bar
-		// keeps the haze it always had and nothing else changes.
-		try {
-			cleanup(
-				getModules(withComponentDefault('VisualEffectView'), exports => {
-					const found = exports?.default
-					if (typeof found !== 'function') return
-					BlurView = found
-					say('Liquid Chat found the blur view')
-				}),
-			)
-		} catch (error) {
-			warn(`could not look up the blur view: ${String(error)}`)
-		}
-
-		try {
-			cleanup(
-				getModules(withNamedDefault('ChatView'), exports => {
-					if (realBlurPatched) return
-					const ChatView = (exports as any)?.default ?? exports
-					if (typeof ChatView?.type !== 'function') return
-
-					const hook = function (
-						this: unknown,
-						args: unknown[],
-						original: (...params: unknown[]) => unknown,
-					) {
-						// Always called, so the hook order never changes when the switch does.
-						const [, setTag] = useState<number | null>(null)
-						const tree = Reflect.apply(original, this, args)
-						// Nothing is wrapped unless the blur view was found and the blur is
-						// armed, so a phone that can not hold it keeps today's layout.
-						if (!BlurView || !blurArmed()) return tree
-						try {
-							return (
-								<View
-									style={{ flex: 1 }}
-									ref={(node: unknown) => {
-										try {
-											const handle = node ? findNodeHandle(node as never) : null
-											if (typeof handle !== 'number') return
-											if (handle === blurTarget) return
-											blurTarget = handle
-											setTag(handle)
-										} catch (error) {
-											warn(`could not read the chat view: ${String(error)}`)
-										}
-									}}
-								>
-									{tree as ReactNode}
-								</View>
-							)
-						} catch (error) {
-							warn(`could not wrap the chat for the blur: ${String(error)}`)
-							return tree
-						}
-					}
-
-					cleanup(instead(ChatView, 'type', hook as any))
-					realBlurPatched = true
-					say('Liquid Chat can aim a real blur at the chat')
-				}),
-			)
-		} catch (error) {
-			warn(`could not find the chat screen: ${String(error)}`)
 		}
 
 		// The reply, edit and scheduled-message banners are drawn by Discord's own
@@ -358,9 +241,7 @@ function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
 						blurRadius={photoBlur(replyFor(current).blur)}
 					/>
 				) : null}
-				{(blurArmed() ? realBlurLayer(glass.frost) : null) ?? (
-					<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
-				)}
+				<View key="liquid-chat-reply-frost" pointerEvents="none" style={glass.frost} />
 				<View key="liquid-chat-reply-shade" pointerEvents="none" style={glass.shade} />
 				<View key="liquid-chat-reply-lift" pointerEvents="none" style={glass.lift} />
 				<View key="liquid-chat-reply-content">{children}</View>
@@ -456,40 +337,6 @@ function hasMessageBar(node: ReactNode): boolean {
  * veil, highlight and lip painted over the content so the whole bar is covered
  * no matter which panels Discord draws inside it.
  */
-/**
- * The blur layer. It is Discord's own blur view with the chat screen as its
- * target, so on Android 12 and up it smears what sits behind the bar instead of
- * painting a colour. Anything unexpected here falls back to nothing at all, and
- * the caller then draws the plain haze instead.
- */
-function realBlurLayer(style: ViewStyle) {
-	try {
-		const Blur = BlurView
-		if (!Blur || blurTarget == null || !blurArmed()) return null
-		if (!blurMarked) {
-			// Marked live until the run survives long enough to count as healthy, so
-			// a crash while this is drawing turns the blur off on the next launch.
-			blurMarked = true
-			void storage?.set({ blurPending: true })
-			setTimeout(() => {
-				void storage?.set({ blurPending: false })
-			}, 12000)
-		}
-		return (
-			<Blur
-				key="liquid-chat-real-blur"
-				style={style}
-				blurTheme="dark"
-				blurAmount={1}
-				android_blurTargetViewNativeId={blurTarget}
-			/>
-		)
-	} catch (error) {
-		record('warn', `the real blur layer could not be drawn: ${String(error)}`)
-		return null
-	}
-}
-
 function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>) {
 	const current = settings()
 	const glass = buildGlass(current)
@@ -508,9 +355,7 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 					blurRadius={photoBlur(current.blur)}
 				/>
 			) : null,
-			(blurArmed() ? realBlurLayer(glass.frost) : null) ?? (
-				<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />
-			),
+			<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />,
 			<View key="liquid-chat-shade" pointerEvents="none" style={glass.shade} />,
 			<View key="liquid-chat-lift" pointerEvents="none" style={glass.lift} />,
 			<Fragment key="liquid-chat-content">
@@ -662,23 +507,6 @@ const withNamedDefault = (name: string): Filter<{ Result: any; Scopes: any }> =>
 			return type.displayName === wanted || type.name === wanted
 		},
 		([wanted]) => `com.z3em99.liquid-chat.default(${wanted})`,
-		FilterScopes.Initialized,
-	) as unknown as (name: string) => Filter<{ Result: any; Scopes: any }>
-	return filter(name)
-}
-
-/**
- * Finds a module whose default export is a plain function component with that
- * name, which is how the blur view is exported (it is not memoized).
- */
-const withComponentDefault = (name: string): Filter<{ Result: any; Scopes: any }> => {
-	const filter = createFilterGenerator(
-		([wanted], _id, exports: any) => {
-			const candidate = exports?.default
-			if (typeof candidate !== 'function') return false
-			return candidate.displayName === wanted || candidate.name === wanted
-		},
-		([wanted]) => `com.z3em99.liquid-chat.fn(${wanted})`,
 		FilterScopes.Initialized,
 	) as unknown as (name: string) => Filter<{ Result: any; Scopes: any }>
 	return filter(name)
