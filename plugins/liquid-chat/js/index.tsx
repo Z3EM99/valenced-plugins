@@ -106,8 +106,6 @@ function decorate(node: ReactNode): ReactNode {
 		: cloneElement(element, { style, children })
 }
 
-const CLEAR: ViewStyle = { backgroundColor: 'transparent' }
-
 /** The tint the bar carries, at a low alpha, for the view it sits in. */
 function backdrop(): ViewStyle {
 	return { backgroundColor: buildGlass(settings()).veil.backgroundColor }
@@ -134,7 +132,7 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 		children: [
 			<View key="liquid-chat-frost" pointerEvents="none" style={glass.frost} />,
 			<Fragment key="liquid-chat-content">
-				{clearBackgrounds(element.props.children)}
+				{adjust(element.props.children)}
 			</Fragment>,
 			<View key="liquid-chat-veil" pointerEvents="none" style={glass.veil} />,
 			<View key="liquid-chat-glow" pointerEvents="none" style={glass.glow} />,
@@ -144,15 +142,16 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 }
 
 /**
- * The bar's own panels paint over the glass, which leaves a bare patch where the
- * chat shows through unfrosted. Every background the walk can reach is cleared;
- * the ones rendered inside child components are covered by the veil instead.
+ * The bar's own panels paint over the glass and pad it out. Every background the
+ * walk can reach is cleared (the ones rendered inside child components are
+ * covered by the veil), and the vertical padding inside the bar is pulled in so
+ * the bar stays short and compact.
  */
-function clearBackgrounds(node: ReactNode): ReactNode {
+function adjust(node: ReactNode): ReactNode {
 	if (Array.isArray(node)) {
 		let changed = false
 		const next = node.map(child => {
-			const out = clearBackgrounds(child as ReactNode)
+			const out = adjust(child as ReactNode)
 			if (out !== child) changed = true
 			return out
 		})
@@ -166,13 +165,22 @@ function clearBackgrounds(node: ReactNode): ReactNode {
 	if (!props) return node
 
 	const flat = flatten(props.style)
-	const paints = typeof flat?.backgroundColor === 'string'
-	const children = clearBackgrounds(props.children)
+	const patch: ViewStyle = {}
 
-	if (!paints && children === props.children) return node
+	if (typeof flat?.backgroundColor === 'string') patch.backgroundColor = 'transparent'
+
+	const roomy = (value: unknown) => typeof value === 'number' && value > 4
+	if (roomy(flat?.paddingVertical)) patch.paddingVertical = 4
+	if (roomy(flat?.paddingTop)) patch.paddingTop = 4
+	if (roomy(flat?.paddingBottom)) patch.paddingBottom = 4
+
+	const children = adjust(props.children)
+	const changed = Object.keys(patch).length > 0
+
+	if (!changed && children === props.children) return node
 
 	return cloneElement(element, {
-		style: paints ? [props.style, CLEAR] : props.style,
+		style: changed ? [props.style, patch] : props.style,
 		children,
 	})
 }
