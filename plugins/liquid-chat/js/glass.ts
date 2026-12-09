@@ -88,12 +88,22 @@ const rgba = (rgb: [number, number, number], value: number) =>
 	`rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha(value).toFixed(3)})`
 
 export interface Glass {
-	/** The bar itself: tint, hairline border, top highlight and drop shadow. */
+	/** The bar itself: tint, hairline border and drop shadow. */
 	box: ViewStyle
-	/** A full-size layer inside the bar that softens the highlight. */
+	/** A full-size layer under the content that blurs the chat on iOS. */
 	frost: ViewStyle
-	/** The bright band across the top edge, drawn inside the frost layer. */
+	/**
+	 * A full-size tint painted over the content. Discord draws its own panels
+	 * inside the bar (the input row, the reply banner), and those are rendered
+	 * inside child components, so they can not be cleared from the bar's own
+	 * element tree. This layer tints them so the whole bar reads as one glass
+	 * surface from top to bottom.
+	 */
+	veil: ViewStyle
+	/** The bright band across the top edge, painted over the veil. */
 	glow: ViewStyle
+	/** A faint line along the bottom edge, which makes the glass read as a solid. */
+	lip: ViewStyle
 }
 
 export function buildGlass(settings: Settings): Glass {
@@ -107,7 +117,7 @@ export function buildGlass(settings: Settings): Glass {
 	const radius = clamp(settings.corner, 0, 28)
 
 	const box: ViewStyle = {
-		backgroundColor: rgba(tint, strength * 0.75 * opacity),
+		backgroundColor: rgba(tint, strength * 0.6 * opacity),
 		borderRadius: radius,
 		borderWidth: 1,
 		borderColor: rgba([255, 255, 255], borderAlpha),
@@ -127,16 +137,35 @@ export function buildGlass(settings: Settings): Glass {
 
 	if (blur > 0) frost.filter = [{ blur }]
 
+	const veil: ViewStyle = {
+		position: 'absolute',
+		top: 0,
+		left: 0,
+		right: 0,
+		bottom: 0,
+		borderRadius: Math.max(0, radius - 1),
+		backgroundColor: rgba(tint, strength * 0.35 * opacity),
+	}
+
 	const glow: ViewStyle = {
 		position: 'absolute',
 		top: 0,
 		left: 0,
 		right: 0,
-		height: Math.max(8, Math.round(radius * 0.8)),
+		height: Math.max(10, Math.round(radius * 0.9)),
 		backgroundColor: rgba([255, 255, 255], highlightAlpha * 0.75),
 		borderTopLeftRadius: Math.max(0, radius - 1),
 		borderTopRightRadius: Math.max(0, radius - 1),
 	}
 
-	return { box, frost, glow }
+	const lip: ViewStyle = {
+		position: 'absolute',
+		left: Math.max(0, radius - 1),
+		right: Math.max(0, radius - 1),
+		bottom: 0,
+		height: 1,
+		backgroundColor: rgba([255, 255, 255], borderAlpha * 0.7),
+	}
+
+	return { box, frost, veil, glow, lip }
 }
