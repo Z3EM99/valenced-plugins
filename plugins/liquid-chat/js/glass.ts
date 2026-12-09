@@ -212,7 +212,7 @@ export function buildGlass(settings: Settings): Glass {
 	// value drives the frost layer below instead; the square root keeps a low
 	// setting visible instead of wasting the top of the range.
 	const blur = clamp(settings.blur, 0, 100) / 100
-	const frostAlpha = 0.78 * blur ** 0.45
+	const frostAlpha = 0.55 * blur ** 0.6
 	const radius = clamp(settings.corner, 0, 28)
 
 	const box: ViewStyle = {
@@ -224,9 +224,10 @@ export function buildGlass(settings: Settings): Glass {
 		boxShadow: `0px 10px 26px rgba(0, 0, 0, ${alpha(shadowAlpha).toFixed(3)})`,
 	}
 
-	// A real milky veil under the bar's content. A `filter: blur` on this layer
-	// would only blur the layer's own (empty) content, which is why the old
-	// slider did nothing on a phone: the frost has to be painted, not filtered.
+	// Android gives a plugin no way to blur what sits behind a view (Discord's
+	// own blur view needs a target id, and the only view we could target holds
+	// the bar itself), so Blur thickens the glass tint instead of washing the
+	// bar out with white. The slider runs 0 to 100.
 	const frost: ViewStyle = {
 		position: 'absolute',
 		top: 0,
@@ -235,7 +236,7 @@ export function buildGlass(settings: Settings): Glass {
 		bottom: 0,
 		borderRadius: Math.max(0, radius - 1),
 		overflow: 'hidden',
-		backgroundColor: rgba([255, 255, 255], frostAlpha),
+		backgroundColor: rgba(tint, frostAlpha),
 	}
 
 	const veil: ViewStyle = {
