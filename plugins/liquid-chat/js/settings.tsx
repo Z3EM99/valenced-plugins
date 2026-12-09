@@ -12,6 +12,7 @@ import {
 	hslToHex,
 	levelFor,
 	normaliseHex,
+	photoBlur,
 	presetFor,
 } from './glass'
 import { copyLog, logLines, record } from './log'
@@ -903,6 +904,7 @@ function Sample({
 									source={{ uri: background }}
 									style={styles.sampleImage as any}
 									resizeMode="cover"
+									blurRadius={photoBlur(replyFor(settings).blur)}
 								/>
 							) : null}
 							<View style={styles.replySampleRow}>
@@ -930,6 +932,7 @@ function Sample({
 								source={{ uri: background }}
 								style={styles.sampleImage as any}
 								resizeMode="cover"
+								blurRadius={photoBlur(settings.blur)}
 							/>
 						) : null}
 						{settings.enabled ? (
