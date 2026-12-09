@@ -8,7 +8,7 @@ import { Fragment, cloneElement, isValidElement } from 'react'
 import { Image, View } from 'react-native'
 import { record } from './log'
 import SettingsComponent from './settings'
-import { DefaultSettings, buildGlass } from './glass'
+import { DefaultSettings, buildGlass, replyBannerStyle } from './glass'
 import type { JsonStorage } from '@valenced/json-storage'
 import type { Filter, FilterGenerator } from '@valenced/modules/finders/filters'
 import type { FC, MemoExoticComponent, ReactElement, ReactNode } from 'react'
@@ -19,6 +19,7 @@ let storage: JsonStorage<Settings>
 /** The same module can be matched twice; a patch must be applied once. */
 let chatViewPatched = false
 let stripPatched = false
+let replyPatched = false
 
 const settings = (): Settings => ({ ...DefaultSettings, ...storage?.cache })
 
@@ -118,6 +119,46 @@ export default plugin<{ jsonStorage: Settings }>({
 			)
 		} catch (error) {
 			warn(`could not find ChatView: ${String(error)}`)
+		}
+
+		// The reply, edit and scheduled-message banners are drawn by Discord's own
+		// context bar, in a view that paints an opaque navy panel. The bar's glass
+		// only covers the input box, so that panel shows as a dark block above it.
+		// Each of those banners is given the reply glass instead.
+		try {
+			cleanup(
+				getModules(withNamedDefault('ChatInputContextBar'), exports => {
+					if (replyPatched) return
+					const contextBar = exports?.default ?? exports
+					if (typeof contextBar?.type !== 'function') return
+
+					try {
+						const hook = function (
+							this: unknown,
+							args: unknown[],
+							original: (...params: unknown[]) => unknown,
+						) {
+							const tree = Reflect.apply(original, this, args)
+							const current = settings()
+							if (!current.enabled) return tree
+							try {
+								return dressReplyBanners(tree as ReactNode, current)
+							} catch (error) {
+								warn(`could not dress the reply banner: ${String(error)}`)
+								return tree
+							}
+						}
+
+						cleanup(instead(contextBar, 'type', hook as any))
+						replyPatched = true
+						say('Liquid Chat is dressing the reply banner')
+					} catch (error) {
+						warn(`could not patch the reply banner: ${String(error)}`)
+					}
+				}),
+			)
+		} catch (error) {
+			warn(`could not find the reply banner: ${String(error)}`)
 		}
 
 		say('Liquid Chat started')
@@ -282,6 +323,46 @@ function clearBackgrounds(node: ReactNode): ReactNode {
 	return cloneElement(element as ReactElement<any>, { ...patch, children })
 }
 
+/**
+ * Replaces each context-bar row's own panel with the reply glass. Discord draws
+ * those rows in a view whose background is an animated style, which a plugin
+ * can not override, so the row's children are drawn in a plain view instead and
+ * the panel goes away with it.
+ */
+function dressReplyBanners(node: ReactNode, current: Settings): ReactNode {
+	if (Array.isArray(node)) {
+		let changed = false
+		const next = node.map(child => {
+			const out = dressReplyBanners(child as ReactNode, current)
+			if (out !== child) changed = true
+			return out
+		})
+		return changed ? next : node
+	}
+
+	if (!isValidElement(node)) return node
+
+	const element = node as ReactElement<any>
+	const children = element.props?.children as ReactNode
+
+	if (typeName(element.type) === 'ContextBarItem') {
+		return (
+			<View key={element.key ?? undefined} style={replyBannerStyle(current)}>
+				{children}
+			</View>
+		)
+	}
+
+	const dressed = dressReplyBanners(children, current)
+	return dressed === children ? node : cloneElement(element, { children: dressed })
+}
+
+/** The name a component carries, however it was wrapped. */
+function typeName(type: any): string {
+	if (!type) return ''
+	return type.displayName ?? type.name ?? type.type?.displayName ?? type.type?.name ?? ''
+}
+
 /** Fills the chat screen, under its content. */
 const photoStyle: ViewStyle = {
 	position: 'absolute',
@@ -314,6 +395,16 @@ function decorate(node: ReactNode): ReactNode {
 	// under the chat. Dropping the element here keeps it out of the tree without
 	// patching another module, which is what threw on a real device.
 	if (isScrim(element)) return null
+
+	// While someone is typing, Discord swaps that gradient for a plain view that
+	// covers the whole composer in the scrim colour. That is what flattened the
+	// bar: it is opaque, so the chat behind it disappears and the glass has
+	// nothing to show. The box stays, the colour goes.
+	if (isFullOverlay(props as any)) {
+		return cloneElement(element, {
+			style: [props.style, { backgroundColor: 'transparent' }],
+		})
+	}
 
 	if (isMessageBar(props)) return dress(element)
 
@@ -406,6 +497,21 @@ function adjust(node: ReactNode): ReactNode {
 		style: changed ? [props.style, patch] : props.style,
 		children,
 	})
+}
+
+/** A pointer-transparent view that covers its whole parent in one colour. */
+function isFullOverlay(props: { style?: unknown; pointerEvents?: unknown }): boolean {
+	if (props.pointerEvents !== 'none') return false
+	const flat = flatten(props.style)
+	return (
+		!!flat &&
+		flat.position === 'absolute' &&
+		flat.top === 0 &&
+		flat.left === 0 &&
+		flat.right === 0 &&
+		flat.bottom === 0 &&
+		typeof flat.backgroundColor === 'string'
+	)
 }
 
 /** True for the scrim element Discord renders behind the chat input. */
