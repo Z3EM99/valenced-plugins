@@ -49,14 +49,6 @@ export interface Settings {
 	previewImage: string
 	/** A photo painted behind the chat itself. */
 	chatImage: string
-	/** Whether the backdrop blur is armed on this phone. Off unless it is asked for. */
-	realBlur: boolean
-	/**
-	 * Set while the backdrop blur is live. If the app starts and finds this still
-	 * set, the last run ended with the blur drawing, which means it most likely
-	 * crashed, so the blur turns itself off instead of taking the app with it.
-	 */
-	blurPending: boolean
 	/** The reply banner's own glass. */
 	reply: ReplySettings
 }
@@ -109,8 +101,6 @@ export const TINT_CHOICES: Array<[string, string]> = [
 
 export const DefaultSettings: Settings = {
 	enabled: true,
-	realBlur: false,
-	blurPending: false,
 	strength: 45,
 	colour: 'blue',
 	opacity: 70,
