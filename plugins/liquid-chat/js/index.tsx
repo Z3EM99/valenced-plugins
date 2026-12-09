@@ -16,6 +16,9 @@ import type { ViewStyle } from 'react-native'
 import type { Settings } from './glass'
 
 let storage: JsonStorage<Settings>
+/** The same module can be matched twice; a patch must be applied once. */
+let chatViewPatched = false
+let stripPatched = false
 
 const settings = (): Settings => ({ ...DefaultSettings, ...storage?.cache })
 
@@ -80,6 +83,7 @@ export default plugin<{ jsonStorage: Settings }>({
 		try {
 			cleanup(
 				getModules(withNamedDefault('ChatView'), exports => {
+					if (chatViewPatched) return
 					const screen = exports?.default ?? exports
 					if (typeof screen?.type !== 'function') return
 
@@ -91,7 +95,11 @@ export default plugin<{ jsonStorage: Settings }>({
 						) {
 							const tree = Reflect.apply(original, this, args)
 							const current = settings()
-							if (!current.enabled || !current.chatImage) return tree
+							if (!current.enabled || !current.chatImage) {
+								noteChatPaint('none')
+								return tree
+							}
+							noteChatPaint(current.chatImage)
 							try {
 								return paintBackground(tree as ReactNode, current.chatImage)
 							} catch (error) {
@@ -101,6 +109,7 @@ export default plugin<{ jsonStorage: Settings }>({
 						}
 
 						cleanup(instead(screen, 'type', hook as any))
+						chatViewPatched = true
 						say('Liquid Chat can paint the chat background')
 					} catch (error) {
 						warn(`could not patch ChatView: ${String(error)}`)
@@ -112,10 +121,61 @@ export default plugin<{ jsonStorage: Settings }>({
 		}
 
 		say('Liquid Chat started')
+
+		// The blue band under the composer is an Android-only strip that paints
+		// Discord's own background colour over the space the home indicator sits
+		// in. It is absolutely positioned inside the chat screen, so it also covers
+		// the chat photo. The height stays, the colour goes.
+		try {
+			cleanup(
+				getModules(withNamedDefault('ChannelSafeAreaBottom'), exports => {
+					if (stripPatched) return
+					const strip = exports?.default ?? exports
+					if (typeof strip?.type !== 'function') return
+
+					try {
+						const hook = function (
+							this: unknown,
+							args: unknown[],
+							original: (...params: unknown[]) => unknown,
+						) {
+							const tree = Reflect.apply(original, this, args)
+							if (!settings().enabled) return tree
+							try {
+								return clearBackgrounds(tree as ReactNode)
+							} catch (error) {
+								warn(`could not clear the bottom strip: ${String(error)}`)
+								return tree
+							}
+						}
+
+						cleanup(instead(strip, 'type', hook as any))
+						stripPatched = true
+						say('Liquid Chat can clear the bottom strip')
+					} catch (error) {
+						warn(`could not patch the bottom strip: ${String(error)}`)
+					}
+				}),
+			)
+		} catch (error) {
+			warn(`could not find the bottom strip: ${String(error)}`)
+		}
 	},
 
 	SettingsComponent,
 })
+
+/** Keeps the chat-paint line out of the log unless what is painted changed. */
+let chatPaintNote = ''
+const noteChatPaint = (value: string) => {
+	if (chatPaintNote === value) return
+	chatPaintNote = value
+	if (value === 'none') {
+		record('log', 'no chat background set, nothing to paint')
+		return
+	}
+	record('log', `painting the chat background from ${value.slice(0, 48)}`)
+}
 
 /** Puts the photo behind everything the chat screen draws. */
 function paintBackground(node: ReactNode, uri: string): ReactNode {
@@ -131,9 +191,82 @@ function paintBackground(node: ReactNode, uri: string): ReactNode {
 		/>
 	)
 
+	// The screen and the message list both paint Discord's own chat colour, and
+	// that is what hid the photo: it was drawn, just under an opaque layer. Only
+	// full-size backgrounds are cleared, so bubbles, cards and buttons keep theirs.
 	return cloneElement(element, {
-		children: [photo, element.props.children as ReactNode],
+		children: [photo, clearFill(element.props.children)],
 	})
+}
+
+/** Clears the background of the views that fill the screen or a whole layer. */
+function clearFill(node: ReactNode): ReactNode {
+	if (Array.isArray(node)) {
+		let changed = false
+		const next = node.map(child => {
+			const out = clearFill(child as ReactNode)
+			if (out !== child) changed = true
+			return out
+		})
+		return changed ? next : node
+	}
+
+	if (!isValidElement(node)) return node
+
+	const element = node as ReactElement<{ style?: unknown; children?: ReactNode }>
+	const props = element.props
+	if (!props) return node
+
+	const flat = flatten(props.style)
+	const fills =
+		!!flat &&
+		typeof flat.backgroundColor === 'string' &&
+		(flat.flex === 1 ||
+			flat.flexGrow === 1 ||
+			(flat.position === 'absolute' &&
+				flat.top === 0 &&
+				flat.left === 0 &&
+				flat.right === 0 &&
+				flat.bottom === 0))
+
+	const children = clearFill(props.children)
+	const style = fills
+		? [props.style, { backgroundColor: 'transparent' }]
+		: props.style
+
+	if (!fills && children === props.children) return node
+
+	return cloneElement(element, { style, children })
+}
+
+/** Paints every background in a small tree transparent, keeping its layout. */
+function clearBackgrounds(node: ReactNode): ReactNode {
+	if (Array.isArray(node)) {
+		let changed = false
+		const next = node.map(child => {
+			const out = clearBackgrounds(child as ReactNode)
+			if (out !== child) changed = true
+			return out
+		})
+		return changed ? next : node
+	}
+
+	if (!isValidElement(node)) return node
+
+	const element = node as ReactElement<{ style?: unknown; children?: ReactNode }>
+	const props = element.props
+	if (!props) return node
+
+	const flat = flatten(props.style)
+	const painted = !!flat && typeof flat.backgroundColor === 'string'
+	const children = clearBackgrounds(props.children)
+	const style = painted
+		? [props.style, { backgroundColor: 'transparent' }]
+		: props.style
+
+	if (!painted && children === props.children) return node
+
+	return cloneElement(element, { style, children })
 }
 
 /** Fills the chat screen, under its content. */
