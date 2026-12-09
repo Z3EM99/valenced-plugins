@@ -13,11 +13,6 @@ import {
 	presetFor,
 } from './glass'
 import { copyLog, logLines, record } from './log'
-import { lookupModule } from '@valenced/modules/finders'
-import {
-	createFilterGenerator,
-	FilterScopes,
-} from '@valenced/modules/finders/filters'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { ReactElement, ReactNode } from 'react'
 import type { ViewStyle } from 'react-native'
@@ -55,143 +50,6 @@ const TableRadioGroup = (props: any) => {
 const TableRadioRow = (props: any) => {
 	const Real = design().TableRadioRow
 	return <Real {...props} />
-}
-
-/**
- * Valenced has no image-picker API of its own, so Discord's own picker module
- * is looked up the same way the message bar is. Both the lookup and the
- * callback are guarded: a settings row that throws takes the plugin row down.
- */
-const PICKER_CALLS = [
-	'launchImageLibrary',
-	'launchImageLibraryAsync',
-	'openImageLibrary',
-	'openImagePicker',
-	'showImagePicker',
-	'pickImage',
-]
-
-/** The picker function these exports offer, on the module or its default. */
-function pickerCall(exports: any): { owner: any; name: string } | null {
-	if (!exports) return null
-	for (const owner of [exports, exports?.default]) {
-		if (!owner || typeof owner !== 'object') continue
-		for (const name of PICKER_CALLS) {
-			if (typeof owner[name] === 'function') return { owner, name }
-		}
-	}
-	return null
-}
-
-const withImagePicker = createFilterGenerator(
-	(_args, _id, exports: any) => pickerCall(exports) !== null,
-	() => 'com.z3em99.liquid-chat.imagePicker',
-	FilterScopes.Initialized,
-)
-
-/**
- * Discord's own picker is a plain object with the library, the camera and the
- * cropper on it. Looking for that exact shape first matters: the bundle also
- * contains the bare native module, which exposes `launchImageLibrary` too and
- * accepts the call without ever opening anything.
- */
-const withDiscordPicker = createFilterGenerator(
-	(_args, _id, exports: any) => {
-		const picker = exports?.default
-		return (
-			!!picker &&
-			typeof picker.launchImageLibrary === 'function' &&
-			typeof picker.launchCropper === 'function'
-		)
-	},
-	() => 'com.z3em99.liquid-chat.discordPicker',
-	FilterScopes.Initialized,
-)
-
-/** A short, safe preview of whatever the picker answered with. */
-function describe(value: any): string {
-	try {
-		if (value == null) return 'nothing came back'
-		const text = JSON.stringify(value)
-		return text.length > 120 ? `${text.slice(0, 120)}...` : text
-	} catch {
-		return String(value)
-	}
-}
-
-/** The picked file as a uri, whatever shape the picker answers in. */
-function firstUri(result: any): string | null {
-	if (!result) return null
-	if (typeof result === 'string') return result
-	if (typeof result.uri === 'string') return result.uri
-	if (typeof result.path === 'string') return result.path
-	for (const list of [result.assets, result.files, result.selected, result.media]) {
-		if (Array.isArray(list) && list.length > 0) {
-			const uri = firstUri(list[0])
-			if (uri) return uri
-		}
-	}
-	if (Array.isArray(result) && result.length > 0) return firstUri(result[0])
-	return null
-}
-
-/**
- * Opens the phone's photo picker. Returns null when the call went out, or a
- * short reason when this build of Discord has no picker the plugin can reach.
- * `onEvent` reports every step, so a tap that goes nowhere says so on screen.
- */
-function pickImage(
-	onPicked: (uri: string) => void,
-	onEvent: (line: string) => void,
-): string | null {
-	try {
-		let call: { owner: any; name: string } | null = null
-		let moduleId = ''
-
-		for (const filter of [withDiscordPicker(), withImagePicker()]) {
-			const found: any = lookupModule(filter as any)
-			const candidate = pickerCall(found?.[0])
-			if (!candidate) continue
-			call = candidate
-			moduleId = String(found?.[1] ?? '')
-			break
-		}
-
-		if (!call) {
-			return 'This build of Discord has no photo picker the plugin can reach.'
-		}
-
-		let answered = false
-		const finish = (result: any) => {
-			if (answered) return
-			answered = true
-			const uri = firstUri(result)
-			if (uri) {
-				record('log', 'the picker returned a photo')
-				onEvent('The picker returned a photo. It is set below.')
-				onPicked(uri)
-				return
-			}
-			record('warn', `the picker answered without a photo: ${describe(result)}`)
-			onEvent(`The picker closed without a photo (${describe(result)}).`)
-		}
-
-		record('log', `calling ${call.name} on module ${moduleId}`)
-		onEvent(
-			`Called ${call.name} on module ${moduleId || 'unknown'}. If nothing opens, send this line to me.`,
-		)
-		const returned = call.owner[call.name]({ mediaType: 'photo' }, finish)
-		if (returned && typeof returned.then === 'function') {
-			returned.then(finish).catch((error: unknown) => {
-				record('warn', `the picker failed: ${String(error)}`)
-				onEvent(`The picker failed: ${String(error)}`)
-			})
-		}
-		return null
-	} catch (error) {
-		record('warn', `the picker threw: ${String(error)}`)
-		return String(error)
-	}
 }
 
 type Props = { api: PluginApi<{ jsonStorage: Settings }> }
@@ -257,8 +115,8 @@ function SettingsScreen({ api }: Props) {
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
 							Android can not blur what sits behind the message bar, so Blur
-							paints a milky frost under the bar instead. It runs from 0 to 100,
-							and the top of the range hides the chat almost completely.
+							thickens the glass tint in the colour you picked instead of washing
+							the bar white. It runs from 0 to 100.
 						</Text>
 					</View>
 
@@ -357,15 +215,19 @@ function PillRow({
 }
 
 /** The quick colours beside the wheel, the first one follows the preset. */
-const SWATCHES = TINT_CHOICES
+/** The quick colours beside the wheel. White is left out: the wheel reaches it. */
+const SWATCHES = TINT_CHOICES.filter(([hex]) => hex !== '#ffffff')
 
-const WHEEL_RINGS = 5
-const WHEEL_SECTORS = 16
-const WHEEL_SIZE = 208
+const RAINBOW = ['#ff3b30', '#ffcc00', '#34c759', '#32ade6', '#5856d6', '#ff2d95']
+
+const WHEEL_RINGS = 6
+const WHEEL_SECTORS = 20
+const WHEEL_SIZE = 288
 
 /**
- * The glass tint: the quick swatches, a rainbow circle that opens a wheel, and
- * a hex field. Everything is a plain Pressable, so a tap always lands.
+ * The glass tint: the quick swatches with the rainbow in the first row, a hex
+ * field, and the big round wheel the rainbow opens. Everything is a plain
+ * Pressable, so a tap always lands.
  */
 function ColourPicker({
 	value,
@@ -377,6 +239,39 @@ function ColourPicker({
 	const [typed, setTyped] = useState('')
 	const [wheel, setWheel] = useState(false)
 	const chosen = value && value !== 'auto' ? value.toLowerCase() : ''
+	const [first, ...rest] = SWATCHES
+
+	const swatch = (hex: string, label: string) => (
+		<Pressable
+			key={hex}
+			accessibilityLabel={label}
+			style={[
+				styles.swatch,
+				{ backgroundColor: hex === 'auto' ? '#8ea1c9' : hex },
+				chosen === hex ? styles.swatchOn : null,
+			]}
+			onPress={() => {
+				record('log', `tapped glass colour: ${label}`)
+				onPick(hex)
+			}}
+		/>
+	)
+
+	const rainbow = (
+		<Pressable
+			key="wheel"
+			accessibilityLabel="Colour wheel"
+			style={[styles.swatch, styles.rainbow, wheel ? styles.swatchOn : null]}
+			onPress={() => {
+				record('log', `tapped the colour wheel: ${wheel ? 'closing' : 'opening'}`)
+				setWheel(!wheel)
+			}}
+		>
+			{RAINBOW.map(colour => (
+				<View key={colour} style={[styles.rainbowBand, { backgroundColor: colour }]} />
+			))}
+		</Pressable>
+	)
 
 	return (
 		<View style={styles.pillWrap}>
@@ -389,39 +284,13 @@ function ColourPicker({
 					: 'Following the colour preset. Tap a swatch or open the wheel.'}
 			</Text>
 			<View style={styles.swatchRow}>
-				{SWATCHES.map(([hex, label]) => (
-					<Pressable
-						key={hex}
-						accessibilityLabel={label}
-						style={[
-							styles.swatch,
-							{ backgroundColor: hex === 'auto' ? '#8ea1c9' : hex },
-							chosen === hex ? styles.swatchOn : null,
-						]}
-						onPress={() => {
-							record('log', `tapped glass colour: ${label}`)
-							onPick(hex)
-						}}
-					/>
-				))}
-				<Pressable
-					accessibilityLabel="Colour wheel"
-					style={[styles.swatch, styles.rainbow, wheel ? styles.swatchOn : null]}
-					onPress={() => {
-						record('log', `tapped the colour wheel: ${wheel ? 'closing' : 'opening'}`)
-						setWheel(!wheel)
-					}}
-				>
-					{RAINBOW.map(colour => (
-						<View
-							key={colour}
-							style={[styles.rainbowBand, { backgroundColor: colour }]}
-						/>
-					))}
-				</Pressable>
+				{first ? swatch(first[0], first[1]) : null}
+				{rainbow}
+				{rest.map(([hex, label]) => swatch(hex, label))}
 			</View>
 			{wheel ? (
 				<ColourWheel
+					value={chosen}
 					onPick={colour => {
 						record('log', `the wheel picked ${colour}`)
 						onPick(colour)
@@ -431,7 +300,7 @@ function ColourPicker({
 			<View style={styles.urlRow}>
 				<TextInput
 					style={styles.input}
-					placeholder="Or type a colour, like #7aa2ff"
+					placeholder="Type a colour, like #7aa2ff"
 					placeholderTextColor="rgba(255, 255, 255, 0.45)"
 					value={typed}
 					onChangeText={setTyped}
@@ -474,41 +343,48 @@ function ColourPicker({
 	)
 }
 
-const RAINBOW = ['#ff3b30', '#ffcc00', '#34c759', '#32ade6', '#5856d6', '#ff2d95']
-
 /**
- * A round wheel of tappable dots: the angle picks the hue, the distance from
- * the middle picks how strong the colour is. Drawn from plain views, so every
- * dot responds to a tap.
+ * The round wheel: the angle is the hue, the rings run from the palest shade
+ * outside to the deepest in the middle, and the middle shows the colour in use.
+ * Every cell is a plain Pressable, so any shade is one tap away.
  */
-function ColourWheel({ onPick }: { onPick: (colour: string) => void }) {
+function ColourWheel({
+	value,
+	onPick,
+}: {
+	value: string
+	onPick: (colour: string) => void
+}) {
 	const radius = WHEEL_SIZE / 2
-	const dots: ReactElement[] = []
+	const ringWidth = radius / WHEEL_RINGS
+	const middle = 20
+	const cells: ReactElement[] = []
 
 	for (let ring = 0; ring < WHEEL_RINGS; ring += 1) {
-		const mid = radius * (1 - (ring + 0.5) / WHEEL_RINGS)
-		const size = Math.max(16, Math.round((radius / WHEEL_RINGS) * 1.2))
-		const saturation = Math.max(0.25, 1 - ring * 0.18)
+		const depth = WHEEL_RINGS > 1 ? ring / (WHEEL_RINGS - 1) : 0
+		const lightness = 0.86 - depth * 0.4
+		const saturation = 0.74 + depth * 0.26
+		const mid = radius - ringWidth * (ring + 0.5)
+		const height = Math.round((2 * Math.PI * mid) / WHEEL_SECTORS) + 2
+		const width = Math.round(ringWidth) + 2
 
 		for (let sector = 0; sector < WHEEL_SECTORS; sector += 1) {
-			const angle = (sector / WHEEL_SECTORS) * Math.PI * 2
-			const colour = hslToHex(
-				Math.round((sector / WHEEL_SECTORS) * 360),
-				saturation,
-				0.55,
-			)
-			dots.push(
+			const hue = (sector / WHEEL_SECTORS) * 360
+			const colour = hslToHex(hue, saturation, lightness)
+			const angle = (hue * Math.PI) / 180
+			cells.push(
 				<Pressable
 					key={`${ring}-${sector}`}
 					accessibilityLabel={`Colour ${colour}`}
 					style={{
 						position: 'absolute',
-						left: radius + Math.cos(angle) * mid - size / 2,
-						top: radius + Math.sin(angle) * mid - size / 2,
-						width: size,
-						height: size,
-						borderRadius: size / 2,
+						left: radius + Math.cos(angle) * mid - width / 2,
+						top: radius + Math.sin(angle) * mid - height / 2,
+						width,
+						height,
+						borderRadius: 2,
 						backgroundColor: colour,
+						transform: [{ rotate: `${hue + 90}deg` }],
 					}}
 					onPress={() => onPick(colour)}
 				/>,
@@ -518,10 +394,26 @@ function ColourWheel({ onPick }: { onPick: (colour: string) => void }) {
 
 	return (
 		<View style={styles.wheelWrap}>
-			<View style={{ width: WHEEL_SIZE, height: WHEEL_SIZE }}>{dots}</View>
+			<View style={{ width: WHEEL_SIZE, height: WHEEL_SIZE }}>
+				{cells}
+				<View
+					pointerEvents="none"
+					style={[
+						styles.wheelMiddle,
+						{
+							left: radius - middle / 2,
+							top: radius - middle / 2,
+							width: middle,
+							height: middle,
+							borderRadius: middle / 2,
+							backgroundColor: value || '#8ea1c9',
+						},
+					]}
+				/>
+			</View>
 			<Text variant="text-xs/medium" color="text-muted">
-				Tap a dot: the angle is the hue, how far out it sits is how strong it
-				reads.
+				Tap a shade: the angle is the hue, the rings run from the palest outside
+				to the deepest in the middle.
 			</Text>
 		</View>
 	)
@@ -539,23 +431,6 @@ function PhotoCard({
 	set: (patch: Partial<Settings>) => void
 }) {
 	const [note, setNote] = useState('')
-
-	const choose = (key: 'previewImage' | 'chatImage') => {
-		record('log', `tapped Choose for ${key}`)
-		setNote('Looking for the phone photo picker...')
-		const problem = pickImage(
-			uri => {
-				record('log', `${key} set from the picker`)
-				setNote('')
-				set({ [key]: uri } as Partial<Settings>)
-			},
-			line => setNote(line),
-		)
-		if (problem) {
-			record('warn', `${key} picker failed: ${problem}`)
-			setNote(`${problem} Paste a link below instead.`)
-		}
-	}
 
 	const setLink = (key: 'previewImage' | 'chatImage', link: string) => {
 		const trimmed = link.trim()
@@ -579,7 +454,6 @@ function PhotoCard({
 				title="Preview background"
 				detail="Drawn inside the preview only, nowhere else in the app."
 				value={settings.previewImage}
-				onChoose={() => choose('previewImage')}
 				onClear={() => {
 					record('log', 'cleared the preview background')
 					set({ previewImage: '' })
@@ -588,9 +462,8 @@ function PhotoCard({
 			/>
 			<PhotoRow
 				title="Chat background"
-				detail="Painted behind the chat itself, and it stays while the keyboard is open."
+				detail="Painted behind the chat itself, and it shows in the preview."
 				value={settings.chatImage}
-				onChoose={() => choose('chatImage')}
 				onClear={() => {
 					record('log', 'cleared the chat background')
 					set({ chatImage: '' })
@@ -610,14 +483,12 @@ function PhotoRow({
 	title,
 	detail,
 	value,
-	onChoose,
 	onClear,
 	onSetLink,
 }: {
 	title: string
 	detail: string
 	value: string
-	onChoose: () => void
 	onClear: () => void
 	onSetLink: (link: string) => void
 }) {
@@ -631,24 +502,10 @@ function PhotoRow({
 			<Text variant="text-xs/medium" color="text-muted">
 				{value ? detail : `${detail} Nothing chosen yet.`}
 			</Text>
-			<View style={styles.buttonRow}>
-				<Pressable style={styles.button} onPress={onChoose}>
-					<Text variant="text-sm/semibold" color="text-default">
-						Choose from phone
-					</Text>
-				</Pressable>
-				{value ? (
-					<Pressable style={styles.button} onPress={onClear}>
-						<Text variant="text-sm/medium" color="text-muted">
-							Clear
-						</Text>
-					</Pressable>
-				) : null}
-			</View>
 			<View style={styles.urlRow}>
 				<TextInput
 					style={styles.input}
-					placeholder="Or paste an image link"
+					placeholder="Paste an image link"
 					placeholderTextColor="rgba(255, 255, 255, 0.45)"
 					value={link}
 					onChangeText={setLink}
@@ -661,6 +518,13 @@ function PhotoRow({
 						Set
 					</Text>
 				</Pressable>
+				{value ? (
+					<Pressable style={styles.button} onPress={onClear}>
+						<Text variant="text-sm/medium" color="text-muted">
+							Clear
+						</Text>
+					</Pressable>
+				) : null}
 			</View>
 			{value ? (
 				<Text variant="text-xs/medium" color="text-muted">
@@ -802,6 +666,8 @@ function Preview({ settings }: { settings: Settings }) {
  */
 function Sample({ settings, label }: { settings: Settings; label: string }) {
 	const glass = buildGlass(settings)
+	// The chat background shows here too, so the preview reads like the real bar.
+	const background = settings.previewImage || settings.chatImage
 
 	return (
 		<View style={styles.sampleWrap}>
@@ -809,9 +675,9 @@ function Sample({ settings, label }: { settings: Settings; label: string }) {
 				{label}
 			</Text>
 			<View style={styles.sample}>
-				{settings.previewImage ? (
+				{background ? (
 					<Image
-						source={{ uri: settings.previewImage }}
+						source={{ uri: background }}
 						style={styles.sampleImage as any}
 						resizeMode="cover"
 					/>
@@ -948,7 +814,7 @@ const styles: Record<string, any> = {
 	},
 	photoBlock: { gap: 8 },
 	pillWrap: { gap: 8 },
-	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 	rainbow: { overflow: 'hidden', padding: 0, flexDirection: 'row' },
 	rainbowBand: { flex: 1, height: '100%' },
 	wheelWrap: { gap: 8, alignItems: 'center' },
@@ -963,11 +829,16 @@ const styles: Record<string, any> = {
 	},
 	cellOn: { borderWidth: 2, borderColor: '#ffffff' },
 	swatch: {
-		width: 34,
-		height: 34,
-		borderRadius: 17,
+		width: 32,
+		height: 32,
+		borderRadius: 16,
 		borderWidth: 2,
 		borderColor: 'rgba(255, 255, 255, 0.12)',
+	},
+	wheelMiddle: {
+		position: 'absolute',
+		borderWidth: 2,
+		borderColor: 'rgba(255, 255, 255, 0.85)',
 	},
 	swatchOn: { borderColor: 'rgba(255, 255, 255, 0.95)' },
 	buttonOn: { backgroundColor: 'rgba(255, 255, 255, 0.30)' },
