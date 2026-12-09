@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Image, Pressable, ScrollView, View } from 'react-native'
+import { Image, Pressable, ScrollView, TextInput, View } from 'react-native'
 import {
 	COLOURS,
 	DefaultSettings,
@@ -10,7 +10,7 @@ import {
 	levelFor,
 	presetFor,
 } from './glass'
-import { copyLog, logLines } from './log'
+import { copyLog, logLines, record } from './log'
 import { lookupModule } from '@valenced/modules/finders'
 import {
 	createFilterGenerator,
@@ -151,20 +151,12 @@ function SettingsScreen({ api }: Props) {
 		<Page>
 			<ScrollView>
 				<View style={styles.page}>
-					<TableRadioGroup
-						title="Strength"
+					<PillRow
+						label="Strength"
+						options={STRENGTH_PRESETS.map(preset => [preset.value, preset.label])}
 						value={presetFor(settings.strength) ?? ''}
-						onChange={(value: string) => set({ strength: levelFor(value as Strength) })}
-					>
-						{STRENGTH_PRESETS.map(preset => (
-							<TableRadioRow
-								key={preset.value}
-								value={preset.value}
-								label={preset.label}
-								subLabel={preset.subLabel}
-							/>
-						))}
-					</TableRadioGroup>
+						onPick={value => set({ strength: levelFor(value as Strength) })}
+					/>
 
 					<View style={styles.card}>
 						<SliderRow
@@ -176,15 +168,12 @@ function SettingsScreen({ api }: Props) {
 						<Preview settings={settings} />
 					</View>
 
-					<TableRadioGroup
-						title="Colour"
+					<PillRow
+						label="Colour preset"
+						options={COLOURS.map(([value, label]) => [value, label])}
 						value={settings.colour}
-						onChange={(value: string) => set({ colour: value as Colour })}
-					>
-						{COLOURS.map(([value, label]) => (
-							<TableRadioRow key={value} value={value} label={label} />
-						))}
-					</TableRadioGroup>
+						onPick={value => set({ colour: value as Colour })}
+					/>
 
 					<View style={styles.note}>
 						<Text variant="text-md/semibold" color="text-default">
@@ -207,15 +196,10 @@ function SettingsScreen({ api }: Props) {
 							max={100}
 							onChange={opacity => set({ opacity })}
 						/>
-						<TableRadioGroup
-							title="Glass colour"
+						<SwatchRow
 							value={settings.veilColour}
-							onChange={(value: string) => set({ veilColour: value })}
-						>
-							{TINT_CHOICES.map(([value, label]) => (
-								<TableRadioRow key={value} value={value} label={label} />
-							))}
-						</TableRadioGroup>
+							onPick={value => set({ veilColour: value })}
+						/>
 						<SliderRow
 							label="Blur"
 							value={settings.blur}
@@ -258,6 +242,87 @@ function SettingsScreen({ api }: Props) {
 	)
 }
 
+/** Plain buttons, so a control never depends on a component that may be missing. */
+function PillRow({
+	label,
+	options,
+	value,
+	onPick,
+}: {
+	label: string
+	options: Array<[string, string]>
+	value: string
+	onPick: (value: string) => void
+}) {
+	return (
+		<View style={styles.pillWrap}>
+			<Text variant="text-sm/semibold" color="text-default">
+				{label}
+			</Text>
+			<View style={styles.buttonRow}>
+				{options.map(([optionValue, optionLabel]) => (
+					<Pressable
+						key={optionValue}
+						style={[styles.button, value === optionValue ? styles.buttonOn : null]}
+						onPress={() => {
+							record('log', `tapped ${label}: ${optionLabel}`)
+							onPick(optionValue)
+						}}
+					>
+						<Text variant="text-sm/medium" color="text-default">
+							{optionLabel}
+						</Text>
+					</Pressable>
+				))}
+			</View>
+		</View>
+	)
+}
+
+/** The glass tint as tappable colour circles, drawn with plain views. */
+function SwatchRow({
+	value,
+	onPick,
+}: {
+	value: string
+	onPick: (value: string) => void
+}) {
+	const current = TINT_CHOICES.find(([hex]) => hex === value)?.[1] ?? 'Custom'
+
+	return (
+		<View style={styles.pillWrap}>
+			<Text variant="text-sm/semibold" color="text-default">
+				Glass colour
+			</Text>
+			<View style={styles.swatchRow}>
+				{TINT_CHOICES.map(([hex, label]) => {
+					const selected = value === hex
+					return (
+						<Pressable
+							key={hex}
+							accessibilityLabel={label}
+							style={[
+								styles.swatch,
+								{ backgroundColor: hex === 'auto' ? '#8ea1c9' : hex },
+								selected ? styles.swatchOn : null,
+							]}
+							onPress={() => {
+								record('log', `tapped glass colour: ${label}`)
+								onPick(hex)
+							}}
+						/>
+					)
+				})}
+			</View>
+			<Text variant="text-xs/medium" color="text-muted">
+				{current === 'Preset'
+					? 'Preset follows the colour preset above.'
+					: `Glass colour: ${current}`}
+			</Text>
+		</View>
+	)
+}
+
 /**
  * The two photo rows. The preview one is drawn inside the preview block only,
  * the chat one is painted behind the chat by the plugin itself.
@@ -272,11 +337,29 @@ function PhotoCard({
 	const [note, setNote] = useState('')
 
 	const choose = (key: 'previewImage' | 'chatImage') => {
+		record('log', `tapped Choose for ${key}`)
 		const problem = pickImage(uri => {
+			record('log', `picker returned a photo for ${key}`)
 			setNote('')
 			set({ [key]: uri } as Partial<Settings>)
 		})
-		if (problem) setNote(problem)
+		if (problem) {
+			record('warn', `${key} picker failed: ${problem}`)
+			setNote(`${problem} Paste a link below instead.`)
+		}
+	}
+
+	const setLink = (key: 'previewImage' | 'chatImage', link: string) => {
+		const trimmed = link.trim()
+		record('log', `tapped Set link for ${key}`)
+		if (!trimmed) {
+			record('warn', `${key} link was empty`)
+			setNote('Paste an image link first.')
+			return
+		}
+		record('log', `${key} link set to ${trimmed.slice(0, 60)}`)
+		setNote('')
+		set({ [key]: trimmed } as Partial<Settings>)
 	}
 
 	return (
@@ -289,14 +372,22 @@ function PhotoCard({
 				detail="Drawn inside the preview only, nowhere else in the app."
 				value={settings.previewImage}
 				onChoose={() => choose('previewImage')}
-				onClear={() => set({ previewImage: '' })}
+				onClear={() => {
+					record('log', 'cleared the preview background')
+					set({ previewImage: '' })
+				}}
+				onSetLink={link => setLink('previewImage', link)}
 			/>
 			<PhotoRow
 				title="Chat background"
 				detail="Painted behind the chat itself, and it stays while the keyboard is open."
 				value={settings.chatImage}
 				onChoose={() => choose('chatImage')}
-				onClear={() => set({ chatImage: '' })}
+				onClear={() => {
+					record('log', 'cleared the chat background')
+					set({ chatImage: '' })
+				}}
+				onSetLink={link => setLink('chatImage', link)}
 			/>
 			{note ? (
 				<Text variant="text-sm/medium" color="text-muted">
@@ -313,27 +404,29 @@ function PhotoRow({
 	value,
 	onChoose,
 	onClear,
+	onSetLink,
 }: {
 	title: string
 	detail: string
 	value: string
 	onChoose: () => void
 	onClear: () => void
+	onSetLink: (link: string) => void
 }) {
+	const [link, setLink] = useState('')
+
 	return (
-		<View style={styles.photoRow}>
-			<View style={styles.photoText}>
-				<Text variant="text-sm/semibold" color="text-default">
-					{title}
-				</Text>
-				<Text variant="text-xs/medium" color="text-muted">
-					{value ? detail : `${detail} No photo chosen yet.`}
-				</Text>
-			</View>
+		<View style={styles.photoBlock}>
+			<Text variant="text-sm/semibold" color="text-default">
+				{title}
+			</Text>
+			<Text variant="text-xs/medium" color="text-muted">
+				{value ? detail : `${detail} Nothing chosen yet.`}
+			</Text>
 			<View style={styles.buttonRow}>
 				<Pressable style={styles.button} onPress={onChoose}>
 					<Text variant="text-sm/semibold" color="text-default">
-						Choose
+						Choose from phone
 					</Text>
 				</Pressable>
 				{value ? (
@@ -344,6 +437,28 @@ function PhotoRow({
 					</Pressable>
 				) : null}
 			</View>
+			<View style={styles.urlRow}>
+				<TextInput
+					style={styles.input}
+					placeholder="Or paste an image link"
+					placeholderTextColor="rgba(255, 255, 255, 0.45)"
+					value={link}
+					onChangeText={setLink}
+					autoCapitalize="none"
+					autoCorrect={false}
+					keyboardType="url"
+				/>
+				<Pressable style={styles.button} onPress={() => onSetLink(link)}>
+					<Text variant="text-sm/semibold" color="text-default">
+						Set
+					</Text>
+				</Pressable>
+			</View>
+			{value ? (
+				<Text variant="text-xs/medium" color="text-muted">
+					Using {value.length > 60 ? `${value.slice(0, 60)}...` : value}
+				</Text>
+			) : null}
 		</View>
 	)
 }
@@ -534,7 +649,7 @@ function SliderRow({
 	)
 }
 
-const styles: Record<string, ViewStyle> = {
+const styles: Record<string, any> = {
 	page: { gap: 24 },
 	note: {
 		backgroundColor: 'rgba(255, 255, 255, 0.04)',
@@ -563,12 +678,27 @@ const styles: Record<string, ViewStyle> = {
 		right: 0,
 		bottom: 0,
 	},
-	photoRow: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 12,
+	photoBlock: { gap: 8 },
+	pillWrap: { gap: 8 },
+	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+	swatch: {
+		width: 34,
+		height: 34,
+		borderRadius: 17,
+		borderWidth: 2,
+		borderColor: 'rgba(255, 255, 255, 0.12)',
 	},
-	photoText: { flex: 1, gap: 2 },
+	swatchOn: { borderColor: 'rgba(255, 255, 255, 0.95)' },
+	buttonOn: { backgroundColor: 'rgba(255, 255, 255, 0.30)' },
+	urlRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+	input: {
+		flex: 1,
+		paddingHorizontal: 12,
+		paddingVertical: 8,
+		borderRadius: 10,
+		backgroundColor: 'rgba(255, 255, 255, 0.08)',
+		color: '#ffffff',
+	},
 	buttonRow: { flexDirection: 'row', gap: 8 },
 	button: {
 		paddingHorizontal: 14,
