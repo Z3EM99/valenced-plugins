@@ -165,6 +165,11 @@ function SettingsScreen({ api }: Props) {
 							max={100}
 							onChange={border => set({ border })}
 						/>
+						<ColourPicker
+							label="Border colour"
+							value={settings.borderColour}
+							onPick={borderColour => set({ borderColour })}
+						/>
 						<SliderRow
 							label="Shadow"
 							value={settings.shadow}
@@ -284,6 +289,11 @@ function ReplyScreen({
 							max={100}
 							onChange={border => patch({ border })}
 						/>
+						<ColourPicker
+							label="Border colour"
+							value={reply.borderColour}
+							onPick={borderColour => patch({ borderColour })}
+						/>
 						<SliderRow
 							label="Shadow"
 							value={reply.shadow}
@@ -298,6 +308,16 @@ function ReplyScreen({
 							Photo
 						</Text>
 						<PhotoRow
+							title="Preview background"
+							detail="Drawn inside the reply preview only, apart from the chat one."
+							value={reply.previewImage}
+							onClear={() => patch({ previewImage: '' })}
+							onSetLink={link => {
+								const trimmed = link.trim()
+								if (trimmed) patch({ previewImage: trimmed })
+							}}
+						/>
+						<PhotoRow
 							title="Reply background"
 							detail="Painted behind the reply banner only."
 							value={reply.image}
@@ -308,6 +328,12 @@ function ReplyScreen({
 							}}
 						/>
 					</View>
+
+					<Pressable style={styles.button} onPress={onBack}>
+						<Text variant="text-sm/semibold" color="text-default">
+							Back to chat settings
+						</Text>
+					</Pressable>
 				</View>
 			</ScrollView>
 		</Page>
@@ -801,6 +827,8 @@ function Sample({
 	const replyGlass = buildReplyGlass(settings)
 	// The photo sits inside the bar's own box, exactly where the plugin puts it.
 	const background = reply ? replyFor(settings).image : settings.chatImage
+	// Each screen has its own preview photo, so nothing is shared between them.
+	const backdrop = reply ? replyFor(settings).previewImage : settings.previewImage
 
 	return (
 		<View style={styles.sampleWrap}>
@@ -808,9 +836,9 @@ function Sample({
 				{label}
 			</Text>
 			<View style={styles.sample}>
-				{settings.previewImage ? (
+				{backdrop ? (
 					<Image
-						source={{ uri: settings.previewImage }}
+						source={{ uri: backdrop }}
 						style={styles.sampleImage as any}
 						resizeMode="cover"
 					/>
