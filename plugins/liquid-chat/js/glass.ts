@@ -8,6 +8,7 @@ export interface ReplySettings {
 	strength: number
 	opacity: number
 	blur: number
+	darkness: number
 	corner: number
 	highlight: number
 	border: number
@@ -28,7 +29,10 @@ export interface Settings {
 	strength: number
 	colour: Colour
 	opacity: number
+	/** How misty the glass reads: a haze in its own tint, never white. */
 	blur: number
+	/** How much the glass darkens what sits behind it, on its own slider. */
+	darkness: number
 	corner: number
 	highlight: number
 	border: number
@@ -97,6 +101,7 @@ export const DefaultSettings: Settings = {
 	colour: 'blue',
 	opacity: 70,
 	blur: 10,
+	darkness: 10,
 	corner: 20,
 	highlight: 30,
 	border: 18,
@@ -109,6 +114,7 @@ export const DefaultSettings: Settings = {
 		strength: 55,
 		opacity: 80,
 		blur: 10,
+		darkness: 10,
 		corner: 20,
 		highlight: 30,
 		border: 18,
@@ -236,6 +242,7 @@ export function buildReplyGlass(settings: Settings): Glass {
 		strength: reply.strength,
 		opacity: reply.opacity,
 		blur: reply.blur,
+		darkness: reply.darkness,
 		corner: reply.corner,
 		highlight: reply.highlight,
 		border: reply.border,
@@ -248,8 +255,10 @@ export function buildReplyGlass(settings: Settings): Glass {
 export interface Glass {
 	/** The bar itself: tint, hairline border and drop shadow. */
 	box: ViewStyle
-	/** A full-size layer under the content that blurs the chat on iOS. */
+	/** A full-size haze layer under the content, in the glass tint. */
 	frost: ViewStyle
+	/** A full-size dark layer under the content, on its own slider. */
+	shade: ViewStyle
 	/**
 	 * A full-size tint painted over the content. Discord draws its own panels
 	 * inside the bar (the input row, the reply banner), and those are rendered
@@ -275,9 +284,10 @@ export function buildGlass(settings: Settings): Glass {
 	// value drives the frost layer below instead; the square root keeps a low
 	// setting visible instead of wasting the top of the range.
 	const blur = clamp(settings.blur, 0, 100) / 100
-	// Blur adds no white at all: it darkens the glass, which is the only thing
-	// that reads as frost when the layer can not actually blur what is behind it.
-	const frostAlpha = 0.34 * blur ** 0.8
+	// Two separate layers, on two sliders: Blur is the mistiness, drawn as a haze
+	// in the glass tint and never white, and Darkness is a plain black layer.
+	const hazeAlpha = 0.45 * blur ** 0.9
+	const shadeAlpha = 0.55 * (clamp(settings.darkness, 0, 100) / 100)
 	const radius = clamp(settings.corner, 0, 28)
 
 	// The hairline has a colour of its own, and at zero it is gone: no width, no
@@ -308,7 +318,17 @@ export function buildGlass(settings: Settings): Glass {
 		bottom: 0,
 		borderRadius: Math.max(0, radius - 1),
 		overflow: 'hidden',
-		backgroundColor: `rgba(0, 0, 0, ${alpha(frostAlpha).toFixed(3)})`,
+		backgroundColor: rgba(tint, hazeAlpha),
+	}
+
+	const shade: ViewStyle = {
+		position: 'absolute',
+		top: 0,
+		left: 0,
+		right: 0,
+		bottom: 0,
+		borderRadius: Math.max(0, radius - 1),
+		backgroundColor: `rgba(0, 0, 0, ${alpha(shadeAlpha).toFixed(3)})`,
 	}
 
 	const veil: ViewStyle = {
@@ -342,5 +362,5 @@ export function buildGlass(settings: Settings): Glass {
 		backgroundColor: borderOn ? rgba(borderRgb, borderAlpha * 0.6) : 'transparent',
 	}
 
-	return { box, frost, veil, glow, lip }
+	return { box, frost, shade, veil, glow, lip }
 }
