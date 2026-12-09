@@ -111,6 +111,63 @@ const hexToRgb = (hex: string): [number, number, number] | null => {
 	return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
 }
 
+/** '#7AA2FF' or '7aa2ff' to '#7aa2ff', or null when it is not a hex colour. */
+export const normaliseHex = (value: string): string | null => {
+	const match = /^#?([0-9a-f]{6})$/i.exec(value.trim())
+	return match ? `#${match[1].toLowerCase()}` : null
+}
+
+/** Hue (0-360), saturation and lightness (0-1) to a hex colour. */
+export function hslToHex(hue: number, saturation: number, lightness: number) {
+	const h = ((hue % 360) + 360) % 360
+	const s = Math.min(1, Math.max(0, saturation))
+	const l = Math.min(1, Math.max(0, lightness))
+	const chroma = (1 - Math.abs(2 * l - 1)) * s
+	const second = chroma * (1 - Math.abs(((h / 60) % 2) - 1))
+	const shift = l - chroma / 2
+	const parts: [number, number, number] =
+		h < 60
+			? [chroma, second, 0]
+			: h < 120
+				? [second, chroma, 0]
+				: h < 180
+					? [0, chroma, second]
+					: h < 240
+						? [0, second, chroma]
+						: h < 300
+							? [second, 0, chroma]
+							: [chroma, 0, second]
+	const hex = (value: number) =>
+		Math.round((value + shift) * 255)
+			.toString(16)
+			.padStart(2, '0')
+	return `#${hex(parts[0])}${hex(parts[1])}${hex(parts[2])}`
+}
+
+/** A hex colour back to hue, saturation and lightness, or null. */
+export function hexToHsl(hex: string) {
+	const rgb = hexToRgb(hex)
+	if (!rgb) return null
+	const [r, g, b] = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255]
+	const max = Math.max(r, g, b)
+	const min = Math.min(r, g, b)
+	const lightness = (max + min) / 2
+	const delta = max - min
+	if (delta === 0) return { hue: 0, saturation: 0, lightness }
+	const saturation = delta / (1 - Math.abs(2 * lightness - 1))
+	const raw =
+		max === r
+			? ((g - b) / delta) % 6
+			: max === g
+				? (b - r) / delta + 2
+				: (r - g) / delta + 4
+	return {
+		hue: (raw * 60 + 360) % 360,
+		saturation: Math.min(1, Math.max(0, saturation)),
+		lightness,
+	}
+}
+
 /** The tint the glass uses: the chosen colour, or the colour preset. */
 const tintFor = (settings: Settings): [number, number, number] => {
 	const chosen =
@@ -151,7 +208,11 @@ export function buildGlass(settings: Settings): Glass {
 	const highlightAlpha = (clamp(settings.highlight, 0, 100) / 100) * 0.55
 	const borderAlpha = (clamp(settings.border, 0, 100) / 100) * 0.45
 	const shadowAlpha = (clamp(settings.shadow, 0, 100) / 100) * 0.55
-	const blur = clamp(settings.blur, 0, 40)
+	// The blur slider runs 0 to 100. React Native has no backdrop blur, so the
+	// value drives the frost layer below instead; the square root keeps a low
+	// setting visible instead of wasting the top of the range.
+	const blur = clamp(settings.blur, 0, 100) / 100
+	const frostAlpha = 0.78 * blur ** 0.45
 	const radius = clamp(settings.corner, 0, 28)
 
 	const box: ViewStyle = {
@@ -163,6 +224,9 @@ export function buildGlass(settings: Settings): Glass {
 		boxShadow: `0px 10px 26px rgba(0, 0, 0, ${alpha(shadowAlpha).toFixed(3)})`,
 	}
 
+	// A real milky veil under the bar's content. A `filter: blur` on this layer
+	// would only blur the layer's own (empty) content, which is why the old
+	// slider did nothing on a phone: the frost has to be painted, not filtered.
 	const frost: ViewStyle = {
 		position: 'absolute',
 		top: 0,
@@ -171,9 +235,8 @@ export function buildGlass(settings: Settings): Glass {
 		bottom: 0,
 		borderRadius: Math.max(0, radius - 1),
 		overflow: 'hidden',
+		backgroundColor: rgba([255, 255, 255], frostAlpha),
 	}
-
-	if (blur > 0) frost.filter = [{ blur }]
 
 	const veil: ViewStyle = {
 		position: 'absolute',
@@ -182,7 +245,10 @@ export function buildGlass(settings: Settings): Glass {
 		right: 0,
 		bottom: 0,
 		borderRadius: Math.max(0, radius - 1),
-		backgroundColor: rgba(tint, strength * 0.35 * opacity),
+		backgroundColor: rgba(
+			tint,
+			Math.min(0.6, strength * 0.35 * opacity + frostAlpha * 0.22),
+		),
 	}
 
 	const glow: ViewStyle = {
