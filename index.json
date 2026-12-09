@@ -212,10 +212,10 @@
     "com.z3em99.muted-folder-mentions": {
       "name": "Muted Folder Mentions",
       "description": "Hides the mention count on muted servers that sit inside a folder.",
-      "author": "Z3EM99 (https://github.com/Z3EM99 \"GitHub\")",
+      "author": "Z3EM_EGY",
       "icon": "BellSlashIcon",
       "channels": {
-        "latest": "0.1.3"
+        "latest": "0.1.4"
       },
       "versions": {
         "0.1.0": {
@@ -261,6 +261,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.3.zip",
           "sha256": "b2551677bb0c7e911d28945a979cf655eea86e6234db27b0ba77d501489a34c1",
           "size": 2237,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "0.1.4": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.muted-folder-mentions@0.1.4.zip",
+          "sha256": "27344c079a430592767008668d5f4fec5eeea6258c1286d72c91476e176e0ec0",
+          "size": 2212,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
