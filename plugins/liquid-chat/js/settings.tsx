@@ -7,6 +7,7 @@ import {
 	TINT_CHOICES,
 	buildGlass,
 	clamp,
+	replyBannerStyle,
 	hslToHex,
 	levelFor,
 	normaliseHex,
@@ -78,6 +79,7 @@ export default function SettingsComponent(props: Props) {
 
 function SettingsScreen({ api }: Props) {
 	const settings: Settings = { ...DefaultSettings, ...api.jsonStorage.use() }
+	const reply = { ...DefaultSettings.reply, ...(settings.reply ?? {}) }
 	const set = (patch: Partial<Settings>) =>
 		api.jsonStorage.set({ ...settings, ...patch })
 
@@ -169,6 +171,35 @@ function SettingsScreen({ api }: Props) {
 
 					<PhotoCard settings={settings} set={set} />
 
+					<View style={styles.card}>
+						<Text variant="text-md/semibold" color="text-default">
+							Reply
+						</Text>
+						<Text variant="text-xs/medium" color="text-muted">
+							The banner that sits on top of the bar while you are replying. It
+							uses the same glass, with its own tint, so reply mode can read
+							differently from the bar under it.
+						</Text>
+						<SliderRow
+							label="Reply strength"
+							value={reply.strength}
+							max={100}
+							onChange={strength => set({ reply: { ...reply, strength } })}
+						/>
+						<SliderRow
+							label="Reply opacity"
+							value={reply.opacity}
+							max={100}
+							onChange={opacity => set({ reply: { ...reply, opacity } })}
+						/>
+						<ColourPicker
+							label="Reply colour"
+							value={reply.veilColour}
+							onPick={veilColour => set({ reply: { ...reply, veilColour } })}
+						/>
+						<Preview settings={settings} reply />
+					</View>
+
 					<LogCard />
 					<ReloadCard />
 				</View>
@@ -232,9 +263,11 @@ const WHEEL_SIZE = 288
 function ColourPicker({
 	value,
 	onPick,
+	label = 'Glass colour',
 }: {
 	value: string
 	onPick: (value: string) => void
+	label?: string
 }) {
 	const [typed, setTyped] = useState('')
 	const [wheel, setWheel] = useState(false)
@@ -276,7 +309,7 @@ function ColourPicker({
 	return (
 		<View style={styles.pillWrap}>
 			<Text variant="text-sm/semibold" color="text-default">
-				Glass colour
+				{label}
 			</Text>
 			<Text variant="text-xs/medium" color="text-muted">
 				{chosen
@@ -648,14 +681,20 @@ function labelFor(settings: Settings) {
  * One preview under the strength slider and another under the fine tuning
  * sliders, so a preview is always in view while a control is being dragged.
  */
-function Preview({ settings }: { settings: Settings }) {
+function Preview({ settings, reply }: { settings: Settings; reply?: boolean }) {
 	return (
 		<View style={styles.preview}>
 			<Text variant="text-md/semibold" color="text-default">
 				Preview
 			</Text>
-			<Sample settings={{ ...settings, enabled: false }} label="No glass" />
-			<Sample settings={settings} label={labelFor(settings)} />
+			{reply ? (
+				<Sample settings={settings} label={`${labelFor(settings)} · replying`} reply />
+			) : (
+				<>
+					<Sample settings={{ ...settings, enabled: false }} label="No glass" />
+					<Sample settings={settings} label={labelFor(settings)} />
+				</>
+			)}
 		</View>
 	)
 }
@@ -664,7 +703,15 @@ function Preview({ settings }: { settings: Settings }) {
  * One message bar drawn with the same glass styles and the same layer order the
  * plugin puts on the real bar, at the same height, over a dark chat.
  */
-function Sample({ settings, label }: { settings: Settings; label: string }) {
+function Sample({
+	settings,
+	label,
+	reply,
+}: {
+	settings: Settings
+	label: string
+	reply?: boolean
+}) {
 	const glass = buildGlass(settings)
 	// The chat background shows here too, so the preview reads like the real bar.
 	const background = settings.previewImage || settings.chatImage
@@ -697,6 +744,22 @@ function Sample({ settings, label }: { settings: Settings; label: string }) {
 					</View>
 				</View>
 				<View style={styles.sampleBar}>
+					{reply ? (
+						<View
+							style={[
+								styles.replySample,
+								settings.enabled ? replyBannerStyle(settings) : styles.plainBox,
+							]}
+						>
+							<Text variant="text-xs/medium" color="text-muted">
+								Replying to Muhammad.
+							</Text>
+							<View style={styles.spacer} />
+							<Text variant="text-xs/medium" color="text-muted">
+								@ ON
+							</Text>
+						</View>
+					) : null}
 					<View
 						style={[
 							styles.sampleBox,
@@ -898,6 +961,13 @@ const styles: Record<string, any> = {
 		justifyContent: 'center',
 		paddingHorizontal: 14,
 		paddingVertical: 8,
+	},
+	// The reply banner drawn above the bar, the way Discord stacks them.
+	replySample: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		paddingHorizontal: 14,
+		paddingVertical: 10,
 	},
 	// What the bar looks like with the plugin off: Discord's own input colour.
 	plainBox: {
