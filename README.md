@@ -12,6 +12,16 @@ Valenced reads the plugin list from GitHub Pages and checks for updates at most 
 
 ## Plugins
 
+### Liquid Chat
+
+`com.z3em99.liquid-chat` - gives the message bar a frosted liquid-glass look: blur, saturation, a colour tint, a top highlight, rounded corners, a thin border and a soft shadow.
+
+Settings for the plugin:
+
+- **Strength** - Clear / Regular / Strong presets, plus a number slider (0-100) that stays in sync with the presets
+- **Colour** - White, Blue (default), Violet, Rose, Mint
+- **Fine tuning** - opacity, blur, corner radius, highlight, border and shadow, with a live preview at the top of the settings screen
+
 ### Muted Folder Mentions
 
 `com.z3em99.muted-folder-mentions` - hides the mention count on muted servers that sit inside a folder, on the server icon and on the folder icon.
