@@ -134,31 +134,46 @@ export default plugin<{ jsonStorage: Settings }>({
 		)
 
 		// 3. canUseClientThemes(user) is the flag that decides whether a picked theme
-		// is applied or only previewed. While it is false the background store keeps
-		// the theme in preview and drops it, which is why a pick reverts.
-		cleanup(
+		// is applied or only previewed. On this build the export is a read-only
+		// property, so a plain assignment throws; write it the way the descriptor
+		// allows, and if it allows nothing, leave it alone. The theme renders through
+		// patch 4 either way, so a frozen export costs nothing but is never an error.
+		try {
 			getModules(withProps<PremiumUtils>('canUseClientThemes'), utils => {
-				if (typeof utils?.canUseClientThemes !== 'function') {
+				const target = utils as unknown as Record<string, unknown>
+				const original = target?.canUseClientThemes
+
+				if (typeof original !== 'function') {
 					return
 				}
 
-				try {
-					cleanup(
-						instead(utils, 'canUseClientThemes', function (args, original) {
-							try {
-								if (on()) return true
-							} catch {
-								// Fall through to Discord's own answer.
-							}
+				const patched = function (this: unknown, ...args: unknown[]) {
+					try {
+						if (on()) return true
+					} catch {
+						// Fall through to Discord's own answer.
+					}
 
-							return original.apply(this, args)
-						}),
-					)
-				} catch (error) {
-					plugin.reportError(`canUseClientThemes: ${String(error)}`)
+					return (original as (...rest: unknown[]) => unknown).apply(this, args)
 				}
-			}),
-		)
+
+				const descriptor = Object.getOwnPropertyDescriptor(target, 'canUseClientThemes')
+
+				if (descriptor?.writable) {
+					target.canUseClientThemes = patched
+					cleanup(() => {
+						target.canUseClientThemes = original
+					})
+				} else if (descriptor?.configurable) {
+					Object.defineProperty(target, 'canUseClientThemes', { ...descriptor, value: patched })
+					cleanup(() => {
+						Object.defineProperty(target, 'canUseClientThemes', descriptor)
+					})
+				}
+			})
+		} catch (error) {
+			plugin.reportError(`canUseClientThemes: ${String(error)}`)
+		}
 
 		// 4. The per-mode theme slot. With per-mode theming on, Discord draws the
 		// background from ThemeStore.getSyncedClientTheme(systemTheme), and that map
