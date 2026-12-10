@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import {
 	MicSession,
+	MonitorSession,
+	NO_LOOPBACK,
 	findEngine,
 	findSoundPlayer,
 	hasMicPermission,
@@ -27,10 +29,10 @@ const Text = (props: any) => {
 	return <Real {...props} />
 }
 
-/** How long one test records for before it stops itself. */
-const MAX_SECONDS = 15
+/** How long the record-and-listen test records for. */
+const MAX_SECONDS = 10
 
-type Status = 'idle' | 'recording' | 'playing'
+type Status = 'idle' | 'monitoring' | 'recording' | 'playing'
 
 export default function SettingsComponent(_props: { api?: any }) {
 	// A settings screen that throws takes the whole plugin row down with it, so
@@ -61,7 +63,8 @@ function MicTestScreen() {
 	const [lastLength, setLastLength] = useState<number | null>(null)
 	const [message, setMessage] = useState<string | null>(null)
 
-	const session = useRef<MicSession | null>(null)
+	const monitor = useRef<MonitorSession | null>(null)
+	const recorder = useRef<MicSession | null>(null)
 	const playback = useRef<Playback | null>(null)
 	const lastUri = useRef<string | null>(null)
 	const autoStop = useRef<any>(null)
@@ -72,8 +75,10 @@ function MicTestScreen() {
 			stopTimers()
 			playback.current?.stop()
 			playback.current = null
-			const running = session.current
-			session.current = null
+			monitor.current?.stop()
+			monitor.current = null
+			const running = recorder.current
+			recorder.current = null
 			if (running != null) running.stop().catch(() => {})
 		}
 	}, [])
@@ -89,7 +94,44 @@ function MicTestScreen() {
 		}
 	}
 
-	async function startTest() {
+	function onLevel(heard: number) {
+		setLevel(heard)
+		setPeak((was) => (heard > was ? heard : was))
+	}
+
+	async function startMonitor() {
+		setMessage(null)
+		setLevel(0)
+		setPeak(0)
+		try {
+			if (!(await hasMicPermission())) {
+				setMessage(
+					'Discord does not have the microphone permission. Allow the microphone for Discord in Android settings, then try again.',
+				)
+				return
+			}
+			const session = new MonitorSession(findEngine())
+			if (!session.supported) {
+				setMessage(NO_LOOPBACK)
+				return
+			}
+			session.start(onLevel)
+			monitor.current = session
+			setStatus('monitoring')
+		} catch (error) {
+			setStatus('idle')
+			setMessage(explain(error))
+		}
+	}
+
+	function stopMonitor() {
+		monitor.current?.stop()
+		monitor.current = null
+		setLevel(0)
+		setStatus('idle')
+	}
+
+	async function startRecording() {
 		setMessage(null)
 		setLevel(0)
 		setPeak(0)
@@ -101,51 +143,44 @@ function MicTestScreen() {
 				)
 				return
 			}
-			const running = new MicSession(findEngine())
-			// Fail before recording if the player is missing, not after.
+			const session = new MicSession(findEngine())
 			findSoundPlayer()
-			await running.start((heard) => {
-				setLevel(heard)
-				setPeak((was) => (heard > was ? heard : was))
-			})
-			session.current = running
+			await session.start(onLevel)
+			recorder.current = session
 			setStatus('recording')
 			autoStop.current = setTimeout(() => {
-				void finishTest()
+				void finishRecording()
 			}, MAX_SECONDS * 1000)
-			ticker.current = setInterval(() => {
-				setSeconds((was) => was + 1)
-			}, 1000)
+			ticker.current = setInterval(() => setSeconds((was) => was + 1), 1000)
 		} catch (error) {
 			setStatus('idle')
 			setMessage(explain(error))
 		}
 	}
 
-	async function finishTest() {
+	async function finishRecording() {
 		stopTimers()
-		const running = session.current
+		const running = recorder.current
 		if (running == null) return
-		session.current = null
+		recorder.current = null
 		setLevel(0)
-		setStatus('playing')
 		try {
 			const recording = await running.stop()
 			lastUri.current = recording.uri
 			setLastLength(recording.durationMs)
-			await play(recording.uri)
+			await play(recording.uri, recording.durationMs)
 		} catch (error) {
 			setStatus('idle')
 			setMessage(explain(error))
 		}
 	}
 
-	async function play(uri: string) {
+	async function play(uri: string, durationMs: number) {
 		playback.current?.stop()
 		const started = playFile(findSoundPlayer(), uri)
 		playback.current = started
 		setStatus('playing')
-		await started.done
+		await new Promise((resolve) => setTimeout(resolve, Math.max(600, durationMs + 300)))
 		if (playback.current === started) {
 			playback.current = null
 			setStatus('idle')
@@ -156,15 +191,17 @@ function MicTestScreen() {
 		if (lastUri.current == null) return
 		setMessage(null)
 		try {
-			await play(lastUri.current)
+			await play(lastUri.current, lastLength ?? 1000)
 		} catch (error) {
 			setStatus('idle')
 			setMessage(explain(error))
 		}
 	}
 
+	const monitoring = status === 'monitoring'
 	const recording = status === 'recording'
-	const busy = status === 'playing'
+	const playing = status === 'playing'
+	const busy = recording || playing
 	const left = MAX_SECONDS - seconds
 
 	return (
@@ -173,26 +210,27 @@ function MicTestScreen() {
 				<View style={styles.page}>
 					<View style={styles.card}>
 						<Text variant="text-md/semibold" color="text-default">
-							{recording
-								? `Recording, ${left} seconds left`
-								: busy
-									? 'Playing it back'
-									: 'Mic test'}
+							{monitoring
+								? 'Live, you are hearing yourself'
+								: recording
+									? `Recording, ${left} seconds left`
+									: playing
+										? 'Playing it back'
+										: 'Hear yourself live'}
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
-							{recording
-								? 'Speak the way you would in a call.'
-								: busy
-									? 'Listen on the phone, or on the headphones you use for calls.'
-									: `Record up to ${MAX_SECONDS} seconds of your microphone and hear it back.`}
+							{monitoring
+								? 'Speak, and your voice comes out of the speaker as you speak.'
+								: recording
+									? 'Speak the way you would in a call.'
+									: playing
+										? 'Listen on the phone, or on the headphones you use for calls.'
+										: 'Your microphone straight out of the speaker, so you hear what a call would send while you talk.'}
 						</Text>
 
 						<View style={styles.meterTrack}>
 							<View
-								style={[
-									styles.meterFill,
-									{ width: `${Math.round(level * 100)}%` },
-								]}
+								style={[styles.meterFill, { width: `${Math.round(level * 100)}%` }]}
 							/>
 						</View>
 						<View style={styles.meterLegend}>
@@ -200,24 +238,51 @@ function MicTestScreen() {
 								level
 							</Text>
 							<Text variant="text-xs/medium" color="text-muted">
-								{recording ? `${Math.round(peak * 100)}% peak` : ''}
+								{monitoring || recording ? `${Math.round(peak * 100)}% peak` : ''}
 							</Text>
 						</View>
 
 						<Pressable
-							style={[styles.button, busy ? styles.buttonOff : null]}
-							disabled={busy}
+							style={[styles.button, recording || playing ? styles.buttonOff : null]}
+							disabled={recording || playing}
 							onPress={() => {
-								if (recording) void finishTest()
-								else if (!busy) void startTest()
+								if (monitoring) stopMonitor()
+								else void startMonitor()
 							}}
 						>
 							<Text variant="text-md/semibold" color="text-default">
-								{recording ? 'Stop and hear it' : 'Start test'}
+								{monitoring ? 'Stop' : 'Start'}
 							</Text>
 						</Pressable>
 
-						{lastUri.current != null && !recording && !busy ? (
+						<Text variant="text-xs/medium" color="text-muted">
+							{monitoring
+								? 'Use headphones if the speaker feeds back into the microphone.'
+								: ' '}
+						</Text>
+					</View>
+
+					<View style={styles.card}>
+						<Text variant="text-md/semibold" color="text-default">
+							Record and hear it
+						</Text>
+						<Text variant="text-sm/medium" color="text-muted">
+							If live monitoring is silent on this build, record up to {MAX_SECONDS}{' '}
+							seconds and hear the file back instead.
+						</Text>
+						<Pressable
+							style={[styles.button, busy || monitoring ? styles.buttonOff : null]}
+							disabled={busy || monitoring}
+							onPress={() => {
+								if (recording) void finishRecording()
+								else void startRecording()
+							}}
+						>
+							<Text variant="text-sm/medium" color="text-default">
+								{recording ? 'Stop and hear it' : 'Record and hear it'}
+							</Text>
+						</Pressable>
+						{lastUri.current != null && !busy && !monitoring ? (
 							<Pressable
 								style={styles.buttonQuiet}
 								onPress={() => {
@@ -231,7 +296,6 @@ function MicTestScreen() {
 								</Text>
 							</Pressable>
 						) : null}
-
 						{message != null ? (
 							<Text variant="text-sm/medium" color="text-danger">
 								{message}
@@ -244,14 +308,14 @@ function MicTestScreen() {
 							What you are hearing
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
-							This records through Discord's own voice engine, so what you hear back
-							is the audio Discord itself would send. Speak normally and watch the
-							bar: if it barely moves, the microphone is quiet or far away; if it sits
-							at the top the whole time, you are too loud or too close.
+							Both tests use Discord's own voice engine, so what you hear is the audio
+							Discord itself would send. Speak normally and watch the bar: if it barely
+							moves, the microphone is quiet or far away; if it sits at the top the
+							whole time, you are too loud or too close.
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
-							The test stops itself after {MAX_SECONDS} seconds. The recording stays
-							on this phone and is never sent anywhere.
+							Nothing here is sent anywhere or saved to a message. A recording stays on
+							this phone.
 						</Text>
 					</View>
 				</View>
@@ -275,15 +339,8 @@ const styles: Record<string, any> = {
 		overflow: 'hidden',
 		backgroundColor: 'rgba(255, 255, 255, 0.12)',
 	},
-	meterFill: {
-		height: 10,
-		borderRadius: 5,
-		backgroundColor: '#3ca607',
-	},
-	meterLegend: {
-		flexDirection: 'row',
-		justifyContent: 'space-between',
-	},
+	meterFill: { height: 10, borderRadius: 5, backgroundColor: '#3ca607' },
+	meterLegend: { flexDirection: 'row', justifyContent: 'space-between' },
 	button: {
 		alignItems: 'center',
 		justifyContent: 'center',
