@@ -24,14 +24,14 @@ Settings for the plugin:
 
 ### Mic Test
 
-`com.z3em99.mic-test` - records your microphone and plays it back, so you can hear what a call would send and tune the mic.
+`com.z3em99.mic-test` - hears your microphone live, and can record it back, so you can check and tune the mic. The test sits in **Settings -> Voice** under a **Mic Test** heading, and on the plugin's own page.
 
 How the test works:
 
-- **Start test** - records up to 15 seconds through Discord's own voice engine, with a live level bar while you speak
-- **Playback** - the recording plays back as soon as it stops, and **Play it again** repeats it
+- **Hear yourself live** - your microphone goes straight out of the speaker as you speak, through Discord's own voice engine, so what you hear is the audio a call would send. Discord's own echo cancellation and noise suppression stay on, so the mic does not pick the speaker back up; headphones help if the speaker feeds back anyway
+- **Record and hear it** - records up to 10 seconds and plays it back, for a build where live monitoring stays silent. If playback fails, the reason is shown on the screen
 - **Reading the level** - a bar that barely moves means the mic is quiet or too far away; one pinned at the top means you are too loud or too close
-- The recording stays on the phone and is never sent anywhere
+- Nothing is sent anywhere, and a recording stays on the phone
 
 ### Muted Folder Mentions
 
