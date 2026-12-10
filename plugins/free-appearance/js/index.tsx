@@ -28,12 +28,6 @@ interface ThemeActions {
 	updateMobilePendingThemeIndex(index: number): void
 }
 
-interface ClientThemeSettingsModule {
-	ClientThemeSettings: {
-		getSetting(...args: unknown[]): { backgroundGradientPresetId?: number | null } | undefined
-	}
-}
-
 interface ClientTheme {
 	backgroundGradientPresetId?: number | null
 }
@@ -136,9 +130,13 @@ export default plugin<{ jsonStorage: Settings }>({
 				try {
 					cleanup(
 						instead(catalog, 'canUserUse', function (args, original) {
-							if (on()) {
-								const perk = findThemePerk()
-								if (perk !== undefined && args[0] === perk) return true
+							try {
+								if (on()) {
+									const perk = findThemePerk()
+									if (perk !== undefined && args[0] === perk) return true
+								}
+							} catch {
+								// Never let a theme check stand between Discord and its own answer.
 							}
 
 							return original.apply(this, args)
@@ -160,7 +158,12 @@ export default plugin<{ jsonStorage: Settings }>({
 				try {
 					cleanup(
 						instead(utils, 'isNitroGatedMobileTheme', function (args, original) {
-							if (on()) return false
+							try {
+								if (on()) return false
+							} catch {
+								// Same here: fall back to Discord's own answer.
+							}
+
 							return original.apply(this, args)
 						}),
 					)
@@ -205,53 +208,40 @@ export default plugin<{ jsonStorage: Settings }>({
 			}),
 		)
 
-		// 4. The saved Discord setting is what the picker reads back to know which
-		// theme is chosen. It stays empty on this phone (the theme is never sent to
-		// the account), so report the picked theme in its place.
-		cleanup(
-			getModules(withProps<ClientThemeSettingsModule>('ClientThemeSettings'), module => {
-				const settings = module?.ClientThemeSettings
-				if (typeof settings?.getSetting !== 'function') {
-					return
-				}
-
-				try {
-					cleanup(
-						instead(settings, 'getSetting', function (args, original) {
-							const value = original.apply(this, args)
-							if (!on() || args.length > 0) return value
-
-							const saved = savedPreset()
-							if (saved === undefined) return value
-							if (typeof value?.backgroundGradientPresetId === 'number') return value
-
-							return { ...value, backgroundGradientPresetId: saved }
-						}),
-					)
-				} catch (error) {
-					plugin.reportError(`theme patch: ${String(error)}`)
-				}
-			}),
-		)
-
-		// 5. ThemeStore is where the background gradient is read from. Hand it the
+		// 4. ThemeStore is where the background gradient is read from. Hand it the
 		// picked theme when Discord has none of its own, so the theme is drawn from
 		// the same place a Nitro theme would be.
+		//
+		// Scoped hard on purpose: only this one method, only when it is asked for a
+		// system mode (a string), only when Discord itself has nothing, and the same
+		// object is handed back every time so nothing that compares results in a
+		// store selector starts re-rendering.
+		let cachedTheme: { id: number; value: ClientTheme } | undefined
+
 		try {
 			if (typeof themeStore?.getSyncedClientTheme === 'function') {
 				cleanup(
 					instead(themeStore, 'getSyncedClientTheme', function (args, original) {
 						const value = original.apply(this, args)
-						if (!on()) return value
 
-						const saved = savedPreset()
-						if (saved === undefined) return value
-						if (typeof value?.backgroundGradientPresetId === 'number') return value
+						try {
+							if (!on()) return value
+							if (typeof args[0] !== 'string') return value
+							if (value != null) return value
 
-						return { ...value, backgroundGradientPresetId: saved }
+							const saved = savedPreset()
+							if (saved === undefined) return value
+
+							if (!cachedTheme || cachedTheme.id !== saved) {
+								cachedTheme = { id: saved, value: { backgroundGradientPresetId: saved } }
+							}
+
+							return cachedTheme.value
+						} catch {
+							return value
+						}
 					}),
 				)
-			} else {
 			}
 		} catch (error) {
 			plugin.reportError(`theme sync: ${String(error)}`)
