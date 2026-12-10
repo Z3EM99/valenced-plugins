@@ -25,32 +25,6 @@
             }
           }
         },
-        "0.3.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@0.3.0.zip",
-          "sha256": "3fce6d8d3be6b9c727690dedeb225a9c664c3206fc1ddbbd1c89c0e6f861f57e",
-          "size": 1762,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "0.3.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@0.3.1.zip",
-          "sha256": "bd718c1f9378a74ace2a2e181e056e492dec4394fd795f2fd8f61b165e767866",
-          "size": 1761,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
         "0.3.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@0.3.2.zip",
           "sha256": "6b563b4aa89a73de25796e2fcf7b5b606a00fee08249c57798bb5782472046de",
