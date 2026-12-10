@@ -12,22 +12,6 @@
         "latest": "1.0.1"
       },
       "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.fonts-emojis@1.0.0.zip",
-          "sha256": "87243b5a24ebfdb4b0329561730e793b07181630de8d0ff2e8e963e252700ec8",
-          "size": 24104050,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            },
-            "valenced.api.themes": {
-              "version": "*"
-            }
-          }
-        },
         "1.0.1": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.fonts-emojis@1.0.1.zip",
           "sha256": "cd5195a2cce9aeedaeba438abe2c9f80ce402fd5dee03f28a4d2719ee4c0c300",
