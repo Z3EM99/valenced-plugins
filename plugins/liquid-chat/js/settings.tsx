@@ -125,7 +125,7 @@ function SettingsScreen({ api }: Props) {
 							Strength sets how thick the glass reads, Opacity how strong its colour
 							is, and Brightness and Darkness lift or deepen it. Blur only blurs the
 							photos you set behind the bar and the reply banner, which is heavy work
-							for the GPU, so it is for strong phones.
+							for the GPU.
 						</Text>
 					</View>
 
@@ -144,7 +144,7 @@ function SettingsScreen({ api }: Props) {
 							onPick={value => set({ veilColour: value })}
 						/>
 						<SliderRow
-							label="Blur (photos, strong phones)"
+							label="Blur (photos)"
 							value={settings.blur}
 							max={100}
 							onChange={blur => set({ blur })}
@@ -280,7 +280,7 @@ function ReplyScreen({
 							onPick={veilColour => patch({ veilColour })}
 						/>
 						<SliderRow
-							label="Blur (photos, strong phones)"
+							label="Blur (photos)"
 							value={reply.blur}
 							max={100}
 							onChange={blur => patch({ blur })}
