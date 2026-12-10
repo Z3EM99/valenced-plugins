@@ -22,6 +22,17 @@ Settings for the plugin:
 - **Colour** - White, Blue (default), Violet, Rose, Mint
 - **Fine tuning** - opacity, blur, corner radius, highlight, border and shadow, with a live preview at the top of the settings screen
 
+### Mic Test
+
+`com.z3em99.mic-test` - records your microphone and plays it back, so you can hear what a call would send and tune the mic.
+
+How the test works:
+
+- **Start test** - records up to 15 seconds through Discord's own voice engine, with a live level bar while you speak
+- **Playback** - the recording plays back as soon as it stops, and **Play it again** repeats it
+- **Reading the level** - a bar that barely moves means the mic is quiet or too far away; one pinned at the top means you are too loud or too close
+- The recording stays on the phone and is never sent anywhere
+
 ### Muted Folder Mentions
 
 `com.z3em99.muted-folder-mentions` - hides the mention count on muted servers that sit inside a folder, on the server icon and on the folder icon.
