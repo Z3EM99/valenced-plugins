@@ -264,15 +264,26 @@ export class MicSession {
 	stop(): Promise<Recording> {
 		this.forgetLevel()
 		return new Promise((resolve, reject) => {
+			// Discord gives its own recorder five seconds before giving up on this
+			// callback, so the same wait applies here and then the screen says so.
 			const timer = setTimeout(
-				() => reject(new Error('Discord did not hand back the recording.')),
-				8000,
+				() =>
+					reject(
+						new Error(
+							'Discord never handed back the recording: this build did not finish it.',
+						),
+					),
+				5000,
 			)
 			try {
 				this.engine.stopLocalAudioRecording((uri, durationMs) => {
 					clearTimeout(timer)
 					if (typeof uri !== 'string' || uri.length === 0) {
-						reject(new Error('The recording came back empty.'))
+						reject(
+							new Error(
+								'Discord handed back an empty recording, so there was nothing to play.',
+							),
+						)
 						return
 					}
 					const measured =
@@ -307,19 +318,6 @@ export type Playback = { stop(): void }
  * combinations a given build accepts is not documented anywhere, so the ones
  * Discord itself uses are tried in turn and every failure is kept, so a build
  * that cannot play says why instead of going quiet.
- */
-/** Discord's own sound on its CDN: a test of the player that needs no microphone. */
-export const KNOWN_SOUND =
-	'https://cdn.discordapp.com/assets/content/bc494fd6cda3f8f6472e9ce9e18bf8610b3318be283635dcae10dc5d341366b4.mp3'
-
-/**
- * Play a file through Discord's sound player.
- *
- * The player takes (file, sound name, volume, output channel). This build has
- * two output channels, "default" and "voice". "voice" routes to the call stream,
- * which is only live during a call, so "default" is tried first: the plugin
- * plays outside a call. prepare() is where a build says it cannot open a file,
- * and its answer is kept so the screen can say why instead of going quiet.
  */
 export async function playFile(Sound: any, uri: string): Promise<Playback> {
 	const paths = [uri]
