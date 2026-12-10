@@ -57,6 +57,7 @@ Fonts:
 - **Montserrat**, **Nunito**, **Comfortaa**, **Lobster** - English, Spanish, Russian, Greek, Vietnamese
 - **Caveat** - English, Spanish, Russian
 - **Monocraft** - English, Russian, Greek
+- **Light**, **Condensed**, **Serif**, **Monospace** - English, Spanish, Russian, Greek, Vietnamese. None of them has Arabic, so Arabic text falls back to the phone's font
 - **System font** - the phone's own font
 
 Emoji sets: **Noto Color Emoji**, **Twemoji** and **Blobmoji**, each drawn in place of Discord's own Twemoji images.
@@ -73,6 +74,10 @@ Credits, with the licence files shipped inside the plugin under `assets/licenses
 - **Caveat** - Copyright 2014 The Caveat Project Authors, SIL OFL 1.1
 - **Lobster** - Copyright 2010 The Lobster Project Authors, SIL OFL 1.1
 - **Monocraft** - Copyright (c) 2022 Idrees Hassan, SIL OFL 1.1
+- **Light** (Inter) - Copyright 2020 The Inter Project Authors, SIL OFL 1.1
+- **Condensed** (Roboto Condensed) - Copyright 2011 The Roboto Project Authors, SIL OFL 1.1
+- **Serif** (Noto Serif) - Copyright 2022 The Noto Project Authors, SIL OFL 1.1
+- **Monospace** (JetBrains Mono) - Copyright 2020 The JetBrains Mono Project Authors, SIL OFL 1.1
 - **Noto Color Emoji** - Copyright 2021 Google Inc., SIL OFL 1.1
 - **Blobmoji** - Copyright Constantin A. and contributors; font under SIL OFL 1.1, tools under Apache 2.0
 - **Twemoji** - Twemoji Mozilla build by Mozilla, code under Apache 2.0, emoji art by Twitter under CC-BY 4.0

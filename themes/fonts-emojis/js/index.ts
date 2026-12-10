@@ -32,6 +32,8 @@ interface Font {
 	slant?: boolean
 	/** Also replaces Discord's Noto Sans, which it falls back to for Arabic. */
 	arabic?: boolean
+	/** Axis weight per requested style weight, for packs that sit off the normal scale. */
+	weights?: Record<number, number>
 }
 
 const fonts: Font[] = [
@@ -93,6 +95,32 @@ const fonts: Font[] = [
 		},
 	},
 	{
+		id: 'light',
+		name: 'Light',
+		description: `${Latin} · ${Slavic} · ${Greek} · ${Vietnamese} — Hello · Hola · Привет · Γειά · Xin chào — العربية falls back`,
+		variable: 'assets/fonts/Inter.ttf',
+		// Sits one step below every weight Discord asks for, so it reads light throughout.
+		weights: { 400: 300, 500: 350, 600: 400, 700: 500, 800: 600, 900: 700 },
+	},
+	{
+		id: 'condensed',
+		name: 'Condensed',
+		description: `${Latin} · ${Slavic} · ${Greek} · ${Vietnamese} — Hello · Hola · Привет · Γειά · Xin chào — العربية falls back`,
+		variable: 'assets/fonts/RobotoCondensed.ttf',
+	},
+	{
+		id: 'serif',
+		name: 'Serif',
+		description: `${Latin} · ${Slavic} · ${Greek} · ${Vietnamese} — Hello · Hola · Привет · Γειά · Xin chào — العربية falls back`,
+		variable: 'assets/fonts/NotoSerif.ttf',
+	},
+	{
+		id: 'monospace',
+		name: 'Monospace',
+		description: `${Latin} · ${Slavic} · ${Greek} · ${Vietnamese} — Hello · Hola · Привет · Γειά · Xin chào — العربية falls back`,
+		variable: 'assets/fonts/JetBrainsMono.ttf',
+	},
+	{
 		id: 'system',
 		name: 'System font',
 		description: "The phone's own font — مرحبًا · Hello · Привет",
@@ -103,15 +131,17 @@ const fonts: Font[] = [
 
 /** Variants for one weight: the file at that weight, upright and italic. */
 function variantsOf(font: Font, weight: number): FontVariant[] {
+	const axis = font.weights?.[weight] ?? weight
+
 	if (font.variable) {
 		const path = font.variable
 		return [
-			{ path, weight, axes: { wght: weight } },
+			{ path, weight, axes: { wght: axis } },
 			{
 				path,
 				weight,
 				italic: true,
-				axes: font.slant ? { wght: weight, slnt: -10 } : { wght: weight },
+				axes: font.slant ? { wght: axis, slnt: -10 } : { wght: axis },
 			},
 		]
 	}
