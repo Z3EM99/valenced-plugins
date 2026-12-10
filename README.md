@@ -42,6 +42,41 @@ Settings for the plugin:
 - **Hide mention count** (on by default)
 - **Also hide the unread dot** (off by default)
 
+## Themes
+
+Theme plugins show up in **Settings -> Valenced -> Themes**, not in the plugin list. They change what is drawn on this phone only; nothing is written to the account.
+
+### Fonts & Emojis
+
+`com.z3em99.fonts-emojis` - fonts and emoji sets, picked in **Settings -> Valenced -> Themes**. Each font row says which languages it covers and shows a sample in each of them.
+
+Fonts:
+
+- **Cairo** - Arabic, English, Spanish. Also replaces Discord's Noto Sans, which is the font it falls back to for Arabic
+- **Aref Ruqaa** - Arabic, English. Also replaces Noto Sans
+- **Montserrat**, **Nunito**, **Comfortaa**, **Lobster** - English, Spanish, Russian, Greek, Vietnamese
+- **Caveat** - English, Spanish, Russian
+- **Monocraft** - English, Russian, Greek
+- **System font** - the phone's own font
+
+Emoji sets: **Noto Color Emoji**, **Twemoji** and **Blobmoji**, each drawn in place of Discord's own Twemoji images.
+
+Fonts and emoji apply after a reload; the Themes page shows a reload button when one is needed.
+
+Credits, with the licence files shipped inside the plugin under `assets/licenses/`:
+
+- **Cairo** - Copyright 2009 The Cairo Project Authors, SIL OFL 1.1
+- **Aref Ruqaa** - Copyright 2015-2020 The Aref Ruqaa Project Authors, SIL OFL 1.1
+- **Montserrat** - Copyright 2024 The Montserrat.Git Project Authors, SIL OFL 1.1
+- **Nunito** - Copyright 2014 The Nunito Project Authors, SIL OFL 1.1
+- **Comfortaa** - Copyright 2011 The Comfortaa Project Authors, SIL OFL 1.1
+- **Caveat** - Copyright 2014 The Caveat Project Authors, SIL OFL 1.1
+- **Lobster** - Copyright 2010 The Lobster Project Authors, SIL OFL 1.1
+- **Monocraft** - Copyright (c) 2022 Idrees Hassan, SIL OFL 1.1
+- **Noto Color Emoji** - Copyright 2021 Google Inc., SIL OFL 1.1
+- **Blobmoji** - Copyright Constantin A. and contributors; font under SIL OFL 1.1, tools under Apache 2.0
+- **Twemoji** - Twemoji Mozilla build by Mozilla, code under Apache 2.0, emoji art by Twitter under CC-BY 4.0
+
 ## Layout
 
 Each folder under `plugins/` is one plugin. A plugin is JS-only when it has only a JS entry file, and native when it has a `src/main` folder. Each release builds the plugins and publishes them to the `gh-pages` branch, which serves the plugin index and the ZIP files.
