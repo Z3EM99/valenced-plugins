@@ -10,7 +10,10 @@ export interface Status {
 	catalog: PatchState
 	themePicker: PatchState
 	themeActions: PatchState
+	themeSetting: PatchState
+	themeSource: PatchState
 	syncGuard: PatchState
+	themeKeeper: PatchState
 	lastPreset: number | false
 	note: string
 }
@@ -20,7 +23,10 @@ export const status: Status = {
 	catalog: 'waiting',
 	themePicker: 'waiting',
 	themeActions: 'waiting',
+	themeSetting: 'waiting',
+	themeSource: 'waiting',
 	syncGuard: 'waiting',
+	themeKeeper: 'waiting',
 	lastPreset: false,
 	note: '',
 }
