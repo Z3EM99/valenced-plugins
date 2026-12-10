@@ -4,7 +4,6 @@ import {
 	MicSession,
 	MonitorSession,
 	NO_LOOPBACK,
-	KNOWN_SOUND,
 	findEngine,
 	findNativeEngine,
 	loopbackPath,
@@ -38,7 +37,7 @@ const MAX_SECONDS = 10
 /** The longest a playback is allowed to hold the screen, whatever Discord reports. */
 const MAX_WAIT_MS = 15000
 
-type Status = 'idle' | 'monitoring' | 'recording' | 'playing'
+type Status = 'idle' | 'monitoring' | 'recording' | 'stopping' | 'playing'
 
 export default function SettingsComponent(_props: { api?: any }) {
 	// A settings screen that throws takes the whole plugin row down with it, so
@@ -196,6 +195,9 @@ function MicTestContent() {
 		if (running == null) return
 		recorder.current = null
 		setLevel(0)
+		// The engine answers through a callback that may never come, so the
+		// screen says what it is waiting for instead of holding a dead countdown.
+		setStatus('stopping')
 		try {
 			const recording = await running.stop()
 			lastUri.current = recording.uri
@@ -229,7 +231,7 @@ function MicTestContent() {
 		playback.current = null
 	}
 
-	/** The same player, a sound Discord itself serves, no microphone involved. */
+	/** Copies the build check line, so it can be sent as text. */
 	async function copyReport() {
 		const text = `Mic Test build check: ${buildReport()}`
 		try {
@@ -239,25 +241,6 @@ function MicTestContent() {
 			setTimeout(() => setCopied(false), 2500)
 		} catch (error) {
 			setMessage(`Could not copy: ${explain(error)}`)
-		}
-	}
-
-	async function playKnown() {
-		setMessage(null)
-		try {
-			stopPlayback()
-			const started = await playFile(findSoundPlayer(), KNOWN_SOUND)
-			playback.current = started
-			setStatus('playing')
-			setTimeout(() => {
-				if (playback.current === started) {
-					playback.current = null
-					setStatus('idle')
-				}
-			}, 6000)
-		} catch (error) {
-			setStatus('idle')
-			setMessage(explain(error))
 		}
 	}
 
@@ -275,7 +258,8 @@ function MicTestContent() {
 	const monitoring = status === 'monitoring'
 	const recording = status === 'recording'
 	const playing = status === 'playing'
-	const busy = recording || playing
+	const stopping = status === 'stopping'
+	const busy = recording || playing || stopping
 	const left = MAX_SECONDS - seconds
 
 	return (
@@ -295,9 +279,11 @@ function MicTestContent() {
 						<Text variant="text-md/semibold" color="text-default">
 							{recording
 								? `Recording, ${left} seconds left`
-								: playing
-									? 'Playing it back'
-									: 'Record and hear it'}
+								: stopping
+									? 'Waiting for the recording'
+									: playing
+										? 'Playing it back'
+										: 'Record and hear it'}
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
 							Record up to {MAX_SECONDS} seconds and hear the file back.
@@ -317,15 +303,19 @@ function MicTestContent() {
 							</Text>
 						</View>
 						<Pressable
-							style={[styles.button, playing ? styles.buttonOff : null]}
-							disabled={playing}
+							style={[styles.button, playing || stopping ? styles.buttonOff : null]}
+							disabled={playing || stopping}
 							onPress={() => {
 								if (recording) void finishRecording()
 								else void startRecording()
 							}}
 						>
 							<Text variant="text-md/semibold" color="text-default">
-								{recording ? 'Stop and hear it now' : 'Record and hear it'}
+								{recording
+									? 'Stop and hear it now'
+									: stopping
+										? 'Waiting for the recording'
+										: 'Record and hear it'}
 							</Text>
 						</Pressable>
 						{lastUri.current != null && !busy && !monitoring ? (
@@ -342,17 +332,6 @@ function MicTestContent() {
 								</Text>
 							</Pressable>
 						) : null}
-						<Pressable
-							style={styles.buttonQuiet}
-							disabled={recording || monitoring}
-							onPress={() => {
-								void playKnown()
-							}}
-						>
-							<Text variant="text-sm/medium" color="text-default">
-								Play a sound Discord serves
-							</Text>
-						</Pressable>
 						{message != null ? (
 							<Text variant="text-sm/medium" color="text-danger">
 								{message}
