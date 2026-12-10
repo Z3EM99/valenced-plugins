@@ -359,27 +359,10 @@
         "latest": "1.0.1"
       },
       "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.midnight@1.0.0.zip",
-          "sha256": "631c6540533a1ba5e03f8e067acea643c61f354753fd83792e6660476738e415",
-          "size": 399,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1 <2"
-            },
-            "discord": {
-              "version": "*"
-            },
-            "valenced.api.themes": {
-              "version": ">=1.0.1 <2"
-            },
-            "valenced.settings.themes": {}
-          }
-        },
         "1.0.1": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.midnight@1.0.1.zip",
-          "sha256": "4b7433b8f7d4692eda0ca8081868d1a50f3bf0748aedd9ca86ce8f7fb41f92b5",
-          "size": 7982,
+          "sha256": "377cbddf5dc03fdc5e55a4d148c0d27bc8474716061f99480c7166f1e4061ff9",
+          "size": 7957,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
