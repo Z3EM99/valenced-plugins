@@ -317,15 +317,15 @@ function MicTestContent() {
 							</Text>
 						</View>
 						<Pressable
-							style={[styles.button, busy || monitoring ? styles.buttonOff : null]}
-							disabled={busy || monitoring}
+							style={[styles.button, playing ? styles.buttonOff : null]}
+							disabled={playing}
 							onPress={() => {
 								if (recording) void finishRecording()
 								else void startRecording()
 							}}
 						>
-							<Text variant="text-sm/medium" color="text-default">
-								{recording ? 'Stop and hear it' : 'Record and hear it'}
+							<Text variant="text-md/semibold" color="text-default">
+								{recording ? 'Stop and hear it now' : 'Record and hear it'}
 							</Text>
 						</Pressable>
 						{lastUri.current != null && !busy && !monitoring ? (
