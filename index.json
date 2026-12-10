@@ -343,7 +343,7 @@
       "author": "Z3EM_EGY",
       "icon": "MicrophoneIcon",
       "channels": {
-        "latest": "0.3.1"
+        "latest": "0.3.2"
       },
       "versions": {
         "0.1.0": {
@@ -402,6 +402,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.mic-test@0.3.1.zip",
           "sha256": "9c3f10803911e0c84b9f765026bdbc605443e505db5ae3cb5bd5b86748f88a84",
           "size": 6098,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "0.3.2": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.mic-test@0.3.2.zip",
+          "sha256": "ed43235cea953bb1b27376b78daf8a4a501075eb0ad7c5cfcd5897f0f8d19f23",
+          "size": 5829,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
