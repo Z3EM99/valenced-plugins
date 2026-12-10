@@ -508,7 +508,7 @@ function Settings({ api }) {
       ),
       row(
         "SET BY APPEARANCE THEME",
-        "Reads the colour of the theme set in Discord's Appearance settings and paints Midnight in it. Nothing shows a wallpaper there, so the colour is the theme's own."
+        "Reads the colour of the theme set in Discord's Appearance settings and paints Midnight in it. The colour is the theme's own; nothing is painted over it."
       ),
       row(
         "Light and dark",
@@ -517,7 +517,7 @@ function Settings({ api }) {
     ] }),
     /* @__PURE__ */ jsx(TableRowGroup, { title: "About", children: row(
       "Midnight Mobile",
-      "Colours and roles from refact0r's Midnight (MIT). Figtree by Erik Kennedy (SIL OFL). Moon by Font Awesome (CC BY 4.0)."
+      "Colours and roles from refact0r's Midnight (MIT). The licence notice ships in assets/NOTICES.txt."
     ) })
   ] }) }) });
 }
