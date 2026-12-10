@@ -46,12 +46,12 @@ Settings for the plugin:
 
 ### Midnight
 
-`com.z3em99.midnight` - Midnight for Discord mobile, from [refact0r's desktop theme](https://github.com/refact0r/midnight-discord): navy panels, soft text and accents, in ten colours, in true black, or in the colour of your Appearance theme.
+`com.z3em99.midnight` - Midnight for Discord mobile, from [refact0r's desktop theme](https://github.com/refact0r/midnight-discord): navy panels, soft text and accents, in fourteen colours, in OLED black, or in the colour of your Appearance theme.
 
 Pick **Midnight** in **Valenced Settings -> Themes -> Color themes**. The theme's own settings hold:
 
-- **Colour** - Blue (the desktop theme's own, default), Sky, Teal, Green, Lime, Yellow, Orange, Red, Pink and Purple, over Midnight's navy panels
-- **Solid black** - fully opaque true black, like a switched-off screen
+- **Colour** - Blue (the desktop theme's own, default), Indigo, Purple, Lavender, Pink, Red, Coral, Orange, Gold, Lime, Green, Mint, Cyan and Silver, over Midnight's navy panels
+- **OLED** - fully opaque true black, like a switched-off screen
 - **SET BY APPEARANCE THEME** - takes its hue and saturation from the theme set in Discord's Appearance settings, using Discord's live raw palette, and falls back to blue until that palette is loaded
 
 Changes apply after a restart, because Valenced keeps the colours a theme had when it was picked.
