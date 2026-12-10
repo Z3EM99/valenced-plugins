@@ -4,12 +4,12 @@
   "description": "Plugins made by Z3EM_EGY for Valenced.",
   "plugins": {
     "com.z3em99.free-appearance": {
-      "name": "Free Appearance",
-      "description": "Unlocks the Nitro colour themes in Appearance, on this phone.",
+      "name": "Free Appearance Themes",
+      "description": "Unlocks Discord's Nitro colour themes in Appearance, on this phone only.",
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "0.3.2"
+        "latest": "0.3.3"
       },
       "versions": {
         "0.1.1": {
@@ -29,6 +29,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@0.3.2.zip",
           "sha256": "6b563b4aa89a73de25796e2fcf7b5b606a00fee08249c57798bb5782472046de",
           "size": 1762,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "0.3.3": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@0.3.3.zip",
+          "sha256": "eb6374034a757395b682ab5500632590e766ccfd0653e0c150ceb988d71376a2",
+          "size": 1776,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
