@@ -31,6 +31,8 @@ const Text = (props: any) => {
 
 /** How long the record-and-listen test records for. */
 const MAX_SECONDS = 10
+/** The longest a playback is allowed to hold the screen, whatever Discord reports. */
+const MAX_WAIT_MS = 15000
 
 type Status = 'idle' | 'monitoring' | 'recording' | 'playing'
 
@@ -201,15 +203,25 @@ function MicTestContent() {
 	}
 
 	async function play(uri: string, durationMs: number) {
-		playback.current?.stop()
+		stopPlayback()
 		const started = playFile(findSoundPlayer(), uri)
 		playback.current = started
 		setStatus('playing')
-		await new Promise((resolve) => setTimeout(resolve, Math.max(600, durationMs + 300)))
+		// Discord reports the recording's length, and a build that reports it in
+		// something other than milliseconds would otherwise leave the screen
+		// sitting in "Playing it back" with every button greyed out.
+		const wait = Math.min(MAX_WAIT_MS, Math.max(600, durationMs + 300))
+		await new Promise((resolve) => setTimeout(resolve, wait))
 		if (playback.current === started) {
 			playback.current = null
 			setStatus('idle')
 		}
+	}
+
+	/** Playback is stopped on demand as well as on its own timer. */
+	function stopPlayback() {
+		playback.current?.stop()
+		playback.current = null
 	}
 
 	async function playAgain() {
@@ -266,11 +278,14 @@ function MicTestContent() {
 						</View>
 
 						<Pressable
-							style={[styles.button, recording || playing ? styles.buttonOff : null]}
-							disabled={recording || playing}
+							style={[styles.button, recording ? styles.buttonOff : null]}
+							disabled={recording}
 							onPress={() => {
 								if (monitoring) stopMonitor()
-								else void startMonitor()
+								else {
+									stopPlayback()
+									void startMonitor()
+								}
 							}}
 						>
 							<Text variant="text-md/semibold" color="text-default">
@@ -340,9 +355,39 @@ function MicTestContent() {
 							Nothing here is sent anywhere or saved to a message. A recording stays on
 							this phone.
 						</Text>
+						<Text variant="text-xs/medium" color="text-muted">
+							Build check: {buildReport()}
+						</Text>
 					</View>
 		</View>
 	)
+}
+
+/**
+ * What this Discord build actually offers, read when the screen draws. It is
+ * the first thing to read when a test stays silent: no engine means nothing on
+ * the screen can work, and an engine without loopback means only recording can.
+ */
+function buildReport(): string {
+	const parts: string[] = []
+	try {
+		const engine = findEngine() as any
+		parts.push('voice engine found')
+		parts.push(
+			typeof engine.setLoopback === 'function'
+				? 'live monitoring available'
+				: 'live monitoring missing',
+		)
+	} catch (error) {
+		parts.push(`voice engine missing (${explain(error)})`)
+	}
+	try {
+		findSoundPlayer()
+		parts.push('sound player found')
+	} catch (error) {
+		parts.push(`sound player missing (${explain(error)})`)
+	}
+	return parts.join(' · ')
 }
 
 function explain(error: unknown): string {
