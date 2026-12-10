@@ -10,7 +10,7 @@ var manifest_default = {
   description: "Midnight for Discord mobile: navy panels in any of fourteen colours, in true OLED black, or in the colour of your Appearance theme.",
   author: "Z3EM_EGY",
   icon: "MoonIcon",
-  version: "1.0.0",
+  version: "1.0.4",
   dependencies: {
     "valenced.api": {
       version: ">=1 <2"
@@ -430,76 +430,89 @@ function buildColors(names2, mode, hue, saturation) {
 }
 
 // js/settings.tsx
-import { useCallback, useState } from "react";
+import { createElement as h, useCallback, useState } from "react";
 import { ScrollView } from "react-native";
-import { jsx, jsxs } from "react/jsx-runtime";
-var design = () => valenced.discord.design.Design;
-var lazy = (name) => {
-  const Component = (props) => {
-    const Real = design()[name];
-    return /* @__PURE__ */ jsx(Real, { ...props });
-  };
-  return Component;
-};
-var Page = (props) => {
-  const Real = valenced.components.Page;
-  return /* @__PURE__ */ jsx(Real, { ...props });
-};
-var Stack = lazy("Stack");
-var TableRadioGroup = lazy("TableRadioGroup");
-var TableRadioRow = lazy("TableRadioRow");
-var TableRowGroup = lazy("TableRowGroup");
-var TableRow = lazy("TableRow");
+import { jsx } from "react/jsx-runtime";
+var Page = (props) => jsx(valenced.components.Page, { ...props });
 function Settings({ api }) {
-  const [look2, setLook] = useState(readLook);
+  const {
+    Stack,
+    TableRadioGroup,
+    TableRadioRow,
+    TableRowGroup,
+    TableRow
+  } = valenced.discord.design.Design;
+  const [look2, setLook2] = useState(readLook);
   const [changed, setChanged] = useState(false);
   const save = useCallback((patch) => {
     const next = { ...look2, ...patch };
-    setLook(next);
+    setLook2(next);
     setChanged(writeLook(next) || true);
   }, [look2]);
-  const row = (label, subLabel) => /* @__PURE__ */ jsx(TableRow, { label, subLabel }, label);
-  return /* @__PURE__ */ jsx(Page, { children: /* @__PURE__ */ jsx(ScrollView, { contentContainerStyle: { paddingBottom: 24 }, children: /* @__PURE__ */ jsxs(Stack, { spacing: 24, children: [
-    /* @__PURE__ */ jsx(
-      TableRadioGroup,
-      {
-        title: "Colour",
-        value: look2.colour,
-        onChange: (next) => save({ colour: next }),
-        children: Colours.map((option) => /* @__PURE__ */ jsx(
-          TableRadioRow,
+  const row = (label, subLabel) => h(TableRow, { key: label, label, subLabel });
+  return h(
+    Page,
+    null,
+    h(
+      ScrollView,
+      { contentContainerStyle: { paddingBottom: 24 } },
+      h(
+        Stack,
+        { spacing: 24 },
+        h(
+          TableRadioGroup,
           {
-            label: option.name,
-            subLabel: option.detail,
-            value: option.id
+            title: "Colour",
+            children: null,
+            value: look2.colour,
+            onChange: (next) => save({ colour: next })
           },
-          option.id
-        ))
-      }
-    ),
-    changed ? /* @__PURE__ */ jsx(TableRowGroup, { children: row(
-      "Restart Discord to apply",
-      "Valenced keeps the colours a theme had when it was picked, so the new ones arrive on the next start."
-    ) }) : null,
-    /* @__PURE__ */ jsxs(TableRowGroup, { title: "How it works", children: [
-      row(
-        "Colours",
-        "Every colour keeps the desktop theme's contrast: only the hue moves, so text, icons and buttons stay readable."
-      ),
-      row(
-        "SET BY APPEARANCE THEME",
-        "Reads the colour of the theme set in Discord's Appearance settings and paints Midnight in it. The colour is the theme's own; nothing is painted over it."
-      ),
-      row(
-        "Light and dark",
-        "On the light Appearance theme the theme uses its light palette. Ash, Dark and Onyx all use the dark one."
+          ...Colours.map((option) =>
+            h(TableRadioRow, {
+              key: option.id,
+              label: option.name,
+              subLabel: option.detail,
+              value: option.id
+            })
+          )
+        ),
+        changed
+          ? h(
+              TableRowGroup,
+              { title: "Restart Discord to apply", children: null },
+              row(
+                "Colours changed",
+                "Valenced keeps the colours a theme had when it was picked, so the new ones arrive on the next start."
+              )
+            )
+          : null,
+        h(
+          TableRowGroup,
+          { title: "How it works", children: null },
+          row(
+            "Colours",
+            "Every colour keeps the desktop theme's contrast: only the hue moves, so text, icons and buttons stay readable."
+          ),
+          row(
+            "SET BY APPEARANCE THEME",
+            "Reads the colour of the theme set in Discord's Appearance settings and paints Midnight in it."
+          ),
+          row(
+            "Light and dark",
+            "On the light Appearance theme the theme uses its light palette. Ash, Dark and Onyx all use the dark one."
+          )
+        ),
+        h(
+          TableRowGroup,
+          { title: "About", children: null },
+          row(
+            "Midnight Mobile " + manifest_default.version,
+            "Colours and roles from refact0r's Midnight (MIT). The licence notice ships in assets/NOTICES.txt."
+          )
+        )
       )
-    ] }),
-    /* @__PURE__ */ jsx(TableRowGroup, { title: "About", children: row(
-      "Midnight Mobile",
-      "Colours and roles from refact0r's Midnight (MIT). The licence notice ships in assets/NOTICES.txt."
-    ) })
-  ] }) }) });
+    )
+  );
 }
 
 // js/index.tsx
