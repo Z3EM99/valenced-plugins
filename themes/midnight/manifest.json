@@ -5,7 +5,7 @@
 	"description": "Midnight for Discord mobile: navy panels in any of ten colours, in true black, or in the colour of your Appearance theme.",
 	"author": "Z3EM_EGY",
 	"icon": "MoonIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1 <2"
