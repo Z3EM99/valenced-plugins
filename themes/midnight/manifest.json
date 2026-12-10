@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "com.z3em99.midnight",
 	"name": "Midnight",
-	"description": "Midnight for Discord mobile: navy panels in any of ten colours, in true black, or in the colour of your Appearance theme.",
+	"description": "Midnight for Discord mobile: navy panels in any of fourteen colours, in true OLED black, or in the colour of your Appearance theme.",
 	"author": "Z3EM_EGY",
 	"icon": "MoonIcon",
-	"version": "1.0.3",
+	"version": "1.0.4",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1 <2"
