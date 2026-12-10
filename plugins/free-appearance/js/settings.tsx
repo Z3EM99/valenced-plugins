@@ -81,9 +81,24 @@ export default function SettingsComponent({
 							trailing={<TableRow.TrailingText text={statusLabel(status.themeActions)} />}
 						/>
 						<TableRow
+							label="Saved setting"
+							subLabel="Reports the picked theme where Discord reads it back."
+							trailing={<TableRow.TrailingText text={statusLabel(status.themeSetting)} />}
+						/>
+						<TableRow
+							label="Theme source"
+							subLabel="Where the app reads the theme it draws."
+							trailing={<TableRow.TrailingText text={statusLabel(status.themeSource)} />}
+						/>
+						<TableRow
 							label="Account sync"
 							subLabel="Stops the theme being sent to your account."
 							trailing={<TableRow.TrailingText text={statusLabel(status.syncGuard)} />}
+						/>
+						<TableRow
+							label="Theme keeper"
+							subLabel="Puts the theme back if anything clears it."
+							trailing={<TableRow.TrailingText text={statusLabel(status.themeKeeper)} />}
 						/>
 						<TableRow
 							label="Saved theme"
