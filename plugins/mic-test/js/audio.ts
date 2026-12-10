@@ -308,43 +308,37 @@ export type Playback = { stop(): void }
  * Discord itself uses are tried in turn and every failure is kept, so a build
  * that cannot play says why instead of going quiet.
  */
-export function playFile(Sound: any, uri: string): Playback {
+/** Discord's own sound on its CDN: a test of the player that needs no microphone. */
+export const KNOWN_SOUND =
+	'https://cdn.discordapp.com/assets/content/bc494fd6cda3f8f6472e9ce9e18bf8610b3318be283635dcae10dc5d341366b4.mp3'
+
+/**
+ * Play a file through Discord's sound player.
+ *
+ * The player takes (file, sound name, volume, output channel). This build has
+ * two output channels, "default" and "voice". "voice" routes to the call stream,
+ * which is only live during a call, so "default" is tried first: the plugin
+ * plays outside a call. prepare() is where a build says it cannot open a file,
+ * and its answer is kept so the screen can say why instead of going quiet.
+ */
+export async function playFile(Sound: any, uri: string): Promise<Playback> {
 	const paths = [uri]
 	if (!uri.startsWith('file://')) paths.push(`file://${uri}`)
-	const shapes: Array<[string, string]> = [
-		['soundboard_sound', 'voice'],
-		['soundboard_sound', 'media'],
-	]
+	const channels = ['default', 'voice']
 	const failures: string[] = []
 	for (const path of paths) {
-		for (const [name, channel] of shapes) {
+		for (const channel of channels) {
 			let sound: any = null
 			try {
-				sound = new Sound(path, name, 1, channel)
-				// prepare() is where a build says it cannot open the file, and it
-				// resolves to nothing when it failed. play() then plays the sound
-				// it prepared, without the listener playWithListener expects.
-				const prepared = sound.ensureSound?.()
-				if (prepared != null && typeof prepared.then === 'function') {
-					prepared.then(
-						(ready: any) => {
-							if (ready == null) {
-								failures.push(`Discord could not open ${path}`)
-								return
-							}
-							try {
-								sound?.play?.()
-							} catch (error) {
-								failures.push(explain(error))
-							}
-						},
-						(error: unknown) => {
-							failures.push(explain(error))
-						},
-					)
-				} else {
-					sound.play?.()
+				sound = new Sound(path, 'soundboard_sound', 1, channel)
+				const ready =
+					typeof sound.ensureSound === 'function' ? await sound.ensureSound() : sound
+				if (ready == null) {
+					failures.push(`${channel}: Discord could not open it`)
+					continue
 				}
+				if (typeof sound.play === 'function') sound.play()
+				else if (typeof sound.playWithListener === 'function') sound.playWithListener()
 				return {
 					stop: () => {
 						try {
@@ -353,7 +347,7 @@ export function playFile(Sound: any, uri: string): Playback {
 					},
 				}
 			} catch (error) {
-				failures.push(explain(error))
+				failures.push(`${channel}: ${explain(error)}`)
 				try {
 					sound?.stop()
 				} catch {}
@@ -361,7 +355,7 @@ export function playFile(Sound: any, uri: string): Playback {
 		}
 	}
 	throw new Error(
-		`Discord's sound player refused the recording (${failures.slice(0, 2).join('; ') || 'no reason given'}).`,
+		`Discord's sound player refused it (${failures.slice(0, 3).join('; ') || 'no reason given'}).`,
 	)
 }
 
