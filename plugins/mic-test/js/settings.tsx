@@ -93,6 +93,7 @@ function MicTestContent() {
 	const [seconds, setSeconds] = useState(0)
 	const [lastLength, setLastLength] = useState<number | null>(null)
 	const [message, setMessage] = useState<string | null>(null)
+	const [copied, setCopied] = useState(false)
 
 	const monitor = useRef<MonitorSession | null>(null)
 	const recorder = useRef<MicSession | null>(null)
@@ -229,6 +230,18 @@ function MicTestContent() {
 	}
 
 	/** The same player, a sound Discord itself serves, no microphone involved. */
+	async function copyReport() {
+		const text = `Mic Test build check: ${buildReport()}`
+		try {
+			const Clipboard = (valenced as any).externals?.ReactNativeClipboard?.Clipboard
+			await Clipboard?.setString?.(text)
+			setCopied(true)
+			setTimeout(() => setCopied(false), 2500)
+		} catch (error) {
+			setMessage(`Could not copy: ${explain(error)}`)
+		}
+	}
+
 	async function playKnown() {
 		setMessage(null)
 		try {
@@ -269,22 +282,25 @@ function MicTestContent() {
 		<View style={styles.page}>
 					<View style={styles.card}>
 						<Text variant="text-md/semibold" color="text-default">
-							{monitoring
-								? 'Live, you are hearing yourself'
-								: recording
-									? `Recording, ${left} seconds left`
-									: playing
-										? 'Playing it back'
-										: 'Hear yourself live'}
+							Live monitoring is not available on this build
 						</Text>
 						<Text variant="text-sm/medium" color="text-muted">
-							{monitoring
-								? 'Speak, and your voice comes out of the speaker as you speak.'
-								: recording
-									? 'Speak the way you would in a call.'
-									: playing
-										? 'Listen on the phone, or on the headphones you use for calls.'
-										: 'Your microphone straight out of the speaker, so you hear what a call would send while you talk.'}
+							Discord's voice engine on this phone has no loopback, so the
+							microphone cannot be played straight back as you speak. Record and
+							hear it below does the same job a few seconds later.
+						</Text>
+					</View>
+
+					<View style={styles.card}>
+						<Text variant="text-md/semibold" color="text-default">
+							{recording
+								? `Recording, ${left} seconds left`
+								: playing
+									? 'Playing it back'
+									: 'Record and hear it'}
+						</Text>
+						<Text variant="text-sm/medium" color="text-muted">
+							Record up to {MAX_SECONDS} seconds and hear the file back.
 						</Text>
 
 						<View style={styles.meterTrack}>
@@ -297,41 +313,9 @@ function MicTestContent() {
 								level
 							</Text>
 							<Text variant="text-xs/medium" color="text-muted">
-								{monitoring || recording ? `${Math.round(peak * 100)}% peak` : ''}
+								{recording ? `${Math.round(peak * 100)}% peak` : ''}
 							</Text>
 						</View>
-
-						<Pressable
-							style={[styles.button, recording ? styles.buttonOff : null]}
-							disabled={recording}
-							onPress={() => {
-								if (monitoring) stopMonitor()
-								else {
-									stopPlayback()
-									void startMonitor()
-								}
-							}}
-						>
-							<Text variant="text-md/semibold" color="text-default">
-								{monitoring ? 'Stop' : 'Start'}
-							</Text>
-						</Pressable>
-
-						<Text variant="text-xs/medium" color="text-muted">
-							{monitoring
-								? 'Use headphones if the speaker feeds back into the microphone.'
-								: ' '}
-						</Text>
-					</View>
-
-					<View style={styles.card}>
-						<Text variant="text-md/semibold" color="text-default">
-							Record and hear it
-						</Text>
-						<Text variant="text-sm/medium" color="text-muted">
-							If live monitoring is silent on this build, record up to {MAX_SECONDS}{' '}
-							seconds and hear the file back instead.
-						</Text>
 						<Pressable
 							style={[styles.button, busy || monitoring ? styles.buttonOff : null]}
 							disabled={busy || monitoring}
@@ -390,9 +374,21 @@ function MicTestContent() {
 							Nothing here is sent anywhere or saved to a message. A recording stays on
 							this phone.
 						</Text>
-						<Text variant="text-xs/medium" color="text-muted">
-							Build check: {buildReport()}
-						</Text>
+						<View style={styles.checkRow}>
+							<Text variant="text-xs/medium" color="text-muted" style={styles.checkText}>
+								Build check: {buildReport()}
+							</Text>
+							<Pressable
+								style={styles.copyButton}
+								onPress={() => {
+									void copyReport()
+								}}
+							>
+								<Text variant="text-xs/medium" color="text-default">
+									{copied ? 'Copied' : 'Copy'}
+								</Text>
+							</Pressable>
+						</View>
 					</View>
 		</View>
 	)
@@ -436,8 +432,12 @@ function buildReport(): string {
 	}
 	try {
 		const volumes = readVolumes()
-		const percent = (value: number | null) =>
-			value == null || Number.isNaN(value) ? '?' : `${Math.round(value * 100)}%`
+		// Discord keeps these in hundredths of a percent, so 10000 is 100%.
+		const percent = (value: number | null) => {
+			if (value == null || Number.isNaN(value)) return '?'
+			const shown = value / 100
+			return `${shown >= 100 ? Math.round(shown) : shown.toFixed(0)}%`
+		}
 		parts.push(`volume in ${percent(volumes.input)} out ${percent(volumes.output)}`)
 	} catch {}
 	parts.push(`loopback ${loopbackPath()}`)
@@ -470,6 +470,14 @@ const styles: Record<string, any> = {
 		backgroundColor: 'rgba(255, 255, 255, 0.12)',
 	},
 	buttonOff: { opacity: 0.5 },
+	checkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+	checkText: { flex: 1 },
+	copyButton: {
+		paddingHorizontal: 10,
+		paddingVertical: 4,
+		borderRadius: 8,
+		backgroundColor: 'rgba(255, 255, 255, 0.12)',
+	},
 	buttonQuiet: {
 		alignItems: 'center',
 		justifyContent: 'center',
