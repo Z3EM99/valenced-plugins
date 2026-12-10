@@ -5,9 +5,12 @@ import {
 	MonitorSession,
 	NO_LOOPBACK,
 	findEngine,
+	findNativeEngine,
+	loopbackPath,
 	findSoundPlayer,
 	hasMicPermission,
 	playFile,
+	readVolumes,
 } from './audio'
 import type { Playback } from './audio'
 import type { ReactElement, ReactNode } from 'react'
@@ -387,6 +390,25 @@ function buildReport(): string {
 	} catch (error) {
 		parts.push(`sound player missing (${explain(error)})`)
 	}
+	try {
+		const native = findNativeEngine()
+		parts.push(
+			native == null
+				? 'native voice engine missing'
+				: typeof native.setLoopback === 'function'
+					? 'native loopback found'
+					: 'native loopback missing',
+		)
+	} catch (error) {
+		parts.push(`native voice engine missing (${explain(error)})`)
+	}
+	try {
+		const volumes = readVolumes()
+		const percent = (value: number | null) =>
+			value == null || Number.isNaN(value) ? '?' : `${Math.round(value * 100)}%`
+		parts.push(`volume in ${percent(volumes.input)} out ${percent(volumes.output)}`)
+	} catch {}
+	parts.push(`loopback ${loopbackPath()}`)
 	return parts.join(' · ')
 }
 
