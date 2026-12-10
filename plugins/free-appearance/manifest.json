@@ -5,7 +5,7 @@
     "description": "Unlocks the Nitro colour themes in Appearance, on this phone.",
     "author": "Z3EM_EGY",
     "icon": "PaintPaletteIcon",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "dependencies": {
         "valenced.api": { "version": ">=1" },
         "discord": { "version": "*" }
