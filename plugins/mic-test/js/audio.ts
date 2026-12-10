@@ -9,6 +9,7 @@
  * and the sound player, which plays a file back.
  */
 import { PermissionsAndroid, Platform } from 'react-native'
+import { Dispatcher } from '@valenced/discord/common/flux'
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 
@@ -46,6 +47,35 @@ export function findEngine(): Engine {
 	if (engine == null || typeof engine.startLocalAudioRecording !== 'function')
 		throw new Error('This Discord build cannot use the microphone.')
 	return engine as Engine
+}
+
+/**
+ * Discord's native voice engine, the object the JS media engine forwards
+ * setLoopback to. The JS method exists on every build and quietly does nothing
+ * when this one has no setLoopback, so this is the only honest check.
+ */
+export function findNativeEngine(): any {
+	const found = findModule('getVoiceEngine')
+	if (found == null || typeof found.getVoiceEngine !== 'function') return null
+	try {
+		return found.getVoiceEngine()
+	} catch {
+		return null
+	}
+}
+
+/** Discord's own input and output volumes, as the app reports them. */
+export function readVolumes(): { input: number | null; output: number | null } {
+	const store = findModule('getMediaEngine')
+	const read = (name: string) => {
+		try {
+			const value = store?.[name]
+			return typeof value === 'function' ? Number(value.call(store)) : null
+		} catch {
+			return null
+		}
+	}
+	return { input: read('getInputVolume'), output: read('getOutputVolume') }
 }
 
 export function findSoundPlayer(): any {
@@ -116,10 +146,21 @@ export class MonitorSession {
 		} catch {
 			this.listener = null
 		}
-		if (!this.supported) throw new Error(NO_LOOPBACK)
+		// Discord's own settings path first, so loopback is set up with the
+		// capture settings the store is using; the engine call is the fallback.
+		if (storeLoopback(true)) {
+			lastPath = 'settings'
+			return
+		}
+		if (!this.supported) {
+			lastPath = 'refused'
+			throw new Error(NO_LOOPBACK)
+		}
 		try {
 			this.engine.setLoopback?.(true, captureOptions(store))
+			lastPath = 'engine'
 		} catch (error) {
+			lastPath = 'refused'
 			this.forgetLevel()
 			throw error
 		}
@@ -127,9 +168,14 @@ export class MonitorSession {
 
 	stop(): void {
 		this.forgetLevel()
+		if (storeLoopback(false)) {
+			lastPath = 'none'
+			return
+		}
 		try {
 			this.engine.setLoopback?.(false, captureOptions(findModule('getMediaEngine')))
 		} catch {}
+		lastPath = 'none'
 	}
 
 	forgetLevel(): void {
@@ -138,6 +184,51 @@ export class MonitorSession {
 			this.engine.removeListener(VOICE_ACTIVITY, this.listener)
 		} catch {}
 		this.listener = null
+	}
+}
+
+/**
+ * One reason object for the whole session: Discord keeps its loopback reasons in
+ * a set and matches them by identity, so the same object has to turn it off.
+ */
+const loopbackReason: Record<string, unknown> = { reason: 'mic-test', enabled: false }
+
+/** How the last loopback attempt went, for the screen to report. */
+let lastPath: 'none' | 'settings' | 'engine' | 'refused' = 'none'
+
+export function loopbackPath(): string {
+	return lastPath === 'settings'
+		? 'through Discord settings'
+		: lastPath === 'engine'
+			? 'through the engine directly'
+			: lastPath === 'refused'
+				? 'refused by this build'
+				: 'not tried yet'
+}
+
+/**
+ * Turn loopback on the way Discord's own settings do: an AUDIO_SET_LOOPBACK
+ * action, which makes the media engine store call setLoopback with the capture
+ * settings it is already using. Returns whether the store took the reason.
+ */
+function storeLoopback(enabled: boolean): boolean {
+	try {
+		loopbackReason.enabled = enabled
+		Dispatcher.dispatch({
+			type: 'AUDIO_SET_LOOPBACK',
+			loopbackReason,
+			enabled,
+		})
+		const store = findModule('getMediaEngine')
+		const reasons =
+			typeof store?.getLoopbackReasons === 'function'
+				? store.getLoopbackReasons()
+				: null
+		if (reasons != null && typeof reasons.has === 'function')
+			return reasons.has(loopbackReason) === enabled
+		return true
+	} catch {
+		return false
 	}
 }
 
@@ -230,11 +321,29 @@ export function playFile(Sound: any, uri: string): Playback {
 			let sound: any = null
 			try {
 				sound = new Sound(path, name, 1, channel)
-				const started = sound.playWithListener?.()
-				if (started != null && typeof started.catch === 'function') {
-					started.catch((error: unknown) => {
-						failures.push(explain(error))
-					})
+				// prepare() is where a build says it cannot open the file, and it
+				// resolves to nothing when it failed. play() then plays the sound
+				// it prepared, without the listener playWithListener expects.
+				const prepared = sound.ensureSound?.()
+				if (prepared != null && typeof prepared.then === 'function') {
+					prepared.then(
+						(ready: any) => {
+							if (ready == null) {
+								failures.push(`Discord could not open ${path}`)
+								return
+							}
+							try {
+								sound?.play?.()
+							} catch (error) {
+								failures.push(explain(error))
+							}
+						},
+						(error: unknown) => {
+							failures.push(explain(error))
+						},
+					)
+				} else {
+					sound.play?.()
 				}
 				return {
 					stop: () => {
