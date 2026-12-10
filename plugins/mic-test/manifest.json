@@ -2,13 +2,17 @@
     "format": 1,
     "id": "com.z3em99.mic-test",
     "name": "Mic Test",
-    "description": "Record your microphone and hear it back, to check and tune it.",
+    "description": "Hear your microphone live, and record it back, to check and tune it.",
     "author": "Z3EM_EGY",
     "icon": "MicrophoneIcon",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "dependencies": {
-        "valenced.api": { "version": ">=1" },
-        "discord": { "version": "*" }
+        "valenced.api": {
+            "version": ">=1"
+        },
+        "discord": {
+            "version": "*"
+        }
     },
     "dist": {
         "script": "index.js"
