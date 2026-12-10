@@ -1,11 +1,11 @@
 {
     "format": 1,
     "id": "com.z3em99.free-appearance",
-    "name": "Free Appearance",
-    "description": "Unlocks the Nitro colour themes in Appearance, on this phone.",
+    "name": "Free Appearance Themes",
+    "description": "Unlocks Discord's Nitro colour themes in Appearance, on this phone only.",
     "author": "Z3EM_EGY",
     "icon": "PaintPaletteIcon",
-    "version": "0.3.2",
+    "version": "0.3.3",
     "dependencies": {
         "valenced.api": { "version": ">=1" },
         "discord": { "version": "*" }
