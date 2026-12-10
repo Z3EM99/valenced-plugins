@@ -197,5 +197,17 @@ export default plugin({
 			description: "Google's blob emoji, drawn over Discord's Twemoji images.",
 			font: 'assets/emoji/Blobmoji.ttf',
 		})
+
+		themes.registerEmojiPack('z3em', 'openmoji', {
+			name: 'OpenMoji',
+			description: "OpenMoji, the open-source emoji set, drawn over Discord's Twemoji images.",
+			font: 'assets/emoji/OpenMoji-color-cbdt.ttf',
+		})
+
+		themes.registerEmojiPack('z3em', 'fluent-emoji', {
+			name: 'Fluent Emoji',
+			description: "Microsoft's Fluent Emoji, drawn over Discord's Twemoji images.",
+			font: 'assets/emoji/FluentEmoji.ttf',
+		})
 	},
 })

@@ -60,7 +60,7 @@ Fonts:
 - **Light**, **Condensed**, **Serif**, **Monospace** - English, Spanish, Russian, Greek, Vietnamese. None of them has Arabic, so Arabic text falls back to the phone's font
 - **System font** - the phone's own font
 
-Emoji sets: **Noto Color Emoji**, **Twemoji** and **Blobmoji**, each drawn in place of Discord's own Twemoji images.
+Emoji sets: **Noto Color Emoji**, **Twemoji**, **Blobmoji**, **OpenMoji** and **Fluent Emoji**, each drawn in place of Discord's own Twemoji images.
 
 Fonts and emoji apply after a reload; the Themes page shows a reload button when one is needed.
 
@@ -81,6 +81,8 @@ Credits, with the licence files shipped inside the plugin under `assets/licenses
 - **Noto Color Emoji** - Copyright 2021 Google Inc., SIL OFL 1.1
 - **Blobmoji** - Copyright Constantin A. and contributors; font under SIL OFL 1.1, tools under Apache 2.0
 - **Twemoji** - Twemoji Mozilla build by Mozilla, code under Apache 2.0, emoji art by Twitter under CC-BY 4.0
+- **OpenMoji** - the OpenMoji project (openmoji.org), CC BY-SA 4.0; shipped as the OpenMoji color CBDT font build 17.0
+- **Fluent Emoji** - emoji artwork by Microsoft (github.com/microsoft/fluentui-emoji), MIT; the font file itself is the Carbone Emoji project's build of that artwork, MIT
 
 ## Layout
 
