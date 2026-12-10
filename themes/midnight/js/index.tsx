@@ -7,7 +7,7 @@ var manifest_default = {
   format: 1,
   id: "com.z3em99.midnight",
   name: "Midnight",
-  description: "Midnight for Discord mobile: navy panels in any of ten colours, in true black, or in the colour of your Appearance theme.",
+  description: "Midnight for Discord mobile: navy panels in any of fourteen colours, in true OLED black, or in the colour of your Appearance theme.",
   author: "Z3EM_EGY",
   icon: "MoonIcon",
   version: "1.0.0",
@@ -42,63 +42,43 @@ var Colours = [
     detail: "The desktop theme's own colour. Default.",
     hue: 225,
     saturation: 1,
-    mode: "dark",
-    wallpaper: true
+    mode: "dark"
   },
-  { id: "sky", name: "Sky", hue: 205, saturation: 1, mode: "dark", wallpaper: true },
-  { id: "teal", name: "Teal", hue: 185, saturation: 1, mode: "dark", wallpaper: true },
+  { id: "indigo", name: "Indigo", hue: 258, saturation: 1, mode: "dark" },
+  { id: "purple", name: "Purple", hue: 288, saturation: 0.95, mode: "dark" },
+  { id: "lavender", name: "Lavender", hue: 272, saturation: 0.5, mode: "dark" },
+  { id: "pink", name: "Pink", hue: 330, saturation: 0.9, mode: "dark" },
+  { id: "red", name: "Red", hue: 5, saturation: 0.85, mode: "dark" },
+  { id: "coral", name: "Coral", hue: 16, saturation: 0.85, mode: "dark" },
+  { id: "orange", name: "Orange", hue: 30, saturation: 0.95, mode: "dark" },
+  { id: "gold", name: "Gold", hue: 45, saturation: 0.85, mode: "dark" },
+  { id: "lime", name: "Lime", hue: 100, saturation: 0.9, mode: "dark" },
+  { id: "green", name: "Green", hue: 150, saturation: 0.9, mode: "dark" },
+  { id: "mint", name: "Mint", hue: 168, saturation: 0.75, mode: "dark" },
+  { id: "cyan", name: "Cyan", hue: 190, saturation: 0.95, mode: "dark" },
   {
-    id: "green",
-    name: "Green",
-    hue: 160,
-    saturation: 0.9,
-    mode: "dark",
-    wallpaper: true
-  },
-  { id: "lime", name: "Lime", hue: 120, saturation: 0.9, mode: "dark", wallpaper: true },
-  {
-    id: "yellow",
-    name: "Yellow",
-    hue: 85,
-    saturation: 0.9,
-    mode: "dark",
-    wallpaper: true
-  },
-  {
-    id: "orange",
-    name: "Orange",
-    hue: 30,
-    saturation: 0.95,
-    mode: "dark",
-    wallpaper: true
-  },
-  { id: "red", name: "Red", hue: 5, saturation: 0.85, mode: "dark", wallpaper: true },
-  { id: "pink", name: "Pink", hue: 330, saturation: 0.9, mode: "dark", wallpaper: true },
-  {
-    id: "purple",
-    name: "Purple",
-    hue: 300,
-    saturation: 0.9,
-    mode: "dark",
-    wallpaper: true
+    id: "silver",
+    name: "Silver",
+    detail: "Neutral grey: no hue, only light and shade.",
+    hue: 220,
+    saturation: 0,
+    mode: "dark"
   },
   {
     id: "black",
-    name: "Solid black",
-    detail: "Fully opaque true black, like a switched-off screen. No wallpaper.",
+    name: "OLED",
+    detail: "Fully opaque true black, like a switched-off screen.",
     hue: 225,
     saturation: 0.5,
-    mode: "solid",
-    wallpaper: false
+    mode: "solid"
   },
   {
     id: "appearance",
     name: "SET BY APPEARANCE THEME",
-    detail: "Takes its colour from the theme set in Discord's Appearance settings. No wallpaper, so the colour is the theme's own.",
+    detail: "Takes its colour from the theme set in Discord's Appearance settings.",
     hue: 225,
     saturation: 1,
     mode: "dark",
-    wallpaper: false,
     fromAppearance: true
   }
 ];
@@ -208,7 +188,7 @@ function oklch(lightness, chroma, hue) {
   return `#${part(r)}${part(g)}${part(bl)}`;
 }
 function rolesFor(mode, hue, saturation) {
-  const s = clamp(saturation, 0.15, 1);
+  const s = saturation <= 0.1 ? 0 : clamp(saturation, 0.15, 1);
   const light = mode === "light";
   const text1 = light ? hsl(hue, 15, 5) : hsl(hue - 10, 60 * s, 96);
   const text2 = light ? hsl(hue, 15, 10) : hsl(hue - 8, 50 * s, 80);
