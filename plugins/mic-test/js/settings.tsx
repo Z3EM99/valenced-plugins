@@ -38,24 +38,49 @@ export default function SettingsComponent(_props: { api?: any }) {
 	// A settings screen that throws takes the whole plugin row down with it, so
 	// the screen draws a plain message instead of letting the error escape.
 	try {
-		return <MicTestScreen />
-	} catch (error) {
 		return (
 			<Page>
-				<View style={styles.page}>
-					<Text variant="text-md/semibold" color="text-default">
-						Mic Test
-					</Text>
-					<Text variant="text-sm/medium" color="text-muted">
-						The settings screen could not be drawn: {String(error)}
-					</Text>
-				</View>
+				<ScrollView>
+					<MicTestContent />
+				</ScrollView>
 			</Page>
 		)
+	} catch (error) {
+		return <Broken error={error} />
 	}
 }
 
-function MicTestScreen() {
+/**
+ * The same test, opened from the Mic Test row inside Discord's Voice settings.
+ * That screen draws its own header and background, so this one is just the
+ * content on a scroll view.
+ */
+export function MicTestRouteScreen() {
+	try {
+		return (
+			<ScrollView style={styles.route}>
+				<MicTestContent />
+			</ScrollView>
+		)
+	} catch (error) {
+		return <Broken error={error} />
+	}
+}
+
+function Broken({ error }: { error: unknown }) {
+	return (
+		<View style={styles.page}>
+			<Text variant="text-md/semibold" color="text-default">
+				Mic Test
+			</Text>
+			<Text variant="text-sm/medium" color="text-muted">
+				The screen could not be drawn: {String(error)}
+			</Text>
+		</View>
+	)
+}
+
+function MicTestContent() {
 	const [status, setStatus] = useState<Status>('idle')
 	const [level, setLevel] = useState(0)
 	const [peak, setPeak] = useState(0)
@@ -205,9 +230,7 @@ function MicTestScreen() {
 	const left = MAX_SECONDS - seconds
 
 	return (
-		<Page>
-			<ScrollView>
-				<View style={styles.page}>
+		<View style={styles.page}>
 					<View style={styles.card}>
 						<Text variant="text-md/semibold" color="text-default">
 							{monitoring
@@ -318,9 +341,7 @@ function MicTestScreen() {
 							this phone.
 						</Text>
 					</View>
-				</View>
-			</ScrollView>
-		</Page>
+		</View>
 	)
 }
 
@@ -331,6 +352,7 @@ function explain(error: unknown): string {
 
 const styles: Record<string, any> = {
 	page: { padding: 16, gap: 12 },
+	route: { flex: 1 },
 	card: { gap: 10 },
 	note: { gap: 6, paddingTop: 4 },
 	meterTrack: {
