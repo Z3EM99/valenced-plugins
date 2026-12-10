@@ -313,6 +313,30 @@
         }
       }
     },
+    "com.z3em99.mic-test": {
+      "name": "Mic Test",
+      "description": "Record your microphone and hear it back, to check and tune it.",
+      "author": "Z3EM_EGY",
+      "icon": "MicrophoneIcon",
+      "channels": {
+        "latest": "0.1.0"
+      },
+      "versions": {
+        "0.1.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.mic-test@0.1.0.zip",
+          "sha256": "140b10d03fe4460c567fb2d9978319313943ab084ff7900e22a32875a2c7ec95",
+          "size": 3860,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.muted-folder-mentions": {
       "name": "Muted Folder Mentions",
       "description": "Hides the mention count on muted servers that sit inside a folder.",
