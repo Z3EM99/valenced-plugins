@@ -42,6 +42,22 @@ Settings for the plugin:
 - **Hide mention count** (on by default)
 - **Also hide the unread dot** (off by default)
 
+## Themes
+
+### Midnight
+
+`com.z3em99.midnight` - Midnight for Discord mobile, from [refact0r's desktop theme](https://github.com/refact0r/midnight-discord): navy panels, soft text and accents, in ten colours, in true black, or in the colour of your Appearance theme.
+
+Pick **Midnight** in **Valenced Settings -> Themes -> Color themes**. The theme's own settings hold:
+
+- **Colour** - Blue (the desktop theme's own, default), Sky, Teal, Green, Lime, Yellow, Orange, Red, Pink and Purple, over Midnight's navy panels
+- **Solid black** - fully opaque true black, like a switched-off screen
+- **SET BY APPEARANCE THEME** - takes its hue and saturation from the theme set in Discord's Appearance settings, using Discord's live raw palette, and falls back to blue until that palette is loaded
+
+Changes apply after a restart, because Valenced keeps the colours a theme had when it was picked.
+
+Credits and licences: colours and roles from [refact0r's Midnight](https://github.com/refact0r/midnight-discord) (MIT). The full notice is in `themes/midnight/assets/NOTICES.txt` and ships inside the theme's ZIP.
+
 ## Layout
 
 Each folder under `plugins/` is one plugin. A plugin is JS-only when it has only a JS entry file, and native when it has a `src/main` folder. Each release builds the plugins and publishes them to the `gh-pages` branch, which serves the plugin index and the ZIP files.
