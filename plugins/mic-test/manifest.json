@@ -5,7 +5,7 @@
     "description": "Hear your microphone live, and record it back, to check and tune it.",
     "author": "Z3EM_EGY",
     "icon": "MicrophoneIcon",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "dependencies": {
         "valenced.api": {
             "version": ">=1"
