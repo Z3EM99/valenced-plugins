@@ -4,6 +4,7 @@ import {
 	MicSession,
 	MonitorSession,
 	NO_LOOPBACK,
+	KNOWN_SOUND,
 	findEngine,
 	findNativeEngine,
 	loopbackPath,
@@ -207,7 +208,7 @@ function MicTestContent() {
 
 	async function play(uri: string, durationMs: number) {
 		stopPlayback()
-		const started = playFile(findSoundPlayer(), uri)
+		const started = await playFile(findSoundPlayer(), uri)
 		playback.current = started
 		setStatus('playing')
 		// Discord reports the recording's length, and a build that reports it in
@@ -225,6 +226,26 @@ function MicTestContent() {
 	function stopPlayback() {
 		playback.current?.stop()
 		playback.current = null
+	}
+
+	/** The same player, a sound Discord itself serves, no microphone involved. */
+	async function playKnown() {
+		setMessage(null)
+		try {
+			stopPlayback()
+			const started = await playFile(findSoundPlayer(), KNOWN_SOUND)
+			playback.current = started
+			setStatus('playing')
+			setTimeout(() => {
+				if (playback.current === started) {
+					playback.current = null
+					setStatus('idle')
+				}
+			}, 6000)
+		} catch (error) {
+			setStatus('idle')
+			setMessage(explain(error))
+		}
 	}
 
 	async function playAgain() {
@@ -337,6 +358,17 @@ function MicTestContent() {
 								</Text>
 							</Pressable>
 						) : null}
+						<Pressable
+							style={styles.buttonQuiet}
+							disabled={recording || monitoring}
+							onPress={() => {
+								void playKnown()
+							}}
+						>
+							<Text variant="text-sm/medium" color="text-default">
+								Play a sound Discord serves
+							</Text>
+						</Pressable>
 						{message != null ? (
 							<Text variant="text-sm/medium" color="text-danger">
 								{message}
