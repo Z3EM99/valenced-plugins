@@ -121,6 +121,12 @@ export default plugin<{ jsonStorage: Settings }>({
 			dispatcher.dispatch(payload)
 		}
 
+		// Applying a theme dispatches events that come straight back to this plugin,
+		// so remember what was applied and skip the repeats.
+		let appliedKey = ''
+		const themeKey = () =>
+			JSON.stringify([savedPreset() ?? null, customTheme()?.colors ?? null])
+
 		// Discord keeps the applied theme in ThemeStore and in the background store.
 		// Both get the theme, so whichever path this build draws from has it.
 		const applyTheme = (why: string) => {
@@ -145,13 +151,21 @@ export default plugin<{ jsonStorage: Settings }>({
 					systemTheme: mode(),
 					clientTheme: ourTheme(),
 				})
+
+				appliedKey = themeKey()
 			} catch (error) {
 				plugin.reportError(`${why}: ${String(error)}`)
 			}
 		}
 
+		const applyIfNeeded = (why: string) => {
+			if (themeKey() === appliedKey) return
+			applyTheme(why)
+		}
+
 		// Turning the plugin off has to leave the app exactly as Discord ships it.
 		const restoreDiscord = () => {
+			appliedKey = ''
 			try {
 				send({ type: 'UPDATE_BACKGROUND_GRADIENT_PRESET', presetId: null })
 				send({ type: 'RESET_CUSTOM_THEME' })
@@ -256,9 +270,12 @@ export default plugin<{ jsonStorage: Settings }>({
 					cleanup(
 						before(actions, 'updateBackgroundGradientPreset', args => {
 							if (typeof args[0] === 'number') {
-								status.lastPreset = args[0]
-								// A built-in theme wins over one built here.
-								storage.set({ preset: args[0], custom: false })
+								// A built-in theme wins over one built here. Skip the write
+								// when it is the theme already on, so re-applying is quiet.
+								if (status.lastPreset !== args[0] || customTheme()) {
+									status.lastPreset = args[0]
+									storage.set({ preset: args[0], custom: false })
+								}
 							}
 							return args
 						}),
@@ -501,7 +518,7 @@ export default plugin<{ jsonStorage: Settings }>({
 					}
 
 					if (update?.enabled === true || update?.preset !== undefined || update?.custom !== undefined) {
-						setTimeout(() => applyTheme('settings change'), 0)
+						setTimeout(() => applyIfNeeded('settings change'), 0)
 					}
 				}),
 			)
