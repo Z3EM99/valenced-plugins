@@ -3,6 +3,33 @@
   "name": "Z3EM_EGY",
   "description": "Plugins made by Z3EM_EGY for Valenced.",
   "plugins": {
+    "com.z3em99.fonts-emojis": {
+      "name": "Fonts & Emojis",
+      "description": "Nine fonts and three emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
+      "author": "Z3EM_EGY",
+      "icon": "PaintPaletteIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.fonts-emojis@1.0.0.zip",
+          "sha256": "87243b5a24ebfdb4b0329561730e793b07181630de8d0ff2e8e963e252700ec8",
+          "size": 24104050,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.api.themes": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.free-appearance": {
       "name": "Free Appearance Themes",
       "description": "Unlocks Discord's Nitro colour themes in Appearance, on this phone only.",
