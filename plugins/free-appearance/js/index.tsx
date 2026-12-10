@@ -1,4 +1,4 @@
-import { Stores } from '@valenced/discord/flux'
+import { Stores, onFluxEventDispatched } from '@valenced/discord/flux'
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
@@ -18,6 +18,10 @@ interface PerkModule {
 
 interface MobileThemesUtils {
 	isNitroGatedMobileTheme(theme: unknown): boolean
+}
+
+interface PremiumUtils {
+	canUseClientThemes(user?: unknown): boolean
 }
 
 interface ClientThemeSettingsModule {
@@ -129,7 +133,34 @@ export default plugin<{ jsonStorage: Settings }>({
 			}),
 		)
 
-		// 3. The per-mode theme slot. With per-mode theming on, Discord draws the
+		// 3. canUseClientThemes(user) is the flag that decides whether a picked theme
+		// is applied or only previewed. While it is false the background store keeps
+		// the theme in preview and drops it, which is why a pick reverts.
+		cleanup(
+			getModules(withProps<PremiumUtils>('canUseClientThemes'), utils => {
+				if (typeof utils?.canUseClientThemes !== 'function') {
+					return
+				}
+
+				try {
+					cleanup(
+						instead(utils, 'canUseClientThemes', function (args, original) {
+							try {
+								if (on()) return true
+							} catch {
+								// Fall through to Discord's own answer.
+							}
+
+							return original.apply(this, args)
+						}),
+					)
+				} catch (error) {
+					plugin.reportError(`canUseClientThemes: ${String(error)}`)
+				}
+			}),
+		)
+
+		// 4. The per-mode theme slot. With per-mode theming on, Discord draws the
 		// background from ThemeStore.getSyncedClientTheme(systemTheme), and that map
 		// stays empty on this phone because the theme is never synced to the account.
 		// Mirror the theme Discord itself has recorded as picked into that slot.
@@ -187,6 +218,34 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		} catch (error) {
 			plugin.reportError(`theme store: ${String(error)}`)
+		}
+
+		// 5. Keep the theme off the account. Discord writes a picked client theme
+		// into the synced appearance settings unless the appearance section is marked
+		// as not synced, so mark it that way before the payload reaches the stores.
+		// This only watches one event type and only reads the payload it is given.
+		try {
+			cleanup(
+				onFluxEventDispatched('SELECTIVELY_SYNCED_USER_SETTINGS_UPDATE', payload => {
+					try {
+						if (!on()) return payload
+
+						const appearance = (payload as any)?.changes?.appearance
+						if (!appearance || appearance.shouldSync === false) return payload
+
+						const picked = appearance.settings?.clientThemeSettings?.backgroundGradientPresetId
+						if (typeof picked !== 'number') return payload
+
+						appearance.shouldSync = false
+					} catch {
+						// Leave the payload alone.
+					}
+
+					return payload
+				}),
+			)
+		} catch (error) {
+			plugin.reportError(`sync guard: ${String(error)}`)
 		}
 	},
 })
