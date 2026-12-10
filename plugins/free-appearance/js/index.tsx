@@ -4,7 +4,7 @@ import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { before, instead } from '@valenced/patcher'
 import SettingsComponent from './settings'
-import { status, type Settings } from './state'
+import { runtime, status, type CustomTheme, type Settings } from './state'
 import type { JsonStorage } from '@valenced/json-storage'
 
 interface ProductCatalog {
@@ -24,14 +24,15 @@ interface ThemeActions {
 	updateMobilePendingThemeIndex(index: number): void
 }
 
-interface ClientThemeSettingsModule {
-	ClientThemeSettings: {
-		getSetting(...args: unknown[]): { backgroundGradientPresetId?: number | null } | undefined
-	}
-}
-
 interface ClientTheme {
 	backgroundGradientPresetId?: number | null
+	customUserThemeSettings?: unknown
+}
+
+interface ClientThemeSettingsModule {
+	ClientThemeSettings: {
+		getSetting(...args: unknown[]): ClientTheme | undefined
+	}
 }
 
 interface ThemeStoreLike {
@@ -45,13 +46,29 @@ interface BackgroundStore {
 	removeChangeListener?(listener: () => void): void
 }
 
+interface ThemeUtils {
+	getGradientHexColors?(preset: unknown): string[]
+}
+
 /** Appearance lists the plain themes first; the colour themes come after them. */
 const FIRST_COLOUR_THEME = 4
+
+/** The colour Discord paints the Settings screens with. */
+const SETTINGS_BACKGROUND_TOKEN = 'mobile-actionsheet-background'
+
+const customSettings = (theme: CustomTheme) => ({
+	colors: theme.colors,
+	gradientColorStops: theme.colors.map((_, index) =>
+		theme.colors.length > 1 ? index / (theme.colors.length - 1) : 0,
+	),
+	gradientAngle: theme.gradientAngle ?? 0,
+	baseMix: theme.baseMix ?? 0.5,
+})
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {
 		load: true,
-		default: { enabled: true, preset: false },
+		default: { enabled: true, preset: false, custom: false, paintSettings: true },
 	},
 
 	start({ cleanup, jsonStorage, plugin, unscoped }) {
@@ -61,40 +78,96 @@ export default plugin<{ jsonStorage: Settings }>({
 			const saved = storage.cache?.preset
 			return typeof saved === 'number' ? saved : undefined
 		}
+		const customTheme = () => {
+			const theme = storage.cache?.custom
+			if (!theme || !Array.isArray(theme.colors) || theme.colors.length === 0) return undefined
+			return theme
+		}
+		const paintSettings = () => storage.cache?.paintSettings ?? true
+		const hasTheme = () => savedPreset() !== undefined || customTheme() !== undefined
 
 		// Two routes to the same dispatcher; the one the app hands plugins first,
 		// the import as the fallback.
-		const dispatcher =
-			(unscoped as any)?.discord?.common?.flux?.Dispatcher ?? (Dispatcher as any)
-
+		const common = (unscoped as any)?.discord?.common
+		const dispatcher = common?.flux?.Dispatcher ?? (Dispatcher as any)
 		const themeStore = (Stores as any)?.ThemeStore as ThemeStoreLike | undefined
+		const tokensColors = common?.tokens?.colors ?? common?.tokens?.default?.colors
 
-		// Discord keeps the applied colour theme in ThemeStore, one entry per
-		// system mode, and reads it back through getSyncedClientTheme. Both calls
-		// go out together so whichever path this build renders from has the theme.
-		const applyTheme = (presetId: number, why: string) => {
+		let themeUtils: ThemeUtils | undefined
+		try {
+			getModules(withProps<ThemeUtils>('getGradientHexColors'), module => {
+				themeUtils = module
+			})
+		} catch {
+			themeUtils = undefined
+		}
+
+		const mode = () =>
+			typeof themeStore?.systemTheme === 'string' ? themeStore.systemTheme : 'dark'
+
+		/** What Discord reads back for "which theme is on", when the account has none. */
+		const ourTheme = (): ClientTheme | undefined => {
+			const custom = customTheme()
+			if (custom) return { customUserThemeSettings: customSettings(custom) }
+
+			const preset = savedPreset()
+			if (preset !== undefined) return { backgroundGradientPresetId: preset }
+
+			return undefined
+		}
+
+		const send = (payload: unknown) => {
+			if (typeof dispatcher?.dispatch !== 'function') throw new Error('no dispatcher')
+			dispatcher.dispatch(payload)
+		}
+
+		// Discord keeps the applied theme in ThemeStore and in the background store.
+		// Both get the theme, so whichever path this build draws from has it.
+		const applyTheme = (why: string) => {
 			try {
-				if (typeof dispatcher?.dispatch !== 'function') {
-					throw new Error('no dispatcher')
+				if (!on() || !hasTheme()) return
+
+				const custom = customTheme()
+
+				if (custom) {
+					send({
+						type: 'UPDATE_CUSTOM_THEME',
+						customTheme: customSettings(custom),
+						theme: custom.baseTheme || 'dark',
+					})
+					send({ type: 'UPDATE_BACKGROUND_GRADIENT_PRESET', presetId: null })
+				} else {
+					send({ type: 'UPDATE_BACKGROUND_GRADIENT_PRESET', presetId: savedPreset() })
 				}
 
-				dispatcher.dispatch({
-					type: 'UPDATE_BACKGROUND_GRADIENT_PRESET',
-					presetId,
-				})
-
-				const mode =
-					typeof themeStore?.systemTheme === 'string' ? themeStore.systemTheme : 'dark'
-
-				dispatcher.dispatch({
+				send({
 					type: 'UPDATE_SYNCED_CLIENT_THEME',
-					systemTheme: mode,
-					clientTheme: { backgroundGradientPresetId: presetId },
+					systemTheme: mode(),
+					clientTheme: ourTheme(),
 				})
 			} catch (error) {
 				plugin.reportError(`${why}: ${String(error)}`)
 			}
 		}
+
+		// Turning the plugin off has to leave the app exactly as Discord ships it.
+		const restoreDiscord = () => {
+			try {
+				send({ type: 'UPDATE_BACKGROUND_GRADIENT_PRESET', presetId: null })
+				send({ type: 'RESET_CUSTOM_THEME' })
+				send({ type: 'CLEAR_SYNCED_CLIENT_THEMES' })
+				send({
+					type: 'UPDATE_SYNCED_CLIENT_THEME',
+					systemTheme: mode(),
+					clientTheme: undefined,
+				})
+			} catch (error) {
+				plugin.reportError(`restore Discord theme: ${String(error)}`)
+			}
+		}
+
+		runtime.apply = () => applyTheme('apply theme')
+		runtime.restore = restoreDiscord
 
 		// The colour themes are checked against one perk. Its number lives in the
 		// Perk enum, so read it from there instead of hardcoding a value that can
@@ -120,9 +193,7 @@ export default plugin<{ jsonStorage: Settings }>({
 
 		findThemePerk()
 
-		// 1. The Nitro check itself. Everything that asks "can this user use colour
-		// themes" ends up here, including the store that decides whether a picked
-		// theme is applied or only previewed.
+		// 1. The Nitro check itself.
 		cleanup(
 			getModules(withProps<ProductCatalog>('canUserUse'), catalog => {
 				if (typeof catalog?.canUserUse !== 'function') {
@@ -186,7 +257,8 @@ export default plugin<{ jsonStorage: Settings }>({
 						before(actions, 'updateBackgroundGradientPreset', args => {
 							if (typeof args[0] === 'number') {
 								status.lastPreset = args[0]
-								storage.set({ preset: args[0] })
+								// A built-in theme wins over one built here.
+								storage.set({ preset: args[0], custom: false })
 							}
 							return args
 						}),
@@ -198,7 +270,7 @@ export default plugin<{ jsonStorage: Settings }>({
 								// A plain theme (Light, Dark, Midnight, Auto) replaces the colour one.
 								if (typeof args[0] === 'number' && args[0] < FIRST_COLOUR_THEME) {
 									status.lastPreset = false
-									storage.set({ preset: false })
+									storage.set({ preset: false, custom: false })
 								}
 								return args
 							}),
@@ -213,9 +285,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			}),
 		)
 
-		// 4. The saved Discord setting is what the picker reads back to know which
-		// theme is chosen. It stays empty on this phone (the theme is never sent to
-		// the account), so report the picked theme in its place.
+		// 4. The saved Discord setting is what the picker reads back.
 		cleanup(
 			getModules(withProps<ClientThemeSettingsModule>('ClientThemeSettings'), module => {
 				const settings = module?.ClientThemeSettings
@@ -229,12 +299,15 @@ export default plugin<{ jsonStorage: Settings }>({
 						instead(settings, 'getSetting', function (args, original) {
 							const value = original.apply(this, args)
 							if (!on() || args.length > 0) return value
+							if (!hasTheme()) return value
+							if (
+								typeof value?.backgroundGradientPresetId === 'number' ||
+								value?.customUserThemeSettings
+							) {
+								return value
+							}
 
-							const saved = savedPreset()
-							if (saved === undefined) return value
-							if (typeof value?.backgroundGradientPresetId === 'number') return value
-
-							return { ...value, backgroundGradientPresetId: saved }
+							return { ...value, ...ourTheme() }
 						}),
 					)
 					status.themeSetting = 'ready'
@@ -245,21 +318,21 @@ export default plugin<{ jsonStorage: Settings }>({
 			}),
 		)
 
-		// 5. ThemeStore is where the background gradient is read from. Hand it the
-		// picked theme when Discord has none of its own, so the theme is drawn from
-		// the same place a Nitro theme would be.
+		// 5. ThemeStore is where the background gradient is read from.
 		try {
 			if (typeof themeStore?.getSyncedClientTheme === 'function') {
 				cleanup(
 					instead(themeStore, 'getSyncedClientTheme', function (args, original) {
 						const value = original.apply(this, args)
-						if (!on()) return value
+						if (!on() || !hasTheme()) return value
+						if (
+							typeof value?.backgroundGradientPresetId === 'number' ||
+							value?.customUserThemeSettings
+						) {
+							return value
+						}
 
-						const saved = savedPreset()
-						if (saved === undefined) return value
-						if (typeof value?.backgroundGradientPresetId === 'number') return value
-
-						return { ...value, backgroundGradientPresetId: saved }
+						return { ...value, ...ourTheme() }
 					}),
 				)
 				status.themeSource = 'ready'
@@ -271,9 +344,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			status.note = `theme source: ${String(error)}`
 		}
 
-		// 6. Keep the theme off the account. Discord would sync it, where the same
-		// Nitro check runs again, so the section is marked as not synced and the
-		// theme is applied locally instead.
+		// 6. Keep the theme off the account.
 		try {
 			cleanup(
 				onFluxEventDispatched('SELECTIVELY_SYNCED_USER_SETTINGS_UPDATE', payload => {
@@ -283,11 +354,14 @@ export default plugin<{ jsonStorage: Settings }>({
 					if (!appearance || appearance.shouldSync === false) return payload
 
 					const picked = appearance.settings?.clientThemeSettings?.backgroundGradientPresetId
-					if (typeof picked !== 'number') return payload
+					const custom = appearance.settings?.clientThemeSettings?.customUserThemeSettings
+					if (typeof picked !== 'number' && !custom) return payload
 
 					appearance.shouldSync = false
 
-					setTimeout(() => applyTheme(picked, 're-apply theme'), 0)
+					if (typeof picked === 'number') {
+						setTimeout(() => applyTheme('re-apply theme'), 0)
+					}
 
 					return payload
 				}),
@@ -298,21 +372,20 @@ export default plugin<{ jsonStorage: Settings }>({
 			status.note = `sync guard: ${String(error)}`
 		}
 
-		// 7. If anything still clears the applied theme, put the saved one back.
+		// 7. If anything clears the applied theme, put it back.
 		try {
 			const store = (Stores as any)?.ClientThemesBackgroundStore as BackgroundStore | undefined
 			if (typeof store?.addChangeListener === 'function') {
 				let pending = false
 				const listener = () => {
-					if (pending || !on()) return
-					const saved = savedPreset()
-					if (saved === undefined) return
+					if (pending || !on() || !hasTheme()) return
 					if (store.gradientPreset) return
+					if (customTheme()) return
 
 					pending = true
 					setTimeout(() => {
 						pending = false
-						if (on() && !store.gradientPreset) applyTheme(saved, 'restore theme')
+						if (on() && !store.gradientPreset) applyTheme('restore theme')
 					}, 150)
 				}
 
@@ -327,7 +400,64 @@ export default plugin<{ jsonStorage: Settings }>({
 			status.note = `theme keeper: ${String(error)}`
 		}
 
-		// 8. The theme store reads the Nitro check when it starts and then waits for
+		// 8. Paint the Settings screens with the theme colour. Discord draws them
+		// with one flat colour token, so that one token is answered with the top
+		// colour of the theme.
+		const themeColor = () => {
+			const custom = customTheme()
+			if (custom) return custom.colors[0]
+
+			const store = (Stores as any)?.ClientThemesBackgroundStore
+			const preset = store?.gradientPreset
+			if (preset && themeUtils?.getGradientHexColors) {
+				try {
+					const hexes = themeUtils.getGradientHexColors(preset)
+					if (Array.isArray(hexes) && typeof hexes[0] === 'string') return hexes[0]
+				} catch {
+					return undefined
+				}
+			}
+
+			return undefined
+		}
+
+		try {
+			const target = tokensColors?.['MOBILE_ACTIONSHEET_BACKGROUND']
+			if (!target) {
+				status.settingsPaint = 'missing'
+			} else {
+				getModules(withProps<{ useToken?: (...args: unknown[]) => unknown }>('useToken'), module => {
+					if (typeof module?.useToken !== 'function') return
+
+					try {
+						cleanup(
+							instead(module, 'useToken', function (args, original) {
+								if (on() && paintSettings() && hasTheme()) {
+									const token = args[0]
+									if (token === target || token === SETTINGS_BACKGROUND_TOKEN) {
+										const color = themeColor()
+										if (color) return color
+									}
+								}
+
+								return original.apply(this, args)
+							}),
+						)
+						status.settingsPaint = 'ready'
+					} catch (error) {
+						status.settingsPaint = 'error'
+						status.note = `settings paint: ${String(error)}`
+					}
+				})
+
+				if (status.settingsPaint === 'waiting') status.settingsPaint = 'missing'
+			}
+		} catch (error) {
+			status.settingsPaint = 'error'
+			status.note = `settings paint: ${String(error)}`
+		}
+
+		// 9. The theme store reads the Nitro check when it starts and then waits for
 		// a user update. Nudge it so the unlocked answer is picked up now.
 		const nudgeUserStore = () => {
 			try {
@@ -341,12 +471,11 @@ export default plugin<{ jsonStorage: Settings }>({
 		nudgeUserStore()
 		setTimeout(nudgeUserStore, 2000)
 
-		// 9. Put the saved colour theme back once the app has finished loading, and
-		// again whenever the connection comes up.
+		// 10. Put the saved theme back once the app has finished loading, and again
+		// whenever the connection comes up.
 		const restore = () => {
-			const saved = savedPreset()
-			if (!on() || saved === undefined) return
-			applyTheme(saved, 'restore theme')
+			if (!on() || !hasTheme()) return
+			applyTheme('restore theme')
 		}
 
 		setTimeout(restore, 3000)
@@ -360,6 +489,24 @@ export default plugin<{ jsonStorage: Settings }>({
 			)
 		} catch (error) {
 			plugin.reportError(`connection listener: ${String(error)}`)
+		}
+
+		// 11. React to the switches and to a theme built in the plugin.
+		try {
+			cleanup(
+				storage.subscribe((update: any) => {
+					if (update?.enabled === false) {
+						restoreDiscord()
+						return
+					}
+
+					if (update?.enabled === true || update?.preset !== undefined || update?.custom !== undefined) {
+						setTimeout(() => applyTheme('settings change'), 0)
+					}
+				}),
+			)
+		} catch (error) {
+			status.note = `settings listener: ${String(error)}`
 		}
 	},
 
