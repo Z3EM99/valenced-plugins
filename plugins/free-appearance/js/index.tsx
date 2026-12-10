@@ -1,3 +1,4 @@
+import { Stores } from '@valenced/discord/flux'
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
@@ -19,6 +20,21 @@ interface MobileThemesUtils {
 	isNitroGatedMobileTheme(theme: unknown): boolean
 }
 
+interface ClientThemeSettingsModule {
+	ClientThemeSettings: {
+		getSetting(): { backgroundGradientPresetId?: number | null } | undefined
+	}
+}
+
+interface ClientTheme {
+	backgroundGradientPresetId?: number | null
+}
+
+interface ThemeStoreLike {
+	systemTheme?: string
+	getSyncedClientTheme?(systemTheme: string): ClientTheme | undefined
+}
+
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {
 		load: true,
@@ -32,11 +48,11 @@ export default plugin<{ jsonStorage: Settings }>({
 		// The colour themes are one perk. Its number lives in the Perk enum, so read
 		// it from there instead of hardcoding a value that can move between builds.
 		let themePerk: number | undefined
-		let lookups = 0
+		let perkLookups = 0
 
 		const findThemePerk = () => {
 			if (themePerk !== undefined) return themePerk
-			if (lookups++ > 5) return themePerk
+			if (perkLookups++ > 5) return themePerk
 
 			try {
 				getModules(withProps<PerkModule>('Perk'), module => {
@@ -112,5 +128,65 @@ export default plugin<{ jsonStorage: Settings }>({
 				}
 			}),
 		)
+
+		// 3. The per-mode theme slot. With per-mode theming on, Discord draws the
+		// background from ThemeStore.getSyncedClientTheme(systemTheme), and that map
+		// stays empty on this phone because the theme is never synced to the account.
+		// Mirror the theme Discord itself has recorded as picked into that slot.
+		//
+		// Read only: nothing here patches a settings getter or writes anything.
+		let settingsModule: ClientThemeSettingsModule | undefined
+		let settingsLookups = 0
+
+		const pickedPreset = () => {
+			try {
+				if (!settingsModule && settingsLookups++ < 6) {
+					getModules(withProps<ClientThemeSettingsModule>('ClientThemeSettings'), module => {
+						if (typeof module?.ClientThemeSettings?.getSetting === 'function') {
+							settingsModule = module
+						}
+					})
+				}
+
+				const setting = settingsModule?.ClientThemeSettings?.getSetting?.()
+				const id = setting?.backgroundGradientPresetId
+				return typeof id === 'number' ? id : undefined
+			} catch {
+				return undefined
+			}
+		}
+
+		let cachedTheme: { id: number; value: ClientTheme } | undefined
+
+		try {
+			const themeStore = (Stores as any)?.ThemeStore as ThemeStoreLike | undefined
+
+			if (typeof themeStore?.getSyncedClientTheme === 'function') {
+				cleanup(
+					instead(themeStore, 'getSyncedClientTheme', function (args, original) {
+						const value = original.apply(this, args)
+
+						try {
+							if (!on()) return value
+							if (typeof args[0] !== 'string') return value
+							if (value != null) return value
+
+							const id = pickedPreset()
+							if (id === undefined) return value
+
+							if (!cachedTheme || cachedTheme.id !== id) {
+								cachedTheme = { id, value: { backgroundGradientPresetId: id } }
+							}
+
+							return cachedTheme.value
+						} catch {
+							return value
+						}
+					}),
+				)
+			}
+		} catch (error) {
+			plugin.reportError(`theme store: ${String(error)}`)
+		}
 	},
 })
