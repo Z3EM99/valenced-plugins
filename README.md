@@ -42,6 +42,12 @@ Settings for the plugin:
 - **Hide mention count** (on by default)
 - **Also hide the unread dot** (off by default)
 
+### Arabic Text Fix
+
+`com.z3em99.arabic-text-fix` - keeps Arabic in the right order when a message mixes it with numbers, English words or punctuation. Discord draws the message text without isolating the Arabic run, so a sentence can come out reordered and its closing mark lands on the wrong side; the plugin wraps Arabic text in the same invisible isolate characters Discord already uses for notifications.
+
+There is nothing to configure: every Arabic message gets it. English messages are left exactly as they are, and code blocks, inline code, links and mentions are never touched.
+
 ## Themes
 
 Theme plugins show up in **Settings -> Valenced -> Themes**, not in the plugin list. They change what is drawn on this phone only; nothing is written to the account.
