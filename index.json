@@ -9,13 +9,29 @@
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.2"
+        "latest": "1.0.3"
       },
       "versions": {
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.fonts-emojis@1.0.2.zip",
           "sha256": "b4ea7305bbb28a45de211c119262a361d8e3238602060a21dc303422b40e592f",
           "size": 33602448,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.api.themes": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.3": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.fonts-emojis@1.0.3.zip",
+          "sha256": "208853dc5b064abda31973d3e180ff21bef3b7c34b36292d9e69116928e156cf",
+          "size": 55832431,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
