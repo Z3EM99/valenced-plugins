@@ -5,7 +5,7 @@
     "description": "Thirteen fonts and five emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
     "author": "Z3EM_EGY",
     "icon": "PaintPaletteIcon",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "dependencies": {
         "valenced.api": {
             "version": ">=1"
