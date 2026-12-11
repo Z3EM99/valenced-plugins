@@ -2,22 +2,14 @@
     "format": 1,
     "id": "com.z3em99.fonts-emojis",
     "name": "Fonts & Emojis",
-    "description": "Thirteen fonts and five emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
+    "description": "Twelve fonts and four emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
     "author": "Z3EM_EGY",
     "icon": "PaintPaletteIcon",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "dependencies": {
-        "valenced.api": {
-            "version": ">=1"
-        },
-        "discord": {
-            "version": "*"
-        },
-        "valenced.api.themes": {
-            "version": "*"
-        }
+        "valenced.api": { "version": ">=1" },
+        "discord": { "version": "*" },
+        "valenced.api.themes": { "version": "*" }
     },
-    "dist": {
-        "script": "index.js"
-    }
+    "dist": { "script": "index.js" }
 }
