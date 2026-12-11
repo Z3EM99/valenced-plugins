@@ -30,6 +30,30 @@
         }
       }
     },
+    "com.z3em99.arabic-text-fix": {
+      "name": "Arabic Text Fix",
+      "description": "Keeps Arabic in the right order when a message mixes it with numbers, English words or punctuation.",
+      "author": "Z3EM_EGY",
+      "icon": "LettersIcon",
+      "channels": {
+        "latest": "0.1.0"
+      },
+      "versions": {
+        "0.1.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.arabic-text-fix@0.1.0.zip",
+          "sha256": "0bf96d7a11edc114fd71dd32f0a5a83b5f437bff5a0a6284d9d0450dd07054fc",
+          "size": 1324,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.fonts-emojis": {
       "name": "Fonts & Emojis",
       "description": "Thirteen fonts and five emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
