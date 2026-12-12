@@ -83,83 +83,25 @@ const named: Record<Exclude<ThemeName, 'auto'>, Palette> = {
 	light,
 }
 
-/** The themes this build of Discord carries, when it names them. */
-const FALLBACK_THEMES = ['onyx', 'dark', 'midnight', 'light']
-
-function tokenTheme(name: string): Record<string, unknown> | null {
-	try {
-		const value = (Tokens as Record<string, unknown>)[name] as
-			| { colors?: Record<string, unknown> }
-			| undefined
-		const colors = value?.colors
-		return colors && typeof colors === 'object' ? colors : null
-	} catch {
-		return null
-	}
-}
-
-/** Every theme the app itself exposes, in its own order. */
-export function themeNames(): string[] {
-	try {
-		const names = Object.keys(Tokens as Record<string, unknown>).filter(
-			name => tokenTheme(name) !== null,
-		)
-		if (names.length > 0) return names
-	} catch {}
-	return FALLBACK_THEMES
-}
-
-const LABELS: Record<string, string> = {
-	onyx: 'Onyx',
-	dark: 'Dark',
-	midnight: 'Midnight',
-	darker: 'Darker',
-	light: 'Light',
-}
-
-const label = (name: string) =>
-	LABELS[name] ?? name.charAt(0).toUpperCase() + name.slice(1)
-
+/**
+ * The themes the plugin offers. The app's own theme list is not reachable from
+ * a plugin - reading its token sets found only two entries - so this is the
+ * fixed list of the themes Discord ships, with Match Appearance first.
+ */
 export interface ThemeChoice {
 	value: ThemeName | string
 	label: string
 	preview: Palette
 }
 
-/** Match Appearance first, then every theme the app has. */
 export function themeChoices(): ThemeChoice[] {
-	const choices: ThemeChoice[] = [
-		{ value: 'auto', label: 'Match Appearance', preview: paletteFor('auto') },
+	return [
+		{ value: 'auto', label: 'Match Appearance', preview: fromAppearance() },
+		{ value: 'onyx', label: 'Onyx', preview: onyx },
+		{ value: 'dark', label: 'Dark', preview: dark },
+		{ value: 'midnight', label: 'Midnight', preview: midnight },
+		{ value: 'light', label: 'Light', preview: light },
 	]
-
-	for (const name of themeNames()) {
-		choices.push({
-			value: name,
-			label: label(name),
-			preview: paletteFor(name),
-		})
-	}
-
-	return choices
-}
-
-function colors(): Record<string, unknown> {
-	try {
-		return ((Tokens as { default?: { colors?: Record<string, unknown> } })
-			?.default?.colors ?? {}) as Record<string, unknown>
-	} catch {
-		return {}
-	}
-}
-
-/** The first of these tokens this build actually has. */
-function pick(names: string[], otherwise: string): string {
-	const set = colors()
-	for (const name of names) {
-		const value = set[name]
-		if (typeof value === 'string' && value.length > 0) return value
-	}
-	return otherwise
 }
 
 /** Rough perceived lightness of a hex colour, 0 dark to 1 light. */
@@ -183,26 +125,32 @@ function lightness(hex: string): number | null {
 	return 0.299 * r + 0.587 * g + 0.114 * b
 }
 
+function colors(): Record<string, unknown> {
+	try {
+		return ((Tokens as { default?: { colors?: Record<string, unknown> } })
+			?.default?.colors ?? {}) as Record<string, unknown>
+	} catch {
+		return {}
+	}
+}
+
+/** The first of these tokens this build actually has. */
+function pick(names: string[], otherwise: string): string {
+	const set = colors()
+	for (const name of names) {
+		const value = set[name]
+		if (typeof value === 'string' && value.length > 0) return value
+	}
+	return otherwise
+}
+
+/** What the app is running now, as far as its tokens tell us. */
 function fromAppearance(): Palette {
 	const known = pick(['BACKGROUND_BASE_LOWER', 'BACKGROUND_BASE_DEFAULT'], '')
 	const l = known ? lightness(known) : null
 	const base = l !== null && l > 0.55 ? light : onyx
 
-	return {
-		bg: pick(['BACKGROUND_BASE_LOWEST'], base.bg),
-		card: pick(['BACKGROUND_BASE_LOWER', 'BACKGROUND_BASE_DEFAULT'], base.card),
-		header: pick(
-			['BACKGROUND_BASE_DEFAULT', 'BACKGROUND_BASE_HIGHER'],
-			base.header,
-		),
-		line: pick(['BORDER_SUBTLE', 'BORDER_DEFAULT'], base.line),
-		text: pick(['TEXT_DEFAULT', 'TEXT_STRONG'], base.text),
-		muted: pick(['TEXT_MUTED', 'TEXT_SECONDARY'], base.muted),
-		dim: pick(['TEXT_SUBTLE', 'TEXT_MUTED'], base.dim),
-		blue: pick(['TEXT_BRAND'], base.blue),
-		red: pick(['TEXT_FEEDBACK_CRITICAL'], base.red),
-		green: pick(['TEXT_FEEDBACK_POSITIVE'], base.green),
-	}
+	return fromTokens(colors(), base)
 }
 
 /** Reads a palette out of one of the app's own theme token sets. */
@@ -235,13 +183,6 @@ export function paletteFor(choice?: string): Palette {
 		if (!choice || choice === 'auto') return fromAppearance()
 
 		if (choice in named) return named[choice as Exclude<ThemeName, 'auto'>]
-
-		const tokens = tokenTheme(choice)
-		if (tokens) {
-			const known = tokens.BACKGROUND_BASE_LOWER
-			const l = typeof known === 'string' ? lightness(known) : null
-			return fromTokens(tokens, l !== null && l > 0.55 ? light : onyx)
-		}
 
 		return onyx
 	} catch {

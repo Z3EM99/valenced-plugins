@@ -3,7 +3,8 @@ import { withProps } from '@valenced/modules/finders/filters'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { instead } from '@valenced/patcher'
 import { getErrorStack } from '@valenced/utils/error'
-import { applyLayout, humanise, type Section, type Settings } from './layout'
+import { applyLayout, humanise, idsOf, type Section, type Settings } from './layout'
+import { canRefresh } from './refresh'
 import { recordError } from './state'
 
 const UTILS_PATH = 'modules/settings/native/renderer/SettingRendererUtils.tsx'
@@ -25,6 +26,19 @@ export const status = {
 }
 
 let titleOf = (id: string) => humanise(id)
+
+/** What the row builder last did, for the Copy log. */
+export const diagnostics = {
+	refresh: canRefresh ? 'yes' : 'no',
+	hiddenGroups: 0,
+	hiddenRows: 0,
+	sectionsIn: 0,
+	sectionsOut: 0,
+	rowsIn: 0,
+	rowsOut: 0,
+	/** 'no' once a change has been made that the builder has not seen yet. */
+	rebuiltAfterChange: 'yes',
+}
 
 /** The last list Discord drew, so the editor has something to draw. */
 export const lastSeen: { sections: Section[] } = { sections: [] }
@@ -146,8 +160,24 @@ export function installSettingsLayout(ctx: InstallContext): void {
 						// Discord's own rows are built from the arguments as they came.
 						try {
 							if (node && Array.isArray(node.sections)) {
-								const sections = applyLayout(node.sections, ctx.get())
+								const settings = ctx.get()
+								const sections = applyLayout(node.sections, settings)
 								lastSeen.sections = sections
+
+								diagnostics.hiddenGroups = settings.hiddenGroups.length
+								diagnostics.hiddenRows = settings.hiddenRows.length
+								diagnostics.sectionsIn = node.sections.length
+								diagnostics.sectionsOut = sections.length
+								diagnostics.rowsIn = node.sections.reduce(
+									(total, section) => total + idsOf(section).length,
+									0,
+								)
+								diagnostics.rowsOut = sections.reduce(
+									(total, section) => total + idsOf(section).length,
+									0,
+								)
+								diagnostics.rebuiltAfterChange = 'yes'
+
 								call = [{ ...node, sections }, args[1]]
 							}
 						} catch (error) {

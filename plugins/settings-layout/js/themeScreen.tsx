@@ -193,10 +193,10 @@ const makeStyles = (C: Palette) =>
 		rowText: { color: C.text, fontSize: 13, flex: 1 },
 		rowMark: { color: C.dim, fontSize: 13, marginLeft: 8 },
 		footer: { paddingTop: 8, paddingBottom: 14 },
-		swatches: { paddingHorizontal: 16, gap: 12, alignItems: 'center' },
+		swatches: { paddingHorizontal: 16, gap: 8, alignItems: 'center' },
 		swatch: {
-			width: 62,
-			height: 88,
+			width: 56,
+			height: 84,
 			borderRadius: 12,
 			borderWidth: 2,
 			borderColor: C.line,

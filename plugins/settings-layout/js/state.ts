@@ -1,3 +1,5 @@
+import type { Settings } from './layout'
+
 /**
  * A tiny subscription so the patched Settings screen redraws when the stored
  * layout changes (a drag committed, an item removed, edit mode toggled).
@@ -19,6 +21,20 @@ export function notify(): void {
 			listener()
 		} catch {}
 	}
+}
+
+/**
+ * The settings as they are right now. The plugin page and the patched row
+ * builder both read this, so neither can act on a stale copy of the storage.
+ */
+let live: Settings | null = null
+
+export function setLiveSettings(next: Settings): void {
+	live = { ...next }
+}
+
+export function liveSettings(fallback: () => Settings): Settings {
+	return live ?? fallback()
 }
 
 /**

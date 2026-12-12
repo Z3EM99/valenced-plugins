@@ -378,10 +378,13 @@ export default function EditScreen(props: Props) {
 
 			{sections.length === 0 ? (
 				<View style={styles.emptyBox}>
-					<Text style={styles.emptyTitle}>Nothing to show yet</Text>
+					<Text style={styles.emptyTitle}>
+						Discord’s Settings has to be opened once first
+					</Text>
 					<Text style={styles.emptyBody}>
-						Open Discord’s Settings once, then come back here and press Edit
-						layout again.
+						This page can only change the list after Discord has built it at
+						least once. Open Settings, come back here, then press Edit layout.
+						It is a limit of the app, not a bug in this plugin.
 					</Text>
 				</View>
 			) : null}

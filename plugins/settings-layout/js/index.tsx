@@ -1,7 +1,12 @@
 import { DefaultSettings, dropLockedHidden, type Settings } from './layout'
 import { installSettingsLayout } from './patch'
 import SettingsScreen from './settings'
-import { notify, setErrorSink } from './state'
+import {
+	liveSettings,
+	notify,
+	setErrorSink,
+	setLiveSettings,
+} from './state'
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: { load: true, default: DefaultSettings },
@@ -12,9 +17,13 @@ export default plugin<{ jsonStorage: Settings }>({
 			set: (value: Settings, replace?: boolean) => unknown
 		}
 
-		const get = (): Settings => ({ ...DefaultSettings, ...(store.cache ?? {}) })
+		const get = (): Settings =>
+			liveSettings(() => ({ ...DefaultSettings, ...(store.cache ?? {}) }))
+
+		setLiveSettings(get())
 
 		const set = (next: Settings) => {
+			setLiveSettings(next)
 			try {
 				void store.set({ ...next }, true)
 			} catch (error) {

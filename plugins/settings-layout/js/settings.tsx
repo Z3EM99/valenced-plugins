@@ -1,4 +1,3 @@
-import { refreshSettings } from '@valenced/discord/modules/settings'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { useMemo, useState } from 'react'
 import {
@@ -18,11 +17,12 @@ import {
 	type Section,
 	type Settings,
 } from './layout'
-import { lastSeen, resolveTitle, status } from './patch'
+import { diagnostics, lastSeen, resolveTitle, status } from './patch'
+import { askDiscordToRebuild } from './refresh'
 import Guide from './guide'
 import { paletteFor, paletteKey, themeChoices, type Palette } from './theme'
 import ThemeScreen from './themeScreen'
-import { notify } from './state'
+import { notify, setLiveSettings } from './state'
 import type { ComponentType, ReactNode } from 'react'
 import type { PluginApi } from '@valenced/plugins/types'
 
@@ -82,20 +82,22 @@ function Screen({ api }: Props) {
 
 	// Used for things that are not the layout: no refresh, no re-render storm.
 	const writeQuiet = (next: Settings) => {
+		setLiveSettings(next)
+		diagnostics.rebuiltAfterChange = 'no'
 		try {
 			api.jsonStorage.set({ ...next }, true)
 		} catch {}
 	}
 
 	const write = (next: Settings) => {
+		setLiveSettings(next)
+		diagnostics.rebuiltAfterChange = 'no'
 		api.jsonStorage.set({ ...next }, true)
 		notify()
 
 		// Discord builds its Settings rows once and caches them, so a change made
 		// here is invisible until it builds them again. This asks it to.
-		try {
-			refreshSettings()
-		} catch {}
+		askDiscordToRebuild()
 	}
 
 	// Valenced's own group can be moved but never removed, so anything stored
@@ -123,6 +125,12 @@ function Screen({ api }: Props) {
 			`Titles: ${status.titles ? 'on' : 'off'}`,
 			`Edit mode: ${settings.editMode ? 'on' : 'off'}`,
 			`Removed: ${settings.hiddenGroups.length} groups, ${settings.hiddenRows.length} settings`,
+			`refreshSettings callable: ${diagnostics.refresh}`,
+			`Hidden in settings: ${diagnostics.hiddenGroups} groups, ${diagnostics.hiddenRows} settings`,
+			`Sections: ${diagnostics.sectionsIn} in, ${diagnostics.sectionsOut} out`,
+			`Rows: ${diagnostics.rowsIn} in, ${diagnostics.rowsOut} out`,
+			`Builder ran after last change: ${diagnostics.rebuiltAfterChange}`,
+			`Known list: ${sections.length} groups, ${settings.sectionsSnapshot?.length ?? 0} saved`,
 			'',
 			settings.lastError
 				? `Last error at ${settings.lastErrorAt ?? 'an unknown time'}:\n${settings.lastError}`
