@@ -32,7 +32,15 @@ attempt_publish() {
         --out "$POOL_CHECKOUT/index.json" || return 1
 
     git -C "$POOL_CHECKOUT" add pool index.json || return 1
-    commit_pool "Pool already holds this plan." "Publish ${count} plugin release(s)"
+    if [ "${GITHUB_REPOSITORY,,}" = 'z3em99/valenced-plugins' ] && [ -f "$POOL_CHECKOUT/plugin-dates.json" ]; then
+        local stamp
+        stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return 1
+        python3 plugins/plugin-information/scripts/record-pool-dates.py "$POOL_CHECKOUT" "$stamp" || return 1
+        git -C "$POOL_CHECKOUT" add plugin-dates.json || return 1
+        GIT_AUTHOR_DATE="$stamp" GIT_COMMITTER_DATE="$stamp" commit_pool "Pool already holds this plan." "Publish ${count} plugin release(s)"
+    else
+        commit_pool "Pool already holds this plan." "Publish ${count} plugin release(s)"
+    fi
 }
 
 for attempt in 1 2 3; do

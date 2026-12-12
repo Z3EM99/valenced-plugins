@@ -281,3 +281,58 @@ export function catalogDate(entry: Entry, mode: 'updates' | 'releases', catalog?
 	if (typeof alternative === 'string' && Number.isFinite(Date.parse(alternative))) return { stamp: alternative, deployed: true }
 	return { stamp: mode === 'releases' ? firstReleaseOf(entry) : bundledDates([entry])[version] }
 }
+
+/** Resolve only exact, missing archives. No installed list goes to a server. */
+export async function resolveMissingVersions(entries: Entry[], active: () => boolean, found: (key: string, date: string) => void): Promise<string[]> {
+	const indexes = new Map<string, Map<string, string>>()
+	let budget = 4
+	const diagnostics: string[] = []
+	for (const entry of entries) {
+		if (!active() || budget === 0) break
+		const source = entry.repo
+		if (!source) continue
+		const version = `${entry.id}@${entry.version}`
+		try {
+			let index = indexes.get(source)
+			if (!index) {
+				index = new Map()
+				indexes.set(source, index)
+				const raw = unwrap(await call('valenced.plugins.repos.listPlugins', [source]))
+				if (!Array.isArray(raw)) throw new Error('repository index unavailable')
+				for (const row of raw) {
+					if (!row || typeof row.id !== 'string') continue
+					for (const [v, value] of Object.entries(row.versions ?? {})) {
+						const url = (value as { url?: string } | null)?.url
+						if (typeof url === 'string') index.set(`${row.id}@${v}`, url)
+					}
+				}
+			}
+			const url = index.get(version)
+			const target = url && githubTarget(url)
+			if (!target || !active()) continue
+			const { owner, repo, branch } = target
+			if (![owner, repo, branch].every(x => /^[\w.-]+$/.test(x) && x !== '.' && x !== '..')) continue
+			const path = target.path.split('/').map(decodeURIComponent)
+			if (!path.every(x => x && x !== '.' && x !== '..' && !/[/\\]/.test(x)) || path.at(-1) !== `${version}.zip`) continue
+			const key = dateCacheKey(entry)
+			if (recentAttempts.has(key) && Date.now() - recentAttempts.get(key)! < 600_000) continue
+			recentAttempts.set(key, Date.now())
+			budget--
+			const controller = new AbortController()
+			const timeout = setTimeout(() => controller.abort(), 5000)
+			try {
+				const response = await fetch(`https://github.com/${owner}/${repo}/commits/${branch}/${path.map(encodeURIComponent).join('/')}.atom`, { signal: controller.signal })
+				if (response.status === 403 || response.status === 429) break
+				if (!response.ok) throw new Error(`commit feed HTTP ${response.status}`)
+				const xml = await response.text()
+				const first = /<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/.exec(xml)?.[1]
+				const stamp = first && /<updated>([^<]+)<\/updated>/.exec(first)?.[1]
+				if (stamp && /^\d{4}-\d\d-\d\dT/.test(stamp) && Number.isFinite(Date.parse(stamp))) found(key, new Date(stamp).toISOString())
+			} finally { clearTimeout(timeout) }
+		} catch (error) { diagnostics.push(`${version}: ${String(error)}`) }
+	}
+	return diagnostics
+}
+
+const recentAttempts = new Map<string, number>()
+export const dateCacheKey = (entry: Entry) => JSON.stringify([entry.repo, entry.id, entry.version])

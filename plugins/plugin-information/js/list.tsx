@@ -10,13 +10,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { api } from './api'
-import { type Entry, catalogDate, isCommunityImport, loadDateCatalog, loadInstalled, type DateCatalog } from './data'
+import { type Entry, catalogDate, dateCacheKey, isCommunityImport, loadDateCatalog, loadInstalled, resolveMissingVersions, type DateCatalog } from './data'
 import { whenOf } from './format'
 import { buildLog } from './log'
 import { paletteFor, type Palette } from './palette'
 import { sortedEntries } from './sort'
 import SortChips from './sort-chips'
-import { getStorageError, settingsReady, updateSettings } from './store'
+import { getSettings, getStorageError, settingsReady, updateSettings } from './store'
 import { Page, useSettings } from './ui'
 
 interface Nav {
@@ -166,14 +166,26 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 			.then(async list => {
 				if (!alive) return
 				setEntries(list)
-				try {
-					const result = await loadDateCatalog()
-					if (alive) setCatalog(result)
-				} catch (failure) {
-					if (alive) setDiagnostics([String(failure)])
-				} finally {
-					if (alive) setLookingUp(false)
+				let result: DateCatalog | undefined
+				const notes: string[] = []
+				try { result = await loadDateCatalog() }
+				catch (failure) { notes.push(String(failure)) }
+				if (!alive) return
+				setCatalog(result)
+				if (mode === 'updates') {
+					const saved = getSettings().liveVersionDates ?? {}
+					const pending = list.filter(entry => !catalogDate(entry, mode, result).stamp && !saved[dateCacheKey(entry)])
+					const found: Record<string, string> = {}
+					notes.push(...await resolveMissingVersions(pending, () => alive, (key, stamp) => {
+						found[key] = stamp
+					}))
+					if (alive && Object.keys(found).length > 0) {
+						updateSettings({ liveVersionDates: { ...getSettings().liveVersionDates, ...found } })
+					}
 				}
+				if (!alive) return
+				setDiagnostics(notes)
+				setLookingUp(false)
 			})
 			.catch(error => {
 				if (!alive) return
@@ -191,9 +203,11 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 		}
 	}, [])
 
-	const facts = useMemo(() => Object.fromEntries((entries ?? []).map(entry => [
-		`${entry.id}@${entry.version}`, catalogDate(entry, mode, catalog),
-	])), [entries, mode, catalog])
+	const facts = useMemo(() => Object.fromEntries((entries ?? []).map(entry => {
+		const fact = catalogDate(entry, mode, catalog)
+		const version = `${entry.id}@${entry.version}`
+		return [version, fact.stamp || mode !== 'updates' ? fact : { stamp: settings.liveVersionDates?.[dateCacheKey(entry)] }]
+	})), [entries, mode, catalog, settings.liveVersionDates])
 	const dates = useMemo(() => Object.fromEntries(Object.entries(facts).flatMap(([key, value]) =>
 		value.stamp ? [[key, value.stamp]] : [],
 	)), [facts])

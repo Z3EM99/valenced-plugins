@@ -17,13 +17,14 @@ export interface Settings {
 	theme: ThemeName
 	/** Release time of a published version, keyed `<id>@<version>`. Never changes, so never expires. */
 	dates?: Record<string, string>
+	liveVersionDates?: Record<string, string>
 	/** The last error the plugin hit, kept so it can be copied in one tap. */
 	lastError?: string
 	lastErrorAt?: string
 }
 
-export const VERSION = '1.0.8'
-export const OWN_RELEASE_STAMP = '2026-12-12T20:08:45Z'
+export const VERSION = '1.0.9'
+export const OWN_RELEASE_STAMP = '2026-12-12T21:00:38Z'
 
 export const DefaultSettings: Settings = {
 	hour12: false,
