@@ -38,7 +38,7 @@ export function whenOf(iso: string | undefined, settings: Settings): When {
 
 	const date: string[] = []
 	if (settings.showYear) date.push(String(at.getFullYear()))
-	if (settings.showMonth) date.push(Months[at.getMonth()] ?? '')
+	if (settings.showMonth) date.push(settings.monthAsNumber ? pad(at.getMonth() + 1) : Months[at.getMonth()] ?? '')
 	if (settings.showDay) date.push(pad(at.getDate()))
 
 	const hours = at.getHours()

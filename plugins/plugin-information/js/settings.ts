@@ -7,6 +7,7 @@ export interface Settings {
 	hour12: boolean
 	showYear: boolean
 	showMonth: boolean
+	monthAsNumber: boolean
 	showDay: boolean
 	showHour: boolean
 	showMinute: boolean
@@ -19,12 +20,13 @@ export interface Settings {
 	lastErrorAt?: string
 }
 
-export const VERSION = '1.0.2'
+export const VERSION = '1.0.3'
 
 export const DefaultSettings: Settings = {
 	hour12: false,
 	showYear: true,
 	showMonth: true,
+	monthAsNumber: false,
 	showDay: true,
 	showHour: true,
 	showMinute: true,

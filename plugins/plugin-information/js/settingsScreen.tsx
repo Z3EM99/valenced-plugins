@@ -129,6 +129,13 @@ export default function SettingsScreen() {
 					value={settings.showMonth}
 				/>
 				<Toggle
+					label="Month as number"
+					sub="Off: Oct · On: 10"
+					onChange={value => updateSettings({ monthAsNumber: value })}
+					palette={palette}
+					value={settings.monthAsNumber}
+				/>
+				<Toggle
 					label="Day"
 					onChange={value => updateSettings({ showDay: value })}
 					palette={palette}
