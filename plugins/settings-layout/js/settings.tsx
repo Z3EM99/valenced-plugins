@@ -18,7 +18,7 @@ import {
 	type Settings,
 } from './layout'
 import { blocklist, diagnostics, lastSeen, resolveTitle, status } from './patch'
-import { syncBlocklist } from './blocklist'
+import { probeBlocklist, syncBlocklist } from './blocklist'
 import { askDiscordToRebuild } from './refresh'
 import Guide from './guide'
 import { paletteFor, paletteKey, themeChoices, type Palette } from './theme'
@@ -122,6 +122,7 @@ function Screen({ api }: Props) {
 	const hiddenCount = shownGroups.length + shownRows.length
 
 	const copyLog = () => {
+		const now = probeBlocklist()
 		const text = [
 			`Settings Layout ${VERSION}`,
 			`List patch: ${status.overview ? 'on' : 'off'}`,
@@ -133,8 +134,12 @@ function Screen({ api }: Props) {
 			`Sections: ${diagnostics.sectionsIn} in, ${diagnostics.sectionsOut} out`,
 			`Rows: ${diagnostics.rowsIn} in, ${diagnostics.rowsOut} out`,
 			`Builder ran after last change: ${diagnostics.rebuiltAfterChange}`,
-			`Blocklist store: ${blocklist.state}`,
-			`Ids pushed to blocklist: ${blocklist.ids}`,
+			`Blocklist store: ${blocklist.state}, write hook: ${blocklist.hooked}`,
+			`Blocklist write: base ${blocklist.base}, ours ${blocklist.ours}, after ${blocklist.afterSize}, ours present: ${blocklist.afterHas}, same instance: ${blocklist.sameInstance}`,
+			`Ids we added: ${blocklist.ours} (${blocklist.sample || 'none'})`,
+			`Store right now: ${now.size} ids, ours present: ${now.has}`,
+			`Builder was handed: ${diagnostics.receivedSize} ids, ours present: ${diagnostics.receivedHasOurs}`,
+			`Tree has our id: ${diagnostics.treeHasOurs} (tree sample: ${diagnostics.treeSample || 'none'})`,
 			`Known list: ${sections.length} groups, ${settings.sectionsSnapshot?.length ?? 0} saved`,
 			'',
 			settings.lastError

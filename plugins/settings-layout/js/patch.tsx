@@ -4,7 +4,7 @@ import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finde
 import { instead } from '@valenced/patcher'
 import { getErrorStack } from '@valenced/utils/error'
 import { applyLayout, humanise, idsOf, type Section, type Settings } from './layout'
-import { blocklistStatus } from './blocklist'
+import { blocklistIds, blocklistStatus } from './blocklist'
 import { canRefresh } from './refresh'
 import { recordError } from './state'
 
@@ -39,6 +39,12 @@ export const diagnostics = {
 	rowsOut: 0,
 	/** 'no' once a change has been made that the builder has not seen yet. */
 	rebuiltAfterChange: 'yes',
+	/** What the builder was handed, so a wrong store shows up as two numbers. */
+	receivedSize: -1,
+	receivedHasOurs: 'no' as 'yes' | 'no',
+	treeHasOurs: 'no' as 'yes' | 'no',
+	treeSample: '',
+	oursSample: '',
 }
 
 /** Live blocklist state, for the Copy log. */
@@ -181,6 +187,27 @@ export function installSettingsLayout(ctx: InstallContext): void {
 									0,
 								)
 								diagnostics.rebuiltAfterChange = 'yes'
+
+								const passed = args[1]
+								diagnostics.receivedSize =
+									passed instanceof Set ? passed.size : -1
+
+								const ours = blocklistIds
+								diagnostics.oursSample = ours.slice(0, 3).join(', ')
+								diagnostics.receivedHasOurs =
+									ours.length > 0 &&
+									passed instanceof Set &&
+									ours.every(id => passed.has(id))
+										? 'yes'
+										: 'no'
+
+								const treeIds: string[] = []
+								for (const section of node.sections) {
+									for (const id of idsOf(section)) treeIds.push(id)
+								}
+								diagnostics.treeSample = treeIds.slice(0, 3).join(', ')
+								diagnostics.treeHasOurs =
+									ours.length > 0 && treeIds.includes(ours[0]) ? 'yes' : 'no'
 
 								call = [{ ...node, sections }, args[1]]
 							}

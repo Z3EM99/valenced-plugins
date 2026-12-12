@@ -25,6 +25,13 @@ interface Store {
 export const blocklistStatus = {
 	state: 'not found' as 'not found' | 'ready' | 'failed',
 	ids: 0,
+	base: 0,
+	ours: 0,
+	afterSize: -1,
+	afterHas: 'no' as 'yes' | 'no',
+	sameInstance: 'no' as 'yes' | 'no',
+	sample: '',
+	hooked: 'no' as 'yes' | 'no',
 }
 
 let store: Store | null = null
@@ -33,6 +40,12 @@ let lastWritten: Set<string> | null = null
 let hiddenGroups: string[] = []
 let hiddenRows: string[] = []
 let known: Section[] = []
+
+/** The ids the plugin itself adds to Discord's blocklist. */
+export const blocklistIds: string[] = []
+
+/** The same ids, for the write hook (which must not read a stale export). */
+const ourIds: string[] = []
 
 /** The blocklist Discord wrote itself, plus everything we hide. */
 function merged(): Set<string> | null {
@@ -69,18 +82,41 @@ function write(): boolean {
 		current.size === next.size &&
 		[...next].every(id => current.has(id))
 
+	const added = [...next].filter(id => !(base as Set<string>).has(id))
+	blocklistIds.length = 0
+	blocklistIds.push(...added)
+	ourIds.length = 0
+	ourIds.push(...added)
+
 	blocklistStatus.ids = next.size
+	blocklistStatus.base = base ? base.size : 0
+	blocklistStatus.ours = added.length
+	blocklistStatus.sample = added.slice(0, 3).join(', ')
+
 	if (same) return true
 
 	lastWritten = next
 	try {
 		store.setState({ blocklist: next })
 		blocklistStatus.state = 'ready'
-		return true
 	} catch {
 		blocklistStatus.state = 'failed'
 		return false
 	}
+
+	// Prove the write landed where the list's selector reads it.
+	try {
+		const after = store.getState().blocklist
+		blocklistStatus.afterSize = after instanceof Set ? after.size : -1
+		blocklistStatus.sameInstance = after === next ? 'yes' : 'no'
+		const probe = added.slice(0, 3)
+		blocklistStatus.afterHas =
+			probe.length > 0 && after instanceof Set && probe.every(id => after.has(id))
+				? 'yes'
+				: 'no'
+	} catch {}
+
+	return true
 }
 
 /**
@@ -93,6 +129,48 @@ export function syncBlocklist(settings: Settings, sections?: Section[]): boolean
 	if (sections && sections.length > 0) known = sections
 
 	return write()
+}
+
+/**
+ * Discord's own Settings screen rewrites this store on every render: its
+ * SettingHookHarness rebuilds the set from each setting's own predicate and
+ * deletes anything it considers visible. That is what kept dropping our ids.
+ * Wrapping the store's setState puts them back on every write, whichever side
+ * made it.
+ */
+function hookWrites(): void {
+	if (!store || typeof store.setState !== 'function') return
+
+	const original = store.setState.bind(store) as (partial: StoreState) => void
+
+	store.setState = (partial: StoreState) => {
+		const incoming = partial?.blocklist
+		if (incoming instanceof Set && ourIds.length > 0) {
+			const merged = new Set(incoming)
+			for (const id of ourIds) merged.add(id)
+			return original({ ...partial, blocklist: merged })
+		}
+		return original(partial)
+	}
+
+	blocklistStatus.hooked = 'yes'
+}
+
+/** Reads the store as it is right now, for the Copy log. */
+export function probeBlocklist(): { size: number; has: string } {
+	try {
+		if (!store?.getState) return { size: -1, has: 'no store' }
+		const now = store.getState().blocklist
+		if (!(now instanceof Set)) return { size: -1, has: 'no set' }
+		const probe = blocklistIds.slice(0, 3)
+		if (probe.length === 0) return { size: now.size, has: 'nothing of ours' }
+		return {
+			size: now.size,
+			has: probe.every(id => now.has(id)) ? 'yes' : 'no',
+		}
+	} catch {
+		return { size: -1, has: 'error' }
+	}
 }
 
 /** Finds Discord's blocklist store and keeps our hidden rows in it. */
@@ -110,6 +188,7 @@ export function installBlocklist(ctx: {
 		}
 
 		blocklistStatus.state = 'ready'
+		hookWrites()
 		ctx.cleanup(() => {
 			store = null
 			base = null
