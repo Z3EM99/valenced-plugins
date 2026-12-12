@@ -174,48 +174,6 @@ function hookWrites(): void {
 	blocklistStatus.hooked = 'yes'
 }
 
-/**
- * Merges our ids into whatever write is being installed, rather than writing
- * again afterwards. One set is installed, so the app's own bookkeeping still
- * runs and there is nothing to fight over; a new Set also gives the list's
- * memo a new key, so the rows are rebuilt with ours in place.
- */
-function installMergeHook(): void {
-	if (!store || typeof store.setState !== 'function') return
-
-	const original = store.setState.bind(store) as (partial: StoreState) => void
-	let writing = false
-
-	store.setState = (partial: StoreState) => {
-		if (writing) return original(partial)
-
-		const incoming = partial?.blocklist
-		if (!(incoming instanceof Set) || ourIds.length === 0) return original(partial)
-
-		let missing = false
-		for (const id of ourIds) {
-			if (!incoming.has(id)) {
-				missing = true
-				break
-			}
-		}
-		if (!missing) return original(partial)
-
-		const merged = new Set(incoming)
-		for (const id of ourIds) merged.add(id)
-
-		writing = true
-		try {
-			blocklistStatus.merges += 1
-			return original({ ...partial, blocklist: merged })
-		} finally {
-			writing = false
-		}
-	}
-
-	blocklistStatus.hooked = 'yes'
-}
-
 /** Reads the store as it is right now, for the Copy log. */
 export function probeBlocklist(): { size: number; has: string } {
 	try {
@@ -248,7 +206,6 @@ export function installBlocklist(ctx: {
 		}
 
 		blocklistStatus.state = 'ready'
-		installMergeHook()
 		ctx.cleanup(() => {
 			store = null
 			base = null

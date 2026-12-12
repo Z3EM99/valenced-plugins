@@ -46,6 +46,8 @@ export const diagnostics = {
 	treeHasOurs: 'no' as 'yes' | 'no',
 	treeSample: '',
 	oursSample: '',
+	/** Which copy of the settings the builder acted on. */
+	source: 'none',
 }
 
 /** Live blocklist state, for the Copy log. */
@@ -171,7 +173,14 @@ export function installSettingsLayout(ctx: InstallContext): void {
 						// Discord's own rows are built from the arguments as they came.
 						try {
 							if (node && Array.isArray(node.sections)) {
-								const settings = liveSettings(() => ctx.get())
+								const stored = ctx.get()
+								const shared = liveSettings(() => stored)
+								const settings =
+									shared.hiddenGroups.length + shared.hiddenRows.length > 0
+										? shared
+										: stored
+								diagnostics.source =
+									settings === shared ? 'shared' : 'storage'
 								const sections = applyLayout(node.sections, settings)
 								lastSeen.sections = sections
 

@@ -27,14 +27,20 @@ export function notify(): void {
  * The settings as they are right now. The plugin page and the patched row
  * builder both read this, so neither can act on a stale copy of the storage.
  */
-let live: Settings | null = null
+const LIVE_KEY = '__settingsLayoutLive'
+
+function box(): { live?: Settings } {
+	const holder = globalThis as unknown as Record<string, { live?: Settings }>
+	if (!holder[LIVE_KEY]) holder[LIVE_KEY] = {}
+	return holder[LIVE_KEY]
+}
 
 export function setLiveSettings(next: Settings): void {
-	live = { ...next }
+	box().live = { ...next }
 }
 
 export function liveSettings(fallback: () => Settings): Settings {
-	return live ?? fallback()
+	return box().live ?? fallback()
 }
 
 /**
