@@ -23,8 +23,8 @@ export interface Settings {
 	lastErrorAt?: string
 }
 
-export const VERSION = '1.0.10'
-export const OWN_RELEASE_STAMP = '2026-12-12T21:04:07Z'
+export const VERSION = '1.0.11'
+export const OWN_RELEASE_STAMP = '2026-12-12T21:05:56Z'
 
 export const DefaultSettings: Settings = {
 	hour12: false,

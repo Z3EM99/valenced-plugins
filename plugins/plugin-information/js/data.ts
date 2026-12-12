@@ -236,7 +236,7 @@ export type CatalogStore = {
 	firstFromDeployments?: Record<string, string>
 }
 
-export const CatalogUrl = 'https://raw.githubusercontent.com/Z3EM99/valenced-plugins/gh-pages/plugin-dates.json'
+export const CatalogUrl = 'https://z3em99.github.io/valenced-plugins/plugin-dates.json'
 let catalog: DateCatalog | undefined
 let catalogRequest: Promise<DateCatalog> | undefined
 let lastRefresh = 0

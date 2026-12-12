@@ -13,7 +13,7 @@
 
 import { type Entry, artifactTarget, commitFeed, githubTarget } from './data'
 
-const NotesUrl = 'https://raw.githubusercontent.com/Z3EM99/valenced-plugins/gh-pages/plugin-notes.json'
+const NotesUrl = 'https://z3em99.github.io/valenced-plugins/plugin-notes.json'
 
 let catalogNotes: Record<string, string> | undefined
 let catalogRequest: Promise<Record<string, string>> | undefined
