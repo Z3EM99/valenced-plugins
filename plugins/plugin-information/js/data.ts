@@ -8,6 +8,7 @@
  */
 
 import { callNativeMethod } from '@valenced/modules/native'
+import { VERSION, OWN_RELEASE_STAMP } from './settings'
 import history from './release-history.json'
 import initialHistory from './first-releases.json'
 import moreHistory from './more-release-history.json'
@@ -272,6 +273,7 @@ export function catalogDate(entry: Entry, mode: 'updates' | 'releases', catalog?
 	const version = `${entry.id}@${entry.version}`
 	const date = mode === 'releases' ? store?.first[entry.id] : store?.versions[version]
 	if (typeof date === 'string' && Number.isFinite(Date.parse(date))) return { stamp: date }
+	if (mode === 'updates' && entry.id === 'com.z3em99.plugin-information' && entry.version === VERSION) return { stamp: OWN_RELEASE_STAMP }
 	const evidence = key ? (deploymentEvidence as Record<string, Record<'first' | 'versions', Record<string, { date: string }>>>)[key] : undefined
 	const alternative = mode === 'releases'
 		? store?.firstFromDeployments?.[entry.id] ?? evidence?.first[entry.id]?.date

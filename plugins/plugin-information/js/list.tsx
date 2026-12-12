@@ -21,6 +21,8 @@ import { Page, useSettings } from './ui'
 
 interface Nav {
 	navigate?: (name: string) => void
+	goBack?: () => void
+	canGoBack?: () => boolean
 	setOptions?: (options: { headerRight: () => ReactElement }) => void
 }
 
@@ -333,43 +335,22 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 				) : null}
 			</Page>
 
-			{mode === 'updates' ? <View style={{ paddingBottom: 20, paddingHorizontal: 12, paddingTop: 10 }}>
-				<View style={{ flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center', gap: 10 }}>
-					{[[ReleaseRoute, 'Release Dates']].map(([route, label]) => (
-						<Pressable key={route} accessibilityRole="button" onPress={() => open(route)} style={{
-							alignItems: 'center', justifyContent: 'center', flexShrink: 1,
-							backgroundColor: palette.header, borderRadius: 24, minHeight: 44,
-							paddingHorizontal: 16, paddingVertical: 8,
-						}}>
-							<Text style={{ color: palette.text, fontSize: 14, fontWeight: '600', textAlign: 'center' }}>{label}</Text>
-						</Pressable>
-					))}
+			<View style={{ paddingBottom: 8, paddingHorizontal: 12, paddingTop: 2 }}>
+				<View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10 }}>
+					<Pressable accessibilityRole="button" onPress={() => {
+						if (mode === 'updates') open(ReleaseRoute)
+						else if (navigation?.canGoBack?.()) navigation.goBack?.()
+						else open('Plugins Information')
+					}} style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', flexShrink: 1 }}>
+						<Text style={{ color: palette.text, fontSize: 14, textAlign: 'center' }}>{mode === 'updates' ? 'Release Dates' : 'Plugins Information'}</Text>
+					</Pressable>
+					<Pressable accessibilityRole="button" onPress={copy}
+						style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', flexShrink: 1 }}>
+						<Text style={{ color: palette.muted, fontSize: 14, textAlign: 'center' }}>Copy log</Text>
+					</Pressable>
 				</View>
-
-				<Pressable
-					accessibilityRole="button"
-					onPress={copy}
-					style={{
-						alignItems: 'center',
-						height: 42,
-						justifyContent: 'center',
-					}}
-				>
-					<Text style={{ color: palette.muted, fontSize: 14 }}>Copy log</Text>
-				</Pressable>
-
-				{notice ? (
-					<Text
-						style={{
-							color: palette.muted,
-							fontSize: 12,
-							textAlign: 'center',
-						}}
-					>
-						{notice}
-					</Text>
-				) : null}
-			</View> : null}
+				{notice ? <Text accessibilityLiveRegion="polite" style={{ color: palette.muted, fontSize: 12, textAlign: 'center' }}>{notice}</Text> : null}
+			</View>
 		</View>
 	)
 }
