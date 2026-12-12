@@ -30,7 +30,7 @@ export interface Settings {
 }
 
 /** The version this file ships with, for the copied log. */
-export const VERSION = '1.3.1'
+export const VERSION = '1.3.2'
 
 export const DefaultSettings: Settings = {
 	groups: [],

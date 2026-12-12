@@ -17,7 +17,8 @@ import {
 	type Section,
 	type Settings,
 } from './layout'
-import { diagnostics, lastSeen, resolveTitle, status } from './patch'
+import { blocklist, diagnostics, lastSeen, resolveTitle, status } from './patch'
+import { syncBlocklist } from './blocklist'
 import { askDiscordToRebuild } from './refresh'
 import Guide from './guide'
 import { paletteFor, paletteKey, themeChoices, type Palette } from './theme'
@@ -84,6 +85,7 @@ function Screen({ api }: Props) {
 	const writeQuiet = (next: Settings) => {
 		setLiveSettings(next)
 		diagnostics.rebuiltAfterChange = 'no'
+		syncBlocklist(next, lastSeen.sections)
 		try {
 			api.jsonStorage.set({ ...next }, true)
 		} catch {}
@@ -92,6 +94,7 @@ function Screen({ api }: Props) {
 	const write = (next: Settings) => {
 		setLiveSettings(next)
 		diagnostics.rebuiltAfterChange = 'no'
+		syncBlocklist(next, lastSeen.sections)
 		api.jsonStorage.set({ ...next }, true)
 		notify()
 
@@ -130,6 +133,8 @@ function Screen({ api }: Props) {
 			`Sections: ${diagnostics.sectionsIn} in, ${diagnostics.sectionsOut} out`,
 			`Rows: ${diagnostics.rowsIn} in, ${diagnostics.rowsOut} out`,
 			`Builder ran after last change: ${diagnostics.rebuiltAfterChange}`,
+			`Blocklist store: ${blocklist.state}`,
+			`Ids pushed to blocklist: ${blocklist.ids}`,
 			`Known list: ${sections.length} groups, ${settings.sectionsSnapshot?.length ?? 0} saved`,
 			'',
 			settings.lastError

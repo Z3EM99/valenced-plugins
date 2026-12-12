@@ -4,6 +4,7 @@ import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finde
 import { instead } from '@valenced/patcher'
 import { getErrorStack } from '@valenced/utils/error'
 import { applyLayout, humanise, idsOf, type Section, type Settings } from './layout'
+import { blocklistStatus } from './blocklist'
 import { canRefresh } from './refresh'
 import { recordError } from './state'
 
@@ -39,6 +40,9 @@ export const diagnostics = {
 	/** 'no' once a change has been made that the builder has not seen yet. */
 	rebuiltAfterChange: 'yes',
 }
+
+/** Live blocklist state, for the Copy log. */
+export const blocklist = blocklistStatus
 
 /** The last list Discord drew, so the editor has something to draw. */
 export const lastSeen: { sections: Section[] } = { sections: [] }
