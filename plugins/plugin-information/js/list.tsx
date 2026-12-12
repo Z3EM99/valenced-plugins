@@ -9,11 +9,11 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { api } from './api'
-import { type Entry, loadInstalled, resolveDates } from './data'
+import { type Entry, bundledDates, firstReleaseOf, loadInstalled, resolveDates } from './data'
 import { whenOf } from './format'
 import { buildLog } from './log'
 import { paletteFor, type Palette } from './palette'
-import { updateSettings } from './store'
+import { getSettings, updateSettings } from './store'
 import { Page, useSettings } from './ui'
 
 interface Nav {
@@ -122,11 +122,17 @@ const Row = ({
 	)
 }
 
-export default function InformationScreen(props: { navigation?: Nav }) {
+export const ReleaseRoute = 'Plugins Information Release Dates'
+
+type ScreenProps = { navigation?: Nav; mode?: 'updates' | 'releases' }
+
+export default function InformationScreen({ navigation, mode = 'updates' }: ScreenProps) {
 	const settings = useSettings()
 	const palette = paletteFor(settings.theme)
 	const [entries, setEntries] = useState<Entry[] | null>(null)
 	const [unknown, setUnknown] = useState<string[]>([])
+	const [diagnostics, setDiagnostics] = useState<string[]>([])
+	const [lookingUp, setLookingUp] = useState(mode === 'updates')
 	const [error, setError] = useState('')
 	const [notice, setNotice] = useState('')
 
@@ -136,24 +142,27 @@ export default function InformationScreen(props: { navigation?: Nav }) {
 		loadInstalled()
 			.then(async list => {
 				if (!alive) return
+				if (mode !== 'updates') {
+					setEntries(list)
+					return
+				}
+				const known = { ...getSettings().dates, ...bundledDates(list) }
+				updateSettings({ dates: known })
 				setEntries(list)
 
-				const resolved = await resolveDates(list, {
-					artifacts: settings.artifacts,
-					dates: settings.dates,
-				})
+				const resolved = await resolveDates(list, { dates: known }, (key, date) => {
+					updateSettings({ dates: { ...getSettings().dates, [key]: date } })
+				}, () => alive)
 				if (!alive) return
-
 				setUnknown(resolved.unknown)
-				updateSettings({
-					artifacts: resolved.artifacts,
-					dates: resolved.dates,
-				})
+				setDiagnostics(resolved.diagnostics)
+				setLookingUp(false)
 			})
 			.catch(error => {
 				if (!alive) return
 				const message = String((error as Error)?.message ?? error)
 				setError(message)
+				setLookingUp(false)
 				updateSettings({
 					lastError: message.slice(0, 8000),
 					lastErrorAt: new Date().toISOString(),
@@ -165,21 +174,26 @@ export default function InformationScreen(props: { navigation?: Nav }) {
 		}
 	}, [])
 
+	const dates = useMemo(() => {
+		if (mode === 'updates') return settings.dates ?? {}
+		return Object.fromEntries((entries ?? []).flatMap(entry => {
+			const stamp = firstReleaseOf(entry)
+			return stamp ? [[`${entry.id}@${entry.version}`, stamp]] : []
+		}))
+	}, [entries, mode, settings.dates])
+
 	const rows = useMemo(() => {
 		const list = [...(entries ?? [])]
-		const dateOf = (entry: Entry) => settings.dates?.[`${entry.id}@${entry.version}`]
-
-		list.sort((a, b) => {
+		const dateOf = (entry: Entry) => dates[`${entry.id}@${entry.version}`]
+		return list.sort((a, b) => {
 			const left = dateOf(a)
 			const right = dateOf(b)
-			if (left && right && left !== right) return left < right ? 1 : -1
+			if (left && right && left !== right) return Date.parse(right) - Date.parse(left)
 			if (left && !right) return -1
 			if (!left && right) return 1
 			return a.name.localeCompare(b.name)
 		})
-
-		return list
-	}, [entries, settings.dates])
+	}, [entries, dates])
 
 	const Icon = api.pluginSettings?.components?.PluginIcon as
 		| ((props: {
@@ -194,6 +208,8 @@ export default function InformationScreen(props: { navigation?: Nav }) {
 			Clipboard.setString(
 				buildLog({
 					entries: rows,
+					diagnostics,
+					lookingUp,
 					error,
 					settings,
 					unknown,
@@ -205,22 +221,20 @@ export default function InformationScreen(props: { navigation?: Nav }) {
 		}
 	}
 
-	const openPlugins = () => {
+	const open = (route: string) => {
 		try {
-			const nav = props?.navigation
-			if (nav?.navigate) {
-				nav.navigate('Valenced Plugins')
+			if (navigation?.navigate) {
+				navigation.navigate(route)
 				return
 			}
 		} catch {}
-
-		setNotice('Open Settings > Valenced > Plugins for the same list.')
+		setNotice('Could not open this page.')
 	}
 
 	const count = rows.length
-	const header = entries
-		? `Newest first · ${count} installed`
-		: 'Reading installed plugins…'
+	const header = !entries ? 'Reading installed plugins…'
+		: mode === 'releases' ? `First recorded release in each Valenced store · ${count} installed`
+		: `Installed version dates · ${count} installed`
 
 	return (
 		<View style={{ backgroundColor: palette.bg, flex: 1 }}>
@@ -238,12 +252,12 @@ export default function InformationScreen(props: { navigation?: Nav }) {
 				>
 					{rows.map((entry, index) => {
 						const when = whenOf(
-							settings.dates?.[`${entry.id}@${entry.version}`],
+							dates[`${entry.id}@${entry.version}`],
 							settings,
 						)
 						return (
 							<Row
-								date={when.date}
+								date={lookingUp && when.unknown ? 'Checking date…' : when.date}
 								entry={entry}
 								Icon={Icon}
 								key={entry.id}
@@ -290,7 +304,7 @@ export default function InformationScreen(props: { navigation?: Nav }) {
 					>
 						{'No release date for '}
 						{unknown.length === 1 ? 'one plugin' : `${unknown.length} plugins`}
-						{': its store does not publish one that can be read. Shown as Date unknown rather than a guess.'}
+						{'. Shown as Date unknown rather than a guess.'}
 					</Text>
 				) : null}
 
@@ -308,28 +322,18 @@ export default function InformationScreen(props: { navigation?: Nav }) {
 				) : null}
 			</Page>
 
-			<View
-				style={{
-					paddingBottom: 20,
-					paddingHorizontal: 12,
-					paddingTop: 10,
-				}}
-			>
-				<Pressable
-					accessibilityRole="button"
-					onPress={openPlugins}
-					style={{
-						alignItems: 'center',
-						backgroundColor: palette.blue,
-						borderRadius: 8,
-						height: 44,
-						justifyContent: 'center',
-					}}
-				>
-					<Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '600' }}>
-						Open Plugins
-					</Text>
-				</Pressable>
+			{mode === 'updates' ? <View style={{ paddingBottom: 20, paddingHorizontal: 12, paddingTop: 10 }}>
+				<View style={{ flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center', gap: 10 }}>
+					{[[ReleaseRoute, 'Release Dates']].map(([route, label]) => (
+						<Pressable key={route} accessibilityRole="button" onPress={() => open(route)} style={{
+							alignItems: 'center', justifyContent: 'center', flexShrink: 1,
+							backgroundColor: palette.header, borderRadius: 24, minHeight: 44,
+							paddingHorizontal: 16, paddingVertical: 8,
+						}}>
+							<Text style={{ color: palette.text, fontSize: 14, fontWeight: '600', textAlign: 'center' }}>{label}</Text>
+						</Pressable>
+					))}
+				</View>
 
 				<Pressable
 					accessibilityRole="button"
@@ -354,7 +358,11 @@ export default function InformationScreen(props: { navigation?: Nav }) {
 						{notice}
 					</Text>
 				) : null}
-			</View>
+			</View> : null}
 		</View>
 	)
+}
+
+export function ReleasesScreen(props: ScreenProps) {
+	return <InformationScreen {...props} mode="releases" />
 }

@@ -5,7 +5,7 @@ import {
 	refreshSettings,
 	registerSettingsItems,
 } from '@valenced/discord/modules/settings'
-import InformationScreen from './list'
+import InformationScreen, { ReleaseRoute, ReleasesScreen } from './list'
 
 /**
  * The row in Discord's Settings, inside the Valenced section.
@@ -14,7 +14,7 @@ import InformationScreen from './list'
  * the row is a data entry and the page is ours.
  */
 
-const ROUTE = 'Plugin Information'
+const ROUTE = 'Plugins Information'
 const ITEM = 'PluginInformation'
 const SECTION = 'VALENCED'
 const ANCHOR = 'ValencedThemes'
@@ -52,11 +52,20 @@ function register(): () => void {
 		parent: null,
 		type: 'route' as const,
 		IconComponent: () => <TableRowAssetIcon name="RefreshIcon" />,
-		useTitle: () => 'Plugin Information',
+		useTitle: () => 'Plugins Information',
 		screen: { route: ROUTE, getComponent: () => InformationScreen },
 	}
 
-	const unregister = registerSettingsItems({ [ITEM]: item } as never)
+	const unregister = registerSettingsItems({
+		[ITEM]: item,
+		PluginInformationReleases: {
+			parent: ITEM,
+			type: 'route',
+			IconComponent: () => <TableRowAssetIcon name="RefreshIcon" />,
+			useTitle: () => 'Release Dates',
+			screen: { route: ReleaseRoute, getComponent: () => ReleasesScreen },
+		},
+	})
 
 	let remove: (() => void) | undefined
 	let placed = false

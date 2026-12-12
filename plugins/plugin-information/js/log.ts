@@ -8,9 +8,11 @@ export function buildLog(input: {
 	entries: Entry[]
 	settings: Settings
 	unknown: string[]
+	diagnostics: string[]
+	lookingUp: boolean
 	error: string
 }): string {
-	const { entries, settings, unknown, error } = input
+	const { entries, settings, unknown, diagnostics, lookingUp, error } = input
 	const shown = [
 		settings.showYear ? 'year' : '',
 		settings.showMonth ? 'month' : '',
@@ -20,7 +22,7 @@ export function buildLog(input: {
 	].filter(Boolean)
 
 	const lines = [
-		`Plugin Information ${VERSION}`,
+		`Plugins Information ${VERSION}`,
 		`theme: ${settings.theme} · clock: ${settings.hour12 ? '12h' : '24h'} · shown: ${shown.join(', ') || 'nothing'}`,
 		`row: ${rowStatus.state} · section: ${rowStatus.section}`,
 		rowStatus.detail ? `section items: ${rowStatus.detail}` : '',
@@ -31,10 +33,12 @@ export function buildLog(input: {
 		const key = `${entry.id}@${entry.version}`
 		const date = settings.dates?.[key] ?? 'no date'
 		lines.push(
-			`- ${entry.id} ${entry.version} ${entry.kind} repo=${entry.repo ?? 'sideloaded'} date=${date}`,
+			`- ${entry.id} ${entry.version} ${entry.kind} repo=${entry.repo?.match(/^https?:\/\/([^/?#@]+)/)?.[1] ?? 'unknown'} date=${date}`,
 		)
 	}
 
+	lines.push(`date lookup: ${lookingUp ? 'running' : 'finished'}`)
+	if (diagnostics.length) lines.push(...diagnostics)
 	if (unknown.length) lines.push(`no honest date: ${unknown.join(', ')}`)
 	if (error) lines.push(`error: ${error}`)
 	if (settings.lastError) lines.push(`last error: ${settings.lastError}`)

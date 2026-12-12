@@ -21,14 +21,14 @@ export default plugin<{ jsonStorage: Settings }>({
 			try {
 				void store.set({ ...next }, true)
 			} catch (error) {
-				logger.log(`Plugin Information: could not save: ${String(error)}`)
+				logger.log(`Plugins Information: could not save: ${String(error)}`)
 			}
 		}
 
 		initStore(get, set)
 		cleanup(installSettingsRow())
 
-		logger.log('Plugin Information started')
+		logger.log('Plugins Information started')
 	},
 
 	SettingsComponent() {

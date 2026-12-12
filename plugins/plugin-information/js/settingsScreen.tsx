@@ -174,7 +174,7 @@ export default function SettingsScreen() {
 				<Pressable
 					accessibilityRole="button"
 					onPress={() => {
-						updateSettings({ artifacts: {}, dates: {} })
+						updateSettings({ dates: {} })
 						setNotice('Cleared. Open the list again to read them.')
 					}}
 					style={{
@@ -203,7 +203,7 @@ export default function SettingsScreen() {
 					paddingHorizontal: 4,
 				}}
 			>
-				{`Plugin Information ${VERSION}`}
+				{`Plugins Information ${VERSION}`}
 			</Text>
 
 			{notice ? (

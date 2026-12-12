@@ -8,6 +8,8 @@
  */
 
 import { callNativeMethod } from '@valenced/modules/native'
+import history from './release-history.json'
+import initialHistory from './first-releases.json'
 
 const call = callNativeMethod as unknown as (
 	name: string,
@@ -161,13 +163,13 @@ export function githubTarget(artifactUrl: string): GitHubTarget | null {
 	if (host === 'github.com') {
 		// github.com/<owner>/<repo>/(blob|raw)/<branch>/<path>
 		const parts = rest.split('/')
-		const path = parts.slice(5).join('/')
-		if (!parts[0] || !parts[1] || !parts[4] || !path) return null
+		const path = parts.slice(4).join('/')
+		if (!parts[0] || !parts[1] || !['raw', 'blob'].includes(parts[2]) || !parts[3] || !path) return null
 		return {
 			owner: parts[0],
 			repo: parts[1].replace(/\.git$/, ''),
 			path,
-			branch: parts[4],
+			branch: parts[3],
 		}
 	}
 
@@ -175,83 +177,120 @@ export function githubTarget(artifactUrl: string): GitHubTarget | null {
 	return known ? { ...known, path: rest } : null
 }
 
+const publishers: Record<string, keyof typeof history> = {
+	'z3em99/valenced-plugins': 'Z3EM99',
+	'dxckie-cell/valenced-plugins': 'dxckie-cell',
+	'valenced/valenced-community-plugins': 'Valenced',
+}
+
+function bundlePublisher(repo: string | null): keyof typeof history | undefined {
+	if (!repo) return undefined
+	const target = githubTarget(`${repo.replace(/(?:\/index\.json)?\/?$/, '')}/pool/probe.zip`)
+	return target?.branch === 'gh-pages' ? publishers[`${target.owner}/${target.repo}`.toLowerCase()] : undefined
+}
+
+export function bundledDates(entries: Entry[]): Record<string, string> {
+	const dates: Record<string, string> = {}
+	for (const entry of entries) {
+		const publisher = bundlePublisher(entry.repo)
+		const key = `${entry.id}@${entry.version}`
+		const stamp = publisher && (history[publisher] as Record<string, string>)[key]
+		if (stamp) dates[key] = stamp
+	}
+	return dates
+}
+
+export function firstReleaseOf(entry: Entry): string | undefined {
+	const publisher = bundlePublisher(entry.repo)
+	return publisher ? (initialHistory[publisher] as Record<string, string>)[entry.id] : undefined
+}
+
 async function readJson(url: string): Promise<unknown> {
-	const response = await fetch(url, {
-		headers: { Accept: 'application/vnd.github+json' },
-	})
-	if (!response.ok) return null
-	return response.json()
+	const controller = new AbortController()
+	const timer = setTimeout(() => controller.abort(), 7000)
+	try {
+		const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
+		if (!response.ok) throw new Error(`HTTP ${response.status}`)
+		return await response.json()
+	} finally {
+		clearTimeout(timer)
+	}
 }
 
-/** The artifact URL of one published version, from the store index that lists it. */
-async function artifactOf(
-	repo: string,
-	id: string,
-	version: string,
-): Promise<string | null> {
-	const index = (await readJson(repo)) as {
-		plugins?: Record<string, { versions?: Record<string, { url?: string }> }>
-	} | null
-	const url = index?.plugins?.[id]?.versions?.[version]?.url
-	return typeof url === 'string' ? url : null
+/** Published artifact links come from the same on-device cache the Valenced UI reads. */
+async function loadArtifacts(repo: string): Promise<Map<string, string>> {
+	const raw = unwrap(await call('valenced.plugins.repos.listPlugins', [repo]))
+	if (!Array.isArray(raw)) throw new Error('invalid repository response')
+	const result = new Map<string, string>()
+	for (const listing of raw) {
+		if (!listing || typeof listing.id !== 'string') continue
+		for (const [v, metadata] of Object.entries(listing.versions ?? {})) {
+			const url = (metadata as { url?: string } | null)?.url
+			if (typeof url === 'string') result.set(`${listing.id}@${v}`, url)
+		}
+	}
+	return result
 }
 
-/** When the commit that published this exact file landed. */
-async function releaseDate(target: GitHubTarget): Promise<string | null> {
+async function releaseDate(target: GitHubTarget): Promise<string | undefined> {
 	const query = `path=${encodeURIComponent(target.path)}&sha=${encodeURIComponent(target.branch)}&per_page=1`
-	const body = await readJson(
-		`https://api.github.com/repos/${target.owner}/${target.repo}/commits?${query}`,
-	)
-	if (!Array.isArray(body) || body.length === 0) return null
-	const date = (body[0] as { commit?: { committer?: { date?: string } } })?.commit
-		?.committer?.date
-	return typeof date === 'string' ? date : null
+	const body = await readJson(`https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/commits?${query}`)
+	const date = Array.isArray(body) && body[0]?.commit?.committer?.date
+	return typeof date === 'string' && Number.isFinite(Date.parse(date)) ? new Date(date).toISOString() : undefined
 }
 
 export interface Resolved {
 	dates: Record<string, string>
-	artifacts: Record<string, string>
-	/** `<id>@<version>` keys with no honest date to show. */
 	unknown: string[]
+	diagnostics: string[]
 }
 
-/** Fills in the release time of every version that does not have one yet. */
+const NextAttempt = new Map<string, number>()
+let githubPausedUntil = 0
+
 export async function resolveDates(
 	entries: Entry[],
-	known: { dates?: Record<string, string>; artifacts?: Record<string, string> },
+	known: { dates?: Record<string, string> },
+	onDate: (key: string, date: string) => void,
+	active: () => boolean,
 ): Promise<Resolved> {
-	const dates = { ...(known.dates ?? {}) }
-	const artifacts = { ...(known.artifacts ?? {}) }
+	const dates = { ...known.dates, ...bundledDates(entries) }
 	const unknown: string[] = []
-
+	const diagnostics: string[] = []
+	const repoCache = new Map<string, Promise<Map<string, string>>>()
+	let budget = 10
 	for (const entry of entries) {
+		if (!active()) break
 		const key = `${entry.id}@${entry.version}`
 		if (dates[key]) continue
-
 		try {
-			let artifact: string | undefined = artifacts[key]
-			if (!artifact && entry.repo) {
-				artifact = (await artifactOf(entry.repo, entry.id, entry.version)) ?? undefined
-				if (artifact) artifacts[key] = artifact
+			if (!entry.repo) throw new Error('no source repository')
+			if (budget < 1) throw new Error('lookup budget reached')
+			if (githubPausedUntil > Date.now()) throw new Error('GitHub lookup temporarily paused')
+			const attemptKey = `${entry.repo}:${key}`
+			if ((NextAttempt.get(attemptKey) ?? 0) > Date.now()) throw new Error('retry cooling down')
+			let artifacts = repoCache.get(entry.repo)
+			if (!artifacts) {
+				artifacts = loadArtifacts(entry.repo)
+				repoCache.set(entry.repo, artifacts)
 			}
-			if (!artifact) {
-				unknown.push(key)
-				continue
-			}
-
-			const target = githubTarget(artifact)
-			if (!target) {
-				unknown.push(key)
-				continue
-			}
-
+			const artifact = (await artifacts).get(key)
+			const target = artifact ? githubTarget(artifact) : null
+			if (!active()) break
+			if (!target) throw new Error(artifact ? 'unsupported release source' : 'installed version not in the cached index')
+			NextAttempt.set(attemptKey, Date.now() + 60 * 60 * 1000)
+			budget--
 			const date = await releaseDate(target)
-			if (date) dates[key] = date
-			else unknown.push(key)
-		} catch {
+			if (!date) throw new Error('no matching public commit')
+			if (!active()) break
+			dates[key] = date
+			onDate(key, date)
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : 'lookup failed'
+			if (reason === 'HTTP 403' || reason === 'HTTP 429') githubPausedUntil = Date.now() + 60 * 60 * 1000
 			unknown.push(key)
+			if (diagnostics.length < 30) diagnostics.push(`${key}: ${reason.slice(0, 120)}`)
 		}
 	}
-
-	return { dates, artifacts, unknown }
+	return { dates, unknown, diagnostics }
 }

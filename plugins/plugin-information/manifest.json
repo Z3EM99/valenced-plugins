@@ -1,11 +1,11 @@
 {
     "format": 1,
     "id": "com.z3em99.plugin-information",
-    "name": "Plugin Information",
+    "name": "Plugins Information",
     "description": "The plugins and themes you have installed, newest release first, with the date each version was published.",
     "author": "Z3EM_EGY",
     "icon": "RefreshIcon",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "dependencies": {
         "valenced.api": {
             "version": ">=1"
