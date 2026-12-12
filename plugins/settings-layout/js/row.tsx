@@ -6,6 +6,8 @@ import {
 	registerSettingsItems,
 } from '@valenced/discord/modules/settings'
 import { useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
+import SettingsScreen from './settings'
 import EditScreen, { EditBoundary } from './edit'
 import { lockedLabels } from './layout'
 import { lastSeen, resolveTitle } from './patch'
@@ -28,6 +30,7 @@ function EditorRoute(props: {
 }) {
 	const settings = readSettings()
 	const [note, setNote] = useState('')
+	const [showSettings, setShowSettings] = useState(false)
 	const [, bump] = useState(0)
 	const sections = lastSeen.raw.length > 0 ? lastSeen.raw : lastSeen.sections
 	const locked = lockedLabels(lastSeen.sections)
@@ -37,9 +40,27 @@ function EditorRoute(props: {
 		bump(value => value + 1)
 	}
 
+	if (showSettings) {
+		return (
+			<View style={{ flex: 1, backgroundColor: paletteFor(settings.theme).bg }}>
+				<Pressable
+					onPress={() => setShowSettings(false)}
+					hitSlop={12}
+					style={{ paddingHorizontal: 12, paddingVertical: 14 }}
+				>
+					<Text style={{ color: paletteFor(settings.theme).text, fontSize: 15 }}>
+						‹ Settings Layout
+					</Text>
+				</Pressable>
+				<SettingsScreen />
+			</View>
+		)
+	}
+
 	return (
 		<EditBoundary palette={paletteFor(settings.theme)}>
 			<EditScreen
+				onOpenSettings={() => setShowSettings(true)}
 				notice={note}
 				sections={sections}
 				titleOf={resolveTitle}

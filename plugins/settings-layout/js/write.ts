@@ -11,14 +11,44 @@ import { notify, setLiveSettings } from './state'
  */
 interface Store {
 	cache?: Settings
+	loaded?: boolean
 	set: (value: Settings, replace?: boolean) => unknown
+	get?: () => Promise<unknown>
+	subscribe?: (
+		listener: (update: unknown, mode?: number) => void,
+	) => (() => void) | void
 }
 
 let store: Store | null = null
 
 export function setStore(next: Store): void {
 	store = next
+
+	// The stored layout is read from disk after the plugin starts, so anything
+	// captured before that holds defaults. Read it again once it is there, and
+	// again whenever the file changes underneath us.
+	const sync = () => {
+		try {
+			if (!store?.loaded && !store?.cache) return
+			const settings = readSettings()
+			storageStatus.loaded = 'yes'
+			setLiveSettings(settings)
+			refreshSnapshot(settings)
+			notify()
+		} catch {}
+	}
+
+	try {
+		void store?.get?.().then(sync)
+	} catch {}
+
+	try {
+		store?.subscribe?.(() => sync())
+	} catch {}
 }
+
+/** What the Copy log reports about the stored layout. */
+export const storageStatus = { loaded: 'no' as 'yes' | 'no' }
 
 export function readSettings(): Settings {
 	const cached = store?.cache

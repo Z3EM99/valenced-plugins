@@ -28,7 +28,7 @@ import {
 } from './patch'
 import { rowStatus as settingsRow } from './row'
 import { probeBlocklist } from './blocklist'
-import { writeSettings } from './write'
+import { readSettings, storageStatus, writeSettings } from './write'
 import { askDiscordToRebuild } from './refresh'
 import Guide from './guide'
 import { paletteFor, paletteKey, themeChoices, type Palette } from './theme'
@@ -38,7 +38,7 @@ import type { ComponentType, ReactNode } from 'react'
 import type { PluginApi } from '@valenced/plugins/types'
 
 
-type Props = { api: PluginApi<{ jsonStorage: Settings }> }
+type Props = { api?: PluginApi<{ jsonStorage: Settings }> }
 
 /**
  * The little pieces below are plain helpers, not components of their own, so
@@ -70,7 +70,8 @@ export default function SettingsScreen(props: Props) {
 }
 
 function Screen({ api }: Props) {
-	const stored = (api.jsonStorage.use() ?? {}) as Partial<Settings>
+	const used = api?.jsonStorage?.use?.()
+	const stored = (used ?? readSettings()) as Partial<Settings>
 	const settings: Settings = { ...DefaultSettings, ...stored }
 	const C = paletteFor(settings.theme)
 	const styles = useMemo(() => makeStyles(C), [paletteKey(C)])
@@ -129,6 +130,7 @@ function Screen({ api }: Props) {
 			`Sections: ${diagnostics.sectionsIn} in, ${diagnostics.sectionsOut} out`,
 			`Rows: ${diagnostics.rowsIn} in, ${diagnostics.rowsOut} out`,
 			`Builder ran after last change: ${diagnostics.rebuiltAfterChange}`,
+			`Storage loaded: ${storageStatus.loaded}`,
 			`Settings row: ${settingsRow.state} (section: ${settingsRow.section})`,
 			`Section items: ${settingsRow.detail || 'none'}`,
 			`Blocklist store: ${blocklist.state}`,
@@ -176,6 +178,7 @@ function Screen({ api }: Props) {
 						removedRows={settings.hiddenRows.map(row => row.id)}
 						onRestoreBlocked={() => setNotice('Restore the group first.')}
 						notice={notice ?? undefined}
+						onOpenSettings={() => setView('main')}
 						onRestoreGroup={label =>
 							write({
 								...settings,

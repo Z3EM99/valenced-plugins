@@ -51,6 +51,8 @@ interface Props {
 	onRestoreBlocked?: () => void
 	/** One short line shown above the list. */
 	notice?: string
+	/** Opens this plugin's settings from inside the editor. */
+	onOpenSettings?: () => void
 }
 
 interface Spans {
@@ -196,6 +198,13 @@ export default function EditScreen(props: Props) {
 	const scrollY = useRef(0)
 	const pressY = useRef(0)
 	const armed = useRef(false)
+	const candidate = useRef<{
+		kind: 'group' | 'row'
+		sectionIndex: number
+		rowIndex: number
+		pageY: number
+		top: number
+	} | null>(null)
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
 	const measureTop = () => {
@@ -215,44 +224,52 @@ export default function EditScreen(props: Props) {
 		armed.current = false
 	}
 
-	const begin = (contentY: number) => {
-		// Without a measured list top the finger cannot be mapped to a row; skip
-		// this gesture rather than drag the wrong thing.
-		if (!Number.isFinite(contentY) || listTop.current <= 0) return
-		const spans = measure(sectionsRef.current)
-		const sectionIndex = groupAt(spans, contentY)
-		const group = spans.groups[sectionIndex]
-		if (!group) return
+	/**
+	 * Starts a drag on the row or header that was actually pressed. The touch
+	 * position is never mapped back to a row: the pressed view says which one it
+	 * is, so a drawn row and its touch area cannot drift apart.
+	 */
+	const beginFromCandidate = () => {
+		const found = candidate.current
+		if (!found) return
 
-		const insideHeader = contentY < group.top + HEADER_H
-		let next: Drag
-
-		if (insideHeader) {
-			next = {
-				kind: 'group',
-				sectionIndex,
-				rowIndex: -1,
-				grabOffset: contentY - group.top,
-				fingerY: contentY,
-				target: sectionIndex,
-			}
-		} else {
-			const rowIndex = rowAt(spans, sectionIndex, contentY)
-			const top = spans.rows[sectionIndex]?.[rowIndex] ?? group.top + HEADER_H
-			next = {
-				kind: 'row',
-				sectionIndex,
-				rowIndex,
-				grabOffset: contentY - top,
-				fingerY: contentY,
-				target: rowIndex,
-			}
-		}
+		const next: Drag =
+			found.kind === 'group'
+				? {
+						kind: 'group',
+						sectionIndex: found.sectionIndex,
+						rowIndex: -1,
+						grabOffset: 0,
+						fingerY: found.top,
+						target: found.sectionIndex,
+					}
+				: {
+						kind: 'row',
+						sectionIndex: found.sectionIndex,
+						rowIndex: found.rowIndex,
+						grabOffset: 0,
+						fingerY: found.top,
+						target: found.rowIndex,
+					}
 
 		// Set the ref first: the move events for this gesture arrive before React
 		// has re-rendered, and they read the ref.
 		dragRef.current = next
 		setDrag(next)
+	}
+
+	const arm = (
+		kind: 'group' | 'row',
+		sectionIndex: number,
+		rowIndex: number,
+		pageY: number,
+		top: number,
+	) => {
+		disarm()
+		candidate.current = { kind, sectionIndex, rowIndex, pageY, top }
+		timer.current = setTimeout(() => {
+			armed.current = true
+		}, 260)
 	}
 
 	const update = (contentY: number) => {
@@ -315,11 +332,12 @@ export default function EditScreen(props: Props) {
 			onStartShouldSetPanResponder: () => false,
 			onMoveShouldSetPanResponder: () => armed.current,
 			onPanResponderGrant: () => {
-				measureTop()
-				begin(pressY.current - listTop.current + scrollY.current)
+				beginFromCandidate()
 			},
 			onPanResponderMove: (_event, gesture) => {
-				update(gesture.moveY - listTop.current + scrollY.current)
+				const found = candidate.current
+				if (!found) return
+				update(found.top + (gesture.moveY - found.pageY))
 			},
 			onPanResponderRelease: () => {
 				disarm()
@@ -371,7 +389,17 @@ export default function EditScreen(props: Props) {
 					<Text style={styles.barButtonText}>Done</Text>
 				</Pressable>
 				<Text style={styles.barTitle}>Settings</Text>
-				<View style={styles.barButton} />
+				{props.onOpenSettings ? (
+					<Pressable
+						onPress={props.onOpenSettings}
+						hitSlop={12}
+						style={styles.barButton}
+					>
+						<Text style={styles.gear}>⚙</Text>
+					</Pressable>
+				) : (
+					<View style={styles.barButton} />
+				)}
 			</View>
 
 			<View style={styles.pill}>
@@ -416,15 +444,6 @@ export default function EditScreen(props: Props) {
 				contentContainerStyle={styles.content}
 			>
 				<View
-					onTouchStart={event => {
-						pressY.current = event.nativeEvent.pageY
-						measureTop()
-						armed.current = false
-						if (timer.current) clearTimeout(timer.current)
-						timer.current = setTimeout(() => {
-							armed.current = true
-						}, 260)
-					}}
 					onTouchEnd={disarm}
 					onTouchCancel={disarm}
 					{...pan.panHandlers}
@@ -440,7 +459,12 @@ export default function EditScreen(props: Props) {
 
 						return (
 							<View key={`${label}-${sectionIndex}`}>
-								<View style={[styles.group, groupDrag && styles.hidden]}>
+								<View
+									onTouchStart={event =>
+										arm('group', sectionIndex, -1, event.nativeEvent.pageY, groupSpan?.top ?? 0)
+									}
+									style={[styles.group, groupDrag && styles.hidden]}
+								>
 									{gone ? (
 										<Pressable
 											onPress={() => props.onRestoreGroup?.(label)}
@@ -486,6 +510,16 @@ export default function EditScreen(props: Props) {
 									return (
 										<View
 											key={`${id}-${rowIndex}`}
+											onTouchStart={event =>
+												arm(
+													'row',
+													sectionIndex,
+													rowIndex,
+													event.nativeEvent.pageY,
+													spans.rows[sectionIndex]?.[rowIndex] ??
+														(spans.groups[sectionIndex]?.top ?? 0) + HEADER_H,
+												)
+											}
 											style={[styles.row, rowDrag && styles.hidden]}
 										>
 											{rowGone ? (
@@ -625,6 +659,7 @@ const makeStyles = (C: Palette) =>
 		borderBottomColor: C.line,
 	},
 	barButton: { minWidth: 64, paddingVertical: 6 },
+	gear: { color: C.text, fontSize: 20 },
 	barButtonText: { color: C.blue, fontSize: 16, fontWeight: '600' },
 	barTitle: { color: C.text, fontSize: 17, fontWeight: '700' },
 	hint: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 },
