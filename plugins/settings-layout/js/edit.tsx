@@ -430,7 +430,11 @@ export default function EditScreen(props: Props) {
 
 						return (
 							<View key={`${label}-${sectionIndex}`}>
-								<View style={[styles.group, groupDrag && styles.hidden]}>
+								<Pressable
+									disabled={!gone}
+									onPress={() => props.onRestoreGroup?.(label)}
+									style={[styles.group, groupDrag && styles.hidden]}
+								>
 									<Text
 										style={[styles.groupLabel, gone && styles.goneText]}
 										numberOfLines={1}
@@ -440,13 +444,14 @@ export default function EditScreen(props: Props) {
 									{props.locked?.(label) ? (
 										<Text style={styles.kept}>kept</Text>
 									) : gone ? (
-										<Pressable
-											hitSlop={10}
-											onPress={() => props.onRestoreGroup?.(label)}
-											style={styles.trash}
-										>
-											<Text style={styles.gone}>Removed</Text>
-										</Pressable>
+										<>
+											<Text style={styles.restoreHint} numberOfLines={1}>
+												Tap To Restore
+											</Text>
+											<Text style={styles.goneLabel} numberOfLines={1}>
+												Removed
+											</Text>
+										</>
 									) : (
 										<Pressable
 											hitSlop={10}
@@ -456,7 +461,7 @@ export default function EditScreen(props: Props) {
 											<Text style={styles.trashText}>✕</Text>
 										</Pressable>
 									)}
-								</View>
+								</Pressable>
 
 								{ids.map((id, rowIndex) => {
 									const rowGone =
@@ -466,8 +471,10 @@ export default function EditScreen(props: Props) {
 										drag.sectionIndex === sectionIndex &&
 										drag.rowIndex === rowIndex
 									return (
-										<View
+										<Pressable
 											key={`${id}-${rowIndex}`}
+											disabled={!rowGone}
+											onPress={() => props.onRestoreRow?.(label, id)}
 											style={[styles.row, rowDrag && styles.hidden]}
 										>
 											<Text
@@ -477,13 +484,14 @@ export default function EditScreen(props: Props) {
 												{titleOf(id)}
 											</Text>
 											{props.locked?.(label) ? null : rowGone ? (
-												<Pressable
-													hitSlop={10}
-													onPress={() => props.onRestoreRow?.(label, id)}
-													style={styles.trash}
-												>
-													<Text style={styles.gone}>Removed</Text>
-												</Pressable>
+												<>
+													<Text style={styles.restoreHint} numberOfLines={1}>
+														Tap To Restore
+													</Text>
+													<Text style={styles.goneLabel} numberOfLines={1}>
+														Removed
+													</Text>
+												</>
 											) : (
 												<Pressable
 													hitSlop={10}
@@ -493,7 +501,7 @@ export default function EditScreen(props: Props) {
 													<Text style={styles.trashText}>✕</Text>
 												</Pressable>
 											)}
-										</View>
+										</Pressable>
 									)
 								})}
 								<View style={{ height: GAP }} />
@@ -659,7 +667,21 @@ const makeStyles = (C: Palette) =>
 		fontWeight: '600',
 		paddingHorizontal: 4,
 	},
-	gone: { color: C.dim, fontSize: 12, fontWeight: '700', marginLeft: 8 },
+	gone: { color: C.dim, fontSize: 12, fontWeight: '700' },
+	restoreHint: {
+		flex: 1,
+		textAlign: 'center',
+		color: C.muted,
+		fontSize: 13,
+		paddingHorizontal: 6,
+	},
+	goneLabel: {
+		minWidth: 78,
+		textAlign: 'right',
+		color: C.text,
+		fontSize: 13,
+		paddingLeft: 6,
+	},
 	goneText: { color: C.dim },
 	trash: {
 		width: 28,
