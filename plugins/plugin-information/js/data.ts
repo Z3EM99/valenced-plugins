@@ -232,6 +232,7 @@ export type DateCatalog = {
 export type CatalogStore = {
 	versions: Record<string, string>
 	first: Record<string, string>
+	latest?: Record<string, string>
 	versionsFromDeployments?: Record<string, string>
 	firstFromDeployments?: Record<string, string>
 }
@@ -292,18 +293,9 @@ export function compareVersions(left: string, right: string): number {
 	return (right.includes('-') ? 1 : 0) - (left.includes('-') ? 1 : 0)
 }
 
-/** The newest version the store's own history holds for this plugin. */
+/** What the store itself calls the current version of this plugin. */
 export function latestVersion(entry: Entry, catalog?: DateCatalog): string | undefined {
-	const store = catalogStore(entry, catalog)
-	if (!store) return undefined
-	const prefix = `${entry.id}@`
-	let best: string | undefined
-	for (const key of Object.keys(store.versions)) {
-		if (!key.startsWith(prefix)) continue
-		const version = key.slice(prefix.length)
-		if (!best || compareVersions(version, best) > 0) best = version
-	}
-	return best
+	return catalogStore(entry, catalog)?.latest?.[entry.id]
 }
 
 export function catalogDate(entry: Entry, mode: 'updates' | 'releases', catalog?: DateCatalog): { stamp?: string; deployed?: boolean } {

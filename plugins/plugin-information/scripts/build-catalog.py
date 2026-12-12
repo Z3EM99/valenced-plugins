@@ -15,6 +15,25 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 
 
+def store_latest(alias):
+    """What each store itself calls its current version. One request per store."""
+    if not alias:
+        return {}
+    try:
+        raw = subprocess.check_output(['curl', '-fsSL', '--max-time', '20', '-A',
+                                 'valenced-plugin-catalog/1', alias],
+                                      text=True, timeout=25)
+        data = json.loads(raw)
+        latest = {}
+        for plugin, entry in (data.get('plugins') or {}).items():
+            version = ((entry or {}).get('channels') or {}).get('latest')
+            if isinstance(version, str) and version:
+                latest[plugin] = version
+        return latest
+    except Exception:
+        return {}
+
+
 def scan(record, cache):
     _, url, branch, alias = record
     match = re.fullmatch(r'https://github\.com/([A-Za-z0-9_-]+/[A-Za-z0-9_.-]+)/?', url)
@@ -39,7 +58,7 @@ def scan(record, cache):
             if state == 'A':
                 first[plugin] = min(first.get(plugin, stamp), stamp)
     canonical = alias.rstrip('/').removesuffix('/index.json').lower()
-    return key, canonical, versions, first
+    return key, canonical, versions, first, store_latest(alias)
 
 
 def main(cache):
@@ -52,10 +71,12 @@ def main(cache):
     stores = {}
     aliases = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
-        for key, alias, versions, first in pool.map(lambda row: scan(row, cache), rows):
+        for key, alias, versions, first, latest in pool.map(lambda row: scan(row, cache), rows):
             if key in stores:
                 raise ValueError(f'Duplicate source {key}')
             stores[key] = {'versions': versions, 'first': first}
+            if latest:
+                stores[key]['latest'] = latest
             aliases[alias] = key
     if sum(len(x['versions']) for x in stores.values()) < 1000:
         raise ValueError('Incomplete release catalog')
