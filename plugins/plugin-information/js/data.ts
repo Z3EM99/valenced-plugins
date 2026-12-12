@@ -229,7 +229,7 @@ export type DateCatalog = {
 	aliases: Record<string, string>
 	stores: Record<string, CatalogStore>
 }
-type CatalogStore = {
+export type CatalogStore = {
 	versions: Record<string, string>
 	first: Record<string, string>
 	versionsFromDeployments?: Record<string, string>
@@ -241,12 +241,15 @@ let catalog: DateCatalog | undefined
 let catalogRequest: Promise<DateCatalog> | undefined
 let lastRefresh = 0
 
-export function loadDateCatalog(): Promise<DateCatalog> {
-	if (catalog && Date.now() - lastRefresh < 60 * 60 * 1000) return Promise.resolve(catalog)
+export function loadDateCatalog(options: { fresh?: boolean } = {}): Promise<DateCatalog> {
+	if (!options.fresh && catalog && Date.now() - lastRefresh < 60 * 60 * 1000) return Promise.resolve(catalog)
 	if (catalogRequest) return catalogRequest
 	const controller = new AbortController()
 	const timer = setTimeout(() => controller.abort(), 6000)
-	catalogRequest = fetch(CatalogUrl, { signal: controller.signal })
+	// A reload asks for the file as it is now: the query string defeats any
+	// HTTP cache sitting between the device and the store.
+	const url = options.fresh ? `${CatalogUrl}?t=${Date.now()}` : CatalogUrl
+	catalogRequest = fetch(url, { signal: controller.signal })
 		.then(async response => {
 			if (!response.ok) throw new Error(`Date catalog HTTP ${response.status}`)
 			const candidate = await response.json() as DateCatalog
@@ -266,9 +269,45 @@ export function loadDateCatalog(): Promise<DateCatalog> {
 	return catalogRequest
 }
 
-export function catalogDate(entry: Entry, mode: 'updates' | 'releases', catalog?: DateCatalog): { stamp?: string; deployed?: boolean } {
+/** Which store entry a plugin belongs to, in the shared catalog. */
+export function catalogStoreKey(entry: Entry, catalog?: DateCatalog): string | undefined {
 	const repo = entry.repo?.replace(/\/+$/, '').replace(/\/index\.json$/, '').toLowerCase()
-	const key = (repo ? catalog?.aliases[repo] : undefined) ?? storeKey(entry.repo)
+	return (repo ? catalog?.aliases[repo] : undefined) ?? storeKey(entry.repo)
+}
+
+export function catalogStore(entry: Entry, catalog?: DateCatalog): CatalogStore | undefined {
+	const key = catalogStoreKey(entry, catalog)
+	return key && Object.hasOwn(catalog?.stores ?? {}, key) ? catalog?.stores[key] : undefined
+}
+
+/** Newer than, equal to or older than, ignoring a pre-release suffix. */
+export function compareVersions(left: string, right: string): number {
+	const parts = (value: string) => (value.split('-')[0] ?? '').split('.').map(part => Number(part) || 0)
+	const a = parts(left)
+	const b = parts(right)
+	for (let index = 0; index < Math.max(a.length, b.length); index++) {
+		const gap = (a[index] ?? 0) - (b[index] ?? 0)
+		if (gap !== 0) return gap > 0 ? 1 : -1
+	}
+	return (right.includes('-') ? 1 : 0) - (left.includes('-') ? 1 : 0)
+}
+
+/** The newest version the store's own history holds for this plugin. */
+export function latestVersion(entry: Entry, catalog?: DateCatalog): string | undefined {
+	const store = catalogStore(entry, catalog)
+	if (!store) return undefined
+	const prefix = `${entry.id}@`
+	let best: string | undefined
+	for (const key of Object.keys(store.versions)) {
+		if (!key.startsWith(prefix)) continue
+		const version = key.slice(prefix.length)
+		if (!best || compareVersions(version, best) > 0) best = version
+	}
+	return best
+}
+
+export function catalogDate(entry: Entry, mode: 'updates' | 'releases', catalog?: DateCatalog): { stamp?: string; deployed?: boolean } {
+	const key = catalogStoreKey(entry, catalog)
 	const store = key && Object.hasOwn(catalog?.stores ?? {}, key) ? catalog?.stores[key] : undefined
 	const version = `${entry.id}@${entry.version}`
 	const date = mode === 'releases' ? store?.first[entry.id] : store?.versions[version]
@@ -282,46 +321,69 @@ export function catalogDate(entry: Entry, mode: 'updates' | 'releases', catalog?
 	return { stamp: mode === 'releases' ? firstReleaseOf(entry) : bundledDates([entry])[version] }
 }
 
+/** Published artifact links come from the same on-device cache Valenced reads. */
+const repoArtifacts = new Map<string, Promise<Map<string, string>>>()
+
+async function artifactsOf(repo: string): Promise<Map<string, string>> {
+	let pending = repoArtifacts.get(repo)
+	if (!pending) {
+		pending = call('valenced.plugins.repos.listPlugins', [repo])
+			.then(raw => {
+				const list = unwrap(raw)
+				if (!Array.isArray(list)) throw new Error('repository index unavailable')
+				const found = new Map<string, string>()
+				for (const row of list) {
+					if (!row || typeof row.id !== 'string') continue
+					for (const [version, value] of Object.entries(row.versions ?? {})) {
+						const url = (value as { url?: string } | null)?.url
+						if (typeof url === 'string') found.set(`${row.id}@${version}`, url)
+					}
+				}
+				return found
+			})
+			.catch(() => new Map<string, string>())
+		repoArtifacts.set(repo, pending)
+	}
+	return pending
+}
+
+/** Where the store says one exact version lives, when it is on GitHub. */
+export async function artifactTarget(entry: Entry, version: string): Promise<GitHubTarget | null> {
+	if (!entry.repo) return null
+	const artifacts = await artifactsOf(entry.repo)
+	const url = artifacts.get(`${entry.id}@${version}`)
+	const target = url ? githubTarget(url) : null
+	if (!target) return null
+	const safe = [target.owner, target.repo, target.branch].every(x => /^[\w.-]+$/.test(x) && x !== '.' && x !== '..')
+	if (!safe) return null
+	const path = target.path.split('/').map(decodeURIComponent)
+	if (!path.every(x => x && x !== '.' && x !== '..' && !/[/\\]/.test(x))) return null
+	if (path.at(-1) !== `${entry.id}@${version}.zip`) return null
+	return target
+}
+
+/** The public commit feed for one exact archive. */
+export const commitFeed = (target: GitHubTarget) =>
+	`https://github.com/${target.owner}/${target.repo}/commits/${target.branch}/${target.path.split('/').map(encodeURIComponent).join('/')}.atom`
+
 /** Resolve only exact, missing archives. No installed list goes to a server. */
 export async function resolveMissingVersions(entries: Entry[], active: () => boolean, found: (key: string, date: string) => void): Promise<string[]> {
-	const indexes = new Map<string, Map<string, string>>()
 	let budget = 4
 	const diagnostics: string[] = []
 	for (const entry of entries) {
 		if (!active() || budget === 0) break
-		const source = entry.repo
-		if (!source) continue
 		const version = `${entry.id}@${entry.version}`
 		try {
-			let index = indexes.get(source)
-			if (!index) {
-				index = new Map()
-				indexes.set(source, index)
-				const raw = unwrap(await call('valenced.plugins.repos.listPlugins', [source]))
-				if (!Array.isArray(raw)) throw new Error('repository index unavailable')
-				for (const row of raw) {
-					if (!row || typeof row.id !== 'string') continue
-					for (const [v, value] of Object.entries(row.versions ?? {})) {
-						const url = (value as { url?: string } | null)?.url
-						if (typeof url === 'string') index.set(`${row.id}@${v}`, url)
-					}
-				}
-			}
-			const url = index.get(version)
-			const target = url && githubTarget(url)
-			if (!target || !active()) continue
-			const { owner, repo, branch } = target
-			if (![owner, repo, branch].every(x => /^[\w.-]+$/.test(x) && x !== '.' && x !== '..')) continue
-			const path = target.path.split('/').map(decodeURIComponent)
-			if (!path.every(x => x && x !== '.' && x !== '..' && !/[/\\]/.test(x)) || path.at(-1) !== `${version}.zip`) continue
 			const key = dateCacheKey(entry)
 			if (recentAttempts.has(key) && Date.now() - recentAttempts.get(key)! < 600_000) continue
+			const target = await artifactTarget(entry, entry.version)
+			if (!target || !active()) continue
 			recentAttempts.set(key, Date.now())
 			budget--
 			const controller = new AbortController()
 			const timeout = setTimeout(() => controller.abort(), 5000)
 			try {
-				const response = await fetch(`https://github.com/${owner}/${repo}/commits/${branch}/${path.map(encodeURIComponent).join('/')}.atom`, { signal: controller.signal })
+				const response = await fetch(commitFeed(target), { signal: controller.signal })
 				if (response.status === 403 || response.status === 429) break
 				if (!response.ok) throw new Error(`commit feed HTTP ${response.status}`)
 				const xml = await response.text()

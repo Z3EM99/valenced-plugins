@@ -36,7 +36,8 @@ attempt_publish() {
         local stamp
         stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return 1
         python3 plugins/plugin-information/scripts/record-pool-dates.py "$POOL_CHECKOUT" "$stamp" || return 1
-        git -C "$POOL_CHECKOUT" add plugin-dates.json || return 1
+        python3 plugins/plugin-information/scripts/build-notes.py "$PWD" "$POOL_CHECKOUT/plugin-notes.json" || return 1
+        git -C "$POOL_CHECKOUT" add plugin-dates.json plugin-notes.json || return 1
         GIT_AUTHOR_DATE="$stamp" GIT_COMMITTER_DATE="$stamp" commit_pool "Pool already holds this plan." "Publish ${count} plugin release(s)"
     else
         commit_pool "Pool already holds this plan." "Publish ${count} plugin release(s)"

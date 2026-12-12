@@ -8,11 +8,12 @@ import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { getPluginContributorName } from '@valenced/plugins/utils'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
 import { api } from './api'
-import { type Entry, catalogDate, dateCacheKey, isCommunityImport, loadDateCatalog, loadInstalled, resolveMissingVersions, type DateCatalog } from './data'
+import { type Entry, catalogDate, compareVersions, dateCacheKey, isCommunityImport, latestVersion, loadDateCatalog, loadInstalled, resolveMissingVersions, type DateCatalog } from './data'
 import { whenOf } from './format'
 import { buildLog } from './log'
+import { releaseNotes } from './notes'
 import { paletteFor, type Palette } from './palette'
 import { sortedEntries } from './sort'
 import SortChips from './sort-chips'
@@ -31,6 +32,8 @@ const Row = ({
 	date,
 	time,
 	last,
+	newer,
+	ask,
 	sourceLabel,
 	Icon,
 }: {
@@ -39,6 +42,8 @@ const Row = ({
 	date: string
 	time: string
 	last: boolean
+	newer?: string
+	ask?: () => void
 	sourceLabel?: string
 	Icon?: (props: {
 		icon?: string
@@ -115,16 +120,54 @@ const Row = ({
 				</View>
 			</View>
 
-			<View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
-				<Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }}>
-					{date}
-				</Text>
-				{sourceLabel ? <Text style={{ color: palette.muted, fontSize: 10 }}>{sourceLabel}</Text> : null}
-				{time ? (
-					<Text style={{ color: palette.muted, fontSize: 12, marginTop: 2 }}>
-						{time}
-					</Text>
+			<View style={{ alignItems: 'center', flexDirection: 'row', marginLeft: 8 }}>
+				{ask ? (
+					<Pressable
+						accessibilityLabel={`What changed in ${entry.name}`}
+						accessibilityRole="button"
+						hitSlop={8}
+						onPress={ask}
+						style={{
+							alignItems: 'center',
+							height: 30,
+							justifyContent: 'center',
+							marginRight: 7,
+							width: 22,
+						}}
+					>
+						<View
+							style={{
+								alignItems: 'center',
+								borderColor: palette.line,
+								borderRadius: 9,
+								borderWidth: 1,
+								height: 18,
+								justifyContent: 'center',
+								width: 18,
+							}}
+						>
+							<Text style={{ color: palette.muted, fontSize: 11, fontWeight: '700' }}>
+								?
+							</Text>
+						</View>
+					</Pressable>
 				) : null}
+				<View style={{ alignItems: 'flex-end' }}>
+					<Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }}>
+						{date}
+					</Text>
+					{sourceLabel ? <Text style={{ color: palette.muted, fontSize: 10 }}>{sourceLabel}</Text> : null}
+					{time ? (
+						<Text style={{ color: palette.muted, fontSize: 12, marginTop: 2 }}>
+							{time}
+						</Text>
+					) : null}
+					{newer ? (
+						<Text style={{ color: palette.blue, fontSize: 10, marginTop: 2 }}>
+							{`${newer} available`}
+						</Text>
+					) : null}
+				</View>
 			</View>
 		</View>
 	)
@@ -143,6 +186,9 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 	const [diagnostics, setDiagnostics] = useState<string[]>([])
 	const [lookingUp, setLookingUp] = useState(true)
 	const [error, setError] = useState('')
+	const [ask, setAsk] = useState<{ entry: Entry; version: string; installed: string } | null>(null)
+	const [askNotes, setAskNotes] = useState<string | null | undefined>(undefined)
+	const askToken = useRef('')
 	const [notice, setNotice] = useState('')
 	const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 	useEffect(() => () => clearTimeout(noticeTimer.current), [])
@@ -168,7 +214,7 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 				setEntries(list)
 				let result: DateCatalog | undefined
 				const notes: string[] = []
-				try { result = await loadDateCatalog() }
+				try { result = await loadDateCatalog({ fresh: true }) }
 				catch (failure) { notes.push(String(failure)) }
 				if (!alive) return
 				setCatalog(result)
@@ -213,6 +259,11 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 	)), [facts])
 	const unknown = Object.entries(facts).filter(([, value]) => !value.stamp).map(([key]) => key)
 
+	const newerOf = (entry: Entry) => {
+		const latest = latestVersion(entry, catalog)
+		return latest && compareVersions(latest, entry.version) > 0 ? latest : undefined
+	}
+
 	const rows = useMemo(() => sortedEntries(entries ?? [], dates, settings.sortOrder), [entries, dates, settings.sortOrder])
 
 	const Icon = api.pluginSettings?.components?.PluginIcon as
@@ -255,6 +306,26 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 		setNotice('Could not open this page.')
 	}
 
+	const askAbout = (entry: Entry) => {
+		const version = latestVersion(entry, catalog) ?? entry.version
+		const token = `${entry.id}@${version}`
+		askToken.current = token
+		setAsk({ entry, version, installed: entry.version })
+		setAskNotes(undefined)
+		releaseNotes(entry, version)
+			.then(text => {
+				if (askToken.current === token) setAskNotes(text)
+			})
+			.catch(() => {
+				if (askToken.current === token) setAskNotes(null)
+			})
+	}
+
+	const closeAsk = () => {
+		askToken.current = ''
+		setAsk(null)
+	}
+
 	const count = rows.length
 	const header = !entries ? 'Reading installed plugins…'
 		: mode === 'releases' ? `First recorded release in each Valenced store · ${count} installed`
@@ -286,6 +357,8 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 							<Row
 								date={lookingUp && when.unknown ? 'Checking date…' : when.date}
 								entry={entry}
+								ask={dates[`${entry.id}@${entry.version}`] ? () => askAbout(entry) : undefined}
+								newer={newerOf(entry)}
 								sourceLabel={!(when.date || when.time) ? undefined : facts[`${entry.id}@${entry.version}`]?.deployed ? (mode === 'releases' ? 'First store deployment' : 'Version first deployed') : isCommunityImport(entry, dates[`${entry.id}@${entry.version}`]) ? 'Store import' : undefined}
 								Icon={Icon}
 								key={entry.id}
@@ -349,6 +422,79 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 					</Text>
 				) : null}
 			</Page>
+
+			{ask ? (
+				<Pressable
+					accessibilityLabel="Close"
+					accessibilityRole="button"
+					onPress={closeAsk}
+					style={{
+						alignItems: 'center',
+						backgroundColor: 'rgba(0,0,0,0.55)',
+						bottom: 0,
+						elevation: 24,
+						justifyContent: 'center',
+						left: 0,
+						padding: 24,
+						position: 'absolute',
+						right: 0,
+						top: 0,
+						zIndex: 20,
+					}}
+				>
+					<View
+						onStartShouldSetResponder={() => true}
+						style={{
+							backgroundColor: palette.card,
+							borderColor: palette.line,
+							borderRadius: 14,
+							borderWidth: 1,
+							padding: 16,
+							width: '100%',
+						}}
+					>
+						<Text style={{ color: palette.text, fontSize: 16, fontWeight: '700' }}>
+							{ask.entry.name}
+						</Text>
+						<Text style={{ color: palette.muted, fontSize: 12, marginTop: 4 }}>
+							{ask.version === ask.installed
+								? `Version ${ask.version}`
+								: `Version ${ask.version} · you have ${ask.installed}`}
+						</Text>
+						{askNotes === undefined ? (
+							<ActivityIndicator color={palette.blue} style={{ marginTop: 16 }} />
+						) : (
+							<ScrollView style={{ marginTop: 12, maxHeight: 280 }}>
+								<Text
+									style={{
+										color: askNotes ? palette.text : palette.muted,
+										fontSize: 13,
+										lineHeight: 19,
+									}}
+								>
+									{askNotes ?? `The store published no notes for ${ask.version}.`}
+								</Text>
+							</ScrollView>
+						)}
+						<View style={{ alignItems: 'flex-end', marginTop: 16 }}>
+							<Pressable
+								accessibilityRole="button"
+								onPress={closeAsk}
+								style={{
+									backgroundColor: palette.header,
+									borderRadius: 9,
+									paddingHorizontal: 18,
+									paddingVertical: 9,
+								}}
+							>
+								<Text style={{ color: palette.text, fontSize: 14, fontWeight: '700' }}>
+									OK
+								</Text>
+							</Pressable>
+						</View>
+					</View>
+				</Pressable>
+			) : null}
 
 			<View style={{ paddingBottom: 8, paddingHorizontal: 12, paddingTop: 2 }}>
 				<View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10 }}>
