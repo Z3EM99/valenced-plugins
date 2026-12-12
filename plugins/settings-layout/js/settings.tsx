@@ -1,23 +1,14 @@
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import Guide from './guide'
 import { DefaultSettings, VERSION, lockedLabels, type Settings } from './layout'
+import { discordPalette, paletteKey, type Palette } from './theme'
 import { lastSeen, resolveTitle, status } from './patch'
 import { notify } from './state'
 import type { ComponentType, ReactNode } from 'react'
 import type { PluginApi } from '@valenced/plugins/types'
 
-const C = {
-	bg: '#313338',
-	card: '#2b2d31',
-	text: '#f2f3f5',
-	muted: '#b5bac1',
-	dim: '#949ba4',
-	blue: '#5865f2',
-	red: '#da373c',
-	green: '#23a55a',
-	line: '#3f4147',
-}
 
 /** Valenced's page chrome, resolved when the screen draws. */
 const Page = ((props: { children?: ReactNode }) => {
@@ -32,14 +23,28 @@ const Page = ((props: { children?: ReactNode }) => {
 
 type Props = { api: PluginApi<{ jsonStorage: Settings }> }
 
+/**
+ * The little pieces below are plain helpers, not components of their own, so
+ * they read the styles the screen last drew with.
+ */
+type Styles = ReturnType<typeof makeStyles>
+
+let activeStyles: Styles | null = null
+
+function helperStyles(): Styles {
+	if (!activeStyles) activeStyles = makeStyles(discordPalette())
+	return activeStyles
+}
+
 export default function SettingsScreen(props: Props) {
 	try {
 		return <Screen {...props} />
 	} catch (error) {
+		const fallback = makeStyles(discordPalette())
 		return (
-			<View style={styles.page}>
-				<Text style={styles.cardTitle}>Settings Layout</Text>
-				<Text style={styles.body}>
+			<View style={fallback.page}>
+				<Text style={fallback.cardTitle}>Settings Layout</Text>
+				<Text style={fallback.body}>
 					The settings screen could not be drawn: {String(error)}
 				</Text>
 			</View>
@@ -50,7 +55,11 @@ export default function SettingsScreen(props: Props) {
 function Screen({ api }: Props) {
 	const stored = (api.jsonStorage.use() ?? {}) as Partial<Settings>
 	const settings: Settings = { ...DefaultSettings, ...stored }
+	const C = discordPalette()
+	const styles = useMemo(() => makeStyles(C), [paletteKey(C)])
+	activeStyles = styles
 	const [view, setView] = useState<'main' | 'deleted'>('main')
+	const [tutorial, setTutorial] = useState(false)
 	const [notice, setNotice] = useState<string | null>(null)
 
 	const write = (next: Settings) => {
@@ -251,6 +260,24 @@ function Screen({ api }: Props) {
 					</View>
 				</Pressable>
 
+				<Text style={styles.sectionLabel}>Tutorial</Text>
+				<View style={styles.card}>
+					{tutorial ? <Guide /> : null}
+					<Text style={styles.cardTitle}>Hold to move</Text>
+					<Text style={styles.body}>
+						Press and hold a group or a row until it lifts, drag it where you
+						want it, then press Done to save.
+					</Text>
+					<Pressable
+						style={styles.secondary}
+						onPress={() => setTutorial(show => !show)}
+					>
+						<Text style={styles.secondaryText}>
+							{tutorial ? 'Hide the animation' : 'Tutorial'}
+						</Text>
+					</Pressable>
+				</View>
+
 				<Text style={styles.sectionLabel}>Something went wrong?</Text>
 				<View style={styles.card}>
 					<Text style={styles.body}>
@@ -276,29 +303,30 @@ function Screen({ api }: Props) {
 
 function Banner({ text }: { text: string }) {
 	return (
-		<View style={styles.banner}>
-			<Text style={styles.bannerText}>{text}</Text>
+		<View style={helperStyles().banner}>
+			<Text style={helperStyles().bannerText}>{text}</Text>
 		</View>
 	)
 }
 
 function Empty({ text }: { text: string }) {
 	return (
-		<View style={styles.row}>
-			<Text style={styles.rowSub}>{text}</Text>
+		<View style={helperStyles().row}>
+			<Text style={helperStyles().rowSub}>{text}</Text>
 		</View>
 	)
 }
 
 function Restore({ onPress }: { onPress: () => void }) {
 	return (
-		<Pressable style={styles.restore} onPress={onPress}>
-			<Text style={styles.restoreText}>Restore</Text>
+		<Pressable style={helperStyles().restore} onPress={onPress}>
+			<Text style={helperStyles().restoreText}>Restore</Text>
 		</Pressable>
 	)
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (C: Palette) =>
+	StyleSheet.create({
 	page: { padding: 16, paddingBottom: 48, backgroundColor: C.bg },
 	card: {
 		backgroundColor: C.card,
@@ -349,7 +377,7 @@ const styles = StyleSheet.create({
 	},
 	primaryText: { color: '#fff', fontSize: 15, fontWeight: '700' },
 	secondary: {
-		backgroundColor: '#404249',
+		backgroundColor: C.header,
 		borderRadius: 10,
 		margin: 14,
 		marginTop: 4,
@@ -358,7 +386,7 @@ const styles = StyleSheet.create({
 	},
 	secondaryText: { color: C.text, fontSize: 15, fontWeight: '700' },
 	restore: {
-		backgroundColor: '#404249',
+		backgroundColor: C.header,
 		borderRadius: 8,
 		paddingHorizontal: 14,
 		paddingVertical: 7,

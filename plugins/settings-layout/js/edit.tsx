@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState } from 'react'
+import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import {
 	Alert,
 	PanResponder,
@@ -8,24 +8,14 @@ import {
 	Text,
 	View,
 } from 'react-native'
+import Guide from './guide'
 import { idsOf, labelOf, type Section } from './layout'
+import { discordPalette, paletteKey, type Palette } from './theme'
 
 const HEADER_H = 44
 const ROW_H = 58
 const GAP = 10
 
-const C = {
-	bg: '#313338',
-	card: '#2b2d31',
-	header: '#232428',
-	line: '#3f4147',
-	text: '#f2f3f5',
-	muted: '#b5bac1',
-	dim: '#949ba4',
-	blue: '#5865f2',
-	red: '#da373c',
-	green: '#23a55a',
-}
 
 type DragKind = 'group' | 'row'
 
@@ -49,6 +39,10 @@ interface Props {
 	locked?: (label: string) => boolean
 	/** Tells the host whether the working order differs from the saved one. */
 	onDirtyChange?: (dirty: boolean) => void
+	/** Whether the animated guide has been shown once already. */
+	guideSeen?: boolean
+	/** Called when he closes the guide, so it does not open by itself again. */
+	onGuideSeen?: () => void
 	/** Saves the order that is on screen and leaves edit mode. */
 	onDone: (order: string[], rows: Record<string, string[]>) => void
 	onDeleteGroup: (label: string) => void
@@ -108,7 +102,7 @@ interface BoundaryState {
  * unmounts this subtree and the screen says what happened instead.
  */
 export class EditBoundary extends Component<
-	{ children?: unknown },
+	{ children?: unknown; palette: Palette },
 	BoundaryState
 > {
 	state: BoundaryState = { failed: null }
@@ -118,6 +112,9 @@ export class EditBoundary extends Component<
 	}
 
 	render() {
+		const C = this.props.palette
+		const styles = makeStyles(C)
+
 		if (this.state.failed) {
 			return (
 				<View style={styles.screen}>
@@ -168,10 +165,13 @@ function reconcile(previous: Section[], incoming: Section[]): Section[] {
 
 export default function EditScreen(props: Props) {
 	const { sections: incoming, titleOf } = props
+	const C = discordPalette()
+	const styles = useMemo(() => makeStyles(C), [paletteKey(C)])
 
 	const [sections, setSections] = useState<Section[]>(incoming)
 	const [drag, setDrag] = useState<Drag | null>(null)
 	const [saved, setSaved] = useState<string | null>(null)
+	const [guide, setGuide] = useState(!props.guideSeen)
 
 	// The order on screen survives anything Discord or the plugin changes under
 	// it: removed rows drop out, new ones land at the end, everything else keeps
@@ -378,14 +378,36 @@ export default function EditScreen(props: Props) {
 					<Text style={styles.barButtonText}>Done</Text>
 				</Pressable>
 				<Text style={styles.barTitle}>Settings</Text>
-				<View style={styles.barButton} />
+				<Pressable
+					onPress={() => setGuide(true)}
+					hitSlop={12}
+					style={styles.barButton}
+				>
+					<Text style={styles.barButtonText}>?</Text>
+				</Pressable>
 			</View>
 
-			<View style={styles.hint}>
-				<Text style={styles.hintText}>
-					Hold a group or a setting to move it, then let go.
-				</Text>
+			<View style={styles.pill}>
+				<Text style={styles.pillText}>Hold to move · drag · Done saves</Text>
 			</View>
+
+			{guide ? (
+				<View style={styles.guideCard}>
+					<Guide />
+					<View style={styles.guideBar}>
+						<Text style={styles.guideTitle}>Hold to move</Text>
+						<Pressable
+							onPress={() => {
+								setGuide(false)
+								props.onGuideSeen?.()
+							}}
+							style={styles.guideButton}
+						>
+							<Text style={styles.guideButtonText}>Got it</Text>
+						</Pressable>
+					</View>
+				</View>
+			) : null}
 
 			{props.notice ?? saved ? (
 				<View style={styles.notice}>
@@ -555,7 +577,8 @@ export default function EditScreen(props: Props) {
 	)
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (C: Palette) =>
+	StyleSheet.create({
 	screen: { flex: 1, backgroundColor: C.bg },
 	bar: {
 		height: 50,
@@ -564,7 +587,7 @@ const styles = StyleSheet.create({
 		justifyContent: 'space-between',
 		paddingHorizontal: 12,
 		borderBottomWidth: StyleSheet.hairlineWidth,
-		borderBottomColor: '#26272b',
+		borderBottomColor: C.line,
 	},
 	barButton: { minWidth: 64, paddingVertical: 6 },
 	barButtonText: { color: C.blue, fontSize: 16, fontWeight: '600' },
@@ -613,6 +636,35 @@ const styles = StyleSheet.create({
 		borderTopColor: C.line,
 	},
 	rowText: { color: C.text, fontSize: 15, flex: 1 },
+	pill: {
+		alignSelf: 'center',
+		backgroundColor: C.blue,
+		borderRadius: 999,
+		paddingHorizontal: 14,
+		paddingVertical: 6,
+		marginBottom: 10,
+	},
+	pillText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+	guideCard: {
+		backgroundColor: C.card,
+		borderRadius: 12,
+		padding: 10,
+		marginBottom: 10,
+	},
+	guideBar: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		marginTop: 8,
+	},
+	guideTitle: { color: C.text, fontSize: 14, fontWeight: '700' },
+	guideButton: {
+		backgroundColor: C.blue,
+		borderRadius: 8,
+		paddingHorizontal: 12,
+		paddingVertical: 6,
+	},
+	guideButtonText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
 	kept: {
 		color: C.dim,
 		fontSize: 12,

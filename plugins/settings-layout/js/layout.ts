@@ -17,6 +17,8 @@ export interface Settings {
 	hiddenRows: HiddenRow[]
 	/** Whether Discord's Settings screen is in edit mode right now. */
 	editMode: boolean
+	/** Whether he has seen the animated guide once already. */
+	guideSeen?: boolean
 	/** The last error the plugin saw, kept so it can be copied in one tap. */
 	lastError?: string
 	/** When that error was recorded. */
@@ -24,7 +26,7 @@ export interface Settings {
 }
 
 /** The version this file ships with, for the copied log. */
-export const VERSION = '1.0.4'
+export const VERSION = '1.0.5'
 
 export const DefaultSettings: Settings = {
 	groups: [],

@@ -15,6 +15,7 @@ import {
 	type Settings,
 } from './layout'
 import { recordError, subscribe } from './state'
+import { discordPalette, type Palette } from './theme'
 
 const LIST_PATH = 'modules/settings/native/renderer/SettingListRenderer.tsx'
 const PLUGIN_ID = 'com.z3em99.settings-layout'
@@ -25,15 +26,15 @@ const HARNESS_PATH = 'modules/settings/native/renderer/SettingHookHarness.tsx'
  * underneath, so the settings navigator tears the screen down exactly as it
  * would without the plugin.
  */
-const OVERLAY = {
+const overlayStyle = (C: Palette) => ({
 	position: 'absolute' as const,
 	top: 0,
 	left: 0,
 	right: 0,
 	bottom: 0,
-	backgroundColor: '#313338',
+	backgroundColor: C.bg,
 	zIndex: 10,
-}
+})
 
 /** Just enough of a navigation object for what the overlay needs. */
 interface Navigation {
@@ -349,6 +350,7 @@ export function installSettingsLayout(ctx: InstallContext): void {
 				}
 
 				const settings = ctx.get()
+				const C = discordPalette()
 				const node = props.node as Node | undefined
 				const sections =
 					node && Array.isArray(node.sections)
@@ -379,13 +381,19 @@ export function installSettingsLayout(ctx: InstallContext): void {
 				return (
 					<>
 						{list}
-						<View style={OVERLAY}>
-							<EditBoundary>
+						<View style={overlayStyle(C)}>
+							<EditBoundary palette={C}>
 								<EditScreen
 									sections={sections}
 									titleOf={resolveTitle}
 									notice={null}
 									locked={label => locked.includes(label)}
+									guideSeen={settings.guideSeen}
+									onGuideSeen={() => {
+										const current = ctx.get()
+										if (!current.guideSeen)
+											ctx.set({ ...current, guideSeen: true })
+									}}
 									onDirtyChange={value => {
 										dirty.current = value
 									}}
