@@ -430,28 +430,31 @@ export default function EditScreen(props: Props) {
 
 						return (
 							<View key={`${label}-${sectionIndex}`}>
-								<Pressable
-									disabled={!gone}
-									onPress={() => props.onRestoreGroup?.(label)}
-									style={[styles.group, groupDrag && styles.hidden]}
-								>
-									<Text
-										style={[styles.groupLabel, gone && styles.goneText]}
-										numberOfLines={1}
-									>
-										{label || 'Settings'}
-									</Text>
-									{props.locked?.(label) ? (
-										<Text style={styles.kept}>kept</Text>
-									) : gone ? (
-										<>
+								<View style={[styles.group, groupDrag && styles.hidden]}>
+									{gone ? (
+										<Pressable
+											onPress={() => props.onRestoreGroup?.(label)}
+											hitSlop={6}
+											style={styles.restoreArea}
+										>
+											<Text style={[styles.groupLabel, styles.goneText]} numberOfLines={1}>
+												{label || 'Settings'}
+											</Text>
 											<Text style={styles.restoreHint} numberOfLines={1}>
 												Tap To Restore
 											</Text>
-											<Text style={styles.goneLabel} numberOfLines={1}>
-												Removed
-											</Text>
-										</>
+										</Pressable>
+									) : (
+										<Text style={styles.groupLabel} numberOfLines={1}>
+											{label || 'Settings'}
+										</Text>
+									)}
+									{gone ? (
+										<Text style={styles.goneLabel} numberOfLines={1}>
+											Removed
+										</Text>
+									) : props.locked?.(label) ? (
+										<Text style={styles.kept}>kept</Text>
 									) : (
 										<Pressable
 											hitSlop={10}
@@ -461,7 +464,7 @@ export default function EditScreen(props: Props) {
 											<Text style={styles.trashText}>✕</Text>
 										</Pressable>
 									)}
-								</Pressable>
+								</View>
 
 								{ids.map((id, rowIndex) => {
 									const rowGone =
@@ -471,27 +474,32 @@ export default function EditScreen(props: Props) {
 										drag.sectionIndex === sectionIndex &&
 										drag.rowIndex === rowIndex
 									return (
-										<Pressable
+										<View
 											key={`${id}-${rowIndex}`}
-											disabled={!rowGone}
-											onPress={() => props.onRestoreRow?.(label, id)}
 											style={[styles.row, rowDrag && styles.hidden]}
 										>
-											<Text
-												style={[styles.rowText, rowGone && styles.goneText]}
-												numberOfLines={1}
-											>
-												{titleOf(id)}
-											</Text>
-											{props.locked?.(label) ? null : rowGone ? (
-												<>
+											{rowGone ? (
+												<Pressable
+													onPress={() => props.onRestoreRow?.(label, id)}
+													hitSlop={6}
+													style={styles.restoreArea}
+												>
+													<Text style={[styles.rowText, styles.goneText]} numberOfLines={1}>
+														{titleOf(id)}
+													</Text>
 													<Text style={styles.restoreHint} numberOfLines={1}>
 														Tap To Restore
 													</Text>
-													<Text style={styles.goneLabel} numberOfLines={1}>
-														Removed
-													</Text>
-												</>
+												</Pressable>
+											) : (
+												<Text style={styles.rowText} numberOfLines={1}>
+													{titleOf(id)}
+												</Text>
+											)}
+											{props.locked?.(label) ? null : rowGone ? (
+												<Text style={styles.goneLabel} numberOfLines={1}>
+													Removed
+												</Text>
 											) : (
 												<Pressable
 													hitSlop={10}
@@ -501,7 +509,7 @@ export default function EditScreen(props: Props) {
 													<Text style={styles.trashText}>✕</Text>
 												</Pressable>
 											)}
-										</Pressable>
+										</View>
 									)
 								})}
 								<View style={{ height: GAP }} />
@@ -668,6 +676,7 @@ const makeStyles = (C: Palette) =>
 		paddingHorizontal: 4,
 	},
 	gone: { color: C.dim, fontSize: 12, fontWeight: '700' },
+	restoreArea: { flex: 1, flexDirection: 'row', alignItems: 'center' },
 	restoreHint: {
 		flex: 1,
 		textAlign: 'center',
@@ -676,7 +685,8 @@ const makeStyles = (C: Palette) =>
 		paddingHorizontal: 6,
 	},
 	goneLabel: {
-		minWidth: 78,
+		width: 84,
+		flexShrink: 0,
 		textAlign: 'right',
 		color: C.text,
 		fontSize: 13,
