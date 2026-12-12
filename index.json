@@ -467,6 +467,32 @@
         }
       }
     },
+    "com.z3em99.plugin-information": {
+      "name": "Plugin Information",
+      "description": "The plugins and themes you have installed, newest release first, with the date each version was published.",
+      "author": "Z3EM_EGY",
+      "icon": "RefreshIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-information@1.0.0.zip",
+          "sha256": "164cca14b35365b98baa901f8499c892851dac4df7e1dc91d8e4c53cb107fe8f",
+          "size": 6772,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.settings": {},
+            "valenced.settings.plugins": {}
+          }
+        }
+      }
+    },
     "com.z3em99.settings-layout": {
       "name": "Settings Layout",
       "description": "Move, reorder and hide rows in Discord's Settings, with drag and drop.",
