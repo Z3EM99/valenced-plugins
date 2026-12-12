@@ -101,6 +101,7 @@ export const diagnostics = {
 /** Live blocklist state, for the Copy log. */
 export const blocklist = blocklistStatus
 
+
 /** The last list Discord drew, so the editor has something to draw. */
 export const lastSeen: { sections: Section[]; raw: Section[] } = {
 	sections: [],

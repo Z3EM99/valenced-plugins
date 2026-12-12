@@ -26,6 +26,7 @@ import {
 	resolveTitle,
 	status,
 } from './patch'
+import { rowStatus as settingsRow } from './row'
 import { probeBlocklist } from './blocklist'
 import { writeSettings } from './write'
 import { askDiscordToRebuild } from './refresh'
@@ -122,6 +123,7 @@ function Screen({ api }: Props) {
 			`Sections: ${diagnostics.sectionsIn} in, ${diagnostics.sectionsOut} out`,
 			`Rows: ${diagnostics.rowsIn} in, ${diagnostics.rowsOut} out`,
 			`Builder ran after last change: ${diagnostics.rebuiltAfterChange}`,
+			`Settings row: ${settingsRow.state}`,
 			`Blocklist store: ${blocklist.state}`,
 			`Settings the builder used: ${diagnostics.source}`,
 			`Removals the builder sees: ${diagnostics.removals}`,

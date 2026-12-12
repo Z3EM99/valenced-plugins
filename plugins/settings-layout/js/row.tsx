@@ -110,10 +110,13 @@ function EditorRoute() {
 	)
 }
 
+/** What the Copy log says about the row. */
+export const rowStatus = { state: 'not tried' }
+
 /** Adds the row to Discord's Settings. Returns its undo. */
 export function installSettingsRow(): () => void {
 	try {
-		return registerSettingsItem(ITEM, {
+		const undo = registerSettingsItem(ITEM, {
 			type: 'route',
 			parent: 'Valenced',
 			useTitle: () => 'Settings Layout',
@@ -122,7 +125,11 @@ export function installSettingsRow(): () => void {
 				getComponent: () => EditorRoute,
 			},
 		} as never)
-	} catch {
+
+		rowStatus.state = 'registered'
+		return undo
+	} catch (error) {
+		rowStatus.state = `failed: ${String(error).slice(0, 120)}`
 		return () => {}
 	}
 }
