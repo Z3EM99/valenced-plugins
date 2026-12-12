@@ -21,6 +21,9 @@ export default function ThemeScreen(props: Props) {
 	const { choices, current, C } = props
 	const styles = makeStyles(C)
 
+	const fixed = choices.filter(item => !item.strips)
+	const gradients = choices.filter(item => item.strips)
+
 	const picked = choices.find(item => item.value === current) ?? choices[0]
 
 	const rows: string[] = []
@@ -90,7 +93,7 @@ export default function ThemeScreen(props: Props) {
 					showsHorizontalScrollIndicator={false}
 					contentContainerStyle={styles.swatches}
 				>
-					{choices.map(item => (
+					{fixed.map(item => (
 						<Pressable
 							key={item.value}
 							onPress={() => props.onPick(item.value)}
@@ -115,6 +118,32 @@ export default function ThemeScreen(props: Props) {
 						</Pressable>
 					))}
 				</ScrollView>
+
+				{gradients.length > 0 ? (
+					<ScrollView
+						horizontal
+						showsHorizontalScrollIndicator={false}
+						contentContainerStyle={styles.presets}
+					>
+						{gradients.map(item => (
+							<Pressable
+								key={item.value}
+								onPress={() => props.onPick(item.value)}
+								style={[
+									styles.preset,
+									item.value === picked?.value && styles.swatchOn,
+								]}
+							>
+								{(item.strips ?? []).map((color, index) => (
+									<View
+										key={`${item.value}-${index}`}
+										style={{ flex: 1, backgroundColor: color }}
+									/>
+								))}
+							</Pressable>
+						))}
+					</ScrollView>
+				) : null}
 
 				<Text style={styles.name}>{picked?.label ?? 'Match Appearance'}</Text>
 				<Text style={styles.hint}>You can always change this later!</Text>
@@ -205,6 +234,15 @@ const makeStyles = (C: Palette) =>
 		},
 		swatchOn: { borderColor: C.blue, borderWidth: 2 },
 		swatchCard: { height: 26, borderRadius: 6 },
+		presets: { paddingHorizontal: 16, gap: 8, alignItems: 'center', paddingTop: 10 },
+		preset: {
+			width: 46,
+			height: 62,
+			borderRadius: 10,
+			borderWidth: 2,
+			borderColor: C.line,
+			overflow: 'hidden',
+		},
 		swatchLine: { height: 4, borderRadius: 2, opacity: 0.85 },
 		name: { color: C.text, fontSize: 16, fontWeight: '700', textAlign: 'center', marginTop: 12 },
 		hint: { color: C.muted, fontSize: 12, textAlign: 'center', marginTop: 4 },
