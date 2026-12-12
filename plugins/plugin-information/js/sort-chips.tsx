@@ -3,6 +3,7 @@ import { AccessibilityInfo, Animated, Easing, Pressable, Text, useWindowDimensio
 import type { Palette } from './palette'
 import type { SortMode } from './sort'
 
+const AnimatedView = Animated.View
 const choices = [['name', 'A to Z'], ['newest', 'Newest first']] as const
 
 export default function SortChips({ order, select, palette }: {
@@ -63,10 +64,10 @@ export default function SortChips({ order, select, palette }: {
 			const direction = order === value ? -1 : 1
 			const x = progress.interpolate({ inputRange: [0, 1], outputRange: name ? [0, newestWidth + gap] : [nameWidth + gap, 0] })
 			const y = progress.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, direction * 22, 0] })
-			return <Animated.View key={value} style={{ position: 'absolute', left: 0, top: 23, width: name ? nameWidth : newestWidth,
+			return <AnimatedView key={value} style={{ position: 'absolute', left: 0, top: 23, width: name ? nameWidth : newestWidth,
 				zIndex: order === value ? 1 : 0, transform: [{ translateX: x }, { translateY: y }] }}>
 				{pill(value, label)}
-			</Animated.View>
+			</AnimatedView>
 		})}
 	</View>
 }
