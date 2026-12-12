@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "name": "Z3EM_EGY",
-  "description": "Plugins made by Z3EM_EGY for Valenced.",
+  "name": "Plugin Repository",
+  "description": "",
   "plugins": {
     "com.z3em99.apple-emojis": {
       "name": "Apple Emojis",
@@ -473,13 +473,13 @@
       "author": "Z3EM_EGY",
       "icon": "RefreshIcon",
       "channels": {
-        "latest": "1.0.8"
+        "latest": "1.0.9"
       },
       "versions": {
-        "1.0.8": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-information@1.0.8.zip",
-          "sha256": "f153d3452970f090bf7b42c787bb188eba43ab7784adaf869c86293b30ea1dfe",
-          "size": 32664,
+        "1.0.9": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-information@1.0.9.zip",
+          "sha256": "d21d55c0f9bd699bfcfdacfa431b064c0fec594e2d4bb9162393219ec643ec0e",
+          "size": 33529,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
