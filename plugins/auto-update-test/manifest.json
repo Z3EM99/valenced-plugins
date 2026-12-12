@@ -5,7 +5,7 @@
     "description": "A throwaway plugin that only shows the version it is running, used to check that Auto Update installs a new version and reloads.",
     "author": "Z3EM_EGY",
     "icon": "SettingsIcon",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "dependencies": {
         "valenced.api": {
             "version": ">=1"
