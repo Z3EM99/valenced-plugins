@@ -61,6 +61,7 @@ function EditorRoute(props: {
 		<EditBoundary palette={paletteFor(settings.theme)}>
 			<EditScreen
 				onOpenSettings={() => setShowSettings(true)}
+				onBack={() => props.navigation?.goBack?.()}
 				notice={note}
 				sections={sections}
 				titleOf={resolveTitle}

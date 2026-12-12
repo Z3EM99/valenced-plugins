@@ -53,6 +53,8 @@ interface Props {
 	notice?: string
 	/** Opens this plugin's settings from inside the editor. */
 	onOpenSettings?: () => void
+	/** Leaves the editor. */
+	onBack?: () => void
 }
 
 interface Spans {
@@ -177,6 +179,13 @@ export default function EditScreen(props: Props) {
 	const [sections, setSections] = useState<Section[]>(incoming)
 	const [drag, setDrag] = useState<Drag | null>(null)
 	const [saved, setSaved] = useState<string | null>(null)
+	const [dirty, setDirty] = useState(false)
+	const [ask, setAsk] = useState<
+		| { kind: 'leave' }
+		| { kind: 'group'; label: string }
+		| { kind: 'row'; label: string; id: string }
+		| null
+	>(null)
 
 	// The order on screen survives anything Discord or the plugin changes under
 	// it: removed rows drop out, new ones land at the end, everything else keeps
@@ -299,7 +308,8 @@ export default function EditScreen(props: Props) {
 			const [moved] = next.splice(current.sectionIndex, 1)
 			next.splice(current.target, 0, moved)
 			setSections(next)
-			setSaved('Moved. Press Done to save.')
+			setDirty(true)
+			setSaved('Moved. Press Save to keep it.')
 			return
 		}
 
@@ -314,7 +324,8 @@ export default function EditScreen(props: Props) {
 			index === current.sectionIndex ? { ...item, settings: nextIds } : item,
 		)
 		setSections(next)
-		setSaved('Moved. Press Done to save.')
+		setDirty(true)
+		setSaved('Moved. Press Save to keep it.')
 	}
 
 	const finish = () => {
@@ -324,6 +335,7 @@ export default function EditScreen(props: Props) {
 			const label = labelOf(section)
 			if (label) rows[label] = idsOf(section)
 		}
+		setDirty(false)
 		props.onDone(list.map(section => labelOf(section)), rows)
 	}
 
@@ -351,33 +363,16 @@ export default function EditScreen(props: Props) {
 		}),
 	).current
 
-	const confirmGroup = (label: string) =>
-		Alert.alert(
-			`Remove "${label}" from Settings?`,
-			'It is hidden from your Settings list. Nothing is uninstalled and your account is not touched. You can bring it back from Deleted items in the plugin.',
-			[
-				{ text: 'Cancel', style: 'cancel' },
-				{
-					text: 'Remove',
-					style: 'destructive',
-					onPress: () => props.onDeleteGroup(label),
-				},
-			],
-		)
+	const confirmGroup = (label: string) => setAsk({ kind: 'group', label })
+	const confirmRow = (label: string, id: string) => setAsk({ kind: 'row', label, id })
 
-	const confirmRow = (label: string, id: string) =>
-		Alert.alert(
-			`Remove "${titleOf(id)}" from Settings?`,
-			`It is hidden from the ${label} group. Nothing is uninstalled and your account is not touched. You can bring it back from Deleted items in the plugin.`,
-			[
-				{ text: 'Cancel', style: 'cancel' },
-				{
-					text: 'Remove',
-					style: 'destructive',
-					onPress: () => props.onDeleteRow(label, id),
-				},
-			],
-		)
+	const leave = () => {
+		if (dirty) {
+			setAsk({ kind: 'leave' })
+			return
+		}
+		props.onBack?.()
+	}
 
 	const spans = measure(sections)
 	const dragging = drag !== null
@@ -385,22 +380,73 @@ export default function EditScreen(props: Props) {
 	return (
 		<View style={styles.screen}>
 			<View style={styles.bar}>
-				<Pressable onPress={finish} hitSlop={12} style={styles.barButton}>
-					<Text style={styles.barButtonText}>Done</Text>
+				<Pressable onPress={leave} hitSlop={12} style={styles.barButton}>
+					<Text style={styles.barButtonText}>‹</Text>
 				</Pressable>
 				<Text style={styles.barTitle}>Settings</Text>
-				{props.onOpenSettings ? (
-					<Pressable
-						onPress={props.onOpenSettings}
-						hitSlop={12}
-						style={styles.barButton}
-					>
-						<Text style={styles.gear}>⚙</Text>
+				<View style={styles.barRight}>
+					{props.onOpenSettings ? (
+						<Pressable
+							onPress={props.onOpenSettings}
+							hitSlop={12}
+							style={styles.barButton}
+						>
+							<Text style={styles.gear}>⚙</Text>
+						</Pressable>
+					) : null}
+					<Pressable onPress={finish} hitSlop={12} style={styles.barButton}>
+						<Text style={styles.saveText}>Save</Text>
 					</Pressable>
-				) : (
-					<View style={styles.barButton} />
-				)}
+				</View>
 			</View>
+
+			{ask ? (
+				<View style={styles.scrim}>
+					<View style={styles.dialog}>
+						<Text style={styles.dialogTitle}>
+							{ask.kind === 'leave'
+								? 'Leave without saving?'
+								: ask.kind === 'group'
+									? `Remove "${ask.label}" from Settings?`
+									: `Remove "${titleOf(ask.id)}" from Settings?`}
+						</Text>
+						<Text style={styles.dialogBody}>
+							{ask.kind === 'leave'
+								? 'Your changes to the order are not saved.'
+								: 'It is hidden from your Settings list. Nothing is uninstalled and your account is not touched. You can bring it back from Deleted items in the plugin.'}
+						</Text>
+						<View style={styles.dialogActions}>
+							<Pressable style={styles.dialogCancel} onPress={() => setAsk(null)}>
+								<Text style={styles.dialogCancelText}>
+									{ask.kind === 'leave' ? 'Keep editing' : 'Cancel'}
+								</Text>
+							</Pressable>
+							<Pressable
+								style={styles.dialogGo}
+								onPress={() => {
+									const pending = ask
+									setAsk(null)
+									if (!pending) return
+									if (pending.kind === 'leave') {
+										setDirty(false)
+										props.onBack?.()
+									} else if (pending.kind === 'group') {
+										setDirty(true)
+										props.onDeleteGroup(pending.label)
+									} else {
+										setDirty(true)
+										props.onDeleteRow(pending.label, pending.id)
+									}
+								}}
+							>
+								<Text style={styles.dialogGoText}>
+									{ask.kind === 'leave' ? 'Leave' : 'Remove'}
+								</Text>
+							</Pressable>
+						</View>
+					</View>
+				</View>
+			) : null}
 
 			<View style={styles.pill}>
 				<Text style={styles.pillText}>Hold to move · drag · Done saves</Text>
@@ -660,6 +706,50 @@ const makeStyles = (C: Palette) =>
 	},
 	barButton: { minWidth: 64, paddingVertical: 6 },
 	gear: { color: C.text, fontSize: 20 },
+	barRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+	saveText: { color: C.blue, fontSize: 15, fontWeight: '700' },
+	scrim: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		top: 0,
+		bottom: 0,
+		backgroundColor: 'rgba(0,0,0,0.55)',
+		alignItems: 'center',
+		justifyContent: 'center',
+		padding: 24,
+		zIndex: 20,
+	},
+	dialog: {
+		width: '100%',
+		backgroundColor: C.card,
+		borderRadius: 14,
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: C.line,
+		padding: 16,
+	},
+	dialogTitle: { color: C.text, fontSize: 16, fontWeight: '700' },
+	dialogBody: { color: C.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
+	dialogActions: {
+		flexDirection: 'row',
+		justifyContent: 'flex-end',
+		gap: 10,
+		marginTop: 16,
+	},
+	dialogCancel: {
+		paddingHorizontal: 14,
+		paddingVertical: 9,
+		borderRadius: 9,
+		backgroundColor: C.header,
+	},
+	dialogCancelText: { color: C.text, fontSize: 14, fontWeight: '600' },
+	dialogGo: {
+		paddingHorizontal: 14,
+		paddingVertical: 9,
+		borderRadius: 9,
+		backgroundColor: C.red,
+	},
+	dialogGoText: { color: '#fff', fontSize: 14, fontWeight: '700' },
 	barButtonText: { color: C.blue, fontSize: 16, fontWeight: '600' },
 	barTitle: { color: C.text, fontSize: 17, fontWeight: '700' },
 	hint: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 },

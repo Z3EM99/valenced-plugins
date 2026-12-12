@@ -179,6 +179,7 @@ function Screen({ api }: Props) {
 						onRestoreBlocked={() => setNotice('Restore the group first.')}
 						notice={notice ?? undefined}
 						onOpenSettings={() => setView('main')}
+						onBack={() => setView('main')}
 						onRestoreGroup={label =>
 							write({
 								...settings,
