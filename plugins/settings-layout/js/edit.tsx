@@ -47,11 +47,12 @@ interface Props {
 	notice: string | null
 	/** Groups the plugin must not remove (Valenced's own). */
 	locked?: (label: string) => boolean
-	onCommitGroups: (order: string[]) => void
-	onCommitRows: (label: string, order: string[]) => void
+	/** Tells the host whether the working order differs from the saved one. */
+	onDirtyChange?: (dirty: boolean) => void
+	/** Saves the order that is on screen and leaves edit mode. */
+	onDone: (order: string[], rows: Record<string, string[]>) => void
 	onDeleteGroup: (label: string) => void
 	onDeleteRow: (label: string, id: string) => void
-	onDone: () => void
 }
 
 interface Spans {
@@ -136,6 +137,35 @@ export class EditBoundary extends Component<
 	}
 }
 
+/**
+ * Merges Discord's current list into the order on screen, keeping that order.
+ * Rows that disappeared go, rows that appeared land at the end of their group.
+ */
+function reconcile(previous: Section[], incoming: Section[]): Section[] {
+	if (previous.length === 0) return incoming
+
+	const remaining = new Map(incoming.map(section => [labelOf(section), section]))
+	const out: Section[] = []
+
+	for (const section of previous) {
+		const label = labelOf(section)
+		const source = remaining.get(label)
+		if (!source) continue
+
+		remaining.delete(label)
+
+		const allowed = new Set(idsOf(source))
+		const kept = idsOf(section).filter(id => allowed.has(id))
+		const added = idsOf(source).filter(id => !kept.includes(id))
+
+		out.push({ ...source, settings: [...kept, ...added] })
+	}
+
+	for (const section of remaining.values()) out.push(section)
+
+	return out
+}
+
 export default function EditScreen(props: Props) {
 	const { sections: incoming, titleOf } = props
 
@@ -143,14 +173,25 @@ export default function EditScreen(props: Props) {
 	const [drag, setDrag] = useState<Drag | null>(null)
 	const [saved, setSaved] = useState<string | null>(null)
 
-	// Rebuild the working copy only when Discord's list actually changed, so a
-	// re-render from the patched component does not wipe an in-progress order.
+	// The order on screen survives anything Discord or the plugin changes under
+	// it: removed rows drop out, new ones land at the end, everything else keeps
+	// the place he put it.
 	const signature = incoming
 		.map(section => `${labelOf(section)}:${idsOf(section).join(',')}`)
 		.join('|')
 	useEffect(() => {
-		setSections(incoming)
+		setSections(previous => reconcile(previous, incoming))
 	}, [signature])
+
+	// Anything moved but not saved yet. Hiding a row saves immediately; dragging
+	// only saves when Done is pressed, so this is what the leave check watches.
+	const working = sections
+		.map(section => `${labelOf(section)}:${idsOf(section).join(',')}`)
+		.join('|')
+	const dirty = working !== signature
+	useEffect(() => {
+		props.onDirtyChange?.(dirty)
+	}, [dirty])
 
 	const sectionsRef = useRef(sections)
 	sectionsRef.current = sections
@@ -248,8 +289,7 @@ export default function EditScreen(props: Props) {
 			const [moved] = next.splice(current.sectionIndex, 1)
 			next.splice(current.target, 0, moved)
 			setSections(next)
-			props.onCommitGroups(next.map(section => labelOf(section)))
-			setSaved('Layout saved')
+			setSaved('Moved. Press Done to save.')
 			return
 		}
 
@@ -264,8 +304,17 @@ export default function EditScreen(props: Props) {
 			index === current.sectionIndex ? { ...item, settings: nextIds } : item,
 		)
 		setSections(next)
-		props.onCommitRows(labelOf(section), nextIds)
-		setSaved('Layout saved')
+		setSaved('Moved. Press Done to save.')
+	}
+
+	const finish = () => {
+		const list = sectionsRef.current
+		const rows: Record<string, string[]> = {}
+		for (const section of list) {
+			const label = labelOf(section)
+			if (label) rows[label] = idsOf(section)
+		}
+		props.onDone(list.map(section => labelOf(section)), rows)
 	}
 
 	const pan = useRef(
@@ -325,7 +374,7 @@ export default function EditScreen(props: Props) {
 	return (
 		<View style={styles.screen}>
 			<View style={styles.bar}>
-				<Pressable onPress={props.onDone} hitSlop={12} style={styles.barButton}>
+				<Pressable onPress={finish} hitSlop={12} style={styles.barButton}>
 					<Text style={styles.barButtonText}>Done</Text>
 				</Pressable>
 				<Text style={styles.barTitle}>Settings</Text>

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Alert, View } from 'react-native'
+import { ReactNavigationNative } from '@valenced/externals/react-navigation'
 import { getModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
@@ -16,6 +17,7 @@ import {
 import { recordError, subscribe } from './state'
 
 const LIST_PATH = 'modules/settings/native/renderer/SettingListRenderer.tsx'
+const PLUGIN_ID = 'com.z3em99.settings-layout'
 const HARNESS_PATH = 'modules/settings/native/renderer/SettingHookHarness.tsx'
 
 /**
@@ -31,8 +33,29 @@ const OVERLAY = {
 	bottom: 0,
 	backgroundColor: '#313338',
 	zIndex: 10,
-	elevation: 10,
 }
+
+/** Just enough of a navigation object for what the overlay needs. */
+interface Navigation {
+	addListener: (
+		event: string,
+		listener: (payload: {
+			preventDefault?: () => void
+			data?: { action?: unknown }
+		}) => void,
+	) => () => void
+	isFocused?: () => boolean
+	navigate: (name: string) => void
+	dispatch: (action: unknown) => void
+}
+
+/** The settings stack's navigation, when this build exposes it. */
+const useNavigation: () => Navigation | null =
+	(
+		ReactNavigationNative as unknown as {
+			useNavigation?: () => Navigation
+		}
+	)?.useNavigation ?? (() => null)
 
 export interface InstallContext {
 	cleanup: (fn: () => void) => void
@@ -201,16 +224,6 @@ export function installSettingsLayout(ctx: InstallContext): void {
 				props: Record<string, unknown>,
 			) => any
 
-			const commitGroups = (order: string[]) => {
-				const current = ctx.get()
-				ctx.set({ ...current, groups: order })
-			}
-
-			const commitRows = (label: string, order: string[]) => {
-				const current = ctx.get()
-				ctx.set({ ...current, rows: { ...current.rows, [label]: order } })
-			}
-
 			const deleteGroup = (label: string) => {
 				const current = ctx.get()
 				ctx.set({
@@ -235,11 +248,6 @@ export function installSettingsLayout(ctx: InstallContext): void {
 				})
 			}
 
-			const finish = () => {
-				const current = ctx.get()
-				ctx.set({ ...current, editMode: false })
-			}
-
 			/**
 			 * Every hook the plugin needs lives here, in the plugin's own
 			 * component. Discord's list is rendered as a child, so its hook
@@ -247,7 +255,98 @@ export function installSettingsLayout(ctx: InstallContext): void {
 			 */
 			function LayoutHost(props: Record<string, unknown>): any {
 				const [, setTick] = useState(0)
+				const navigation = useNavigation()
+				const [focused, setFocused] = useState(
+					() => navigation?.isFocused?.() ?? true,
+				)
+				// Whether the order on screen has changes that Done has not saved.
+				const dirty = useRef(false)
+				const leaving = useRef(false)
+
 				useEffect(() => subscribe(() => setTick(tick => tick + 1)), [])
+
+				const endEdit = useCallback(() => {
+					const current = ctx.get()
+					if (!current.editMode) return
+					ctx.set({ ...current, editMode: false })
+				}, [])
+
+				// The overlay belongs to this screen. The moment the screen is not
+				// the one in front, it goes: otherwise it keeps drawing, and taking
+				// touches, over whatever screen replaced it.
+				useEffect(() => {
+					if (!navigation?.addListener) return
+
+					const offFocus = navigation.addListener('focus', () => {
+						setFocused(true)
+					})
+					const offBlur = navigation.addListener('blur', () => {
+						setFocused(false)
+						dirty.current = false
+						endEdit()
+					})
+
+					const offRemove = navigation.addListener('beforeRemove', event => {
+						if (leaving.current || !dirty.current) return
+
+						event.preventDefault?.()
+
+						Alert.alert(
+							'Leave without saving?',
+							'You moved things around but did not press Done. Leaving now keeps the order you saved before.',
+							[
+								{ text: 'Keep editing', style: 'cancel' },
+								{
+									text: 'Leave',
+									style: 'destructive',
+									onPress: () => {
+										leaving.current = true
+										dirty.current = false
+										endEdit()
+										navigation.dispatch(event.data?.action)
+									},
+								},
+							],
+						)
+					})
+
+					return () => {
+						offFocus?.()
+						offBlur?.()
+						offRemove?.()
+					}
+				}, [navigation, endEdit])
+
+				// Unmounting ends edit mode too, so a reload or an uninstall never
+				// leaves it on.
+				useEffect(() => () => endEdit(), [endEdit])
+
+				// Done saves the order that is on screen and leaves edit mode in one
+				// write, then opens the plugin's own page.
+				const done = (
+					order: string[],
+					rows: Record<string, string[]>,
+				) => {
+					dirty.current = false
+
+					try {
+						const current = ctx.get()
+						ctx.set({
+							...current,
+							groups: order,
+							rows: { ...current.rows, ...rows },
+							editMode: false,
+						})
+					} catch (error) {
+						ctx.log(`could not save the layout: ${String(error)}`)
+					}
+
+					try {
+						navigation?.navigate(PLUGIN_ID)
+					} catch (error) {
+						ctx.log(`could not open the plugin page: ${String(error)}`)
+					}
+				}
 
 				const settings = ctx.get()
 				const node = props.node as Node | undefined
@@ -273,7 +372,7 @@ export function installSettingsLayout(ctx: InstallContext): void {
 					return <Original {...props} />
 				}
 
-				if (!sections || !settings.editMode) return list
+				if (!sections || !settings.editMode || !focused) return list
 
 				const locked = lockedLabels(sections)
 
@@ -287,11 +386,12 @@ export function installSettingsLayout(ctx: InstallContext): void {
 									titleOf={resolveTitle}
 									notice={null}
 									locked={label => locked.includes(label)}
-									onCommitGroups={commitGroups}
-									onCommitRows={commitRows}
+									onDirtyChange={value => {
+										dirty.current = value
+									}}
 									onDeleteGroup={deleteGroup}
 									onDeleteRow={deleteRow}
-									onDone={finish}
+									onDone={done}
 								/>
 							</EditBoundary>
 						</View>
