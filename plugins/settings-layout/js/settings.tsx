@@ -96,6 +96,9 @@ function Screen({ api }: Props) {
 
 	const write = (next: Settings) => {
 		diagnostics.rebuiltAfterChange = 'no'
+		// Hand the new removals to the row builder straight away, so a delete
+		// shows up in Settings without needing a Save first.
+		refreshSnapshot(next)
 		writeSettings(next)
 	}
 

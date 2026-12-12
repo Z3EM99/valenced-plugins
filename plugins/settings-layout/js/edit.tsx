@@ -380,24 +380,25 @@ export default function EditScreen(props: Props) {
 	return (
 		<View style={styles.screen}>
 			<View style={styles.bar}>
-				<Pressable onPress={leave} hitSlop={12} style={styles.barButton}>
+				<Pressable onPress={leave} hitSlop={12} style={styles.backButton}>
 					<Text style={styles.barButtonText}>‹</Text>
 				</Pressable>
-				<Text style={styles.barTitle}>Settings</Text>
-				<View style={styles.barRight}>
-					{props.onOpenSettings ? (
-						<Pressable
-							onPress={props.onOpenSettings}
-							hitSlop={12}
-							style={styles.barButton}
-						>
-							<Text style={styles.gear}>⚙</Text>
-						</Pressable>
-					) : null}
-					<Pressable onPress={finish} hitSlop={12} style={styles.barButton}>
-						<Text style={styles.saveText}>Save</Text>
+				<Text style={styles.barTitle} numberOfLines={1}>
+					Settings Layout
+				</Text>
+				{props.onOpenSettings ? (
+					<Pressable
+						onPress={props.onOpenSettings}
+						hitSlop={12}
+						style={styles.gearButton}
+					>
+						<Text style={styles.gear}>⚙</Text>
 					</Pressable>
-				</View>
+				) : null}
+				<View style={styles.barSpacer} />
+				<Pressable onPress={finish} hitSlop={12} style={styles.saveButton}>
+					<Text style={styles.saveText}>Save</Text>
+				</Pressable>
 			</View>
 
 			{ask ? (
@@ -449,7 +450,7 @@ export default function EditScreen(props: Props) {
 			) : null}
 
 			<View style={styles.pill}>
-				<Text style={styles.pillText}>Hold to move · drag · Done saves</Text>
+				<Text style={styles.pillText}>Hold to move · drag · Save keeps it</Text>
 			</View>
 
 
@@ -505,15 +506,11 @@ export default function EditScreen(props: Props) {
 
 						return (
 							<View key={`${label}-${sectionIndex}`}>
-								<View
-									onTouchStart={event =>
-										arm('group', sectionIndex, -1, event.nativeEvent.pageY, groupSpan?.top ?? 0)
-									}
-									style={[styles.group, groupDrag && styles.hidden]}
-								>
+								<View style={[styles.group, groupDrag && styles.hidden]}>
 									{gone ? (
 										<Pressable
 											onPress={() => props.onRestoreGroup?.(label)}
+											onPressIn={disarm}
 											hitSlop={6}
 											style={styles.restoreArea}
 										>
@@ -525,9 +522,16 @@ export default function EditScreen(props: Props) {
 											</Text>
 										</Pressable>
 									) : (
-										<Text style={styles.groupLabel} numberOfLines={1}>
-											{label || 'Settings'}
-										</Text>
+										<View
+											onTouchStart={event =>
+												arm('group', sectionIndex, -1, event.nativeEvent.pageY, groupSpan?.top ?? 0)
+											}
+											style={styles.grabArea}
+										>
+											<Text style={styles.groupLabel} numberOfLines={1}>
+												{label || 'Settings'}
+											</Text>
+										</View>
 									)}
 									{gone ? (
 										<Text style={styles.goneLabel} numberOfLines={1}>
@@ -538,6 +542,7 @@ export default function EditScreen(props: Props) {
 									) : (
 										<Pressable
 											hitSlop={10}
+											onPressIn={disarm}
 											onPress={() => confirmGroup(label)}
 											style={styles.trash}
 										>
@@ -556,16 +561,6 @@ export default function EditScreen(props: Props) {
 									return (
 										<View
 											key={`${id}-${rowIndex}`}
-											onTouchStart={event =>
-												arm(
-													'row',
-													sectionIndex,
-													rowIndex,
-													event.nativeEvent.pageY,
-													spans.rows[sectionIndex]?.[rowIndex] ??
-														(spans.groups[sectionIndex]?.top ?? 0) + HEADER_H,
-												)
-											}
 											style={[styles.row, rowDrag && styles.hidden]}
 										>
 											{rowGone ? (
@@ -576,6 +571,7 @@ export default function EditScreen(props: Props) {
 															: props.onRestoreRow?.(label, id)
 													}
 													hitSlop={6}
+													onPressIn={disarm}
 													style={styles.restoreArea}
 												>
 													<Text style={[styles.rowText, styles.goneText]} numberOfLines={1}>
@@ -586,9 +582,23 @@ export default function EditScreen(props: Props) {
 													</Text>
 												</Pressable>
 											) : (
-												<Text style={styles.rowText} numberOfLines={1}>
-													{titleOf(id)}
-												</Text>
+												<View
+													onTouchStart={event =>
+														arm(
+															'row',
+															sectionIndex,
+															rowIndex,
+															event.nativeEvent.pageY,
+															spans.rows[sectionIndex]?.[rowIndex] ??
+																(spans.groups[sectionIndex]?.top ?? 0) + HEADER_H,
+														)
+													}
+													style={styles.grabArea}
+												>
+													<Text style={styles.rowText} numberOfLines={1}>
+														{titleOf(id)}
+													</Text>
+												</View>
 											)}
 											{props.locked?.(label) ? null : rowGone ? (
 												<Text style={styles.goneLabel} numberOfLines={1}>
@@ -597,6 +607,7 @@ export default function EditScreen(props: Props) {
 											) : (
 												<Pressable
 													hitSlop={10}
+													onPressIn={disarm}
 													onPress={() => confirmRow(label, id)}
 													style={styles.trash}
 												>
@@ -704,9 +715,11 @@ const makeStyles = (C: Palette) =>
 		borderBottomWidth: StyleSheet.hairlineWidth,
 		borderBottomColor: C.line,
 	},
-	barButton: { minWidth: 64, paddingVertical: 6 },
+	backButton: { paddingRight: 10, paddingVertical: 4 },
+	gearButton: { paddingLeft: 8, paddingVertical: 4 },
+	barSpacer: { flex: 1 },
+	saveButton: { paddingLeft: 12, paddingVertical: 4 },
 	gear: { color: C.text, fontSize: 20 },
-	barRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
 	saveText: { color: C.blue, fontSize: 15, fontWeight: '700' },
 	scrim: {
 		position: 'absolute',
@@ -750,8 +763,8 @@ const makeStyles = (C: Palette) =>
 		backgroundColor: C.red,
 	},
 	dialogGoText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-	barButtonText: { color: C.blue, fontSize: 16, fontWeight: '600' },
-	barTitle: { color: C.text, fontSize: 17, fontWeight: '700' },
+	barButtonText: { color: C.blue, fontSize: 28, fontWeight: '600', lineHeight: 30 },
+	barTitle: { color: C.text, fontSize: 17, fontWeight: '700', flexShrink: 1 },
 	hint: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 },
 	hintText: { color: C.muted, fontSize: 13 },
 	notice: {
@@ -816,6 +829,7 @@ const makeStyles = (C: Palette) =>
 	},
 	gone: { color: C.dim, fontSize: 12, fontWeight: '700' },
 	restoreArea: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+	grabArea: { flex: 1, alignSelf: 'stretch', justifyContent: 'center' },
 	restoreHint: {
 		flex: 1,
 		textAlign: 'center',
