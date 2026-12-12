@@ -1,3 +1,4 @@
+import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import {
 	addSettingsItemToSection,
 	onSettingsModulesLoaded,
@@ -140,6 +141,7 @@ function register(): () => void {
 	const item = {
 		parent: null,
 		type: 'route' as const,
+		IconComponent: () => <TableRowAssetIcon name="SettingsIcon" />,
 		useTitle: () => 'Settings Layout',
 		screen: { route: ROUTE, getComponent: () => EditorRoute },
 	}
