@@ -44,6 +44,9 @@ interface Props {
 	/** What is already removed, so it can say so in place instead of vanishing. */
 	removedGroups?: string[]
 	removedRows?: string[]
+	/** Brings a removed group, or one row of it, back. */
+	onRestoreGroup?: (label: string) => void
+	onRestoreRow?: (label: string, id: string) => void
 }
 
 interface Spans {
@@ -437,7 +440,13 @@ export default function EditScreen(props: Props) {
 									{props.locked?.(label) ? (
 										<Text style={styles.kept}>kept</Text>
 									) : gone ? (
-										<Text style={styles.gone}>Removed</Text>
+										<Pressable
+											hitSlop={10}
+											onPress={() => props.onRestoreGroup?.(label)}
+											style={styles.trash}
+										>
+											<Text style={styles.gone}>Removed</Text>
+										</Pressable>
 									) : (
 										<Pressable
 											hitSlop={10}
@@ -450,7 +459,8 @@ export default function EditScreen(props: Props) {
 								</View>
 
 								{ids.map((id, rowIndex) => {
-									const rowGone = (props.removedRows ?? []).includes(id)
+									const rowGone =
+										gone || (props.removedRows ?? []).includes(id)
 									const rowDrag =
 										drag?.kind === 'row' &&
 										drag.sectionIndex === sectionIndex &&
@@ -467,7 +477,13 @@ export default function EditScreen(props: Props) {
 												{titleOf(id)}
 											</Text>
 											{props.locked?.(label) ? null : rowGone ? (
-												<Text style={styles.gone}>Removed</Text>
+												<Pressable
+													hitSlop={10}
+													onPress={() => props.onRestoreRow?.(label, id)}
+													style={styles.trash}
+												>
+													<Text style={styles.gone}>Removed</Text>
+												</Pressable>
 											) : (
 												<Pressable
 													hitSlop={10}

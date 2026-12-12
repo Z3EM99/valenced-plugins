@@ -12,6 +12,7 @@ import EditScreen, { EditBoundary } from './edit'
 import {
 	DefaultSettings,
 	VERSION,
+	clearedLayout,
 	compactSections,
 	lockedLabels,
 	type Section,
@@ -75,6 +76,7 @@ function Screen({ api }: Props) {
 	const [view, setView] = useState<'main' | 'deleted' | 'edit' | 'theme'>('main')
 	const [tutorial, setTutorial] = useState(false)
 	const [search, setSearch] = useState('')
+	const [resetAsk, setResetAsk] = useState(false)
 	const [notice, setNotice] = useState<string | null>(null)
 
 	// Used for things that are not the layout: no refresh, no re-render storm.
@@ -175,6 +177,33 @@ function Screen({ api }: Props) {
 						sections={lastSeen.raw.length > 0 ? lastSeen.raw : sections}
 						removedGroups={settings.hiddenGroups}
 						removedRows={settings.hiddenRows.map(row => row.id)}
+						onRestoreGroup={label =>
+							write({
+								...settings,
+								hiddenGroups: settings.hiddenGroups.filter(item => item !== label),
+								shownRows: settings.shownRows.filter(row => row.group !== label),
+							})
+						}
+						onRestoreRow={(label, id) => {
+							const removed = settings.hiddenRows.some(
+								row => row.group === label && row.id === id,
+							)
+
+							if (removed) {
+								write({
+									...settings,
+									hiddenRows: settings.hiddenRows.filter(
+										row => !(row.group === label && row.id === id),
+									),
+								})
+								return
+							}
+
+							const shown = settings.shownRows.filter(
+								row => !(row.group === label && row.id === id),
+							)
+							write({ ...settings, shownRows: [...shown, { group: label, id }] })
+						}}
 						titleOf={resolveTitle}
 						theme={settings.theme}
 						locked={label => locked.includes(label)}
@@ -391,6 +420,36 @@ function Screen({ api }: Props) {
 						<Text style={styles.chev}>›</Text>
 					</View>
 				</Pressable>
+
+				<Text style={styles.sectionLabel}>Start over</Text>
+				<View style={styles.card}>
+					<Text style={styles.body}>
+						Puts Discord’s Settings back exactly as they ship: its own order,
+						and every removed row and group back. This throws away your layout
+						and cannot be undone.
+					</Text>
+					{resetAsk ? (
+						<>
+							<Pressable
+								style={styles.primary}
+								onPress={() => {
+									write(clearedLayout(settings))
+									setResetAsk(false)
+									setNotice('Discord’s Settings are back to default.')
+								}}
+							>
+								<Text style={styles.primaryText}>Yes, restore everything</Text>
+							</Pressable>
+							<Pressable style={styles.secondary} onPress={() => setResetAsk(false)}>
+								<Text style={styles.secondaryText}>Keep my layout</Text>
+							</Pressable>
+						</>
+					) : (
+						<Pressable style={styles.secondary} onPress={() => setResetAsk(true)}>
+							<Text style={styles.secondaryText}>Restore to default</Text>
+						</Pressable>
+					)}
+				</View>
 
 				<Text style={styles.sectionLabel}>Theme</Text>
 				<View style={styles.card}>

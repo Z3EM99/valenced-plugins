@@ -15,6 +15,8 @@ export interface Settings {
 	hiddenGroups: string[]
 	/** Single rows he removed from the list. */
 	hiddenRows: HiddenRow[]
+	/** Rows he brought back while their group stays removed. */
+	shownRows: HiddenRow[]
 	/** Whether Discord's Settings screen is in edit mode right now. */
 	editMode: boolean
 	/** Which palette the plugin draws in; 'auto' follows Appearance. */
@@ -30,13 +32,14 @@ export interface Settings {
 }
 
 /** The version this file ships with, for the copied log. */
-export const VERSION = '1.0.4'
+export const VERSION = '1.0.5'
 
 export const DefaultSettings: Settings = {
 	groups: [],
 	rows: {},
 	hiddenGroups: [],
 	hiddenRows: [],
+	shownRows: [],
 	editMode: false,
 }
 
@@ -149,9 +152,11 @@ export function applyLayout(
 		return hiddenGroupNorms.has(norm(label))
 	}
 
-	const kept = sections.filter(
-		section => isLockedSection(section) || !isHiddenGroup(section),
+	const shown = new Set(
+		(settings.shownRows ?? []).map(row => `${row.group}${SEP}${row.id}`),
 	)
+
+	const kept = sections
 
 	const withRows = kept.map(section => {
 		const label = labelOf(section)
@@ -167,20 +172,27 @@ export function applyLayout(
 			next = [...ids].sort((a, b) => fallback(a) - fallback(b))
 		}
 
-		if (!isLockedSection(section))
-			next = next.filter(
-				id =>
-					!hiddenRows.has(`${label}${SEP}${id}`) &&
-					!hiddenRowNorms.has(norm(id)) &&
-					!hiddenGroupIds.has(id),
-			)
+		if (isLockedSection(section)) return { ...section, settings: next }
+
+		if (isHiddenGroup(section)) {
+			// The group is gone; only the rows he brought back are drawn.
+			next = next.filter(id => shown.has(`${label}${SEP}${id}`))
+			return { ...section, settings: next }
+		}
+
+		next = next.filter(
+			id =>
+				!hiddenRows.has(`${label}${SEP}${id}`) &&
+				!hiddenRowNorms.has(norm(id)) &&
+				!hiddenGroupIds.has(id),
+		)
 
 		return { ...section, settings: next }
 	})
 
 	// Never hand back an empty Settings: if the stored removals would hide every
 	// group, the groups are kept and only the rows stay filtered.
-	if (kept.length === 0 && sections.length > 0) {
+	if (withRows.length === 0 && sections.length > 0) {
 		return withRowsFrom(sections, settings, hiddenRows)
 	}
 
@@ -240,6 +252,19 @@ export function move<T>(list: T[], from: number, to: number): T[] {
 	const [item] = next.splice(from, 1)
 	next.splice(clamped, 0, item)
 	return next
+}
+
+/** Discord's own order and every row back: the plugin's layout, cleared. */
+export function clearedLayout(settings: Settings): Settings {
+	return {
+		...settings,
+		groups: [],
+		rows: {},
+		hiddenGroups: [],
+		hiddenRows: [],
+		shownRows: [],
+		editMode: false,
+	}
 }
 
 /** Records the visible order of the groups as his order. */
