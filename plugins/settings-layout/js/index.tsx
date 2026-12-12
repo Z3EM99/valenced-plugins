@@ -1,6 +1,6 @@
 import { DefaultSettings, dropLockedHidden, type Settings } from './layout'
 import { installBlocklist, syncBlocklist } from './blocklist'
-import { installSettingsLayout, lastSeen } from './patch'
+import { installSettingsLayout, lastSeen, refreshSnapshot } from './patch'
 import SettingsScreen from './settings'
 import {
 	liveSettings,
@@ -25,6 +25,7 @@ export default plugin<{ jsonStorage: Settings }>({
 
 		const set = (next: Settings) => {
 			setLiveSettings(next)
+			refreshSnapshot(next)
 			syncBlocklist(next, lastSeen.sections)
 			try {
 				void store.set({ ...next }, true)
@@ -62,6 +63,7 @@ export default plugin<{ jsonStorage: Settings }>({
 		})
 
 		installBlocklist({ cleanup, get })
+		refreshSnapshot(get())
 		syncBlocklist(get(), lastSeen.sections)
 
 		logger.log('Settings Layout started')

@@ -10,6 +10,50 @@ import { treeIndex } from './tree'
 import { liveSettings, recordError } from './state'
 
 const UTILS_PATH = 'modules/settings/native/renderer/SettingRendererUtils.tsx'
+
+/**
+ * The row builder must not read storage at run time: two copies of the plugin
+ * module saw two different copies of the settings, so the builder acted on an
+ * empty list while the page showed removals. Instead the patch is rebuilt on
+ * every save with the current removals held in its own closure, and this box
+ * keeps that closure reachable from whichever copy the page is running in.
+ */
+interface PatchBox {
+	holder: Record<string, unknown> | null
+	undo: (() => void) | null
+	install: (() => void) | null
+	snapshot: Settings | null
+	log: (message: string) => void
+}
+
+const BOX_KEY = '__settingsLayoutPatch'
+
+function patchBox(): PatchBox {
+	const holder = globalThis as unknown as Record<string, PatchBox>
+	if (!holder[BOX_KEY]) {
+		holder[BOX_KEY] = {
+			holder: null,
+			undo: null,
+			install: null,
+			snapshot: null,
+			log: () => {},
+		}
+	}
+	return holder[BOX_KEY]
+}
+
+/** Captures the removals and rebuilds the patch so it holds them itself. */
+export function refreshSnapshot(settings: Settings): void {
+	const box = patchBox()
+	box.snapshot = {
+		...settings,
+		hiddenGroups: [...(settings.hiddenGroups ?? [])],
+		hiddenRows: [...(settings.hiddenRows ?? [])],
+	}
+	try {
+		box.install?.()
+	} catch {}
+}
 const HARNESS_PATH = 'modules/settings/native/renderer/SettingHookHarness.tsx'
 
 export interface InstallContext {
@@ -165,11 +209,14 @@ export function installSettingsLayout(ctx: InstallContext): void {
 
 			status.overview = true
 
-			ctx.cleanup(
-				instead(
-					holder as Record<string, (...args: unknown[]) => unknown>,
-					'toSettingListItems',
-					(args: unknown[], original: (...a: unknown[]) => unknown) => {
+			const box = patchBox()
+			box.holder = holder
+			box.log = ctx.log
+
+			const factory = (
+				args: unknown[],
+				original: (...a: unknown[]) => unknown,
+			) => {
 						const node = args[0] as Node | undefined
 						let call = args
 
@@ -177,14 +224,9 @@ export function installSettingsLayout(ctx: InstallContext): void {
 						// Discord's own rows are built from the arguments as they came.
 						try {
 							if (node && Array.isArray(node.sections)) {
-								const stored = ctx.get()
-								const shared = liveSettings(() => stored)
-								const settings =
-									shared.hiddenGroups.length + shared.hiddenRows.length > 0
-										? shared
-										: stored
-								diagnostics.source =
-									settings === shared ? 'shared' : 'storage'
+								const captured = patchBox().snapshot
+								const settings = captured ?? ctx.get()
+								diagnostics.source = captured ? 'captured' : 'storage'
 
 								diagnostics.removals = `${settings.hiddenGroups.length} groups, ${settings.hiddenRows.length} settings`
 								diagnostics.removalSample = [
@@ -263,9 +305,29 @@ export function installSettingsLayout(ctx: InstallContext): void {
 						}
 
 						return Reflect.apply(original, undefined, call)
-					},
-				),
-			)
+					}
+
+			const install = () => {
+				try {
+					box.undo?.()
+				} catch {}
+				box.undo = instead(
+					holder as Record<string, (...args: unknown[]) => unknown>,
+					'toSettingListItems',
+					factory,
+				) as () => void
+				box.install = install
+			}
+
+			install()
+
+			ctx.cleanup(() => {
+				try {
+					box.undo?.()
+				} catch {}
+				box.undo = null
+				box.install = null
+			})
 		}),
 	)
 }

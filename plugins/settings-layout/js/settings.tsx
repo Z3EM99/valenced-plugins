@@ -17,7 +17,14 @@ import {
 	type Section,
 	type Settings,
 } from './layout'
-import { blocklist, diagnostics, lastSeen, resolveTitle, status } from './patch'
+import {
+	blocklist,
+	diagnostics,
+	lastSeen,
+	refreshSnapshot,
+	resolveTitle,
+	status,
+} from './patch'
 import { probeBlocklist, syncBlocklist } from './blocklist'
 import { askDiscordToRebuild } from './refresh'
 import Guide from './guide'
@@ -73,6 +80,7 @@ function Screen({ api }: Props) {
 	// Used for things that are not the layout: no refresh, no re-render storm.
 	const writeQuiet = (next: Settings) => {
 		setLiveSettings(next)
+		refreshSnapshot(next)
 		diagnostics.rebuiltAfterChange = 'no'
 		syncBlocklist(next, lastSeen.sections)
 		try {
@@ -82,6 +90,7 @@ function Screen({ api }: Props) {
 
 	const write = (next: Settings) => {
 		setLiveSettings(next)
+		refreshSnapshot(next)
 		diagnostics.rebuiltAfterChange = 'no'
 		syncBlocklist(next, lastSeen.sections)
 		api.jsonStorage.set({ ...next }, true)
