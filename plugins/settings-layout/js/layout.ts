@@ -30,7 +30,7 @@ export interface Settings {
 }
 
 /** The version this file ships with, for the copied log. */
-export const VERSION = '1.0.3'
+export const VERSION = '1.0.4'
 
 export const DefaultSettings: Settings = {
 	groups: [],
@@ -41,6 +41,8 @@ export const DefaultSettings: Settings = {
 }
 
 /** One group in Discord's settings list: a title plus the rows under it. */
+import { resolveSettingId } from './tree'
+
 export interface Section {
 	label?: unknown
 	settings?: unknown
@@ -133,6 +135,14 @@ export function applyLayout(
 	)
 	const hiddenRowNorms = new Set((settings.hiddenRows ?? []).map(row => norm(row.id)))
 
+	// A group saved by title may not match any section label. Its title still
+	// names a setting, so that setting is hidden wherever it is drawn.
+	const hiddenGroupIds = new Set<string>()
+	for (const group of hiddenGroups) {
+		const id = resolveSettingId(group)
+		if (id) hiddenGroupIds.add(id)
+	}
+
 	const isHiddenGroup = (section: Section) => {
 		const label = labelOf(section)
 		if (hiddenGroups.has(label)) return true
@@ -160,7 +170,9 @@ export function applyLayout(
 		if (!isLockedSection(section))
 			next = next.filter(
 				id =>
-					!hiddenRows.has(`${label}${SEP}${id}`) && !hiddenRowNorms.has(norm(id)),
+					!hiddenRows.has(`${label}${SEP}${id}`) &&
+					!hiddenRowNorms.has(norm(id)) &&
+					!hiddenGroupIds.has(id),
 			)
 
 		return { ...section, settings: next }
@@ -172,15 +184,20 @@ export function applyLayout(
 		return withRowsFrom(sections, settings, hiddenRows)
 	}
 
+	// A section whose rows are all hidden must go too, header included.
+	const visible = withRows.filter(
+		section => isLockedSection(section) || idsOf(section).length > 0,
+	)
+
 	const order = settings.groups ?? []
-	if (order.length === 0) return withRows
+	if (order.length === 0) return visible
 
 	const rank = new Map<string, number>()
 	order.forEach((label, index) => rank.set(label, index))
 	const fallback = (label: string, index: number) =>
 		rank.has(label) ? (rank.get(label) as number) : 1e6 + index
 
-	return withRows
+	return visible
 		.map((section, index) => ({ section, index }))
 		.sort(
 			(a, b) =>
