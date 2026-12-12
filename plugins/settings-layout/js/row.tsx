@@ -5,7 +5,7 @@ import {
 	refreshSettings,
 	registerSettingsItems,
 } from '@valenced/discord/modules/settings'
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import SettingsScreen from './settings'
 import EditScreen, { EditBoundary } from './edit'
@@ -25,13 +25,25 @@ const ITEM = 'SettingsLayout'
 const SECTION = 'VALENCED'
 const ANCHOR = 'ValencedThemes'
 
+type EditorActions = { save: () => void; back: () => void; isDirty: () => boolean }
+
 function EditorRoute(props: {
-	navigation?: { goBack?: () => void }
+	navigation?: {
+		goBack?: () => void
+		setOptions?: (options: Record<string, unknown>) => void
+		addListener?: (
+			event: string,
+			callback: (event: { preventDefault?: () => void }) => void,
+		) => (() => void) | undefined
+	}
 }) {
 	const settings = readSettings()
+	const palette = paletteFor(settings.theme)
 	const [note, setNote] = useState('')
 	const [showSettings, setShowSettings] = useState(false)
 	const [, bump] = useState(0)
+	const [headerReady, setHeaderReady] = useState(0)
+	const actions = useRef<EditorActions | null>(null)
 	const sections = lastSeen.raw.length > 0 ? lastSeen.raw : lastSeen.sections
 	const locked = lockedLabels(lastSeen.sections)
 
@@ -39,6 +51,85 @@ function EditorRoute(props: {
 		writeSettings(next)
 		bump(value => value + 1)
 	}
+
+	// Save and the gear live in the screen's own header, next to the title.
+	useLayoutEffect(() => {
+		const icon = { color: palette.text, fontSize: 26, lineHeight: 30 }
+
+		if (showSettings) {
+			props.navigation?.setOptions?.({
+				headerLeft: () => (
+					<Pressable
+						onPress={() => setShowSettings(false)}
+						hitSlop={12}
+						style={{ paddingHorizontal: 12, paddingVertical: 8 }}
+					>
+						<Text style={icon}>‹</Text>
+					</Pressable>
+				),
+				headerRight: () => null,
+			})
+			return
+		}
+
+		props.navigation?.setOptions?.({
+			headerLeft: () => (
+				<Pressable
+					onPress={() => actions.current?.back()}
+					hitSlop={12}
+					style={{ paddingHorizontal: 12, paddingVertical: 8 }}
+				>
+					<Text style={icon}>‹</Text>
+				</Pressable>
+			),
+			headerRight: () => (
+				<View
+					style={{
+						flexDirection: 'row',
+						alignItems: 'center',
+						marginRight: 4,
+					}}
+				>
+					<Pressable
+						onPress={() => actions.current?.save()}
+						hitSlop={10}
+						style={{ paddingHorizontal: 10, paddingVertical: 8 }}
+					>
+						<Text
+							style={{ color: palette.blue, fontSize: 15, fontWeight: '700' }}
+						>
+							Save
+						</Text>
+					</Pressable>
+					<Pressable
+						onPress={() => setShowSettings(true)}
+						hitSlop={10}
+						style={{
+							width: 40,
+							height: 40,
+							alignItems: 'center',
+							justifyContent: 'center',
+						}}
+					>
+						<TableRowAssetIcon name="SettingsIcon" />
+					</Pressable>
+				</View>
+			),
+		})
+	}, [showSettings, palette.text, palette.blue, headerReady])
+
+	// Leaving by the header arrow, the hardware back key or a swipe all land here.
+	useEffect(() => {
+		const unsubscribe = props.navigation?.addListener?.(
+			'beforeRemove',
+			event => {
+				if (!actions.current?.isDirty()) return
+				event.preventDefault?.()
+				actions.current?.back()
+			},
+		)
+		return unsubscribe
+	}, [])
 
 	if (showSettings) {
 		return (
@@ -60,6 +151,11 @@ function EditorRoute(props: {
 	return (
 		<EditBoundary palette={paletteFor(settings.theme)}>
 			<EditScreen
+				hideBar
+				onActions={next => {
+					actions.current = next
+					setHeaderReady(value => value + 1)
+				}}
 				onOpenSettings={() => setShowSettings(true)}
 				onBack={() => props.navigation?.goBack?.()}
 				notice={note}
@@ -70,22 +166,24 @@ function EditorRoute(props: {
 				removedGroups={settings.hiddenGroups}
 				removedRows={settings.hiddenRows}
 				onRestoreBlocked={() => setNote('Restore the group first.')}
-				onDone={(order, rows) => {
-					void flushWrites()
+				onDone={(order, rows, hidden) => {
+					// One write for the whole working copy: order, removals and
+					// restores together, so nothing overwrites anything else.
 					save({
 						...settings,
 						groups: order,
 						rows: { ...settings.rows, ...rows },
+						hiddenGroups: hidden.groups,
+						hiddenRows: hidden.rows,
 						editMode: false,
 					})
-
-					// Say it saved, then leave the list the way Done does.
+					void flushWrites()
 					setNote('Saved')
 					setTimeout(() => {
 						try {
 							props.navigation?.goBack?.()
 						} catch {}
-					}, 700)
+					}, 400)
 				}}
 				onDeleteGroup={label =>
 					save({

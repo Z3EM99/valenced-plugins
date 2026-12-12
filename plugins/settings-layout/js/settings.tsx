@@ -213,14 +213,16 @@ function Screen({ api }: Props) {
 						titleOf={resolveTitle}
 						theme={settings.theme}
 						locked={label => locked.includes(label)}
-						onDone={(order, rows) => {
-							void flushWrites()
+						onDone={(order, rows, hidden) => {
 							write({
 								...settings,
 								groups: order,
 								rows: { ...settings.rows, ...rows },
+								hiddenGroups: hidden.groups,
+								hiddenRows: hidden.rows,
 								editMode: false,
 							})
+							void flushWrites()
 							setNotice('Saved')
 							setView('main')
 						}}

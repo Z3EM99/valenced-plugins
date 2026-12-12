@@ -37,8 +37,12 @@ interface Props {
 	locked?: (label: string) => boolean
 	/** Which palette to draw in. */
 	theme?: string
-	/** Saves the order that is on screen. */
-	onDone: (order: string[], rows: Record<string, string[]>) => void
+	/** Saves the order and the removals that are on screen. One write, one place. */
+	onDone: (
+		order: string[],
+		rows: Record<string, string[]>,
+		hidden: { groups: string[]; rows: { group: string; id: string }[] },
+	) => void
 	onDeleteGroup: (label: string) => void
 	onDeleteRow: (label: string, id: string) => void
 	/** What is already removed, so it can say so in place instead of vanishing. */
@@ -55,6 +59,16 @@ interface Props {
 	onOpenSettings?: () => void
 	/** Leaves the editor. */
 	onBack?: () => void
+	/** Lets the route put Save and the back arrow in the screen header. */
+	onActions?: (
+		actions: {
+			save: () => void
+			back: () => void
+			isDirty: () => boolean
+		} | null,
+	) => void
+	/** The route draws Save and back in the header, so this screen draws no bar. */
+	hideBar?: boolean
 }
 
 interface Spans {
@@ -190,6 +204,7 @@ export default function EditScreen(props: Props) {
 		groups: [...(props.removedGroups ?? [])],
 		rows: [...(props.removedRows ?? [])],
 	}))
+	const leaving = useRef(false)
 	const [ask, setAsk] = useState<
 		| { kind: 'leave' }
 		| { kind: 'group'; label: string }
@@ -339,33 +354,8 @@ export default function EditScreen(props: Props) {
 		setSaved('Moved. Press Save to keep it.')
 	}
 
-	/** Writes the working copy's removals to storage. Nothing else does. */
-	const commitRemovals = () => {
-		const storedGroups = props.removedGroups ?? []
-		const storedRows = props.removedRows ?? []
-
-		for (const label of hidden.groups) {
-			if (!storedGroups.includes(label)) props.onDeleteGroup(label)
-		}
-		for (const label of storedGroups) {
-			if (!hidden.groups.includes(label)) props.onRestoreGroup?.(label)
-		}
-		for (const row of hidden.rows) {
-			const stored = storedRows.some(
-				item => item.group === row.group && item.id === row.id,
-			)
-			if (!stored) props.onDeleteRow(row.group, row.id)
-		}
-		for (const row of storedRows) {
-			const kept = hidden.rows.some(
-				item => item.group === row.group && item.id === row.id,
-			)
-			if (!kept) props.onRestoreRow?.(row.group, row.id)
-		}
-	}
-
 	const finish = () => {
-		commitRemovals()
+		leaving.current = true
 		const list = sectionsRef.current
 		const rows: Record<string, string[]> = {}
 		for (const section of list) {
@@ -373,7 +363,11 @@ export default function EditScreen(props: Props) {
 			if (label) rows[label] = idsOf(section)
 		}
 		setDirty(false)
-		props.onDone(list.map(section => labelOf(section)), rows)
+		props.onDone(
+			list.map(section => labelOf(section)),
+			rows,
+			{ groups: [...hidden.groups], rows: [...hidden.rows] },
+		)
 	}
 
 	const pan = useRef(
@@ -458,11 +452,24 @@ export default function EditScreen(props: Props) {
 		props.onBack?.()
 	}
 
+	const actionsRef = useRef({ save: finish, back: leave, dirty })
+	actionsRef.current = { save: finish, back: leave, dirty }
+	const isDirty = () => !leaving.current && actionsRef.current.dirty
+	useEffect(() => {
+		props.onActions?.({
+			save: () => actionsRef.current.save(),
+			back: () => actionsRef.current.back(),
+			isDirty,
+		})
+		return () => props.onActions?.(null)
+	}, [])
+
 	const spans = measure(sections)
 	const dragging = drag !== null
 
 	return (
 		<View style={styles.screen}>
+			{props.hideBar ? null : (
 			<View style={styles.bar}>
 				<Pressable onPress={leave} hitSlop={12} style={styles.backButton}>
 					<Text style={styles.barButtonText}>‹</Text>
@@ -484,6 +491,7 @@ export default function EditScreen(props: Props) {
 					</Pressable>
 				) : null}
 			</View>
+			)}
 
 			<View style={styles.pill}>
 				<Text style={styles.pillText}>Hold to move · drag · Save keeps it</Text>
@@ -763,6 +771,7 @@ export default function EditScreen(props: Props) {
 									<Pressable
 										style={styles.dialogCancel}
 										onPress={() => {
+											leaving.current = true
 											setAsk(null)
 											setDirty(false)
 											props.onBack?.()
