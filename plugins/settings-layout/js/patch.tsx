@@ -3,10 +3,11 @@ import { withProps } from '@valenced/modules/finders/filters'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { instead } from '@valenced/patcher'
 import { getErrorStack } from '@valenced/utils/error'
-import { applyLayout, humanise, idsOf, type Section, type Settings } from './layout'
+import { applyLayout, humanise, idsOf, labelOf, type Section, type Settings } from './layout'
 import { blocklistIds, blocklistStatus } from './blocklist'
 import { canRefresh } from './refresh'
-import { recordError } from './state'
+import { treeIndex } from './tree'
+import { liveSettings, recordError } from './state'
 
 const UTILS_PATH = 'modules/settings/native/renderer/SettingRendererUtils.tsx'
 const HARNESS_PATH = 'modules/settings/native/renderer/SettingHookHarness.tsx'
@@ -170,7 +171,7 @@ export function installSettingsLayout(ctx: InstallContext): void {
 						// Discord's own rows are built from the arguments as they came.
 						try {
 							if (node && Array.isArray(node.sections)) {
-								const settings = ctx.get()
+								const settings = liveSettings(() => ctx.get())
 								const sections = applyLayout(node.sections, settings)
 								lastSeen.sections = sections
 
@@ -191,6 +192,22 @@ export function installSettingsLayout(ctx: InstallContext): void {
 								const passed = args[1]
 								diagnostics.receivedSize =
 									passed instanceof Set ? passed.size : -1
+								treeIndex.appBlocklist =
+									passed instanceof Set ? (passed as Set<string>) : null
+
+								treeIndex.labelToIds.clear()
+								treeIndex.titleToId.clear()
+								treeIndex.ids.clear()
+								for (const section of node.sections) {
+									const label = labelOf(section)
+									const ids = idsOf(section)
+									if (label) treeIndex.labelToIds.set(label, ids)
+									for (const id of ids) {
+										treeIndex.ids.add(id)
+										const title = resolveTitle(id)
+										if (title) treeIndex.titleToId.set(title, id)
+									}
+								}
 
 								const ours = blocklistIds
 								diagnostics.oursSample = ours.slice(0, 3).join(', ')

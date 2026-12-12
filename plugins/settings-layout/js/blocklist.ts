@@ -1,5 +1,6 @@
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { idsOf, labelOf, type Section, type Settings } from './layout'
+import { resolveSettingId, treeIndex } from './tree'
 
 /**
  * Discord decides which Settings rows exist by asking one store for a
@@ -56,9 +57,19 @@ function merged(): Set<string> | null {
 	if (!base) base = new Set()
 
 	const next = new Set(base)
-	for (const id of hiddenRows) next.add(id)
+
+	for (const row of hiddenRows) {
+		const id = resolveSettingId(row)
+		if (id) next.add(id)
+	}
 
 	for (const group of hiddenGroups) {
+		const mapped = treeIndex.labelToIds.get(group)
+		if (mapped && mapped.length > 0) {
+			for (const id of mapped) next.add(id)
+			continue
+		}
+
 		const section = known.find(item => labelOf(item) === group)
 		if (section) for (const id of idsOf(section)) next.add(id)
 	}
@@ -188,23 +199,11 @@ export function installBlocklist(ctx: {
 		}
 
 		blocklistStatus.state = 'ready'
-		hookWrites()
 		ctx.cleanup(() => {
 			store = null
 			base = null
 			lastWritten = null
 		})
-
-		// If Discord writes its own blocklist later, merge ours back in once.
-		try {
-			const stop = store.subscribe?.(state => {
-				if (state.blocklist instanceof Set && state.blocklist !== lastWritten) {
-					base = new Set(state.blocklist)
-					write()
-				}
-			})
-			if (typeof stop === 'function') ctx.cleanup(stop)
-		} catch {}
 
 		write()
 	})

@@ -28,17 +28,6 @@ import type { ComponentType, ReactNode } from 'react'
 import type { PluginApi } from '@valenced/plugins/types'
 
 
-/** Valenced's page chrome, resolved when the screen draws. */
-const Page = ((props: { children?: ReactNode }) => {
-	const Real = (
-		valenced as unknown as {
-			components?: { Page?: ComponentType<{ children?: ReactNode }> }
-		}
-	)?.components?.Page
-	if (!Real) return null
-	return <Real {...props} />
-}) as ComponentType<{ children?: ReactNode }>
-
 type Props = { api: PluginApi<{ jsonStorage: Settings }> }
 
 /**
@@ -167,7 +156,7 @@ function Screen({ api }: Props) {
 
 	if (view === 'edit') {
 		return (
-			<Page>
+			<View style={styles.shell}>
 				<EditBoundary palette={C}>
 					<EditScreen
 						sections={sections}
@@ -206,13 +195,13 @@ function Screen({ api }: Props) {
 						}
 					/>
 				</EditBoundary>
-			</Page>
+			</View>
 		)
 	}
 
 	if (view === 'theme') {
 		return (
-			<Page>
+			<View style={styles.shell}>
 				<ThemeScreen
 					choices={themeChoices()}
 					current={settings.theme ?? 'auto'}
@@ -225,13 +214,13 @@ function Screen({ api }: Props) {
 					}}
 					onBack={() => setView('main')}
 				/>
-			</Page>
+			</View>
 		)
 	}
 
 	if (view === 'deleted') {
 		return (
-			<Page>
+			<View style={styles.shell}>
 				<ScrollView contentContainerStyle={styles.page}>
 					<Pressable onPress={() => setView('main')} style={styles.backRow}>
 						<Text style={styles.backText}>‹ Settings Layout</Text>
@@ -320,12 +309,12 @@ function Screen({ api }: Props) {
 						and your account is never touched.
 					</Text>
 				</ScrollView>
-			</Page>
+			</View>
 		)
 	}
 
 	return (
-		<Page>
+		<View style={styles.shell}>
 			<ScrollView contentContainerStyle={styles.page}>
 				{notice ? <Banner text={notice} /> : null}
 
@@ -443,7 +432,7 @@ function Screen({ api }: Props) {
 					</Text>
 				)}
 			</ScrollView>
-		</Page>
+		</View>
 	)
 }
 
@@ -473,7 +462,14 @@ function Restore({ onPress }: { onPress: () => void }) {
 
 const makeStyles = (C: Palette) =>
 	StyleSheet.create({
-	page: { padding: 16, paddingBottom: 48, backgroundColor: C.bg },
+	shell: { flex: 1, backgroundColor: C.bg },
+	page: {
+		paddingHorizontal: 8,
+		paddingTop: 4,
+		paddingBottom: 16,
+		flexGrow: 1,
+		backgroundColor: C.bg,
+	},
 	card: {
 		backgroundColor: C.card,
 		borderRadius: 12,
