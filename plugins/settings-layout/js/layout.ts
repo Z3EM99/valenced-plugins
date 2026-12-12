@@ -30,7 +30,7 @@ export interface Settings {
 }
 
 /** The version this file ships with, for the copied log. */
-export const VERSION = '1.0.0'
+export const VERSION = '1.0.1'
 
 export const DefaultSettings: Settings = {
 	groups: [],
@@ -115,18 +115,32 @@ export const isBlank = (settings: Settings): boolean =>
  * Anything he never touched keeps Discord's own position: a group or row that
  * is not named in the layout sorts after the ones that are, in Discord's order.
  */
+/** Case, spacing and punctuation ignored, so a label difference cannot hide a match. */
+export function norm(value: string): string {
+	return String(value ?? '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '')
+}
+
 export function applyLayout(
 	sections: Section[],
 	settings: Settings,
 ): Section[] {
 	const hiddenGroups = new Set(settings.hiddenGroups ?? [])
+	const hiddenGroupNorms = new Set([...hiddenGroups].map(norm))
 	const hiddenRows = new Set(
 		(settings.hiddenRows ?? []).map(row => `${row.group}${SEP}${row.id}`),
 	)
+	const hiddenRowNorms = new Set((settings.hiddenRows ?? []).map(row => norm(row.id)))
+
+	const isHiddenGroup = (section: Section) => {
+		const label = labelOf(section)
+		if (hiddenGroups.has(label)) return true
+		return hiddenGroupNorms.has(norm(label))
+	}
 
 	const kept = sections.filter(
-		section =>
-			isLockedSection(section) || !hiddenGroups.has(labelOf(section)),
+		section => isLockedSection(section) || !isHiddenGroup(section),
 	)
 
 	const withRows = kept.map(section => {
@@ -144,7 +158,10 @@ export function applyLayout(
 		}
 
 		if (!isLockedSection(section))
-			next = next.filter(id => !hiddenRows.has(`${label}${SEP}${id}`))
+			next = next.filter(
+				id =>
+					!hiddenRows.has(`${label}${SEP}${id}`) && !hiddenRowNorms.has(norm(id)),
+			)
 
 		return { ...section, settings: next }
 	})

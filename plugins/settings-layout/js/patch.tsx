@@ -48,6 +48,10 @@ export const diagnostics = {
 	oursSample: '',
 	/** Which copy of the settings the builder acted on. */
 	source: 'none',
+	/** What the builder itself read as removed, and what it iterated over. */
+	removals: '0 groups, 0 settings',
+	removalSample: '',
+	rowSample: '',
 }
 
 /** Live blocklist state, for the Copy log. */
@@ -181,6 +185,22 @@ export function installSettingsLayout(ctx: InstallContext): void {
 										: stored
 								diagnostics.source =
 									settings === shared ? 'shared' : 'storage'
+
+								diagnostics.removals = `${settings.hiddenGroups.length} groups, ${settings.hiddenRows.length} settings`
+								diagnostics.removalSample = [
+									...settings.hiddenGroups.slice(0, 2),
+									...settings.hiddenRows.slice(0, 2).map(row => row.id),
+								]
+									.filter(Boolean)
+									.join(' | ')
+
+								const labels: string[] = []
+								for (const section of node.sections) {
+									const label = labelOf(section)
+									if (label) labels.push(label)
+									if (labels.length >= 3) break
+								}
+								diagnostics.rowSample = labels.join(' | ')
 								const sections = applyLayout(node.sections, settings)
 								lastSeen.sections = sections
 
