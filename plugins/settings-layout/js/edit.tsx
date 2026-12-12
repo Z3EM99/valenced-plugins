@@ -1,0 +1,550 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+	Alert,
+	PanResponder,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	Text,
+	View,
+} from 'react-native'
+import { idsOf, labelOf, type Section } from './layout'
+
+const HEADER_H = 44
+const ROW_H = 58
+const GAP = 10
+
+const C = {
+	bg: '#313338',
+	card: '#2b2d31',
+	header: '#232428',
+	line: '#3f4147',
+	text: '#f2f3f5',
+	muted: '#b5bac1',
+	dim: '#949ba4',
+	blue: '#5865f2',
+	red: '#da373c',
+	green: '#23a55a',
+}
+
+type DragKind = 'group' | 'row'
+
+interface Drag {
+	kind: DragKind
+	sectionIndex: number
+	rowIndex: number
+	/** Where inside the dragged item the finger grabbed it, in px from its top. */
+	grabOffset: number
+	/** Current finger position inside the list content. */
+	fingerY: number
+	/** Slot the item would land in. */
+	target: number
+}
+
+interface Props {
+	sections: Section[]
+	titleOf: (id: string) => string
+	notice: string | null
+	onCommitGroups: (order: string[]) => void
+	onCommitRows: (label: string, order: string[]) => void
+	onDeleteGroup: (label: string) => void
+	onDeleteRow: (label: string, id: string) => void
+	onDone: () => void
+}
+
+interface Spans {
+	groups: { top: number; bottom: number; height: number }[]
+	rows: number[][]
+	total: number
+}
+
+/** Vertical layout of the list, from the fixed heights we draw with. */
+function measure(sections: Section[]): Spans {
+	const groups: Spans['groups'] = []
+	const rows: number[][] = []
+	let y = 0
+
+	for (const section of sections) {
+		const top = y
+		y += HEADER_H
+		const tops: number[] = []
+		for (let i = 0; i < idsOf(section).length; i++) {
+			tops.push(y)
+			y += ROW_H
+		}
+		groups.push({ top, bottom: y, height: y - top })
+		rows.push(tops)
+		y += GAP
+	}
+
+	return { groups, rows, total: y }
+}
+
+function groupAt(spans: Spans, y: number): number {
+	for (let i = 0; i < spans.groups.length; i++) {
+		if (y < spans.groups[i].bottom) return i
+	}
+	return Math.max(0, spans.groups.length - 1)
+}
+
+function rowAt(spans: Spans, sectionIndex: number, y: number): number {
+	const tops = spans.rows[sectionIndex] ?? []
+	if (tops.length === 0) return 0
+	for (let i = 0; i < tops.length; i++) {
+		if (y < tops[i] + ROW_H) return i
+	}
+	return tops.length - 1
+}
+
+export default function EditScreen(props: Props) {
+	const { sections: incoming, titleOf } = props
+
+	const [sections, setSections] = useState<Section[]>(incoming)
+	const [drag, setDrag] = useState<Drag | null>(null)
+	const [saved, setSaved] = useState<string | null>(null)
+
+	// Rebuild the working copy only when Discord's list actually changed, so a
+	// re-render from the patched component does not wipe an in-progress order.
+	const signature = incoming
+		.map(section => `${labelOf(section)}:${idsOf(section).join(',')}`)
+		.join('|')
+	useEffect(() => {
+		setSections(incoming)
+	}, [signature])
+
+	const sectionsRef = useRef(sections)
+	sectionsRef.current = sections
+	const dragRef = useRef<Drag | null>(null)
+	dragRef.current = drag
+
+	const scroller = useRef<ScrollView | null>(null)
+	const listTop = useRef(0)
+	const scrollY = useRef(0)
+	const pressY = useRef(0)
+	const armed = useRef(false)
+	const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+	const measureTop = () => {
+		const node = scroller.current as unknown as {
+			measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void
+		}
+		try {
+			node?.measureInWindow?.((_x, y) => {
+				listTop.current = y
+			})
+		} catch {}
+	}
+
+	const disarm = () => {
+		if (timer.current) clearTimeout(timer.current)
+		timer.current = null
+		armed.current = false
+	}
+
+	const begin = (contentY: number) => {
+		// Without a measured list top the finger cannot be mapped to a row; skip
+		// this gesture rather than drag the wrong thing.
+		if (!Number.isFinite(contentY) || listTop.current <= 0) return
+		const spans = measure(sectionsRef.current)
+		const sectionIndex = groupAt(spans, contentY)
+		const group = spans.groups[sectionIndex]
+		if (!group) return
+
+		const insideHeader = contentY < group.top + HEADER_H
+		let next: Drag
+
+		if (insideHeader) {
+			next = {
+				kind: 'group',
+				sectionIndex,
+				rowIndex: -1,
+				grabOffset: contentY - group.top,
+				fingerY: contentY,
+				target: sectionIndex,
+			}
+		} else {
+			const rowIndex = rowAt(spans, sectionIndex, contentY)
+			const top = spans.rows[sectionIndex]?.[rowIndex] ?? group.top + HEADER_H
+			next = {
+				kind: 'row',
+				sectionIndex,
+				rowIndex,
+				grabOffset: contentY - top,
+				fingerY: contentY,
+				target: rowIndex,
+			}
+		}
+
+		// Set the ref first: the move events for this gesture arrive before React
+		// has re-rendered, and they read the ref.
+		dragRef.current = next
+		setDrag(next)
+	}
+
+	const update = (contentY: number) => {
+		const current = dragRef.current
+		if (!current) return
+		const spans = measure(sectionsRef.current)
+		const target =
+			current.kind === 'group'
+				? groupAt(spans, contentY)
+				: rowAt(spans, current.sectionIndex, contentY)
+		const next = { ...current, fingerY: contentY, target }
+		dragRef.current = next
+		setDrag(next)
+	}
+
+	const commit = () => {
+		const current = dragRef.current
+		dragRef.current = null
+		setDrag(null)
+		if (!current) return
+
+		const list = sectionsRef.current
+
+		if (current.kind === 'group') {
+			if (current.target === current.sectionIndex) return
+			const next = [...list]
+			const [moved] = next.splice(current.sectionIndex, 1)
+			next.splice(current.target, 0, moved)
+			setSections(next)
+			props.onCommitGroups(next.map(section => labelOf(section)))
+			setSaved('Layout saved')
+			return
+		}
+
+		const section = list[current.sectionIndex]
+		if (!section) return
+		const ids = idsOf(section)
+		if (current.target === current.rowIndex) return
+		const nextIds = [...ids]
+		const [moved] = nextIds.splice(current.rowIndex, 1)
+		nextIds.splice(Math.max(0, Math.min(nextIds.length, current.target)), 0, moved)
+		const next = list.map((item, index) =>
+			index === current.sectionIndex ? { ...item, settings: nextIds } : item,
+		)
+		setSections(next)
+		props.onCommitRows(labelOf(section), nextIds)
+		setSaved('Layout saved')
+	}
+
+	const pan = useRef(
+		PanResponder.create({
+			onStartShouldSetPanResponder: () => false,
+			onMoveShouldSetPanResponder: () => armed.current,
+			onPanResponderGrant: () => {
+				measureTop()
+				begin(pressY.current - listTop.current + scrollY.current)
+			},
+			onPanResponderMove: (_event, gesture) => {
+				update(gesture.moveY - listTop.current + scrollY.current)
+			},
+			onPanResponderRelease: () => {
+				disarm()
+				commit()
+			},
+			onPanResponderTerminate: () => {
+				disarm()
+				dragRef.current = null
+				setDrag(null)
+			},
+		}),
+	).current
+
+	const confirmGroup = (label: string) =>
+		Alert.alert(
+			`Remove "${label}" from Settings?`,
+			'It is hidden from your Settings list. Nothing is uninstalled and your account is not touched. You can bring it back from Deleted items in the plugin.',
+			[
+				{ text: 'Cancel', style: 'cancel' },
+				{
+					text: 'Remove',
+					style: 'destructive',
+					onPress: () => props.onDeleteGroup(label),
+				},
+			],
+		)
+
+	const confirmRow = (label: string, id: string) =>
+		Alert.alert(
+			`Remove "${titleOf(id)}" from Settings?`,
+			`It is hidden from the ${label} group. Nothing is uninstalled and your account is not touched. You can bring it back from Deleted items in the plugin.`,
+			[
+				{ text: 'Cancel', style: 'cancel' },
+				{
+					text: 'Remove',
+					style: 'destructive',
+					onPress: () => props.onDeleteRow(label, id),
+				},
+			],
+		)
+
+	const spans = measure(sections)
+	const dragging = drag !== null
+
+	return (
+		<View style={styles.screen}>
+			<View style={styles.bar}>
+				<Pressable onPress={props.onDone} hitSlop={12} style={styles.barButton}>
+					<Text style={styles.barButtonText}>Done</Text>
+				</Pressable>
+				<Text style={styles.barTitle}>Settings</Text>
+				<View style={styles.barButton} />
+			</View>
+
+			<View style={styles.hint}>
+				<Text style={styles.hintText}>
+					Hold a group or a setting to move it, then let go.
+				</Text>
+			</View>
+
+			{props.notice ?? saved ? (
+				<View style={styles.notice}>
+					<Text style={styles.noticeText}>{props.notice ?? saved}</Text>
+				</View>
+			) : null}
+
+			<ScrollView
+				ref={scroller}
+				onLayout={measureTop}
+				scrollEnabled={!dragging}
+				onScroll={event => {
+					scrollY.current = event.nativeEvent.contentOffset.y
+				}}
+				scrollEventThrottle={16}
+				contentContainerStyle={styles.content}
+			>
+				<View
+					onTouchStart={event => {
+						pressY.current = event.nativeEvent.pageY
+						measureTop()
+						armed.current = false
+						if (timer.current) clearTimeout(timer.current)
+						timer.current = setTimeout(() => {
+							armed.current = true
+						}, 260)
+					}}
+					onTouchEnd={disarm}
+					onTouchCancel={disarm}
+					{...pan.panHandlers}
+					style={{ height: Math.max(spans.total, 1) }}
+				>
+					{sections.map((section, sectionIndex) => {
+						const label = labelOf(section)
+						const ids = idsOf(section)
+						const groupDrag =
+							drag?.kind === 'group' && drag.sectionIndex === sectionIndex
+						const groupSpan = spans.groups[sectionIndex]
+
+						return (
+							<View key={`${label}-${sectionIndex}`}>
+								<View style={[styles.group, groupDrag && styles.hidden]}>
+									<Text style={styles.groupLabel} numberOfLines={1}>
+										{label || 'Settings'}
+									</Text>
+									<Pressable
+										hitSlop={10}
+										onPress={() => confirmGroup(label)}
+										style={styles.trash}
+									>
+										<Text style={styles.trashText}>✕</Text>
+									</Pressable>
+								</View>
+
+								{ids.map((id, rowIndex) => {
+									const rowDrag =
+										drag?.kind === 'row' &&
+										drag.sectionIndex === sectionIndex &&
+										drag.rowIndex === rowIndex
+									return (
+										<View
+											key={`${id}-${rowIndex}`}
+											style={[styles.row, rowDrag && styles.hidden]}
+										>
+											<Text style={styles.rowText} numberOfLines={1}>
+												{titleOf(id)}
+											</Text>
+											<Pressable
+												hitSlop={10}
+												onPress={() => confirmRow(label, id)}
+												style={styles.trash}
+											>
+												<Text style={styles.trashText}>✕</Text>
+											</Pressable>
+										</View>
+									)
+								})}
+								<View style={{ height: GAP }} />
+							</View>
+						)
+					})}
+
+					{drag?.kind === 'group' ? (
+						<View
+							pointerEvents="none"
+							style={[
+								styles.slot,
+								{
+									position: 'absolute',
+									left: 0,
+									right: 0,
+									top: spans.groups[drag.target]?.top ?? 0,
+									height: spans.groups[drag.sectionIndex]?.height ?? HEADER_H,
+								},
+							]}
+						/>
+					) : null}
+
+					{drag?.kind === 'row' ? (
+						<View
+							pointerEvents="none"
+							style={[
+								styles.slot,
+								{
+									position: 'absolute',
+									left: 0,
+									right: 0,
+									top:
+										(spans.rows[drag.sectionIndex]?.[drag.target] ??
+											spans.groups[drag.sectionIndex]?.top ??
+											0) + 1,
+									height: ROW_H,
+								},
+							]}
+						/>
+					) : null}
+
+					{drag ? (
+						<View
+							pointerEvents="none"
+							style={[
+								styles.lifted,
+								{
+									position: 'absolute',
+									left: 0,
+									right: 0,
+									top: Math.max(0, drag.fingerY - drag.grabOffset),
+									height: drag.kind === 'group' ? spans.groups[drag.sectionIndex]?.height : ROW_H,
+								},
+							]}
+						>
+							{drag.kind === 'group' ? (
+								<View>
+									<View style={styles.group}>
+										<Text style={styles.groupLabel} numberOfLines={1}>
+											{labelOf(sections[drag.sectionIndex]) || 'Settings'}
+										</Text>
+									</View>
+									{idsOf(sections[drag.sectionIndex]).map((id, index) => (
+										<View key={`${id}-${index}`} style={styles.row}>
+											<Text style={styles.rowText} numberOfLines={1}>
+												{titleOf(id)}
+											</Text>
+										</View>
+									))}
+								</View>
+							) : (
+								<View style={styles.row}>
+									<Text style={styles.rowText} numberOfLines={1}>
+										{titleOf(
+											idsOf(sections[drag.sectionIndex])[drag.rowIndex] ?? '',
+										)}
+									</Text>
+								</View>
+							)}
+						</View>
+					) : null}
+				</View>
+			</ScrollView>
+		</View>
+	)
+}
+
+const styles = StyleSheet.create({
+	screen: { flex: 1, backgroundColor: C.bg },
+	bar: {
+		height: 50,
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		paddingHorizontal: 12,
+		borderBottomWidth: StyleSheet.hairlineWidth,
+		borderBottomColor: '#26272b',
+	},
+	barButton: { minWidth: 64, paddingVertical: 6 },
+	barButtonText: { color: C.blue, fontSize: 16, fontWeight: '600' },
+	barTitle: { color: C.text, fontSize: 17, fontWeight: '700' },
+	hint: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 },
+	hintText: { color: C.muted, fontSize: 13 },
+	notice: {
+		marginHorizontal: 16,
+		marginTop: 8,
+		marginBottom: 4,
+		paddingVertical: 10,
+		paddingHorizontal: 12,
+		borderRadius: 10,
+		backgroundColor: 'rgba(35,165,90,0.14)',
+		borderWidth: 1,
+		borderColor: C.green,
+	},
+	noticeText: { color: '#d7f5e3', fontSize: 13, fontWeight: '600' },
+	content: { paddingHorizontal: 12, paddingTop: 6, paddingBottom: 60 },
+	group: {
+		height: HEADER_H,
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		backgroundColor: C.header,
+		borderTopLeftRadius: 10,
+		borderTopRightRadius: 10,
+		paddingHorizontal: 12,
+	},
+	groupLabel: {
+		color: C.muted,
+		fontSize: 12,
+		fontWeight: '700',
+		letterSpacing: 1,
+		textTransform: 'uppercase',
+		flex: 1,
+	},
+	row: {
+		height: ROW_H,
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		backgroundColor: C.card,
+		paddingHorizontal: 12,
+		borderTopWidth: StyleSheet.hairlineWidth,
+		borderTopColor: C.line,
+	},
+	rowText: { color: C.text, fontSize: 15, flex: 1 },
+	trash: {
+		width: 28,
+		height: 28,
+		alignItems: 'center',
+		justifyContent: 'center',
+		marginLeft: 8,
+	},
+	trashText: { color: C.red, fontSize: 16, fontWeight: '700' },
+	hidden: { opacity: 0.15 },
+	slot: {
+		borderWidth: 2,
+		borderStyle: 'dashed',
+		borderColor: C.blue,
+		borderRadius: 10,
+		backgroundColor: 'rgba(88,101,242,0.12)',
+	},
+	lifted: {
+		borderRadius: 12,
+		overflow: 'hidden',
+		backgroundColor: C.card,
+		transform: [{ scale: 1.02 }],
+		shadowColor: '#000',
+		shadowOpacity: 0.55,
+		shadowRadius: 18,
+		shadowOffset: { width: 0, height: 12 },
+		elevation: 14,
+		borderWidth: 1,
+		borderColor: 'rgba(88,101,242,0.6)',
+	},
+})

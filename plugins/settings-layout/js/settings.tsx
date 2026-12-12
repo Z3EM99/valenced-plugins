@@ -1,0 +1,338 @@
+import { useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { DefaultSettings, type Settings } from './layout'
+import { lastSeen, resolveTitle, status } from './patch'
+import { notify } from './state'
+import type { ComponentType, ReactNode } from 'react'
+import type { PluginApi } from '@valenced/plugins/types'
+
+const C = {
+	bg: '#313338',
+	card: '#2b2d31',
+	text: '#f2f3f5',
+	muted: '#b5bac1',
+	dim: '#949ba4',
+	blue: '#5865f2',
+	red: '#da373c',
+	green: '#23a55a',
+	line: '#3f4147',
+}
+
+/** Valenced's page chrome, resolved when the screen draws. */
+const Page = ((props: { children?: ReactNode }) => {
+	const Real = (
+		valenced as unknown as {
+			components?: { Page?: ComponentType<{ children?: ReactNode }> }
+		}
+	)?.components?.Page
+	if (!Real) return null
+	return <Real {...props} />
+}) as ComponentType<{ children?: ReactNode }>
+
+type Props = { api: PluginApi<{ jsonStorage: Settings }> }
+
+export default function SettingsScreen(props: Props) {
+	try {
+		return <Screen {...props} />
+	} catch (error) {
+		return (
+			<View style={styles.page}>
+				<Text style={styles.cardTitle}>Settings Layout</Text>
+				<Text style={styles.body}>
+					The settings screen could not be drawn: {String(error)}
+				</Text>
+			</View>
+		)
+	}
+}
+
+function Screen({ api }: Props) {
+	const stored = (api.jsonStorage.use() ?? {}) as Partial<Settings>
+	const settings: Settings = { ...DefaultSettings, ...stored }
+	const [view, setView] = useState<'main' | 'deleted'>('main')
+	const [notice, setNotice] = useState<string | null>(null)
+
+	const write = (next: Settings) => {
+		api.jsonStorage.set({ ...next }, true)
+		notify()
+	}
+
+	const hiddenCount =
+		settings.hiddenGroups.length + settings.hiddenRows.length
+
+	const groups = lastSeen.sections
+		.map(section => (typeof section.label === 'string' ? section.label : ''))
+		.filter(Boolean)
+
+	const toggleEdit = () => {
+		const next = { ...settings, editMode: !settings.editMode }
+		write(next)
+		setNotice(
+			next.editMode
+				? 'Edit mode is on. Open Settings, hold a group or a setting, then tap Done.'
+				: 'Edit mode is off.',
+		)
+	}
+
+	if (view === 'deleted') {
+		return (
+			<Page>
+				<ScrollView contentContainerStyle={styles.page}>
+					<Pressable onPress={() => setView('main')} style={styles.backRow}>
+						<Text style={styles.backText}>‹ Settings Layout</Text>
+					</Pressable>
+
+					{notice ? <Banner text={notice} /> : null}
+
+					<Text style={styles.sectionLabel}>Groups</Text>
+					<View style={styles.card}>
+						{settings.hiddenGroups.length === 0 ? (
+							<Empty text="No groups removed." />
+						) : (
+							settings.hiddenGroups.map(label => (
+								<View key={label} style={styles.row}>
+									<Text style={styles.rowText} numberOfLines={1}>
+										{label}
+									</Text>
+									<Restore
+										onPress={() => {
+											write({
+												...settings,
+												hiddenGroups: settings.hiddenGroups.filter(
+													item => item !== label,
+												),
+											})
+											setNotice(`${label} restored to its place.`)
+										}}
+									/>
+								</View>
+							))
+						)}
+					</View>
+
+					<Text style={styles.sectionLabel}>Settings</Text>
+					<View style={styles.card}>
+						{settings.hiddenRows.length === 0 ? (
+							<Empty text="No settings removed." />
+						) : (
+							settings.hiddenRows.map(row => (
+								<View key={`${row.group}-${row.id}`} style={styles.row}>
+									<View style={{ flex: 1 }}>
+										<Text style={styles.rowText} numberOfLines={1}>
+											{resolveTitle(row.id)}
+										</Text>
+										<Text style={styles.rowSub}>From {row.group}</Text>
+									</View>
+									<Restore
+										onPress={() => {
+											write({
+												...settings,
+												hiddenRows: settings.hiddenRows.filter(
+													item =>
+														!(item.group === row.group && item.id === row.id),
+												),
+											})
+											setNotice(`${resolveTitle(row.id)} restored to its place.`)
+										}}
+									/>
+								</View>
+							))
+						)}
+					</View>
+
+					{hiddenCount > 1 ? (
+						<Pressable
+							style={styles.secondary}
+							onPress={() => {
+								write({ ...settings, hiddenGroups: [], hiddenRows: [] })
+								setNotice('Everything is back in Settings.')
+							}}
+						>
+							<Text style={styles.secondaryText}>Restore all</Text>
+						</Pressable>
+					) : null}
+
+					<Text style={styles.foot}>
+						Removed items stay here until you restore them. Nothing is uninstalled
+						and your account is never touched.
+					</Text>
+				</ScrollView>
+			</Page>
+		)
+	}
+
+	return (
+		<Page>
+			<ScrollView contentContainerStyle={styles.page}>
+				{notice ? <Banner text={notice} /> : null}
+
+				<View style={styles.card}>
+					<Text style={styles.cardTitle}>
+						{settings.editMode ? 'Edit mode is on' : 'Edit mode'}
+					</Text>
+					<Text style={styles.body}>
+						{settings.editMode
+							? 'Open Settings and hold a group or a setting to move it. Tap Done there when you are finished.'
+							: 'Turns Discord’s Settings screen into a screen you can rearrange by holding a row and dragging it.'}
+					</Text>
+					<Pressable
+						style={settings.editMode ? styles.secondary : styles.primary}
+						onPress={toggleEdit}
+					>
+						<Text
+							style={
+								settings.editMode ? styles.secondaryText : styles.primaryText
+							}
+						>
+							{settings.editMode ? 'Turn off edit mode' : 'Edit layout'}
+						</Text>
+					</Pressable>
+				</View>
+
+				<Text style={styles.sectionLabel}>Groups, in your order</Text>
+				<View style={styles.card}>
+					{groups.length === 0 ? (
+						<Empty text="Open Discord’s Settings once, then come back here." />
+					) : (
+						groups.map((label, index) => (
+							<View key={label} style={styles.row}>
+								<Text style={styles.index}>{index + 1}</Text>
+								<Text style={styles.rowText} numberOfLines={1}>
+									{label}
+								</Text>
+								{settings.hiddenGroups.includes(label) ? (
+									<Text style={styles.tinyRed}>removed</Text>
+								) : null}
+							</View>
+						))
+					)}
+				</View>
+
+				<Text style={styles.sectionLabel}>Removed</Text>
+				<Pressable style={styles.card} onPress={() => setView('deleted')}>
+					<View style={styles.row}>
+						<Text style={styles.rowText}>Deleted items</Text>
+						<View style={styles.badge}>
+							<Text style={styles.badgeText}>{hiddenCount}</Text>
+						</View>
+						<Text style={styles.chev}>›</Text>
+					</View>
+				</Pressable>
+
+				{status.overview ? null : (
+					<Text style={styles.warn}>
+						{status.error ||
+							'Discord’s Settings list was not found yet. Open Settings once, then come back.'}
+					</Text>
+				)}
+			</ScrollView>
+		</Page>
+	)
+}
+
+function Banner({ text }: { text: string }) {
+	return (
+		<View style={styles.banner}>
+			<Text style={styles.bannerText}>{text}</Text>
+		</View>
+	)
+}
+
+function Empty({ text }: { text: string }) {
+	return (
+		<View style={styles.row}>
+			<Text style={styles.rowSub}>{text}</Text>
+		</View>
+	)
+}
+
+function Restore({ onPress }: { onPress: () => void }) {
+	return (
+		<Pressable style={styles.restore} onPress={onPress}>
+			<Text style={styles.restoreText}>Restore</Text>
+		</Pressable>
+	)
+}
+
+const styles = StyleSheet.create({
+	page: { padding: 16, paddingBottom: 48, backgroundColor: C.bg },
+	card: {
+		backgroundColor: C.card,
+		borderRadius: 12,
+		overflow: 'hidden',
+		marginBottom: 4,
+	},
+	cardTitle: { color: C.text, fontSize: 16, fontWeight: '700', padding: 14, paddingBottom: 4 },
+	body: { color: C.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 14, paddingBottom: 12 },
+	sectionLabel: {
+		color: C.muted,
+		fontSize: 12,
+		fontWeight: '700',
+		letterSpacing: 1,
+		textTransform: 'uppercase',
+		marginTop: 18,
+		marginBottom: 8,
+		marginLeft: 4,
+	},
+	row: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		minHeight: 48,
+		paddingHorizontal: 14,
+		borderTopWidth: StyleSheet.hairlineWidth,
+		borderTopColor: C.line,
+	},
+	rowText: { color: C.text, fontSize: 15, flex: 1 },
+	rowSub: { color: C.dim, fontSize: 12, paddingHorizontal: 14, paddingVertical: 12 },
+	index: { color: C.dim, fontSize: 13, width: 26 },
+	chev: { color: C.dim, fontSize: 18, marginLeft: 8 },
+	badge: {
+		backgroundColor: C.red,
+		borderRadius: 10,
+		minWidth: 22,
+		paddingHorizontal: 6,
+		paddingVertical: 1,
+		alignItems: 'center',
+	},
+	badgeText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+	primary: {
+		backgroundColor: C.blue,
+		borderRadius: 10,
+		margin: 14,
+		marginTop: 4,
+		paddingVertical: 13,
+		alignItems: 'center',
+	},
+	primaryText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+	secondary: {
+		backgroundColor: '#404249',
+		borderRadius: 10,
+		margin: 14,
+		marginTop: 4,
+		paddingVertical: 13,
+		alignItems: 'center',
+	},
+	secondaryText: { color: C.text, fontSize: 15, fontWeight: '700' },
+	restore: {
+		backgroundColor: '#404249',
+		borderRadius: 8,
+		paddingHorizontal: 14,
+		paddingVertical: 7,
+		marginLeft: 8,
+	},
+	restoreText: { color: C.text, fontSize: 13, fontWeight: '700' },
+	banner: {
+		backgroundColor: 'rgba(35,165,90,0.14)',
+		borderColor: C.green,
+		borderWidth: 1,
+		borderRadius: 10,
+		padding: 12,
+		marginBottom: 14,
+	},
+	bannerText: { color: '#d7f5e3', fontSize: 13, fontWeight: '600' },
+	warn: { color: '#f0b232', fontSize: 12, lineHeight: 18, marginTop: 14, marginHorizontal: 4 },
+	foot: { color: C.dim, fontSize: 12, lineHeight: 18, marginTop: 18, marginHorizontal: 4 },
+	tinyRed: { color: C.red, fontSize: 11, fontWeight: '700' },
+	backRow: { paddingVertical: 10 },
+	backText: { color: C.blue, fontSize: 14, fontWeight: '700' },
+})

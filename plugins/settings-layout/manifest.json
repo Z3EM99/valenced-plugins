@@ -1,0 +1,16 @@
+{
+    "format": 1,
+    "id": "com.z3em99.settings-layout",
+    "name": "Settings Layout",
+    "description": "Move, reorder and hide rows in Discord's Settings, with drag and drop.",
+    "author": "Z3EM_EGY",
+    "icon": "SettingsIcon",
+    "version": "1.0.0",
+    "dependencies": {
+        "valenced.api": { "version": ">=1" },
+        "discord": { "version": "*" }
+    },
+    "dist": {
+        "script": "index.js"
+    }
+}
