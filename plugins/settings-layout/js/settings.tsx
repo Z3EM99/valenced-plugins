@@ -165,6 +165,7 @@ function Screen({ api }: Props) {
 						sections={lastSeen.raw.length > 0 ? lastSeen.raw : sections}
 						removedGroups={settings.hiddenGroups}
 						removedRows={settings.hiddenRows.map(row => row.id)}
+						onRestoreBlocked={() => setNotice('Restore the group first.')}
 						onRestoreGroup={label =>
 							write({
 								...settings,

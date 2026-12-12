@@ -47,6 +47,8 @@ interface Props {
 	/** Brings a removed group, or one row of it, back. */
 	onRestoreGroup?: (label: string) => void
 	onRestoreRow?: (label: string, id: string) => void
+	/** A row of a removed group cannot come back on its own. */
+	onRestoreBlocked?: () => void
 }
 
 interface Spans {
@@ -480,7 +482,11 @@ export default function EditScreen(props: Props) {
 										>
 											{rowGone ? (
 												<Pressable
-													onPress={() => props.onRestoreRow?.(label, id)}
+													onPress={() =>
+														gone
+															? props.onRestoreBlocked?.()
+															: props.onRestoreRow?.(label, id)
+													}
 													hitSlop={6}
 													style={styles.restoreArea}
 												>

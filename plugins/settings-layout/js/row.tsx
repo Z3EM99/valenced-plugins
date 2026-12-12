@@ -1,5 +1,6 @@
 import { registerSettingsItem } from '@valenced/discord/modules/settings'
 import { useState } from 'react'
+import { Pressable, Text } from 'react-native'
 import EditScreen, { EditBoundary } from './edit'
 import { lockedLabels } from './layout'
 import { lastSeen, resolveTitle } from './patch'
@@ -17,6 +18,7 @@ const ITEM = 'SETTINGS_LAYOUT_EDIT_ROW'
 
 function EditorRoute() {
 	const settings = readSettings()
+	const [note, setNote] = useState('')
 	const [, bump] = useState(0)
 	const sections = lastSeen.raw.length > 0 ? lastSeen.raw : lastSeen.sections
 	const locked = lockedLabels(lastSeen.sections)
@@ -28,6 +30,13 @@ function EditorRoute() {
 
 	return (
 		<EditBoundary palette={paletteFor(settings.theme)}>
+			{note ? (
+				<Pressable onPress={() => setNote('')} style={{ padding: 10 }}>
+					<Text style={{ color: paletteFor(settings.theme).text, fontSize: 13 }}>
+						{note}
+					</Text>
+				</Pressable>
+			) : null}
 			<EditScreen
 				sections={sections}
 				titleOf={resolveTitle}
@@ -35,6 +44,7 @@ function EditorRoute() {
 				locked={label => locked.includes(label)}
 				removedGroups={settings.hiddenGroups}
 				removedRows={settings.hiddenRows.map(row => row.id)}
+				onRestoreBlocked={() => setNote('Restore the group first.')}
 				onDone={(order, rows) =>
 					save({
 						...settings,
