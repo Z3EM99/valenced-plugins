@@ -40,7 +40,7 @@ function EditorRoute(props: {
 	const settings = readSettings()
 	const palette = paletteFor(settings.theme)
 	const [note, setNote] = useState('')
-	const [showSettings, setShowSettings] = useState(false)
+	const [mode, setMode] = useState<'main' | 'edit'>('main')
 	const [, bump] = useState(0)
 	const [headerReady, setHeaderReady] = useState(0)
 	const actions = useRef<EditorActions | null>(null)
@@ -56,11 +56,12 @@ function EditorRoute(props: {
 	useLayoutEffect(() => {
 		const icon = { color: palette.text, fontSize: 26, lineHeight: 30 }
 
-		if (showSettings) {
+		if (mode !== 'edit') {
+			// The main page: back leaves the plugin, and no extra actions.
 			props.navigation?.setOptions?.({
 				headerLeft: () => (
 					<Pressable
-						onPress={() => setShowSettings(false)}
+						onPress={() => props.navigation?.goBack?.()}
 						hitSlop={12}
 						style={{ paddingHorizontal: 12, paddingVertical: 8 }}
 					>
@@ -75,7 +76,11 @@ function EditorRoute(props: {
 		props.navigation?.setOptions?.({
 			headerLeft: () => (
 				<Pressable
-					onPress={() => actions.current?.back()}
+					onPress={() =>
+						actions.current
+							? actions.current.back()
+							: props.navigation?.goBack?.()
+					}
 					hitSlop={12}
 					style={{ paddingHorizontal: 12, paddingVertical: 8 }}
 				>
@@ -102,7 +107,7 @@ function EditorRoute(props: {
 						</Text>
 					</Pressable>
 					<Pressable
-						onPress={() => setShowSettings(true)}
+						onPress={() => setMode('main')}
 						hitSlop={10}
 						style={{
 							width: 40,
@@ -116,7 +121,7 @@ function EditorRoute(props: {
 				</View>
 			),
 		})
-	}, [showSettings, palette.text, palette.blue, headerReady])
+	}, [mode, palette.text, palette.blue, headerReady])
 
 	// Leaving by the header arrow, the hardware back key or a swipe all land here.
 	useEffect(() => {
@@ -131,21 +136,10 @@ function EditorRoute(props: {
 		return unsubscribe
 	}, [])
 
-	if (showSettings) {
-		return (
-			<View style={{ flex: 1, backgroundColor: paletteFor(settings.theme).bg }}>
-				<Pressable
-					onPress={() => setShowSettings(false)}
-					hitSlop={12}
-					style={{ paddingHorizontal: 12, paddingVertical: 14 }}
-				>
-					<Text style={{ color: paletteFor(settings.theme).text, fontSize: 15 }}>
-						‹ Settings Layout
-					</Text>
-				</Pressable>
-				<SettingsScreen />
-			</View>
-		)
+	// Tapping the row always lands on the plugin's own page. The editor is a
+	// separate step from there, never the first thing that opens.
+	if (mode !== 'edit') {
+		return <SettingsScreen onEditLayout={() => setMode('edit')} />
 	}
 
 	return (
@@ -156,7 +150,7 @@ function EditorRoute(props: {
 					actions.current = next
 					setHeaderReady(value => value + 1)
 				}}
-				onOpenSettings={() => setShowSettings(true)}
+				onOpenSettings={() => setMode('main')}
 				onBack={() => props.navigation?.goBack?.()}
 				notice={note}
 				sections={sections}

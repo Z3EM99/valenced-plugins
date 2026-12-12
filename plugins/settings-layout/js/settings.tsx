@@ -38,7 +38,11 @@ import type { ComponentType, ReactNode } from 'react'
 import type { PluginApi } from '@valenced/plugins/types'
 
 
-type Props = { api?: PluginApi<{ jsonStorage: Settings }> }
+type Props = {
+	api?: PluginApi<{ jsonStorage: Settings }>
+	/** Opens the layout editor as its own screen instead of a view in here. */
+	onEditLayout?: () => void
+}
 
 /**
  * The little pieces below are plain helpers, not components of their own, so
@@ -69,7 +73,7 @@ export default function SettingsScreen(props: Props) {
 	}
 }
 
-function Screen({ api }: Props) {
+function Screen({ api, onEditLayout }: Props) {
 	const used = api?.jsonStorage?.use?.()
 	const stored = (used ?? readSettings()) as Partial<Settings>
 	const settings: Settings = { ...DefaultSettings, ...stored }
@@ -392,6 +396,10 @@ function Screen({ api }: Props) {
 									...settings,
 									sectionsSnapshot: compactSections(live),
 								})
+							if (onEditLayout) {
+								onEditLayout()
+								return
+							}
 							setView('edit')
 						}}
 					>
