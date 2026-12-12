@@ -473,13 +473,26 @@
       "author": "Z3EM_EGY",
       "icon": "SettingsIcon",
       "channels": {
-        "latest": "1.0.5"
+        "latest": "1.0.6"
       },
       "versions": {
         "1.0.5": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.settings-layout@1.0.5.zip",
           "sha256": "2a4a9d409f7f5b248ee08f97399c9025f4531ebec9f9e094c3202fd26393c925",
           "size": 10894,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.6": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.settings-layout@1.0.6.zip",
+          "sha256": "1f275b1763b7755214aacb01ca5bcbb7f47311ec100c373fadfff234ba8b99ac",
+          "size": 10975,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
