@@ -466,6 +466,30 @@
           }
         }
       }
+    },
+    "com.z3em99.settings-layout": {
+      "name": "Settings Layout",
+      "description": "Move, reorder and hide rows in Discord's Settings, with drag and drop.",
+      "author": "Z3EM_EGY",
+      "icon": "SettingsIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.settings-layout@1.0.0.zip",
+          "sha256": "fdd338312c31733d28b438c814335044a09d7450e9c0b49f72bfce0915d2629a",
+          "size": 6919,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
     }
   }
 }
