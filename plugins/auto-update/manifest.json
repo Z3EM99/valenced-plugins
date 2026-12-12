@@ -1,0 +1,22 @@
+{
+    "format": 1,
+    "id": "com.z3em99.auto-update",
+    "name": "Auto Update",
+    "description": "Installs plugin updates as soon as they land and reloads once, with a blacklist of the plugins that never update on their own.",
+    "author": "Z3EM_EGY",
+    "icon": "RefreshIcon",
+    "version": "1.0.0",
+    "dependencies": {
+        "valenced.api": {
+            "version": ">=1"
+        },
+        "discord": {
+            "version": "*"
+        },
+        "valenced.settings": {},
+        "valenced.settings.plugins": {}
+    },
+    "dist": {
+        "script": "index.js"
+    }
+}
