@@ -21,8 +21,7 @@ import { Page, useSettings } from './ui'
 
 interface Nav {
 	navigate?: (name: string) => void
-	goBack?: () => void
-	canGoBack?: () => boolean
+	replace?: (name: string) => void
 	setOptions?: (options: { headerRight: () => ReactElement }) => void
 }
 
@@ -230,10 +229,12 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 		}
 	}
 
-	const open = (route: string) => {
+	const switchPage = () => {
 		try {
-			if (navigation?.navigate) {
-				navigation.navigate(route)
+			if (navigation?.replace) {
+				// Both lists occupy the same Settings stack slot. The native back
+				// button therefore leaves the plugin, not the previous list.
+				navigation.replace(mode === 'updates' ? ReleaseRoute : 'Plugins Information')
 				return
 			}
 		} catch {}
@@ -337,11 +338,7 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 
 			<View style={{ paddingBottom: 8, paddingHorizontal: 12, paddingTop: 2 }}>
 				<View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10 }}>
-					<Pressable accessibilityRole="button" onPress={() => {
-						if (mode === 'updates') open(ReleaseRoute)
-						else if (navigation?.canGoBack?.()) navigation.goBack?.()
-						else open('Plugins Information')
-					}} style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', flexShrink: 1 }}>
+					<Pressable accessibilityRole="button" onPress={switchPage} style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', flexShrink: 1 }}>
 						<Text style={{ color: palette.text, fontSize: 14, textAlign: 'center' }}>{mode === 'updates' ? 'Release Dates' : 'Plugins Information'}</Text>
 					</Pressable>
 					<Pressable accessibilityRole="button" onPress={copy}

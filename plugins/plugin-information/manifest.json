@@ -5,7 +5,7 @@
     "description": "The plugins and themes you have installed, newest release first, with the date each version was published.",
     "author": "Z3EM_EGY",
     "icon": "RefreshIcon",
-    "version": "1.0.7",
+    "version": "1.0.8",
     "dependencies": {
         "valenced.api": {
             "version": ">=1"
