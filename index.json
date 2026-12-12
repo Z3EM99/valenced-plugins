@@ -473,13 +473,13 @@
       "author": "Z3EM_EGY",
       "icon": "RefreshIcon",
       "channels": {
-        "latest": "1.0.11"
+        "latest": "1.0.12"
       },
       "versions": {
-        "1.0.11": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-information@1.0.11.zip",
-          "sha256": "efd8d0ea7cc94383a9ae6e600a2a42d5720ad858707d973c89d34ce83bd6ad7f",
-          "size": 35030,
+        "1.0.12": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-information@1.0.12.zip",
+          "sha256": "7e7ce9cce04f9ff9f813084d7cfc30b9a6a8b501d20827c6de1346d02c5da024",
+          "size": 34978,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
