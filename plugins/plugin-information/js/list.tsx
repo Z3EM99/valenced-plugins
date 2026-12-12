@@ -14,6 +14,7 @@ import { type Entry, bundledDates, firstReleaseOf, isCommunityImport, loadInstal
 import { whenOf } from './format'
 import { buildLog } from './log'
 import { paletteFor, type Palette } from './palette'
+import { sortedEntries, type SortMode } from './sort'
 import { getSettings, getStorageError, settingsReady, updateSettings } from './store'
 import { Page, useSettings } from './ui'
 
@@ -203,18 +204,7 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 		}))
 	}, [entries, mode, settings.dates])
 
-	const rows = useMemo(() => {
-		const list = [...(entries ?? [])]
-		const dateOf = (entry: Entry) => dates[`${entry.id}@${entry.version}`]
-		return list.sort((a, b) => {
-			const left = dateOf(a)
-			const right = dateOf(b)
-			if (left && right && left !== right) return Date.parse(right) - Date.parse(left)
-			if (left && !right) return -1
-			if (!left && right) return 1
-			return a.name.localeCompare(b.name)
-		})
-	}, [entries, dates])
+	const rows = useMemo(() => sortedEntries(entries ?? [], dates, settings.sortOrder), [entries, dates, settings.sortOrder])
 
 	const Icon = api.pluginSettings?.components?.PluginIcon as
 		| ((props: {
@@ -265,6 +255,20 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 				<Text style={{ color: palette.muted, fontSize: 13, marginBottom: 10 }}>
 					{header}
 				</Text>
+
+				{entries ? <View accessibilityRole="radiogroup" accessibilityLabel="Sort plugins"
+					style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+					{([['name', 'A to Z'], ['newest', 'Newest first']] as const).map(([value, label]: readonly [SortMode, string]) => {
+						const selected = settings.sortOrder === value
+						return <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected }}
+							onPress={() => updateSettings({ sortOrder: value })}
+							style={{ justifyContent: 'center', alignItems: 'center', minHeight: 44, paddingHorizontal: 14,
+								borderRadius: 22, borderWidth: 1, borderColor: selected ? palette.blue : palette.line,
+								backgroundColor: selected ? palette.header : palette.bg }}>
+							<Text style={{ color: palette.text, fontWeight: selected ? '700' : '500' }}>{label}</Text>
+						</Pressable>
+					})}
+				</View> : null}
 
 				<View
 					style={{

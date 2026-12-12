@@ -1,4 +1,5 @@
 /** What the plugin remembers between runs. */
+import type { SortMode } from './sort'
 
 export type ThemeName = 'light' | 'ash' | 'dark' | 'onyx'
 
@@ -8,6 +9,7 @@ export interface Settings {
 	showYear: boolean
 	showMonth: boolean
 	monthAsNumber: boolean
+	sortOrder: SortMode
 	showDay: boolean
 	showHour: boolean
 	showMinute: boolean
@@ -20,13 +22,14 @@ export interface Settings {
 	lastErrorAt?: string
 }
 
-export const VERSION = '1.0.3'
+export const VERSION = '1.0.4'
 
 export const DefaultSettings: Settings = {
 	hour12: false,
 	showYear: true,
 	showMonth: true,
 	monthAsNumber: false,
+	sortOrder: 'name',
 	showDay: true,
 	showHour: true,
 	showMinute: true,
