@@ -73,6 +73,13 @@ function Screen({ api }: Props) {
 	const [search, setSearch] = useState('')
 	const [notice, setNotice] = useState<string | null>(null)
 
+	// Used for things that are not the layout: no refresh, no re-render storm.
+	const writeQuiet = (next: Settings) => {
+		try {
+			api.jsonStorage.set({ ...next }, true)
+		} catch {}
+	}
+
 	const write = (next: Settings) => {
 		api.jsonStorage.set({ ...next }, true)
 		notify()
@@ -135,8 +142,6 @@ function Screen({ api }: Props) {
 						sections={lastSeen.sections}
 						titleOf={resolveTitle}
 						theme={settings.theme}
-						guideSeen={settings.guideSeen}
-						onGuideSeen={() => write({ ...settings, guideSeen: true })}
 						locked={label => locked.includes(label)}
 						onDone={(order, rows) => {
 							write({
@@ -360,15 +365,24 @@ function Screen({ api }: Props) {
 						Press and hold a group or a row until it lifts, drag it where you
 						want it, then press Done to save.
 					</Text>
-					{tutorial ? <Guide palette={C} /> : null}
-					<Pressable
-						style={styles.secondary}
-						onPress={() => setTutorial(show => !show)}
-					>
-						<Text style={styles.secondaryText}>
-							{tutorial ? 'Hide the animation' : 'Tutorial'}
-						</Text>
-					</Pressable>
+					{tutorial ? (
+						<>
+							<Guide palette={C} />
+							<Pressable
+								style={styles.secondary}
+								onPress={() => {
+									setTutorial(false)
+									writeQuiet({ ...settings, guideSeen: true })
+								}}
+							>
+								<Text style={styles.secondaryText}>Hide tutorial</Text>
+							</Pressable>
+						</>
+					) : (
+						<Pressable style={styles.secondary} onPress={() => setTutorial(true)}>
+							<Text style={styles.secondaryText}>Tutorial</Text>
+						</Pressable>
+					)}
 				</View>
 
 				<Text style={styles.sectionLabel}>Something went wrong?</Text>

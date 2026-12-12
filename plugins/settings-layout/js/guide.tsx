@@ -31,33 +31,43 @@ export default function Guide(props: { palette: Palette }) {
 					toValue: 0.3,
 					duration: 520,
 					easing: Easing.out(Easing.quad),
-					useNativeDriver: true,
+					useNativeDriver: false,
 				}),
 				Animated.delay(520),
 				Animated.timing(t, {
 					toValue: 0.65,
 					duration: 700,
 					easing: Easing.inOut(Easing.quad),
-					useNativeDriver: true,
+					useNativeDriver: false,
 				}),
 				Animated.delay(360),
 				Animated.timing(t, {
 					toValue: 1,
 					duration: 380,
 					easing: Easing.out(Easing.quad),
-					useNativeDriver: true,
+					useNativeDriver: false,
 				}),
 				Animated.delay(1200),
 				Animated.timing(t, {
 					toValue: 0,
 					duration: 200,
-					useNativeDriver: true,
+					useNativeDriver: false,
 				}),
 			]),
 		)
 
 		loop.start()
-		return () => loop.stop()
+
+		return () => {
+			// Stopping the loop and putting the value back before the view goes
+			// away is what keeps a dismiss from leaving animation work running
+			// against a component that is no longer there.
+			try {
+				loop.stop()
+				t.stopAnimation()
+				t.setValue(0)
+			} catch {}
+		}
 	}, [t])
 
 	// 0 is resting, 1 is held.
