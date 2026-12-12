@@ -4,7 +4,6 @@ import {
 	registerSettingsItem,
 } from '@valenced/discord/modules/settings'
 import { useState } from 'react'
-import { Pressable, Text } from 'react-native'
 import EditScreen, { EditBoundary } from './edit'
 import { lockedLabels } from './layout'
 import { lastSeen, resolveTitle } from './patch'
@@ -64,14 +63,8 @@ function EditorRoute() {
 
 	return (
 		<EditBoundary palette={paletteFor(settings.theme)}>
-			{note ? (
-				<Pressable onPress={() => setNote('')} style={{ padding: 10 }}>
-					<Text style={{ color: paletteFor(settings.theme).text, fontSize: 13 }}>
-						{note}
-					</Text>
-				</Pressable>
-			) : null}
 			<EditScreen
+				notice={note}
 				sections={sections}
 				titleOf={resolveTitle}
 				theme={settings.theme}

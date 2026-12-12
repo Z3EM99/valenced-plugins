@@ -49,6 +49,8 @@ interface Props {
 	onRestoreRow?: (label: string, id: string) => void
 	/** A row of a removed group cannot come back on its own. */
 	onRestoreBlocked?: () => void
+	/** One short line shown above the list. */
+	notice?: string
 }
 
 interface Spans {
@@ -377,6 +379,12 @@ export default function EditScreen(props: Props) {
 			</View>
 
 
+
+			{props.notice ? (
+				<View style={styles.notice}>
+					<Text style={styles.noticeText}>{props.notice}</Text>
+				</View>
+			) : null}
 
 			{saved ? (
 				<View style={styles.notice}>
