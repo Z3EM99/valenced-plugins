@@ -475,21 +475,7 @@
       "channels": {
         "latest": "1.0.0"
       },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.settings-layout@1.0.0.zip",
-          "sha256": "e85fd58295879bac9490e234de4a6b2a8afd0c90904d7e9ddaf3ec68395525d4",
-          "size": 14580,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
-      }
+      "versions": {}
     }
   }
 }
