@@ -9,7 +9,7 @@ from pathlib import Path
 root = Path(sys.argv[1])
 results = {}
 first = {}
-for owner in ['Z3EM99', 'dxckie-cell', 'Valenced']:
+for owner in ['Z3EM99', 'dxckie-cell', 'Valenced', 'MarkLong0467']:
     repo = root / owner
     if subprocess.check_output(['git', '-C', repo, 'rev-parse', '--is-shallow-repository'], text=True).strip() != 'false':
         raise SystemExit(f'Expected full history for {owner}')

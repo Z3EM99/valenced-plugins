@@ -10,6 +10,9 @@
 import { callNativeMethod } from '@valenced/modules/native'
 import history from './release-history.json'
 import initialHistory from './first-releases.json'
+import moreHistory from './more-release-history.json'
+import moreFirst from './more-first-releases.json'
+import aliases from './store-aliases.json'
 
 const call = callNativeMethod as unknown as (
 	name: string,
@@ -180,38 +183,52 @@ export function githubTarget(artifactUrl: string): GitHubTarget | null {
 const publishers: Record<string, keyof typeof history> = {
 	'z3em99/valenced-plugins': 'Z3EM99',
 	'dxckie-cell/valenced-plugins': 'dxckie-cell',
+	'marklong0467/eskimoplugins': 'MarkLong0467',
 	'valenced/valenced-community-plugins': 'Valenced',
 }
 
-function bundlePublisher(repo: string | null): keyof typeof history | undefined {
+function storeKey(repo: string | null): string | undefined {
 	if (!repo) return undefined
-	const target = githubTarget(`${repo.replace(/(?:\/index\.json)?\/?$/, '')}/pool/probe.zip`)
-	return target?.branch === 'gh-pages' ? publishers[`${target.owner}/${target.repo}`.toLowerCase()] : undefined
+	const base = repo.replace(/\/+$/, '').replace(/\/index\.json$/, '')
+	const alias = (aliases as Record<string, string[]>)[base.toLowerCase()]
+	if (alias) return alias[0]
+	const target = githubTarget(`${base}/pool/probe.zip`)
+	return target ? `${target.owner}/${target.repo}`.toLowerCase() : undefined
 }
 
 export function bundledDates(entries: Entry[]): Record<string, string> {
 	const dates: Record<string, string> = {}
 	for (const entry of entries) {
-		const publisher = bundlePublisher(entry.repo)
+		const store = storeKey(entry.repo)
+		if (!store) continue
+		const publisher = publishers[store]
 		const key = `${entry.id}@${entry.version}`
-		const stamp = publisher && (history[publisher] as Record<string, string>)[key]
+		const stamp = publisher ? (history[publisher] as Record<string, string>)[key]
+			: (moreHistory as Record<string, Record<string, string>>)[store]?.[key]
 		if (stamp) dates[key] = stamp
 	}
 	return dates
 }
 
 export function firstReleaseOf(entry: Entry): string | undefined {
-	const publisher = bundlePublisher(entry.repo)
-	return publisher ? (initialHistory[publisher] as Record<string, string>)[entry.id] : undefined
+	const store = storeKey(entry.repo)
+	if (!store) return undefined
+	const publisher = publishers[store]
+	return publisher ? (initialHistory[publisher] as Record<string, string>)[entry.id]
+		: (moreFirst as Record<string, Record<string, string>>)[store]?.[entry.id]
 }
 
-async function readJson(url: string): Promise<unknown> {
+export function isCommunityImport(entry: Entry, date: string | undefined): boolean {
+	return storeKey(entry.repo) === 'valenced/valenced-community-plugins' && date === '2026-10-24T13:41:30Z'
+}
+
+async function readText(url: string): Promise<string> {
 	const controller = new AbortController()
-	const timer = setTimeout(() => controller.abort(), 7000)
+	const timer = setTimeout(() => controller.abort(), 6000)
 	try {
-		const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
-		if (!response.ok) throw new Error(`HTTP ${response.status}`)
-		return await response.json()
+		const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/atom+xml' } })
+		if (!response.ok) throw new Error(`Commit feed HTTP ${response.status}`)
+		return await response.text()
 	} finally {
 		clearTimeout(timer)
 	}
@@ -233,10 +250,17 @@ async function loadArtifacts(repo: string): Promise<Map<string, string>> {
 }
 
 async function releaseDate(target: GitHubTarget): Promise<string | undefined> {
-	const query = `path=${encodeURIComponent(target.path)}&sha=${encodeURIComponent(target.branch)}&per_page=1`
-	const body = await readJson(`https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/commits?${query}`)
-	const date = Array.isArray(body) && body[0]?.commit?.committer?.date
-	return typeof date === 'string' && Number.isFinite(Date.parse(date)) ? new Date(date).toISOString() : undefined
+	const segments = [target.owner, target.repo, target.branch]
+	if (!segments.every(segment => /^[\w.-]+$/.test(segment) && segment !== '.' && segment !== '..')) return
+	const path = target.path.split('/').map(part => {
+		const decoded = decodeURIComponent(part)
+		if (!decoded || decoded === '.' || decoded === '..' || /[/\\]/.test(decoded)) throw new Error('invalid artifact path')
+		return encodeURIComponent(decoded)
+	}).join('/')
+	const xml = await readText(`https://github.com/${target.owner}/${target.repo}/commits/${target.branch}/${path}.atom`)
+	const first = /<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/.exec(xml)?.[1]
+	const date = first && /<updated>([^<]+)<\/updated>/.exec(first)?.[1]
+	return date && Number.isFinite(Date.parse(date)) ? new Date(date).toISOString() : undefined
 }
 
 export interface Resolved {
@@ -246,7 +270,7 @@ export interface Resolved {
 }
 
 const NextAttempt = new Map<string, number>()
-let githubPausedUntil = 0
+let feedPausedUntil = 0
 
 export async function resolveDates(
 	entries: Entry[],
@@ -265,8 +289,8 @@ export async function resolveDates(
 		if (dates[key]) continue
 		try {
 			if (!entry.repo) throw new Error('no source repository')
-			if (budget < 1) throw new Error('lookup budget reached')
-			if (githubPausedUntil > Date.now()) throw new Error('GitHub lookup temporarily paused')
+			if (budget < 1) throw new Error('queued for next visit')
+			if (feedPausedUntil > Date.now()) throw new Error('commit feed asked to retry later')
 			const attemptKey = `${entry.repo}:${key}`
 			if ((NextAttempt.get(attemptKey) ?? 0) > Date.now()) throw new Error('retry cooling down')
 			let artifacts = repoCache.get(entry.repo)
@@ -287,7 +311,7 @@ export async function resolveDates(
 			onDate(key, date)
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : 'lookup failed'
-			if (reason === 'HTTP 403' || reason === 'HTTP 429') githubPausedUntil = Date.now() + 60 * 60 * 1000
+			if (reason === 'Commit feed HTTP 429') feedPausedUntil = Date.now() + 10 * 60 * 1000
 			unknown.push(key)
 			if (diagnostics.length < 30) diagnostics.push(`${key}: ${reason.slice(0, 120)}`)
 		}

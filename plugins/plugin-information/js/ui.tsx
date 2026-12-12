@@ -1,6 +1,6 @@
 /** The small pieces both pages draw: a themed page, a card, a switch. */
 
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { paletteFor, type Palette } from './palette'
 import { getSettings, subscribe } from './store'
@@ -9,9 +9,7 @@ import type { ReactNode } from 'react'
 
 /** The settings, re-rendered whenever a page changes them. */
 export function useSettings(): Settings {
-	const [settings, setSettings] = useState(getSettings)
-	useEffect(() => subscribe(() => setSettings({ ...getSettings() })), [])
-	return settings
+	return useSyncExternalStore(subscribe, getSettings, getSettings)
 }
 
 export function Section({

@@ -5,7 +5,8 @@ import {
 	refreshSettings,
 	registerSettingsItems,
 } from '@valenced/discord/modules/settings'
-import InformationScreen, { ReleaseRoute, ReleasesScreen } from './list'
+import InformationScreen, { ReleaseRoute, ReleasesScreen, SettingsRoute } from './list'
+import SettingsScreen from './settingsScreen'
 
 /**
  * The row in Discord's Settings, inside the Valenced section.
@@ -58,6 +59,13 @@ function register(): () => void {
 
 	const unregister = registerSettingsItems({
 		[ITEM]: item,
+		PluginInformationPreferences: {
+			parent: ITEM,
+			type: 'route',
+			IconComponent: () => <TableRowAssetIcon name="SettingsIcon" />,
+			useTitle: () => 'Settings',
+			screen: { route: SettingsRoute, getComponent: () => SettingsScreen },
+		},
 		PluginInformationReleases: {
 			parent: ITEM,
 			type: 'route',

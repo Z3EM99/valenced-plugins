@@ -3,21 +3,23 @@
  * release first, with the minute that version was published.
  */
 
+import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { getPluginContributorName } from '@valenced/plugins/utils'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { api } from './api'
-import { type Entry, bundledDates, firstReleaseOf, loadInstalled, resolveDates } from './data'
+import { type Entry, bundledDates, firstReleaseOf, isCommunityImport, loadInstalled, resolveDates } from './data'
 import { whenOf } from './format'
 import { buildLog } from './log'
 import { paletteFor, type Palette } from './palette'
-import { getSettings, updateSettings } from './store'
+import { getSettings, getStorageError, settingsReady, updateSettings } from './store'
 import { Page, useSettings } from './ui'
 
 interface Nav {
 	navigate?: (name: string) => void
+	setOptions?: (options: { headerRight: () => ReactElement }) => void
 }
 
 const Row = ({
@@ -26,6 +28,7 @@ const Row = ({
 	date,
 	time,
 	last,
+	imported,
 	Icon,
 }: {
 	entry: Entry
@@ -33,6 +36,7 @@ const Row = ({
 	date: string
 	time: string
 	last: boolean
+	imported?: boolean
 	Icon?: (props: {
 		icon?: string
 		size?: number
@@ -112,6 +116,7 @@ const Row = ({
 				<Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }}>
 					{date}
 				</Text>
+				{imported ? <Text style={{ color: palette.muted, fontSize: 10 }}>Store import</Text> : null}
 				{time ? (
 					<Text style={{ color: palette.muted, fontSize: 12, marginTop: 2 }}>
 						{time}
@@ -122,6 +127,7 @@ const Row = ({
 	)
 }
 
+export const SettingsRoute = 'Plugins Information Settings'
 export const ReleaseRoute = 'Plugins Information Release Dates'
 
 type ScreenProps = { navigation?: Nav; mode?: 'updates' | 'releases' }
@@ -135,11 +141,26 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 	const [lookingUp, setLookingUp] = useState(mode === 'updates')
 	const [error, setError] = useState('')
 	const [notice, setNotice] = useState('')
+	const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+	useEffect(() => () => clearTimeout(noticeTimer.current), [])
+
+	useLayoutEffect(() => {
+		if (mode !== 'updates') return
+		navigation?.setOptions?.({
+			headerRight: () => (
+				<Pressable accessibilityRole="button" accessibilityLabel="Plugin settings"
+					onPress={() => navigation.navigate?.(SettingsRoute)}
+					style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: 8 }}>
+					<TableRowAssetIcon name="SettingsIcon" />
+				</Pressable>
+			),
+		})
+	}, [mode, navigation])
 
 	useEffect(() => {
 		let alive = true
 
-		loadInstalled()
+		settingsReady().then(loadInstalled)
 			.then(async list => {
 				if (!alive) return
 				if (mode !== 'updates') {
@@ -204,18 +225,20 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 		| undefined
 
 	const copy = () => {
+		clearTimeout(noticeTimer.current)
 		try {
 			Clipboard.setString(
 				buildLog({
 					entries: rows,
 					diagnostics,
 					lookingUp,
-					error,
+					error: [error, getStorageError()].filter(Boolean).join('; '),
 					settings,
 					unknown,
 				}),
 			)
-			setNotice('Log copied to the clipboard.')
+			setNotice('Log copied to clipboard.')
+			noticeTimer.current = setTimeout(() => setNotice(''), 3000)
 		} catch (copyError) {
 			setNotice(`Could not copy the log: ${String(copyError)}`)
 		}
@@ -259,6 +282,7 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 							<Row
 								date={lookingUp && when.unknown ? 'Checking date…' : when.date}
 								entry={entry}
+								imported={(!!when.date || !!when.time) && isCommunityImport(entry, dates[`${entry.id}@${entry.version}`])}
 								Icon={Icon}
 								key={entry.id}
 								last={index === rows.length - 1}

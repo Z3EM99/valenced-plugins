@@ -2,33 +2,28 @@ import { api } from './api'
 import { installSettingsRow } from './row'
 import { DefaultSettings, type Settings } from './settings'
 import SettingsScreen from './settingsScreen'
-import { initStore } from './store'
+import { initStore, reportStorageError } from './store'
 
 export default plugin<{ jsonStorage: Settings }>({
-	jsonStorage: { default: DefaultSettings, load: true },
+	jsonStorage: { default: DefaultSettings, load: false },
 
 	start({ cleanup, jsonStorage, logger, pluginSettings }) {
 		api.pluginSettings = pluginSettings
-
-		const store = jsonStorage as unknown as {
-			cache?: Settings
-			set: (value: Settings, replace?: boolean) => unknown
-		}
-
-		const get = (): Settings => ({ ...DefaultSettings, ...(store.cache ?? {}) })
-
-		const set = (next: Settings) => {
-			try {
-				void store.set({ ...next }, true)
-			} catch (error) {
+		let active = true
+		cleanup(() => { active = false })
+		let writeQueue = Promise.resolve()
+		const loaded = jsonStorage.get()
+		initStore(loaded, next => {
+			writeQueue = writeQueue.then(async () => {
+				await jsonStorage.set(next, true)
+				const verified = await jsonStorage.get()
+				if (JSON.stringify(verified) !== JSON.stringify(next)) throw new Error('settings read-back did not match')
+			}).catch(error => {
 				logger.log(`Plugins Information: could not save: ${String(error)}`)
-			}
-		}
-
-		initStore(get, set)
+				if (active) reportStorageError('Could not save settings.')
+			})
+		})
 		cleanup(installSettingsRow())
-
-		logger.log('Plugins Information started')
 	},
 
 	SettingsComponent() {

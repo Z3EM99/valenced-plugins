@@ -3,12 +3,12 @@
  * themes, the clock, and which parts of the date each row shows.
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { whenOf } from './format'
 import { paletteFor, themeChoices, type Palette } from './palette'
 import { VERSION } from './settings'
-import { updateSettings } from './store'
+import { getStorageError, settingsReady, updateSettings } from './store'
 import { Page, Section, Toggle, useSettings } from './ui'
 
 function ThemeRow({
@@ -75,9 +75,18 @@ export default function SettingsScreen() {
 	const settings = useSettings()
 	const palette = paletteFor(settings.theme)
 	const [notice, setNotice] = useState('')
+	const [ready, setReady] = useState(false)
+	useEffect(() => {
+		let mounted = true
+		void settingsReady().then(() => { if (mounted) setReady(true) })
+		return () => { mounted = false }
+	}, [])
 
 	const sample = whenOf(new Date().toISOString(), settings)
 	const preview = [sample.date, sample.time].filter(Boolean).join(' · ')
+
+	const storageError = getStorageError()
+	if (!ready || storageError.includes('Could not load')) return <Page palette={palette}><Text style={{ color: palette.text }}>{storageError || 'Loading settings…'}</Text></Page>
 
 	return (
 		<Page palette={palette}>
@@ -206,7 +215,7 @@ export default function SettingsScreen() {
 				{`Plugins Information ${VERSION}`}
 			</Text>
 
-			{notice ? (
+			{notice || storageError ? (
 				<Text
 					style={{
 						color: palette.muted,
@@ -215,7 +224,7 @@ export default function SettingsScreen() {
 						paddingHorizontal: 4,
 					}}
 				>
-					{notice}
+					{storageError || notice}
 				</Text>
 			) : null}
 		</Page>

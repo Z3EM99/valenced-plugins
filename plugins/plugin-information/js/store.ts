@@ -1,41 +1,49 @@
-/**
- * The live settings, plus a way for a page to hear about a change.
- *
- * Screens read through {@link getSettings} and subscribe with {@link subscribe},
- * so a change made on one page shows on the others without a re-render of the
- * whole plugin.
- */
-
 import { DefaultSettings, type Settings } from './settings'
 
 let current: Settings = DefaultSettings
 let save: (next: Settings) => void = () => {}
-
+let load: Promise<void> = Promise.resolve()
+let error = ''
 const listeners = new Set<() => void>()
 
-export function initStore(get: () => Settings, set: (next: Settings) => void) {
-	current = get()
-	save = set
+function notify() {
+	for (const listener of listeners) listener()
 }
 
-export function getSettings(): Settings {
-	return current
+export function initStore(loaded: Promise<Settings>, persist: (next: Settings) => void) {
+	error = ''
+	current = DefaultSettings
+	load = loaded.then(value => {
+		if (!value || typeof value !== 'object') throw new Error('no settings returned')
+		current = { ...DefaultSettings, ...value }
+		save = persist
+		notify()
+	}).catch(() => {
+		reportStorageError('Could not load saved settings. No changes were written.')
+	})
 }
 
-/** Applies a change, saves it and tells every open page. */
+export const settingsReady = () => load
+export const getSettings = () => current
+export const getStorageError = () => error
+export function reportStorageError(message: string) {
+	error = message
+	current = { ...current }
+	notify()
+}
+
 export function updateSettings(patch: Partial<Settings>) {
-	current = { ...current, ...patch }
-	save(current)
-	for (const listener of listeners) {
-		try {
-			listener()
-		} catch {}
-	}
+	void load.then(() => {
+		if (error.includes('Could not load')) return
+		const next = { ...current, ...patch }
+		if (JSON.stringify(next) === JSON.stringify(current)) return
+		current = next
+		save(next)
+		notify()
+	})
 }
 
 export function subscribe(listener: () => void): () => void {
 	listeners.add(listener)
-	return () => {
-		listeners.delete(listener)
-	}
+	return () => { listeners.delete(listener) }
 }
