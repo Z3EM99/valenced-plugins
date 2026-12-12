@@ -475,34 +475,7 @@
       "channels": {
         "latest": "1.3.6"
       },
-      "versions": {
-        "1.3.5": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.settings-layout@1.3.5.zip",
-          "sha256": "df3c9a03be880fd350a083f83268390c9ca361e3044927326693c92aabc1577f",
-          "size": 14138,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.3.6": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.settings-layout@1.3.6.zip",
-          "sha256": "dbd0a06434b39559320b78f9e9ad3eae23b1ee00696c6209b922884df1df3f87",
-          "size": 14297,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
-      }
+      "versions": {}
     }
   }
 }
