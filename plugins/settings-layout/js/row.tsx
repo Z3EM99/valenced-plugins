@@ -1,4 +1,8 @@
-import { registerSettingsItem } from '@valenced/discord/modules/settings'
+import {
+	addSettingsItemToSection,
+	refreshSettings,
+	registerSettingsItem,
+} from '@valenced/discord/modules/settings'
 import { useState } from 'react'
 import { Pressable, Text } from 'react-native'
 import EditScreen, { EditBoundary } from './edit'
@@ -15,6 +19,36 @@ import { readSettings, writeSettings } from './write'
 
 const ROUTE = 'SETTINGS_LAYOUT_EDITOR'
 const ITEM = 'SETTINGS_LAYOUT_EDIT_ROW'
+
+interface Section {
+	label?: string
+	settings: string[]
+}
+
+/**
+ * Valenced keeps the Settings sections it registers in its own module. Its
+ * types do not declare that module, so it is read from the runtime object
+ * rather than imported.
+ */
+function sections(): Record<string, Section> | null {
+	const runtime = (globalThis as { valenced?: any }).valenced
+	return runtime?.discord?.modules?.settings?._internal?.sSections ?? null
+}
+
+/** The section Valenced's own rows are listed in. */
+function valencedSection(): string | null {
+	const all = sections()
+	if (!all) return null
+
+	for (const key of Object.keys(all)) {
+		const settings = all[key]?.settings ?? []
+		if (settings.includes('ValencedPlugins') || settings.includes('Valenced')) {
+			return key
+		}
+	}
+
+	return null
+}
 
 function EditorRoute() {
 	const settings = readSettings()
@@ -111,14 +145,17 @@ function EditorRoute() {
 }
 
 /** What the Copy log says about the row. */
-export const rowStatus = { state: 'not tried' }
+export const rowStatus = { state: 'not tried', section: 'none' }
 
 /** Adds the row to Discord's Settings. Returns its undo. */
 export function installSettingsRow(): () => void {
 	try {
-		const undo = registerSettingsItem(ITEM, {
+		// Top level, so it draws as a row of its own rather than inside the
+		// Valenced screen; then it is added to the section Valenced's own rows
+		// live in, which is the list he is looking at.
+		const undoItem = registerSettingsItem(ITEM, {
 			type: 'route',
-			parent: 'Valenced',
+			parent: null,
 			useTitle: () => 'Settings Layout',
 			screen: {
 				route: ROUTE,
@@ -126,8 +163,48 @@ export function installSettingsRow(): () => void {
 			},
 		} as never)
 
+		let undoSection: (() => void) | null = null
+		let tries = 0
+
+		// Valenced registers its sections during its own start, which may be a
+		// moment after ours, so keep trying for a few seconds.
+		const attach = () => {
+			const key = valencedSection()
+			if (!key) {
+				if (tries < 10) {
+					tries += 1
+					setTimeout(attach, 1500)
+				}
+				return
+			}
+
+			try {
+				undoSection = addSettingsItemToSection(key, ITEM, 0)
+				rowStatus.section = key
+				try {
+					refreshSettings()
+				} catch {}
+			} catch (error) {
+				rowStatus.section = `failed: ${String(error).slice(0, 60)}`
+			}
+		}
+
+		attach()
+
 		rowStatus.state = 'registered'
-		return undo
+
+		// The list is drawn once and cached, so ask for a rebuild now that the
+		// row exists.
+		try {
+			refreshSettings()
+		} catch {}
+
+		return () => {
+			try {
+				undoSection?.()
+			} catch {}
+			undoItem()
+		}
 	} catch (error) {
 		rowStatus.state = `failed: ${String(error).slice(0, 120)}`
 		return () => {}

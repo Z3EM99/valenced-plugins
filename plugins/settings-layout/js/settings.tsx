@@ -1,5 +1,5 @@
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
 	Pressable,
 	ScrollView,
@@ -79,6 +79,12 @@ function Screen({ api }: Props) {
 	const [tutorial, setTutorial] = useState(false)
 	const [search, setSearch] = useState('')
 	const [resetAsk, setResetAsk] = useState(false)
+
+	// The stored layout is loaded after the plugin starts, so the builder's
+	// captured copy has to be filled again once the page has it.
+	useEffect(() => {
+		refreshSnapshot({ ...settings })
+	}, [])
 	const [notice, setNotice] = useState<string | null>(null)
 
 	// Used for things that are not the layout: no refresh, no re-render storm.
@@ -123,7 +129,7 @@ function Screen({ api }: Props) {
 			`Sections: ${diagnostics.sectionsIn} in, ${diagnostics.sectionsOut} out`,
 			`Rows: ${diagnostics.rowsIn} in, ${diagnostics.rowsOut} out`,
 			`Builder ran after last change: ${diagnostics.rebuiltAfterChange}`,
-			`Settings row: ${settingsRow.state}`,
+			`Settings row: ${settingsRow.state} (section: ${settingsRow.section})`,
 			`Blocklist store: ${blocklist.state}`,
 			`Settings the builder used: ${diagnostics.source}`,
 			`Removals the builder sees: ${diagnostics.removals}`,
