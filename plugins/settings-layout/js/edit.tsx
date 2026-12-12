@@ -339,7 +339,33 @@ export default function EditScreen(props: Props) {
 		setSaved('Moved. Press Save to keep it.')
 	}
 
+	/** Writes the working copy's removals to storage. Nothing else does. */
+	const commitRemovals = () => {
+		const storedGroups = props.removedGroups ?? []
+		const storedRows = props.removedRows ?? []
+
+		for (const label of hidden.groups) {
+			if (!storedGroups.includes(label)) props.onDeleteGroup(label)
+		}
+		for (const label of storedGroups) {
+			if (!hidden.groups.includes(label)) props.onRestoreGroup?.(label)
+		}
+		for (const row of hidden.rows) {
+			const stored = storedRows.some(
+				item => item.group === row.group && item.id === row.id,
+			)
+			if (!stored) props.onDeleteRow(row.group, row.id)
+		}
+		for (const row of storedRows) {
+			const kept = hidden.rows.some(
+				item => item.group === row.group && item.id === row.id,
+			)
+			if (!kept) props.onRestoreRow?.(row.group, row.id)
+		}
+	}
+
 	const finish = () => {
+		commitRemovals()
 		const list = sectionsRef.current
 		const rows: Record<string, string[]> = {}
 		for (const section of list) {
@@ -378,16 +404,17 @@ export default function EditScreen(props: Props) {
 	const confirmRow = (label: string, id: string) => setAsk({ kind: 'row', label, id })
 
 	const dropGroup = (label: string) => {
+		setDirty(true)
 		setHidden(previous => ({
 			groups: previous.groups.includes(label)
 				? previous.groups
 				: [...previous.groups, label],
 			rows: previous.rows,
 		}))
-		props.onDeleteGroup(label)
 	}
 
 	const dropRow = (label: string, id: string) => {
+		setDirty(true)
 		setHidden(previous => ({
 			groups: previous.groups,
 			rows: [
@@ -395,18 +422,18 @@ export default function EditScreen(props: Props) {
 				{ group: label, id },
 			],
 		}))
-		props.onDeleteRow(label, id)
 	}
 
 	const bringGroup = (label: string) => {
+		setDirty(true)
 		setHidden(previous => ({
 			groups: previous.groups.filter(item => item !== label),
 			rows: previous.rows.filter(row => row.group !== label),
 		}))
-		props.onRestoreGroup?.(label)
 	}
 
 	const bringRow = (label: string, id: string) => {
+		setDirty(true)
 		const insideGoneGroup = hidden.groups.includes(label)
 		setHidden(previous =>
 			insideGoneGroup
@@ -421,8 +448,6 @@ export default function EditScreen(props: Props) {
 						),
 					},
 		)
-		if (insideGoneGroup) props.onRestoreGroup?.(label)
-		else props.onRestoreRow?.(label, id)
 	}
 
 	const leave = () => {
@@ -717,47 +742,81 @@ export default function EditScreen(props: Props) {
 			{ask ? (
 				<View style={styles.scrim}>
 					<View style={styles.dialog}>
-						<Text style={styles.dialogTitle}>
-							{ask.kind === 'leave'
-								? 'Leave without saving?'
-								: ask.kind === 'group'
-									? `Remove "${ask.label}" from Settings?`
-									: `Remove "${titleOf(ask.id)}" from Settings?`}
-						</Text>
-						<Text style={styles.dialogBody}>
-							{ask.kind === 'leave'
-								? 'Your changes to the order are not saved.'
-								: 'It is hidden from your Settings list. Nothing is uninstalled and your account is not touched. You can bring it back from Deleted items in the plugin.'}
-						</Text>
-						<View style={styles.dialogActions}>
-							<Pressable style={styles.dialogCancel} onPress={() => setAsk(null)}>
-								<Text style={styles.dialogCancelText}>
-									{ask.kind === 'leave' ? 'Keep editing' : 'Cancel'}
+						{ask.kind === 'leave' ? (
+							<>
+								<Text style={styles.dialogTitle}>
+									Are you sure you want to save?
 								</Text>
-							</Pressable>
-							<Pressable
-								style={styles.dialogGo}
-								onPress={() => {
-									const pending = ask
-									setAsk(null)
-									if (!pending) return
-									if (pending.kind === 'leave') {
-										setDirty(false)
-										props.onBack?.()
-									} else if (pending.kind === 'group') {
-										setDirty(true)
-										dropGroup(pending.label)
-									} else {
-										setDirty(true)
-										dropRow(pending.label, pending.id)
-									}
-								}}
-							>
-								<Text style={styles.dialogGoText}>
-									{ask.kind === 'leave' ? 'Leave' : 'Remove'}
+								<Text style={styles.dialogBody}>
+									You changed what Settings shows but have not pressed Save.
 								</Text>
-							</Pressable>
-						</View>
+								<View style={styles.dialogStack}>
+									<Pressable
+										style={styles.dialogGo}
+										onPress={() => {
+											setAsk(null)
+											finish()
+										}}
+									>
+										<Text style={styles.dialogGoText}>Leave and save</Text>
+									</Pressable>
+									<Pressable
+										style={styles.dialogCancel}
+										onPress={() => {
+											setAsk(null)
+											setDirty(false)
+											props.onBack?.()
+										}}
+									>
+										<Text style={styles.dialogCancelText}>
+											Leave without saving
+										</Text>
+									</Pressable>
+									<Pressable
+										style={styles.dialogCancel}
+										onPress={() => setAsk(null)}
+									>
+										<Text style={styles.dialogCancelText}>
+											Back to editing
+										</Text>
+									</Pressable>
+								</View>
+							</>
+						) : (
+							<>
+								<Text style={styles.dialogTitle}>
+									{ask.kind === 'group'
+										? `Remove "${ask.label}" from Settings?`
+										: `Remove "${titleOf(ask.id)}" from Settings?`}
+								</Text>
+								<Text style={styles.dialogBody}>
+									It is hidden from your Settings list. Nothing is uninstalled
+									and your account is not touched. You can bring it back from
+									Deleted items in the plugin.
+								</Text>
+								<View style={styles.dialogActions}>
+									<Pressable
+										style={styles.dialogCancel}
+										onPress={() => setAsk(null)}
+									>
+										<Text style={styles.dialogCancelText}>Cancel</Text>
+									</Pressable>
+									<Pressable
+										style={styles.dialogGo}
+										onPress={() => {
+											const pending = ask
+											setAsk(null)
+											if (pending.kind === 'group')
+												dropGroup(pending.label)
+											else if (pending.kind === 'row')
+												dropRow(pending.label, pending.id)
+										}}
+									>
+										<Text style={styles.dialogGoText}>Remove</Text>
+									</Pressable>
+								</View>
+							</>
+						)}
 					</View>
 				</View>
 			) : null}
@@ -808,6 +867,7 @@ const makeStyles = (C: Palette) =>
 	confirmBox: { padding: 20, paddingTop: 28 },
 	dialogTitle: { color: C.text, fontSize: 16, fontWeight: '700' },
 	dialogBody: { color: C.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
+	dialogStack: { marginTop: 16, gap: 8 },
 	dialogActions: {
 		flexDirection: 'row',
 		justifyContent: 'flex-end',
@@ -895,7 +955,12 @@ const makeStyles = (C: Palette) =>
 	},
 	gone: { color: C.dim, fontSize: 12, fontWeight: '700' },
 	restoreArea: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-	grabArea: { flex: 1, alignSelf: 'stretch', justifyContent: 'center' },
+	grabArea: {
+		flex: 1,
+		flexDirection: 'row',
+		alignItems: 'center',
+		alignSelf: 'stretch',
+	},
 	restoreHint: {
 		flex: 1,
 		textAlign: 'center',
