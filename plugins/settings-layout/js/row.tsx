@@ -12,7 +12,7 @@ import EditScreen, { EditBoundary } from './edit'
 import { lockedLabels } from './layout'
 import { lastSeen, resolveTitle } from './patch'
 import { paletteFor } from './theme'
-import { readSettings, writeSettings } from './write'
+import { flushWrites, readSettings, writeSettings } from './write'
 
 /**
  * A row inside Discord's own Settings, in the Valenced section, that opens this
@@ -71,6 +71,7 @@ function EditorRoute(props: {
 				removedRows={settings.hiddenRows.map(row => row.id)}
 				onRestoreBlocked={() => setNote('Restore the group first.')}
 				onDone={(order, rows) => {
+					void flushWrites()
 					save({
 						...settings,
 						groups: order,

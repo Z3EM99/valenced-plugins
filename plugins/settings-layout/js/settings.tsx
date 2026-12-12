@@ -28,7 +28,7 @@ import {
 } from './patch'
 import { rowStatus as settingsRow } from './row'
 import { probeBlocklist } from './blocklist'
-import { readSettings, storageStatus, writeSettings } from './write'
+import { flushWrites, readSettings, storageStatus, writeSettings } from './write'
 import { askDiscordToRebuild } from './refresh'
 import Guide from './guide'
 import { paletteFor, paletteKey, themeChoices, type Palette } from './theme'
@@ -130,7 +130,7 @@ function Screen({ api }: Props) {
 			`Sections: ${diagnostics.sectionsIn} in, ${diagnostics.sectionsOut} out`,
 			`Rows: ${diagnostics.rowsIn} in, ${diagnostics.rowsOut} out`,
 			`Builder ran after last change: ${diagnostics.rebuiltAfterChange}`,
-			`Storage loaded: ${storageStatus.loaded}`,
+			`Storage loaded: ${storageStatus.loaded}, writes: ${storageStatus.writes}, last: ${storageStatus.lastWrite}`,
 			`Settings row: ${settingsRow.state} (section: ${settingsRow.section})`,
 			`Section items: ${settingsRow.detail || 'none'}`,
 			`Blocklist store: ${blocklist.state}`,
@@ -211,6 +211,7 @@ function Screen({ api }: Props) {
 						theme={settings.theme}
 						locked={label => locked.includes(label)}
 						onDone={(order, rows) => {
+							void flushWrites()
 							write({
 								...settings,
 								groups: order,

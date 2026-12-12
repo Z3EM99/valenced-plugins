@@ -48,7 +48,19 @@ export function setStore(next: Store): void {
 }
 
 /** What the Copy log reports about the stored layout. */
-export const storageStatus = { loaded: 'no' as 'yes' | 'no' }
+export const storageStatus = {
+	loaded: 'no' as 'yes' | 'no',
+	lastWrite: 'none',
+	writes: 0,
+}
+
+/** Writes run one after another, so an older save can never land last. */
+let queue: Promise<unknown> = Promise.resolve()
+
+/** Waits for every queued save to reach the disk. */
+export function flushWrites(): Promise<unknown> {
+	return queue
+}
 
 export function readSettings(): Settings {
 	const cached = store?.cache
@@ -60,9 +72,39 @@ export function writeSettings(next: Settings): void {
 	refreshSnapshot(next)
 	syncBlocklist(next, lastSeen.sections)
 
-	try {
-		void store?.set({ ...next }, true)
-	} catch {}
+	const snapshot: Settings = {
+		...next,
+		hiddenGroups: [...(next.hiddenGroups ?? [])],
+		hiddenRows: [...(next.hiddenRows ?? [])],
+		shownRows: [...(next.shownRows ?? [])],
+		groups: [...(next.groups ?? [])],
+		rows: { ...(next.rows ?? {}) },
+	}
+
+	// Wait for the stored layout before the first write, then write in order and
+	// read the result back: an intermittent save is a race, not a bad value.
+	queue = queue
+		.then(async () => {
+			const target = store
+			if (!target) {
+				storageStatus.lastWrite = 'no store'
+				return
+			}
+
+			if (!target.cache && target.get) await target.get()
+			await Promise.resolve(target.set(snapshot, true))
+			storageStatus.writes += 1
+
+			const back = target.cache as Settings | undefined
+			const ok =
+				!!back &&
+				JSON.stringify(back.groups ?? []) === JSON.stringify(snapshot.groups ?? []) &&
+				JSON.stringify(back.rows ?? {}) === JSON.stringify(snapshot.rows ?? {})
+			storageStatus.lastWrite = ok ? 'saved' : 'mismatch'
+		})
+		.catch(error => {
+			storageStatus.lastWrite = `failed: ${String(error).slice(0, 60)}`
+		})
 
 	notify()
 	askDiscordToRebuild()
