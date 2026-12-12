@@ -19,6 +19,8 @@ export interface Settings {
 	editMode: boolean
 	/** Which palette the plugin draws in; 'auto' follows Appearance. */
 	theme?: 'auto' | 'onyx' | 'dark' | 'midnight' | 'light'
+	/** The last settings list the plugin saw, so the editor works before Settings opens. */
+	sectionsSnapshot?: Section[]
 	/** Whether he has seen the animated guide once already. */
 	guideSeen?: boolean
 	/** The last error the plugin saw, kept so it can be copied in one tap. */
@@ -28,7 +30,7 @@ export interface Settings {
 }
 
 /** The version this file ships with, for the copied log. */
-export const VERSION = '1.1.1'
+export const VERSION = '1.2.0'
 
 export const DefaultSettings: Settings = {
 	groups: [],
@@ -147,6 +149,12 @@ export function applyLayout(
 		return { ...section, settings: next }
 	})
 
+	// Never hand back an empty Settings: if the stored removals would hide every
+	// group, the groups are kept and only the rows stay filtered.
+	if (kept.length === 0 && sections.length > 0) {
+		return withRowsFrom(sections, settings, hiddenRows)
+	}
+
 	const order = settings.groups ?? []
 	if (order.length === 0) return withRows
 
@@ -163,6 +171,30 @@ export function applyLayout(
 				fallback(labelOf(b.section), b.index),
 		)
 		.map(entry => entry.section)
+}
+
+/** Row-level filtering only, used when hiding every group is refused. */
+function withRowsFrom(
+	sections: Section[],
+	settings: Settings,
+	hiddenRows: Set<string>,
+): Section[] {
+	return sections.map(section => {
+		const label = labelOf(section)
+		const ids = idsOf(section)
+		const next = isLockedSection(section)
+			? ids
+			: ids.filter(id => !hiddenRows.has(`${label}${SEP}${id}`))
+		return { ...section, settings: next }
+	})
+}
+
+/** A small, storable copy of the list: group labels and row ids only. */
+export function compactSections(sections: Section[]): Section[] {
+	return sections.map(section => ({
+		label: labelOf(section),
+		settings: idsOf(section),
+	}))
 }
 
 /** Moves one entry of a list, clamping the destination. */

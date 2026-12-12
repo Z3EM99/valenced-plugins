@@ -10,10 +10,18 @@ import {
 	View,
 } from 'react-native'
 import EditScreen, { EditBoundary } from './edit'
-import { DefaultSettings, VERSION, lockedLabels, type Settings } from './layout'
+import {
+	DefaultSettings,
+	VERSION,
+	compactSections,
+	lockedLabels,
+	type Section,
+	type Settings,
+} from './layout'
 import { lastSeen, resolveTitle, status } from './patch'
 import Guide from './guide'
 import { paletteFor, paletteKey, themeChoices, type Palette } from './theme'
+import ThemeScreen from './themeScreen'
 import { notify } from './state'
 import type { ComponentType, ReactNode } from 'react'
 import type { PluginApi } from '@valenced/plugins/types'
@@ -67,8 +75,7 @@ function Screen({ api }: Props) {
 	const C = paletteFor(settings.theme)
 	const styles = useMemo(() => makeStyles(C), [paletteKey(C)])
 	activeStyles = styles
-	const [view, setView] = useState<'main' | 'deleted' | 'edit'>('main')
-	const [themeOpen, setThemeOpen] = useState(false)
+	const [view, setView] = useState<'main' | 'deleted' | 'edit' | 'theme'>('main')
 	const [tutorial, setTutorial] = useState(false)
 	const [search, setSearch] = useState('')
 	const [notice, setNotice] = useState<string | null>(null)
@@ -130,6 +137,12 @@ function Screen({ api }: Props) {
 		}
 	}
 
+	// The editor needs the list even when Discord's Settings has not been drawn
+	// in this session, so it falls back to the last copy the plugin saw.
+	const live = lastSeen.sections
+	const sections: Section[] =
+		live.length > 0 ? live : (settings.sectionsSnapshot ?? [])
+
 	const groups = lastSeen.sections
 		.map(section => (typeof section.label === 'string' ? section.label : ''))
 		.filter(Boolean)
@@ -139,7 +152,7 @@ function Screen({ api }: Props) {
 			<Page>
 				<EditBoundary palette={C}>
 					<EditScreen
-						sections={lastSeen.sections}
+						sections={sections}
 						titleOf={resolveTitle}
 						theme={settings.theme}
 						locked={label => locked.includes(label)}
@@ -175,6 +188,25 @@ function Screen({ api }: Props) {
 						}
 					/>
 				</EditBoundary>
+			</Page>
+		)
+	}
+
+	if (view === 'theme') {
+		return (
+			<Page>
+				<ThemeScreen
+					choices={themeChoices()}
+					current={settings.theme ?? 'auto'}
+					sections={sections}
+					titleOf={resolveTitle}
+					C={C}
+					onPick={value => {
+						writeQuiet({ ...settings, theme: value as Settings['theme'] })
+						notify()
+					}}
+					onBack={() => setView('main')}
+				/>
 			</Page>
 		)
 	}
@@ -285,7 +317,17 @@ function Screen({ api }: Props) {
 						Opens the list here so you can move things around. Your changes
 						apply to Discord’s Settings as soon as you press Done.
 					</Text>
-					<Pressable style={styles.primary} onPress={() => setView('edit')}>
+					<Pressable
+						style={styles.primary}
+						onPress={() => {
+							if (live.length > 0)
+								writeQuiet({
+									...settings,
+									sectionsSnapshot: compactSections(live),
+								})
+							setView('edit')
+						}}
+					>
 						<Text style={styles.primaryText}>Edit layout</Text>
 					</Pressable>
 				</View>
@@ -323,40 +365,19 @@ function Screen({ api }: Props) {
 
 				<Text style={styles.sectionLabel}>Theme</Text>
 				<View style={styles.card}>
-					<Text style={styles.body}>
-						{themeChoices.find(item => item.value === (settings.theme ?? 'auto'))
+					<Text style={styles.cardTitle}>
+						{themeChoices().find(item => item.value === (settings.theme ?? 'auto'))
 							?.label ?? 'Match Appearance'}
 					</Text>
 					<Pressable
 						style={styles.secondary}
-						onPress={() => setThemeOpen(open => !open)}
+						onPress={() => setView('theme')}
 					>
-						<Text style={styles.secondaryText}>
-							{themeOpen ? 'Hide themes' : 'Change theme'}
-						</Text>
+						<Text style={styles.secondaryText}>Edit Plugin Theme</Text>
 					</Pressable>
 					<Text style={styles.tiny}>
 						Changes this plugin only. Discord stays as it is.
 					</Text>
-
-					{themeOpen
-						? themeChoices.map(item => {
-								const active = (settings.theme ?? 'auto') === item.value
-								return (
-									<Pressable
-										key={item.value}
-										onPress={() => {
-											write({ ...settings, theme: item.value })
-											setNotice(`Theme: ${item.label}.`)
-										}}
-										style={styles.themeRow}
-									>
-										<Text style={styles.rowText}>{item.label}</Text>
-										{active ? <Text style={styles.check}>✓</Text> : null}
-									</Pressable>
-								)
-							})
-						: null}
 				</View>
 
 				<Text style={styles.sectionLabel}>Hold to move</Text>

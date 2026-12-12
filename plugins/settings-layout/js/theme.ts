@@ -83,13 +83,65 @@ const named: Record<Exclude<ThemeName, 'auto'>, Palette> = {
 	light,
 }
 
-export const themeChoices: { value: ThemeName; label: string }[] = [
-	{ value: 'auto', label: 'Match Appearance' },
-	{ value: 'onyx', label: 'Onyx' },
-	{ value: 'dark', label: 'Dark' },
-	{ value: 'midnight', label: 'Midnight' },
-	{ value: 'light', label: 'Light' },
-]
+/** The themes this build of Discord carries, when it names them. */
+const FALLBACK_THEMES = ['onyx', 'dark', 'midnight', 'light']
+
+function tokenTheme(name: string): Record<string, unknown> | null {
+	try {
+		const value = (Tokens as Record<string, unknown>)[name] as
+			| { colors?: Record<string, unknown> }
+			| undefined
+		const colors = value?.colors
+		return colors && typeof colors === 'object' ? colors : null
+	} catch {
+		return null
+	}
+}
+
+/** Every theme the app itself exposes, in its own order. */
+export function themeNames(): string[] {
+	try {
+		const names = Object.keys(Tokens as Record<string, unknown>).filter(
+			name => tokenTheme(name) !== null,
+		)
+		if (names.length > 0) return names
+	} catch {}
+	return FALLBACK_THEMES
+}
+
+const LABELS: Record<string, string> = {
+	onyx: 'Onyx',
+	dark: 'Dark',
+	midnight: 'Midnight',
+	darker: 'Darker',
+	light: 'Light',
+}
+
+const label = (name: string) =>
+	LABELS[name] ?? name.charAt(0).toUpperCase() + name.slice(1)
+
+export interface ThemeChoice {
+	value: ThemeName | string
+	label: string
+	preview: Palette
+}
+
+/** Match Appearance first, then every theme the app has. */
+export function themeChoices(): ThemeChoice[] {
+	const choices: ThemeChoice[] = [
+		{ value: 'auto', label: 'Match Appearance', preview: paletteFor('auto') },
+	]
+
+	for (const name of themeNames()) {
+		choices.push({
+			value: name,
+			label: label(name),
+			preview: paletteFor(name),
+		})
+	}
+
+	return choices
+}
 
 function colors(): Record<string, unknown> {
 	try {
@@ -153,12 +205,45 @@ function fromAppearance(): Palette {
 	}
 }
 
+/** Reads a palette out of one of the app's own theme token sets. */
+function fromTokens(colors: Record<string, unknown>, base: Palette): Palette {
+	const at = (names: string[], otherwise: string) => {
+		for (const name of names) {
+			const value = colors[name]
+			if (typeof value === 'string' && value.length > 0) return value
+		}
+		return otherwise
+	}
+
+	return {
+		bg: at(['BACKGROUND_BASE_LOWEST'], base.bg),
+		card: at(['BACKGROUND_BASE_LOWER', 'BACKGROUND_BASE_DEFAULT'], base.card),
+		header: at(['BACKGROUND_BASE_DEFAULT', 'BACKGROUND_BASE_HIGHER'], base.header),
+		line: at(['BORDER_SUBTLE', 'BORDER_DEFAULT'], base.line),
+		text: at(['TEXT_DEFAULT', 'TEXT_STRONG'], base.text),
+		muted: at(['TEXT_MUTED', 'TEXT_SECONDARY'], base.muted),
+		dim: at(['TEXT_SUBTLE', 'TEXT_MUTED'], base.dim),
+		blue: at(['TEXT_BRAND'], base.blue),
+		red: at(['TEXT_FEEDBACK_CRITICAL'], base.red),
+		green: at(['TEXT_FEEDBACK_POSITIVE'], base.green),
+	}
+}
+
 /** The palette for a stored choice. Never throws. */
 export function paletteFor(choice?: string): Palette {
 	try {
-		if (choice && choice !== 'auto' && choice in named)
-			return named[choice as Exclude<ThemeName, 'auto'>]
-		return fromAppearance()
+		if (!choice || choice === 'auto') return fromAppearance()
+
+		if (choice in named) return named[choice as Exclude<ThemeName, 'auto'>]
+
+		const tokens = tokenTheme(choice)
+		if (tokens) {
+			const known = tokens.BACKGROUND_BASE_LOWER
+			const l = typeof known === 'string' ? lightness(known) : null
+			return fromTokens(tokens, l !== null && l > 0.55 ? light : onyx)
+		}
+
+		return onyx
 	} catch {
 		return onyx
 	}

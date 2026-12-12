@@ -376,6 +376,16 @@ export default function EditScreen(props: Props) {
 				</View>
 			) : null}
 
+			{sections.length === 0 ? (
+				<View style={styles.emptyBox}>
+					<Text style={styles.emptyTitle}>Nothing to show yet</Text>
+					<Text style={styles.emptyBody}>
+						Open Discord’s Settings once, then come back here and press Edit
+						layout again.
+					</Text>
+				</View>
+			) : null}
+
 			<ScrollView
 				ref={scroller}
 				onLayout={measureTop}
@@ -606,6 +616,9 @@ const makeStyles = (C: Palette) =>
 		marginBottom: 10,
 	},
 	pillText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+	emptyBox: { padding: 20 },
+	emptyTitle: { color: C.text, fontSize: 16, fontWeight: '700' },
+	emptyBody: { color: C.muted, fontSize: 13, marginTop: 8, lineHeight: 19 },
 	kept: {
 		color: C.dim,
 		fontSize: 12,
