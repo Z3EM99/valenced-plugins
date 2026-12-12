@@ -17,6 +17,8 @@ export interface Settings {
 	hiddenRows: HiddenRow[]
 	/** Whether Discord's Settings screen is in edit mode right now. */
 	editMode: boolean
+	/** Which palette the plugin draws in; 'auto' follows Appearance. */
+	theme?: 'auto' | 'onyx' | 'dark' | 'midnight' | 'light'
 	/** Whether he has seen the animated guide once already. */
 	guideSeen?: boolean
 	/** The last error the plugin saw, kept so it can be copied in one tap. */
@@ -26,7 +28,7 @@ export interface Settings {
 }
 
 /** The version this file ships with, for the copied log. */
-export const VERSION = '1.0.9'
+export const VERSION = '1.1.0'
 
 export const DefaultSettings: Settings = {
 	groups: [],

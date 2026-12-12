@@ -1,11 +1,19 @@
 import { refreshSettings } from '@valenced/discord/modules/settings'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { useMemo, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import {
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	Text,
+	TextInput,
+	View,
+} from 'react-native'
 import EditScreen, { EditBoundary } from './edit'
 import { DefaultSettings, VERSION, lockedLabels, type Settings } from './layout'
 import { lastSeen, resolveTitle, status } from './patch'
-import { palette, type Palette } from './theme'
+import Guide from './guide'
+import { paletteFor, paletteKey, themeChoices, type Palette } from './theme'
 import { notify } from './state'
 import type { ComponentType, ReactNode } from 'react'
 import type { PluginApi } from '@valenced/plugins/types'
@@ -33,7 +41,7 @@ type Styles = ReturnType<typeof makeStyles>
 let activeStyles: Styles | null = null
 
 function helperStyles(): Styles {
-	if (!activeStyles) activeStyles = makeStyles(palette)
+	if (!activeStyles) activeStyles = makeStyles(paletteFor(undefined))
 	return activeStyles
 }
 
@@ -41,7 +49,7 @@ export default function SettingsScreen(props: Props) {
 	try {
 		return <Screen {...props} />
 	} catch (error) {
-		const fallback = makeStyles(palette)
+		const fallback = makeStyles(paletteFor(undefined))
 		return (
 			<View style={fallback.page}>
 				<Text style={fallback.cardTitle}>Settings Layout</Text>
@@ -56,10 +64,13 @@ export default function SettingsScreen(props: Props) {
 function Screen({ api }: Props) {
 	const stored = (api.jsonStorage.use() ?? {}) as Partial<Settings>
 	const settings: Settings = { ...DefaultSettings, ...stored }
-	const C = palette
-	const styles = useMemo(() => makeStyles(C), [C])
+	const C = paletteFor(settings.theme)
+	const styles = useMemo(() => makeStyles(C), [paletteKey(C)])
 	activeStyles = styles
 	const [view, setView] = useState<'main' | 'deleted' | 'edit'>('main')
+	const [themeOpen, setThemeOpen] = useState(false)
+	const [tutorial, setTutorial] = useState(false)
+	const [search, setSearch] = useState('')
 	const [notice, setNotice] = useState<string | null>(null)
 
 	const write = (next: Settings) => {
@@ -76,11 +87,17 @@ function Screen({ api }: Props) {
 	// Valenced's own group can be moved but never removed, so anything stored
 	// against it is ignored and left out of the list below.
 	const locked = lockedLabels(lastSeen.sections)
+	const query = search.trim().toLowerCase()
+	const matches = (text: string) =>
+		query.length === 0 || text.toLowerCase().includes(query)
+
 	const shownGroups = settings.hiddenGroups.filter(
-		label => !locked.includes(label),
+		label => !locked.includes(label) && matches(label),
 	)
 	const shownRows = settings.hiddenRows.filter(
-		row => !locked.includes(row.group),
+		row =>
+			!locked.includes(row.group) &&
+			(matches(resolveTitle(row.id)) || matches(row.group)),
 	)
 
 	const hiddenCount = shownGroups.length + shownRows.length
@@ -117,6 +134,9 @@ function Screen({ api }: Props) {
 					<EditScreen
 						sections={lastSeen.sections}
 						titleOf={resolveTitle}
+						theme={settings.theme}
+						guideSeen={settings.guideSeen}
+						onGuideSeen={() => write({ ...settings, guideSeen: true })}
 						locked={label => locked.includes(label)}
 						onDone={(order, rows) => {
 							write({
@@ -163,6 +183,14 @@ function Screen({ api }: Props) {
 					</Pressable>
 
 					{notice ? <Banner text={notice} /> : null}
+
+					<TextInput
+						value={search}
+						onChangeText={setSearch}
+						placeholder="Search removed items"
+						placeholderTextColor={C.dim}
+						style={styles.search}
+					/>
 
 					<Text style={styles.sectionLabel}>Groups</Text>
 					<View style={styles.card}>
@@ -288,12 +316,59 @@ function Screen({ api }: Props) {
 					</View>
 				</Pressable>
 
+				<Text style={styles.sectionLabel}>Theme</Text>
+				<View style={styles.card}>
+					<Text style={styles.body}>
+						{themeChoices.find(item => item.value === (settings.theme ?? 'auto'))
+							?.label ?? 'Match Appearance'}
+					</Text>
+					<Pressable
+						style={styles.secondary}
+						onPress={() => setThemeOpen(open => !open)}
+					>
+						<Text style={styles.secondaryText}>
+							{themeOpen ? 'Hide themes' : 'Change theme'}
+						</Text>
+					</Pressable>
+					<Text style={styles.tiny}>
+						Changes this plugin only. Discord stays as it is.
+					</Text>
+
+					{themeOpen
+						? themeChoices.map(item => {
+								const active = (settings.theme ?? 'auto') === item.value
+								return (
+									<Pressable
+										key={item.value}
+										onPress={() => {
+											write({ ...settings, theme: item.value })
+											setNotice(`Theme: ${item.label}.`)
+										}}
+										style={styles.themeRow}
+									>
+										<Text style={styles.rowText}>{item.label}</Text>
+										{active ? <Text style={styles.check}>✓</Text> : null}
+									</Pressable>
+								)
+							})
+						: null}
+				</View>
+
 				<Text style={styles.sectionLabel}>Hold to move</Text>
 				<View style={styles.card}>
 					<Text style={styles.body}>
 						Press and hold a group or a row until it lifts, drag it where you
 						want it, then press Done to save.
 					</Text>
+					{tutorial ? <Guide palette={C} /> : null}
+					<Pressable
+						style={styles.secondary}
+						onPress={() => setTutorial(show => !show)}
+					>
+						<Text style={styles.secondaryText}>
+							{tutorial ? 'Hide the animation' : 'Tutorial'}
+						</Text>
+					</Pressable>
 				</View>
 
 				<Text style={styles.sectionLabel}>Something went wrong?</Text>
@@ -394,6 +469,25 @@ const makeStyles = (C: Palette) =>
 		alignItems: 'center',
 	},
 	primaryText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+	search: {
+		backgroundColor: C.header,
+		borderRadius: 8,
+		paddingHorizontal: 12,
+		paddingVertical: 10,
+		color: C.text,
+		fontSize: 14,
+		marginTop: 8,
+	},
+	themeRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		paddingVertical: 10,
+		borderTopWidth: StyleSheet.hairlineWidth,
+		borderTopColor: C.line,
+	},
+	check: { color: C.blue, fontSize: 15, fontWeight: '700' },
+	tiny: { color: C.dim, fontSize: 11, marginTop: 8 },
 	secondary: {
 		backgroundColor: C.header,
 		borderRadius: 10,
