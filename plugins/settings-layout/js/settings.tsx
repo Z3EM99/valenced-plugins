@@ -26,7 +26,8 @@ import {
 	resolveTitle,
 	status,
 } from './patch'
-import { probeBlocklist, syncBlocklist } from './blocklist'
+import { probeBlocklist } from './blocklist'
+import { writeSettings } from './write'
 import { askDiscordToRebuild } from './refresh'
 import Guide from './guide'
 import { paletteFor, paletteKey, themeChoices, type Palette } from './theme'
@@ -81,26 +82,13 @@ function Screen({ api }: Props) {
 
 	// Used for things that are not the layout: no refresh, no re-render storm.
 	const writeQuiet = (next: Settings) => {
-		setLiveSettings(next)
-		refreshSnapshot(next)
 		diagnostics.rebuiltAfterChange = 'no'
-		syncBlocklist(next, lastSeen.sections)
-		try {
-			api.jsonStorage.set({ ...next }, true)
-		} catch {}
+		writeSettings(next)
 	}
 
 	const write = (next: Settings) => {
-		setLiveSettings(next)
-		refreshSnapshot(next)
 		diagnostics.rebuiltAfterChange = 'no'
-		syncBlocklist(next, lastSeen.sections)
-		api.jsonStorage.set({ ...next }, true)
-		notify()
-
-		// Discord builds its Settings rows once and caches them, so a change made
-		// here is invisible until it builds them again. This asks it to.
-		askDiscordToRebuild()
+		writeSettings(next)
 	}
 
 	// Valenced's own group can be moved but never removed, so anything stored
