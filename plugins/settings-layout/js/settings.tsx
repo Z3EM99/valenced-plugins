@@ -178,7 +178,7 @@ function Screen({ api }: Props) {
 					<EditScreen
 						sections={lastSeen.raw.length > 0 ? lastSeen.raw : sections}
 						removedGroups={settings.hiddenGroups}
-						removedRows={settings.hiddenRows.map(row => row.id)}
+						removedRows={settings.hiddenRows}
 						onRestoreBlocked={() => setNotice('Restore the group first.')}
 						notice={notice ?? undefined}
 						onOpenSettings={() => setView('main')}

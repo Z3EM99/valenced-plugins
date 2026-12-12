@@ -43,7 +43,7 @@ interface Props {
 	onDeleteRow: (label: string, id: string) => void
 	/** What is already removed, so it can say so in place instead of vanishing. */
 	removedGroups?: string[]
-	removedRows?: string[]
+	removedRows?: { group: string; id: string }[]
 	/** Brings a removed group, or one row of it, back. */
 	onRestoreGroup?: (label: string) => void
 	onRestoreRow?: (label: string, id: string) => void
@@ -180,6 +180,10 @@ export default function EditScreen(props: Props) {
 	const [drag, setDrag] = useState<Drag | null>(null)
 	const [saved, setSaved] = useState<string | null>(null)
 	const [dirty, setDirty] = useState(false)
+	const [hidden, setHidden] = useState(() => ({
+		groups: [...(props.removedGroups ?? [])],
+		rows: [...(props.removedRows ?? [])],
+	}))
 	const [ask, setAsk] = useState<
 		| { kind: 'leave' }
 		| { kind: 'group'; label: string }
@@ -366,6 +370,55 @@ export default function EditScreen(props: Props) {
 	const confirmGroup = (label: string) => setAsk({ kind: 'group', label })
 	const confirmRow = (label: string, id: string) => setAsk({ kind: 'row', label, id })
 
+	const dropGroup = (label: string) => {
+		setHidden(previous => ({
+			groups: previous.groups.includes(label)
+				? previous.groups
+				: [...previous.groups, label],
+			rows: previous.rows,
+		}))
+		props.onDeleteGroup(label)
+	}
+
+	const dropRow = (label: string, id: string) => {
+		setHidden(previous => ({
+			groups: previous.groups,
+			rows: [
+				...previous.rows.filter(row => !(row.group === label && row.id === id)),
+				{ group: label, id },
+			],
+		}))
+		props.onDeleteRow(label, id)
+	}
+
+	const bringGroup = (label: string) => {
+		setHidden(previous => ({
+			groups: previous.groups.filter(item => item !== label),
+			rows: previous.rows.filter(row => row.group !== label),
+		}))
+		props.onRestoreGroup?.(label)
+	}
+
+	/** One press brings it back; a row inside a removed group brings the group. */
+	const bringRow = (label: string, id: string) => {
+		const insideGoneGroup = hidden.groups.includes(label)
+		setHidden(previous =>
+			insideGoneGroup
+				? {
+						groups: previous.groups.filter(item => item !== label),
+						rows: previous.rows.filter(row => row.group !== label),
+					}
+				: {
+						groups: previous.groups,
+						rows: previous.rows.filter(
+							row => !(row.group === label && row.id === id),
+						),
+					},
+		)
+		if (insideGoneGroup) props.onRestoreGroup?.(label)
+		else props.onRestoreRow?.(label, id)
+	}
+
 	const leave = () => {
 		if (dirty) {
 			setAsk({ kind: 'leave' })
@@ -377,6 +430,67 @@ export default function EditScreen(props: Props) {
 	const spans = measure(sections)
 	const dragging = drag !== null
 
+	if (ask) {
+		const question =
+			ask.kind === 'leave'
+				? 'Leave without saving?'
+				: ask.kind === 'group'
+					? `Remove "${ask.label}" from Settings?`
+					: `Remove "${titleOf(ask.id)}" from Settings?`
+		const body =
+			ask.kind === 'leave'
+				? 'Your changes to the order are not saved.'
+				: 'It is hidden from your Settings list. Nothing is uninstalled and your account is not touched. You can bring it back from Deleted items in the plugin.'
+		const act = () => {
+			const pending = ask
+			setAsk(null)
+			if (pending.kind === 'leave') {
+				setDirty(false)
+				props.onBack?.()
+			} else if (pending.kind === 'group') {
+				setDirty(true)
+				dropGroup(pending.label)
+			} else {
+				setDirty(true)
+				dropRow(pending.label, pending.id)
+			}
+		}
+
+		return (
+			<View style={styles.screen}>
+				<View style={styles.bar}>
+					<Pressable
+						onPress={() => setAsk(null)}
+						hitSlop={12}
+						style={styles.backButton}
+					>
+						<Text style={styles.barButtonText}>‹</Text>
+					</Pressable>
+					<Text style={styles.barTitle} numberOfLines={1}>
+						Settings Layout
+					</Text>
+					<View style={styles.barSpacer} />
+				</View>
+				<View style={styles.confirmBox}>
+					<Text style={styles.dialogTitle}>{question}</Text>
+					<Text style={styles.dialogBody}>{body}</Text>
+					<View style={styles.dialogActions}>
+						<Pressable style={styles.dialogCancel} onPress={() => setAsk(null)}>
+							<Text style={styles.dialogCancelText}>
+								{ask.kind === 'leave' ? 'Keep editing' : 'Cancel'}
+							</Text>
+						</Pressable>
+						<Pressable style={styles.dialogGo} onPress={act}>
+							<Text style={styles.dialogGoText}>
+								{ask.kind === 'leave' ? 'Leave' : 'Remove'}
+							</Text>
+						</Pressable>
+					</View>
+				</View>
+			</View>
+		)
+	}
+
 	return (
 		<View style={styles.screen}>
 			<View style={styles.bar}>
@@ -386,6 +500,10 @@ export default function EditScreen(props: Props) {
 				<Text style={styles.barTitle} numberOfLines={1}>
 					Settings Layout
 				</Text>
+				<View style={styles.barSpacer} />
+				<Pressable onPress={finish} hitSlop={12} style={styles.saveButton}>
+					<Text style={styles.saveText}>Save</Text>
+				</Pressable>
 				{props.onOpenSettings ? (
 					<Pressable
 						onPress={props.onOpenSettings}
@@ -395,59 +513,7 @@ export default function EditScreen(props: Props) {
 						<Text style={styles.gear}>⚙</Text>
 					</Pressable>
 				) : null}
-				<View style={styles.barSpacer} />
-				<Pressable onPress={finish} hitSlop={12} style={styles.saveButton}>
-					<Text style={styles.saveText}>Save</Text>
-				</Pressable>
 			</View>
-
-			{ask ? (
-				<View style={styles.scrim}>
-					<View style={styles.dialog}>
-						<Text style={styles.dialogTitle}>
-							{ask.kind === 'leave'
-								? 'Leave without saving?'
-								: ask.kind === 'group'
-									? `Remove "${ask.label}" from Settings?`
-									: `Remove "${titleOf(ask.id)}" from Settings?`}
-						</Text>
-						<Text style={styles.dialogBody}>
-							{ask.kind === 'leave'
-								? 'Your changes to the order are not saved.'
-								: 'It is hidden from your Settings list. Nothing is uninstalled and your account is not touched. You can bring it back from Deleted items in the plugin.'}
-						</Text>
-						<View style={styles.dialogActions}>
-							<Pressable style={styles.dialogCancel} onPress={() => setAsk(null)}>
-								<Text style={styles.dialogCancelText}>
-									{ask.kind === 'leave' ? 'Keep editing' : 'Cancel'}
-								</Text>
-							</Pressable>
-							<Pressable
-								style={styles.dialogGo}
-								onPress={() => {
-									const pending = ask
-									setAsk(null)
-									if (!pending) return
-									if (pending.kind === 'leave') {
-										setDirty(false)
-										props.onBack?.()
-									} else if (pending.kind === 'group') {
-										setDirty(true)
-										props.onDeleteGroup(pending.label)
-									} else {
-										setDirty(true)
-										props.onDeleteRow(pending.label, pending.id)
-									}
-								}}
-							>
-								<Text style={styles.dialogGoText}>
-									{ask.kind === 'leave' ? 'Leave' : 'Remove'}
-								</Text>
-							</Pressable>
-						</View>
-					</View>
-				</View>
-			) : null}
 
 			<View style={styles.pill}>
 				<Text style={styles.pillText}>Hold to move · drag · Save keeps it</Text>
@@ -502,14 +568,14 @@ export default function EditScreen(props: Props) {
 						const groupDrag =
 							drag?.kind === 'group' && drag.sectionIndex === sectionIndex
 						const groupSpan = spans.groups[sectionIndex]
-						const gone = (props.removedGroups ?? []).includes(label)
+						const gone = hidden.groups.includes(label)
 
 						return (
 							<View key={`${label}-${sectionIndex}`}>
 								<View style={[styles.group, groupDrag && styles.hidden]}>
 									{gone ? (
 										<Pressable
-											onPress={() => props.onRestoreGroup?.(label)}
+											onPress={() => bringGroup(label)}
 											onPressIn={disarm}
 											hitSlop={6}
 											style={styles.restoreArea}
@@ -553,7 +619,8 @@ export default function EditScreen(props: Props) {
 
 								{ids.map((id, rowIndex) => {
 									const rowGone =
-										gone || (props.removedRows ?? []).includes(id)
+										gone ||
+										hidden.rows.some(row => row.group === label && row.id === id)
 									const rowDrag =
 										drag?.kind === 'row' &&
 										drag.sectionIndex === sectionIndex &&
@@ -565,11 +632,7 @@ export default function EditScreen(props: Props) {
 										>
 											{rowGone ? (
 												<Pressable
-													onPress={() =>
-														gone
-															? props.onRestoreBlocked?.()
-															: props.onRestoreRow?.(label, id)
-													}
+													onPress={() => bringRow(label, id)}
 													hitSlop={6}
 													onPressIn={disarm}
 													style={styles.restoreArea}
@@ -741,6 +804,7 @@ const makeStyles = (C: Palette) =>
 		borderColor: C.line,
 		padding: 16,
 	},
+	confirmBox: { padding: 20, paddingTop: 28 },
 	dialogTitle: { color: C.text, fontSize: 16, fontWeight: '700' },
 	dialogBody: { color: C.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
 	dialogActions: {
@@ -811,6 +875,7 @@ const makeStyles = (C: Palette) =>
 	rowText: { color: C.text, fontSize: 15, flex: 1 },
 	pill: {
 		alignSelf: 'center',
+		marginTop: 8,
 		backgroundColor: C.blue,
 		borderRadius: 999,
 		paddingHorizontal: 14,

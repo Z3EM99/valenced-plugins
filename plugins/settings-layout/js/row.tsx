@@ -68,7 +68,7 @@ function EditorRoute(props: {
 				theme={settings.theme}
 				locked={label => locked.includes(label)}
 				removedGroups={settings.hiddenGroups}
-				removedRows={settings.hiddenRows.map(row => row.id)}
+				removedRows={settings.hiddenRows}
 				onRestoreBlocked={() => setNote('Restore the group first.')}
 				onDone={(order, rows) => {
 					void flushWrites()
