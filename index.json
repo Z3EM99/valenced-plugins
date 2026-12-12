@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "name": "Plugin Repository",
-  "description": "",
+  "name": "Z3EM_EGY",
+  "description": "Plugins made by Z3EM_EGY for Valenced.",
   "plugins": {
     "com.z3em99.apple-emojis": {
       "name": "Apple Emojis",
@@ -26,6 +26,32 @@
             "valenced.api.themes": {
               "version": "*"
             }
+          }
+        }
+      }
+    },
+    "com.z3em99.auto-update": {
+      "name": "Auto Update",
+      "description": "Installs plugin updates as soon as they land and reloads once, with a blacklist of the plugins that never update on their own.",
+      "author": "Z3EM_EGY",
+      "icon": "RefreshIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.auto-update@1.0.0.zip",
+          "sha256": "3016af6a9a1022a4d13e730754101971bf49901de3f351e6e361028ad6faab32",
+          "size": 7107,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.settings": {},
+            "valenced.settings.plugins": {}
           }
         }
       }
