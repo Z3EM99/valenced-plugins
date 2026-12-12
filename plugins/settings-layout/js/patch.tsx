@@ -108,16 +108,15 @@ function replaceExport(
 ): () => void {
 	const original = Object.getOwnPropertyDescriptor(target, key)
 
-	const put = (next: unknown, descriptor?: PropertyDescriptor) => {
-		if (descriptor) {
-			Object.defineProperty(target, key, { ...descriptor, value: next })
-			return
-		}
+	// A descriptor that carried a getter cannot be reused with a value, so the
+	// export is always redefined as a plain value and the getter is put back on
+	// cleanup instead.
+	const put = (next: unknown) => {
 		Object.defineProperty(target, key, {
 			value: next,
 			writable: true,
-			configurable: true,
-			enumerable: true,
+			configurable: original?.configurable ?? true,
+			enumerable: original?.enumerable ?? true,
 		})
 	}
 
@@ -125,7 +124,8 @@ function replaceExport(
 
 	return () => {
 		try {
-			put(original?.value, original)
+			if (original?.get) Object.defineProperty(target, key, original)
+			else put(original?.value)
 		} catch {}
 	}
 }
