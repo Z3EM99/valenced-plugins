@@ -30,6 +30,32 @@
         }
       }
     },
+    "com.z3em99.auto-update-test": {
+      "name": "Auto Update Test",
+      "description": "A throwaway plugin that only shows the version it is running, used to check that Auto Update installs a new version and reloads.",
+      "author": "Z3EM_EGY",
+      "icon": "SettingsIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.auto-update-test@1.0.0.zip",
+          "sha256": "00c1a998738b4920210c536eb78aba106e3a7192172f53033e16d74c66a33acb",
+          "size": 1735,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.settings": {},
+            "valenced.settings.plugins": {}
+          }
+        }
+      }
+    },
     "com.z3em99.auto-update": {
       "name": "Auto Update",
       "description": "Installs plugin updates as soon as they land and reloads once, with a blacklist of the plugins that never update on their own.",
