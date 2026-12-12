@@ -1,10 +1,10 @@
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import Guide from './guide'
+import EditScreen, { EditBoundary } from './edit'
 import { DefaultSettings, VERSION, lockedLabels, type Settings } from './layout'
-import { discordPalette, paletteKey, type Palette } from './theme'
 import { lastSeen, resolveTitle, status } from './patch'
+import { palette, type Palette } from './theme'
 import { notify } from './state'
 import type { ComponentType, ReactNode } from 'react'
 import type { PluginApi } from '@valenced/plugins/types'
@@ -32,7 +32,7 @@ type Styles = ReturnType<typeof makeStyles>
 let activeStyles: Styles | null = null
 
 function helperStyles(): Styles {
-	if (!activeStyles) activeStyles = makeStyles(discordPalette())
+	if (!activeStyles) activeStyles = makeStyles(palette)
 	return activeStyles
 }
 
@@ -40,7 +40,7 @@ export default function SettingsScreen(props: Props) {
 	try {
 		return <Screen {...props} />
 	} catch (error) {
-		const fallback = makeStyles(discordPalette())
+		const fallback = makeStyles(palette)
 		return (
 			<View style={fallback.page}>
 				<Text style={fallback.cardTitle}>Settings Layout</Text>
@@ -55,11 +55,10 @@ export default function SettingsScreen(props: Props) {
 function Screen({ api }: Props) {
 	const stored = (api.jsonStorage.use() ?? {}) as Partial<Settings>
 	const settings: Settings = { ...DefaultSettings, ...stored }
-	const C = discordPalette()
-	const styles = useMemo(() => makeStyles(C), [paletteKey(C)])
+	const C = palette
+	const styles = useMemo(() => makeStyles(C), [C])
 	activeStyles = styles
-	const [view, setView] = useState<'main' | 'deleted'>('main')
-	const [tutorial, setTutorial] = useState(false)
+	const [view, setView] = useState<'main' | 'deleted' | 'edit'>('main')
 	const [notice, setNotice] = useState<string | null>(null)
 
 	const write = (next: Settings) => {
@@ -104,13 +103,47 @@ function Screen({ api }: Props) {
 		.map(section => (typeof section.label === 'string' ? section.label : ''))
 		.filter(Boolean)
 
-	const toggleEdit = () => {
-		const next = { ...settings, editMode: !settings.editMode }
-		write(next)
-		setNotice(
-			next.editMode
-				? 'Edit mode is on. Open Settings, hold a group or a setting, then tap Done.'
-				: 'Edit mode is off.',
+	if (view === 'edit') {
+		return (
+			<Page>
+				<EditBoundary palette={C}>
+					<EditScreen
+						sections={lastSeen.sections}
+						titleOf={resolveTitle}
+						locked={label => locked.includes(label)}
+						onDone={(order, rows) => {
+							write({
+								...settings,
+								groups: order,
+								rows: { ...settings.rows, ...rows },
+								editMode: false,
+							})
+							setNotice('Layout saved.')
+							setView('main')
+						}}
+						onDeleteGroup={label =>
+							write({
+								...settings,
+								hiddenGroups: [
+									...settings.hiddenGroups.filter(item => item !== label),
+									label,
+								],
+							})
+						}
+						onDeleteRow={(label, id) =>
+							write({
+								...settings,
+								hiddenRows: [
+									...settings.hiddenRows.filter(
+										row => !(row.group === label && row.id === id),
+									),
+									{ group: label, id },
+								],
+							})
+						}
+					/>
+				</EditBoundary>
+			</Page>
 		)
 	}
 
@@ -207,25 +240,13 @@ function Screen({ api }: Props) {
 				{notice ? <Banner text={notice} /> : null}
 
 				<View style={styles.card}>
-					<Text style={styles.cardTitle}>
-						{settings.editMode ? 'Edit mode is on' : 'Edit mode'}
-					</Text>
+					<Text style={styles.cardTitle}>Edit layout</Text>
 					<Text style={styles.body}>
-						{settings.editMode
-							? 'Open Settings and hold a group or a setting to move it. Tap Done there when you are finished.'
-							: 'Turns Discord’s Settings screen into a screen you can rearrange by holding a row and dragging it.'}
+						Opens the list here so you can move things around. Your changes
+						apply to Discord’s Settings as soon as you press Done.
 					</Text>
-					<Pressable
-						style={settings.editMode ? styles.secondary : styles.primary}
-						onPress={toggleEdit}
-					>
-						<Text
-							style={
-								settings.editMode ? styles.secondaryText : styles.primaryText
-							}
-						>
-							{settings.editMode ? 'Turn off edit mode' : 'Edit layout'}
-						</Text>
+					<Pressable style={styles.primary} onPress={() => setView('edit')}>
+						<Text style={styles.primaryText}>Edit layout</Text>
 					</Pressable>
 				</View>
 
@@ -260,22 +281,12 @@ function Screen({ api }: Props) {
 					</View>
 				</Pressable>
 
-				<Text style={styles.sectionLabel}>Tutorial</Text>
+				<Text style={styles.sectionLabel}>Hold to move</Text>
 				<View style={styles.card}>
-					{tutorial ? <Guide /> : null}
-					<Text style={styles.cardTitle}>Hold to move</Text>
 					<Text style={styles.body}>
 						Press and hold a group or a row until it lifts, drag it where you
 						want it, then press Done to save.
 					</Text>
-					<Pressable
-						style={styles.secondary}
-						onPress={() => setTutorial(show => !show)}
-					>
-						<Text style={styles.secondaryText}>
-							{tutorial ? 'Hide the animation' : 'Tutorial'}
-						</Text>
-					</Pressable>
 				</View>
 
 				<Text style={styles.sectionLabel}>Something went wrong?</Text>

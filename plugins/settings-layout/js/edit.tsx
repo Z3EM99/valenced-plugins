@@ -8,9 +8,8 @@ import {
 	Text,
 	View,
 } from 'react-native'
-import Guide from './guide'
 import { idsOf, labelOf, type Section } from './layout'
-import { discordPalette, paletteKey, type Palette } from './theme'
+import { palette, type Palette } from './theme'
 
 const HEADER_H = 44
 const ROW_H = 58
@@ -34,16 +33,9 @@ interface Drag {
 interface Props {
 	sections: Section[]
 	titleOf: (id: string) => string
-	notice: string | null
 	/** Groups the plugin must not remove (Valenced's own). */
 	locked?: (label: string) => boolean
-	/** Tells the host whether the working order differs from the saved one. */
-	onDirtyChange?: (dirty: boolean) => void
-	/** Whether the animated guide has been shown once already. */
-	guideSeen?: boolean
-	/** Called when he closes the guide, so it does not open by itself again. */
-	onGuideSeen?: () => void
-	/** Saves the order that is on screen and leaves edit mode. */
+	/** Saves the order that is on screen. */
 	onDone: (order: string[], rows: Record<string, string[]>) => void
 	onDeleteGroup: (label: string) => void
 	onDeleteRow: (label: string, id: string) => void
@@ -165,13 +157,12 @@ function reconcile(previous: Section[], incoming: Section[]): Section[] {
 
 export default function EditScreen(props: Props) {
 	const { sections: incoming, titleOf } = props
-	const C = discordPalette()
-	const styles = useMemo(() => makeStyles(C), [paletteKey(C)])
+	const C = palette
+	const styles = useMemo(() => makeStyles(C), [C])
 
 	const [sections, setSections] = useState<Section[]>(incoming)
 	const [drag, setDrag] = useState<Drag | null>(null)
 	const [saved, setSaved] = useState<string | null>(null)
-	const [guide, setGuide] = useState(!props.guideSeen)
 
 	// The order on screen survives anything Discord or the plugin changes under
 	// it: removed rows drop out, new ones land at the end, everything else keeps
@@ -182,16 +173,6 @@ export default function EditScreen(props: Props) {
 	useEffect(() => {
 		setSections(previous => reconcile(previous, incoming))
 	}, [signature])
-
-	// Anything moved but not saved yet. Hiding a row saves immediately; dragging
-	// only saves when Done is pressed, so this is what the leave check watches.
-	const working = sections
-		.map(section => `${labelOf(section)}:${idsOf(section).join(',')}`)
-		.join('|')
-	const dirty = working !== signature
-	useEffect(() => {
-		props.onDirtyChange?.(dirty)
-	}, [dirty])
 
 	const sectionsRef = useRef(sections)
 	sectionsRef.current = sections
@@ -378,40 +359,17 @@ export default function EditScreen(props: Props) {
 					<Text style={styles.barButtonText}>Done</Text>
 				</Pressable>
 				<Text style={styles.barTitle}>Settings</Text>
-				<Pressable
-					onPress={() => setGuide(true)}
-					hitSlop={12}
-					style={styles.barButton}
-				>
-					<Text style={styles.barButtonText}>?</Text>
-				</Pressable>
+				<View style={styles.barButton} />
 			</View>
 
 			<View style={styles.pill}>
 				<Text style={styles.pillText}>Hold to move · drag · Done saves</Text>
 			</View>
 
-			{guide ? (
-				<View style={styles.guideCard}>
-					<Guide />
-					<View style={styles.guideBar}>
-						<Text style={styles.guideTitle}>Hold to move</Text>
-						<Pressable
-							onPress={() => {
-								setGuide(false)
-								props.onGuideSeen?.()
-							}}
-							style={styles.guideButton}
-						>
-							<Text style={styles.guideButtonText}>Got it</Text>
-						</Pressable>
-					</View>
-				</View>
-			) : null}
 
-			{props.notice ?? saved ? (
+			{saved ? (
 				<View style={styles.notice}>
-					<Text style={styles.noticeText}>{props.notice ?? saved}</Text>
+					<Text style={styles.noticeText}>{saved}</Text>
 				</View>
 			) : null}
 
@@ -645,26 +603,6 @@ const makeStyles = (C: Palette) =>
 		marginBottom: 10,
 	},
 	pillText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
-	guideCard: {
-		backgroundColor: C.card,
-		borderRadius: 12,
-		padding: 10,
-		marginBottom: 10,
-	},
-	guideBar: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		justifyContent: 'space-between',
-		marginTop: 8,
-	},
-	guideTitle: { color: C.text, fontSize: 14, fontWeight: '700' },
-	guideButton: {
-		backgroundColor: C.blue,
-		borderRadius: 8,
-		paddingHorizontal: 12,
-		paddingVertical: 6,
-	},
-	guideButtonText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
 	kept: {
 		color: C.dim,
 		fontSize: 12,
