@@ -248,7 +248,7 @@ function Screen({ api }: Props) {
 			<View style={styles.shell}>
 				<ThemeScreen
 					choices={themeChoices()}
-					current={settings.theme ?? 'auto'}
+					current={settings.theme ?? 'dark'}
 					sections={sections}
 					titleOf={resolveTitle}
 					C={C}
@@ -454,8 +454,8 @@ function Screen({ api }: Props) {
 				<Text style={styles.sectionLabel}>Theme</Text>
 				<View style={styles.card}>
 					<Text style={styles.cardTitle}>
-						{themeChoices().find(item => item.value === (settings.theme ?? 'auto'))
-							?.label ?? 'Match Appearance'}
+						{themeChoices().find(item => item.value === (settings.theme ?? 'dark'))
+							?.label ?? 'Dark'}
 					</Text>
 					<Pressable
 						style={styles.secondary}

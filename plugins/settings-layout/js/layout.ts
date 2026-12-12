@@ -20,7 +20,7 @@ export interface Settings {
 	/** Whether Discord's Settings screen is in edit mode right now. */
 	editMode: boolean
 	/** Which palette the plugin draws in; 'auto' follows Appearance. */
-	theme?: 'auto' | 'onyx' | 'dark' | 'midnight' | 'light'
+	theme?: 'onyx' | 'dark' | 'ash' | 'light'
 	/** The last settings list the plugin saw, so the editor works before Settings opens. */
 	sectionsSnapshot?: Section[]
 	/** Whether he has seen the animated guide once already. */
@@ -32,7 +32,7 @@ export interface Settings {
 }
 
 /** The version this file ships with, for the copied log. */
-export const VERSION = '1.0.5'
+export const VERSION = '1.0.0'
 
 export const DefaultSettings: Settings = {
 	groups: [],
@@ -41,6 +41,7 @@ export const DefaultSettings: Settings = {
 	hiddenRows: [],
 	shownRows: [],
 	editMode: false,
+	theme: 'dark',
 }
 
 /** One group in Discord's settings list: a title plus the rows under it. */

@@ -21,8 +21,7 @@ export default function ThemeScreen(props: Props) {
 	const { choices, current, C } = props
 	const styles = makeStyles(C)
 
-	const fixed = choices.filter(item => !item.strips)
-	const gradients = choices.filter(item => item.strips)
+
 
 	const picked = choices.find(item => item.value === current) ?? choices[0]
 
@@ -61,7 +60,7 @@ export default function ThemeScreen(props: Props) {
 
 					<View style={styles.card}>
 						<Text style={styles.cardTitle}>Theme</Text>
-						<Text style={styles.cardBody}>{picked?.label ?? 'Match Appearance'}</Text>
+						<Text style={styles.cardBody}>{picked?.label ?? 'Dark'}</Text>
 						<View style={styles.buttonGhost}>
 							<Text style={styles.buttonGhostText}>Edit Plugin Theme</Text>
 						</View>
@@ -93,14 +92,14 @@ export default function ThemeScreen(props: Props) {
 					showsHorizontalScrollIndicator={false}
 					contentContainerStyle={styles.swatches}
 				>
-					{fixed.map(item => (
+					{choices.map(item => (
 						<Pressable
 							key={item.value}
 							onPress={() => props.onPick(item.value)}
 							style={[
 								styles.swatch,
 								{ backgroundColor: item.preview.bg },
-								item.value === (picked?.value ?? 'auto') && styles.swatchOn,
+								item.value === (picked?.value ?? 'dark') && styles.swatchOn,
 							]}
 						>
 							<View
@@ -119,33 +118,7 @@ export default function ThemeScreen(props: Props) {
 					))}
 				</ScrollView>
 
-				{gradients.length > 0 ? (
-					<ScrollView
-						horizontal
-						showsHorizontalScrollIndicator={false}
-						contentContainerStyle={styles.presets}
-					>
-						{gradients.map(item => (
-							<Pressable
-								key={item.value}
-								onPress={() => props.onPick(item.value)}
-								style={[
-									styles.preset,
-									item.value === picked?.value && styles.swatchOn,
-								]}
-							>
-								{(item.strips ?? []).map((color, index) => (
-									<View
-										key={`${item.value}-${index}`}
-										style={{ flex: 1, backgroundColor: color }}
-									/>
-								))}
-							</Pressable>
-						))}
-					</ScrollView>
-				) : null}
-
-				<Text style={styles.name}>{picked?.label ?? 'Match Appearance'}</Text>
+				<Text style={styles.name}>{picked?.label ?? 'Dark'}</Text>
 				<Text style={styles.hint}>You can always change this later!</Text>
 			</View>
 		</View>

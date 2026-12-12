@@ -1,14 +1,9 @@
 /**
  * Colours for everything the plugin draws itself.
  *
- * The named themes are the app's own four, with the colours Discord's theme
- * token table gives each one (BACKGROUND_BASE_LOW, TEXT_DEFAULT and friends),
- * so the plugin page matches the app rather than approximating it. The gradient
- * themes are the background presets Appearance lists, in the app's order, each
- * carrying the preset's own colours.
- *
- * "Match Appearance" reads the running app's tokens instead, so it follows
- * whatever theme is set.
+ * Four themes, the app's own, with the colours Discord's theme token table
+ * gives each one (BACKGROUND_BASE_LOW, TEXT_DEFAULT and friends), so the plugin
+ * page matches the app rather than approximating it. Dark is the default.
  */
 
 import { Tokens } from '@valenced/discord/common/tokens'
@@ -82,65 +77,18 @@ const onyx: Palette = {
 
 const named: Record<string, Palette> = { light, ash, dark, onyx }
 
-/** One of the app's background presets, with the colours it actually uses. */
-export interface GradientTheme {
-	id: string
-	label: string
-	base: 'light' | 'dark'
-	strips: string[]
-}
-
-/** Appearance's preset row, in the app's own order. */
-export const gradientThemes: GradientTheme[] = [
-	{ id: 'blurple_twilight', label: 'Blurple Twilight', base: 'dark', strips: ['#2c3fe7', '#261d83'] },
-	{ id: 'sunset', label: 'Sunset', base: 'dark', strips: ['#48288c', '#db7f4b'] },
-	{ id: 'chroma_glow', label: 'Chroma Glow', base: 'dark', strips: ['#0eb5bf', '#4c0ce0', '#a308a7', '#9a53ff', '#218be0'] },
-	{ id: 'forest', label: 'Forest', base: 'dark', strips: ['#142215', '#2d4d39', '#454c32', '#5a7c58', '#a98e4b'] },
-	{ id: 'crimson_moon', label: 'Crimson Moon', base: 'dark', strips: ['#950909', '#000000'] },
-	{ id: 'midnight_blurple', label: 'Midnight Blurple', base: 'dark', strips: ['#5348ca', '#140730'] },
-	{ id: 'mars', label: 'Mars', base: 'dark', strips: ['#895240', '#8f4343'] },
-	{ id: 'dusk', label: 'Dusk', base: 'dark', strips: ['#665069', '#91a3d1'] },
-	{ id: 'under_the_sea', label: 'Under The Sea', base: 'dark', strips: ['#647962', '#588575', '#6a8482'] },
-	{ id: 'retro_storm', label: 'Retro Storm', base: 'dark', strips: ['#3a7ca1', '#58579a', '#58579a', '#3a7ca1'] },
-	{ id: 'neon_nights', label: 'Neon Nights', base: 'dark', strips: ['#01a89e', '#7d60ba', '#b43898'] },
-	{ id: 'strawberry_lemonade', label: 'Strawberry Lemonade', base: 'dark', strips: ['#af1a6c', '#c26b20', '#e7a525'] },
-	{ id: 'aurora', label: 'Aurora', base: 'dark', strips: ['#062053', '#191fbb', '#13929a', '#218573', '#051a81'] },
-	{ id: 'sepia', label: 'Sepia', base: 'dark', strips: ['#857664', '#5b4421'] },
-	{ id: 'mint_apple', label: 'Mint Apple', base: 'light', strips: ['#56b69f', '#63bc61', '#9eca67'] },
-	{ id: 'citrus_sherbert', label: 'Citrus Sherbert', base: 'light', strips: ['#f3b336', '#ee8558'] },
-	{ id: 'retro_raincloud', label: 'Retro Raincloud', base: 'light', strips: ['#3a7ca1', '#7f7eb9', '#7f7eb9', '#3a7ca1'] },
-	{ id: 'hanami', label: 'Hanami', base: 'light', strips: ['#efaab3', '#efd696', '#a6daa2'] },
-	{ id: 'sunrise', label: 'Sunrise', base: 'light', strips: ['#9f4175', '#c49064', '#a6953d'] },
-	{ id: 'cotton_candy', label: 'Cotton Candy', base: 'light', strips: ['#f4abb8', '#b1c2fc'] },
-	{ id: 'lofi_vibes', label: 'Lofi Vibes', base: 'light', strips: ['#a4c0f7', '#a9e4e8', '#b0e2b8', '#cfdfa2'] },
-	{ id: 'desert_khaki', label: 'Desert Khaki', base: 'light', strips: ['#e7dbd0', '#dfd0b2', '#e0d6a3'] },
-	{ id: 'easter_egg', label: 'Easter Egg', base: 'light', strips: ['#7289da', '#4e5d94'] },
-]
-
 export interface ThemeChoice {
 	value: string
 	label: string
 	preview: Palette
-	strips?: string[]
 }
 
 export function themeChoices(): ThemeChoice[] {
-	const fixed: ThemeChoice[] = [
-		{ value: 'auto', label: 'Match Appearance', preview: fromAppearance() },
+	return [
 		{ value: 'light', label: 'Light', preview: light },
 		{ value: 'ash', label: 'Ash', preview: ash },
 		{ value: 'dark', label: 'Dark', preview: dark },
 		{ value: 'onyx', label: 'Onyx', preview: onyx },
-	]
-
-	return [
-		...fixed,
-		...gradientThemes.map(theme => ({
-			value: `gradient:${theme.id}`,
-			label: theme.label,
-			preview: paletteFor(`gradient:${theme.id}`),
-			strips: theme.strips,
-		})),
 	]
 }
 
@@ -160,27 +108,6 @@ function hex(values: number[]): string {
 /** Pulls one colour towards another. */
 function mix(from: string, to: string, amount: number): string {
 	return hex([0, 1, 2].map(index => channel(from, index) * (1 - amount) + channel(to, index) * amount))
-}
-
-/** The palette for a preset: its middle colour, on its own light or dark text. */
-function fromGradient(theme: GradientTheme): Palette {
-	const base = theme.base === 'light' ? light : dark
-	const strips = theme.strips.length > 0 ? theme.strips : [base.bg]
-	const bg = strips[Math.floor((strips.length - 1) / 2)]
-	const toward = theme.base === 'light' ? '#ffffff' : '#000000'
-
-	return {
-		bg,
-		card: mix(bg, toward, theme.base === 'light' ? 0.16 : 0.22),
-		header: mix(bg, toward, theme.base === 'light' ? 0.26 : 0.3),
-		line: mix(bg, base.text, 0.16),
-		text: base.text,
-		muted: base.muted,
-		dim: base.dim,
-		blue: base.blue,
-		red: base.red,
-		green: base.green,
-	}
 }
 
 /** Rough perceived lightness of a hex colour, 0 dark to 1 light. */
@@ -259,15 +186,11 @@ function fromAppearance(): Palette {
 /** The palette for a stored choice. Never throws. */
 export function paletteFor(choice?: string): Palette {
 	try {
+		// A fresh install follows the app; without a choice, Dark is the default.
 		if (!choice || choice === 'auto') return fromAppearance()
 
-		// Saved by 1.2.x, when the list used the token set's own names.
-		if (choice === 'midnight') return named.dark
-
-		if (choice.startsWith('gradient:')) {
-			const found = gradientThemes.find(theme => `gradient:${theme.id}` === choice)
-			if (found) return fromGradient(found)
-		}
+		// Saved by older builds, when the list used the token set's own names.
+		if (choice === 'midnight' || choice === 'auto') return named.dark
 
 		return named[choice] ?? named.dark
 	} catch {
