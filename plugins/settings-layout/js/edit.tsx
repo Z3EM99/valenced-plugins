@@ -41,6 +41,9 @@ interface Props {
 	onDone: (order: string[], rows: Record<string, string[]>) => void
 	onDeleteGroup: (label: string) => void
 	onDeleteRow: (label: string, id: string) => void
+	/** What is already removed, so it can say so in place instead of vanishing. */
+	removedGroups?: string[]
+	removedRows?: string[]
 }
 
 interface Spans {
@@ -420,15 +423,21 @@ export default function EditScreen(props: Props) {
 						const groupDrag =
 							drag?.kind === 'group' && drag.sectionIndex === sectionIndex
 						const groupSpan = spans.groups[sectionIndex]
+						const gone = (props.removedGroups ?? []).includes(label)
 
 						return (
 							<View key={`${label}-${sectionIndex}`}>
 								<View style={[styles.group, groupDrag && styles.hidden]}>
-									<Text style={styles.groupLabel} numberOfLines={1}>
+									<Text
+										style={[styles.groupLabel, gone && styles.goneText]}
+										numberOfLines={1}
+									>
 										{label || 'Settings'}
 									</Text>
 									{props.locked?.(label) ? (
 										<Text style={styles.kept}>kept</Text>
+									) : gone ? (
+										<Text style={styles.gone}>Removed</Text>
 									) : (
 										<Pressable
 											hitSlop={10}
@@ -441,6 +450,7 @@ export default function EditScreen(props: Props) {
 								</View>
 
 								{ids.map((id, rowIndex) => {
+									const rowGone = (props.removedRows ?? []).includes(id)
 									const rowDrag =
 										drag?.kind === 'row' &&
 										drag.sectionIndex === sectionIndex &&
@@ -450,10 +460,15 @@ export default function EditScreen(props: Props) {
 											key={`${id}-${rowIndex}`}
 											style={[styles.row, rowDrag && styles.hidden]}
 										>
-											<Text style={styles.rowText} numberOfLines={1}>
+											<Text
+												style={[styles.rowText, rowGone && styles.goneText]}
+												numberOfLines={1}
+											>
 												{titleOf(id)}
 											</Text>
-											{props.locked?.(label) ? null : (
+											{props.locked?.(label) ? null : rowGone ? (
+												<Text style={styles.gone}>Removed</Text>
+											) : (
 												<Pressable
 													hitSlop={10}
 													onPress={() => confirmRow(label, id)}
@@ -628,6 +643,8 @@ const makeStyles = (C: Palette) =>
 		fontWeight: '600',
 		paddingHorizontal: 4,
 	},
+	gone: { color: C.dim, fontSize: 12, fontWeight: '700', marginLeft: 8 },
+	goneText: { color: C.dim },
 	trash: {
 		width: 28,
 		height: 28,

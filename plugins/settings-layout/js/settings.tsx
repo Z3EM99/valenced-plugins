@@ -172,7 +172,9 @@ function Screen({ api }: Props) {
 			<View style={styles.shell}>
 				<EditBoundary palette={C}>
 					<EditScreen
-						sections={sections}
+						sections={lastSeen.raw.length > 0 ? lastSeen.raw : sections}
+						removedGroups={settings.hiddenGroups}
+						removedRows={settings.hiddenRows.map(row => row.id)}
 						titleOf={resolveTitle}
 						theme={settings.theme}
 						locked={label => locked.includes(label)}
@@ -337,6 +339,13 @@ function Screen({ api }: Props) {
 						Opens the list here so you can move things around. Your changes
 						apply to Discord’s Settings as soon as you press Done.
 					</Text>
+					{diagnostics.rebuiltAfterChange === 'no' &&
+					settings.hiddenGroups.length + settings.hiddenRows.length > 0 ? (
+						<Text style={styles.body}>
+							Discord draws its Settings list once and keeps it. If a removal is
+							not showing there yet, close Discord and open it again.
+						</Text>
+					) : null}
 					<Pressable
 						style={styles.primary}
 						onPress={() => {

@@ -102,7 +102,10 @@ export const diagnostics = {
 export const blocklist = blocklistStatus
 
 /** The last list Discord drew, so the editor has something to draw. */
-export const lastSeen: { sections: Section[] } = { sections: [] }
+export const lastSeen: { sections: Section[]; raw: Section[] } = {
+	sections: [],
+	raw: [],
+}
 
 /** Discord's own title for a setting, falling back to a readable id. */
 export function resolveTitle(id: string): string {
@@ -245,6 +248,7 @@ export function installSettingsLayout(ctx: InstallContext): void {
 								diagnostics.rowSample = labels.join(' | ')
 								const sections = applyLayout(node.sections, settings)
 								lastSeen.sections = sections
+								lastSeen.raw = node.sections
 
 								diagnostics.hiddenGroups = settings.hiddenGroups.length
 								diagnostics.hiddenRows = settings.hiddenRows.length
