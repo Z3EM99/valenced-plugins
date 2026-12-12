@@ -1,0 +1,36 @@
+name: Refresh plugin date catalog
+on:
+  schedule:
+    - cron: '24 4 * * *'
+  workflow_dispatch:
+concurrency:
+  group: publish-pool
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      POOL_BRANCH: ${{ vars.POOL_BRANCH }}
+      POOL_REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+      REQUIRE_POOL: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Release notes come from the commits that shipped each version.
+      - name: Build the public catalog
+        run: python3 plugins/plugin-information/scripts/build-catalog.py /tmp/plugin-dates.json
+      - name: Build the release notes
+        run: python3 plugins/plugin-information/scripts/build-notes.py . /tmp/plugin-notes.json
+      - name: Check out the published pool
+        run: .github/scripts/checkout-pool.sh
+      - name: Publish dates without altering the store index
+        run: |
+          set -euo pipefail
+          source .github/scripts/lib.sh
+          cp /tmp/plugin-dates.json "$POOL_CHECKOUT/plugin-dates.json"
+          cp /tmp/plugin-notes.json "$POOL_CHECKOUT/plugin-notes.json"
+          git -C "$POOL_CHECKOUT" add plugin-dates.json plugin-notes.json
+          commit_pool 'Catalogs unchanged.' 'Refresh public plugin date and notes catalogs'
