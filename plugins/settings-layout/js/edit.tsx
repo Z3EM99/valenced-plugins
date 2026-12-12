@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Component, useEffect, useRef, useState } from 'react'
 import {
 	Alert,
 	PanResponder,
@@ -94,6 +94,44 @@ function rowAt(spans: Spans, sectionIndex: number, y: number): number {
 		if (y < tops[i] + ROW_H) return i
 	}
 	return tops.length - 1
+}
+
+interface BoundaryState {
+	failed: string | null
+}
+
+/**
+ * Keeps a mistake in the edit list from crashing the whole client: React
+ * unmounts this subtree and the screen says what happened instead.
+ */
+export class EditBoundary extends Component<
+	{ children?: unknown },
+	BoundaryState
+> {
+	state: BoundaryState = { failed: null }
+
+	static getDerivedStateFromError(error: unknown): BoundaryState {
+		return { failed: String(error) }
+	}
+
+	render() {
+		if (this.state.failed) {
+			return (
+				<View style={styles.screen}>
+					<View style={styles.hint}>
+						<Text style={styles.hintText}>
+							The edit list could not be drawn. Turn edit mode off in the plugin
+							and try again.
+						</Text>
+						<Text style={[styles.hintText, { marginTop: 8, color: C.dim }]}>
+							{this.state.failed}
+						</Text>
+					</View>
+				</View>
+			)
+		}
+		return this.props.children as never
+	}
 }
 
 export default function EditScreen(props: Props) {

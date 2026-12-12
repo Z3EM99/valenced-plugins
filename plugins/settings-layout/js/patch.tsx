@@ -1,15 +1,31 @@
-import { cloneElement, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { View } from 'react-native'
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
-import { HookPriority, instead } from '@valenced/patcher'
-import EditScreen from './edit'
+import { instead } from '@valenced/patcher'
+import EditScreen, { EditBoundary } from './edit'
 import { applyLayout, humanise, type Section, type Settings } from './layout'
 import { subscribe } from './state'
 
-const OVERVIEW_PATH =
-	'modules/user_settings/overview/native/SettingsOverviewScreen.tsx'
+const LIST_PATH = 'modules/settings/native/renderer/SettingListRenderer.tsx'
 const HARNESS_PATH = 'modules/settings/native/renderer/SettingHookHarness.tsx'
+
+/**
+ * Covers Discord's list while edit mode is on. Discord's own list stays mounted
+ * underneath, so the settings navigator tears the screen down exactly as it
+ * would without the plugin.
+ */
+const OVERLAY = {
+	position: 'absolute' as const,
+	top: 0,
+	left: 0,
+	right: 0,
+	bottom: 0,
+	backgroundColor: '#313338',
+	zIndex: 10,
+	elevation: 10,
+}
 
 export interface InstallContext {
 	cleanup: (fn: () => void) => void
@@ -44,18 +60,6 @@ export function resolveTitle(id: string): string {
 interface Node {
 	sections?: Section[]
 	[key: string]: unknown
-}
-
-/** The settings list lives in a prop whose value is an object with sections. */
-function findNode(props: unknown): [string, Node] | null {
-	if (!props || typeof props !== 'object') return null
-	for (const key of Object.keys(props as Record<string, unknown>)) {
-		const value = (props as Record<string, unknown>)[key] as Node | undefined
-		if (value && typeof value === 'object' && Array.isArray(value.sections)) {
-			return [key, value]
-		}
-	}
-	return null
 }
 
 /** Registers a finder's unsubscribe with the plugin, when it returns one. */
@@ -96,96 +100,143 @@ export function installSettingsLayout(ctx: InstallContext): void {
 		),
 	)
 
+	// The list itself is patched, not the screen that owns it: Discord's
+	// Settings screen keeps every hook it had, in the same order, in every mode.
 	stopLater(
 		ctx,
-		getModuleWithImportedPath(OVERVIEW_PATH, (mod: { default?: unknown }) => {
-			if (typeof mod?.default !== 'function') {
+		getModuleWithImportedPath(LIST_PATH, (mod: unknown) => {
+			const exported = (mod as { SearchableSettingsList?: unknown })
+				?.SearchableSettingsList
+			const isFunction = typeof exported === 'function'
+			const holder = exported as { type?: unknown } | undefined
+			const inner = isFunction ? exported : holder?.type
+
+			if (!exported || typeof inner !== 'function') {
 				status.error =
 					'Discord moved the Settings list, so the plugin cannot draw it.'
-				ctx.log('overview module found, but its component is missing')
+				ctx.log('settings list module found, but its component is missing')
 				return
 			}
 
 			status.overview = true
 
-			ctx.cleanup(
-				instead(
-					mod as Record<string, (...args: unknown[]) => unknown>,
-					'default',
-					(args: unknown[], original: (...a: unknown[]) => unknown) => {
-						// Redraw this screen when the stored layout changes.
-						const [, setTick] = useState(0)
-						useEffect(() => subscribe(() => setTick(tick => tick + 1)), [])
+			const Original = inner as unknown as (
+				props: Record<string, unknown>,
+			) => any
 
-						const settings = ctx.get()
+			const commitGroups = (order: string[]) => {
+				const current = ctx.get()
+				ctx.set({ ...current, groups: order })
+			}
 
-						// Always render Discord's own component first: its hooks have to
-						// run in the same order on every render.
-						const element = Reflect.apply(original, undefined, args) as {
-							props?: Record<string, unknown>
-						} | null
+			const commitRows = (label: string, order: string[]) => {
+				const current = ctx.get()
+				ctx.set({ ...current, rows: { ...current.rows, [label]: order } })
+			}
 
-						const found = element ? findNode(element.props) : null
-						if (!element || !found) return element
+			const deleteGroup = (label: string) => {
+				const current = ctx.get()
+				ctx.set({
+					...current,
+					hiddenGroups: [
+						...current.hiddenGroups.filter(item => item !== label),
+						label,
+					],
+				})
+			}
 
-						const [prop, node] = found
-						const sections = applyLayout(node.sections ?? [], settings)
-						lastSeen.sections = sections
+			const deleteRow = (label: string, id: string) => {
+				const current = ctx.get()
+				ctx.set({
+					...current,
+					hiddenRows: [
+						...current.hiddenRows.filter(
+							row => !(row.group === label && row.id === id),
+						),
+						{ group: label, id },
+					],
+				})
+			}
 
-						if (settings.editMode) {
-							return (
+			const finish = () => {
+				const current = ctx.get()
+				ctx.set({ ...current, editMode: false })
+			}
+
+			/**
+			 * Every hook the plugin needs lives here, in the plugin's own
+			 * component. Discord's list is rendered as a child, so its hook
+			 * order never changes.
+			 */
+			function LayoutHost(props: Record<string, unknown>): any {
+				const [, setTick] = useState(0)
+				useEffect(() => subscribe(() => setTick(tick => tick + 1)), [])
+
+				const settings = ctx.get()
+				const node = props.node as Node | undefined
+				const sections =
+					node && Array.isArray(node.sections)
+						? applyLayout(node.sections, settings)
+						: null
+
+				if (sections) lastSeen.sections = sections
+
+				// Nothing below may take the Settings screen down: on any error
+				// Discord's own list is drawn untouched.
+				let list: unknown
+				try {
+					list = sections ? (
+						<Original {...props} node={{ ...node, sections }} />
+					) : (
+						<Original {...props} />
+					)
+				} catch (error) {
+					ctx.log(`settings list left alone: ${String(error)}`)
+					return <Original {...props} />
+				}
+
+				if (!sections || !settings.editMode) return list
+
+				return (
+					<>
+						{list}
+						<View style={OVERLAY}>
+							<EditBoundary>
 								<EditScreen
 									sections={sections}
 									titleOf={resolveTitle}
 									notice={null}
-									onCommitGroups={order => {
-										const current = ctx.get()
-										ctx.set({ ...current, groups: order })
-									}}
-									onCommitRows={(label, order) => {
-										const current = ctx.get()
-										ctx.set({
-											...current,
-											rows: { ...current.rows, [label]: order },
-										})
-									}}
-									onDeleteGroup={label => {
-										const current = ctx.get()
-										ctx.set({
-											...current,
-											hiddenGroups: [
-												...current.hiddenGroups.filter(item => item !== label),
-												label,
-											],
-										})
-									}}
-									onDeleteRow={(label, id) => {
-										const current = ctx.get()
-										ctx.set({
-											...current,
-											hiddenRows: [
-												...current.hiddenRows.filter(
-													row => !(row.group === label && row.id === id),
-												),
-												{ group: label, id },
-											],
-										})
-									}}
-									onDone={() => {
-										const current = ctx.get()
-										ctx.set({ ...current, editMode: false })
-									}}
+									onCommitGroups={commitGroups}
+									onCommitRows={commitRows}
+									onDeleteGroup={deleteGroup}
+									onDeleteRow={deleteRow}
+									onDone={finish}
 								/>
-							)
-						}
+							</EditBoundary>
+						</View>
+					</>
+				)
+			}
 
-						return cloneElement(
-							element as Parameters<typeof cloneElement>[0],
-							{ [prop]: { ...node, sections } } as never,
+			const hook = (args: unknown[]) => (
+				<LayoutHost {...((args[0] ?? {}) as Record<string, unknown>)} />
+			)
+
+			ctx.cleanup(
+				isFunction
+					? instead(
+							mod as Record<string, (...a: unknown[]) => unknown>,
+							'SearchableSettingsList',
+							hook,
 						)
-					},
-					{ priority: HookPriority.HIGHEST },
-				),
+					: instead(
+							exported as unknown as Record<
+								string,
+								(...a: unknown[]) => unknown
+							>,
+							'type',
+							hook,
+						),
 			)
 		}),
 	)
