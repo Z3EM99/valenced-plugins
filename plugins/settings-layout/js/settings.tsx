@@ -1,3 +1,4 @@
+import { refreshSettings } from '@valenced/discord/modules/settings'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -64,6 +65,12 @@ function Screen({ api }: Props) {
 	const write = (next: Settings) => {
 		api.jsonStorage.set({ ...next }, true)
 		notify()
+
+		// Discord builds its Settings rows once and caches them, so a change made
+		// here is invisible until it builds them again. This asks it to.
+		try {
+			refreshSettings()
+		} catch {}
 	}
 
 	// Valenced's own group can be moved but never removed, so anything stored
