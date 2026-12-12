@@ -1,6 +1,7 @@
+import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { DefaultSettings, type Settings } from './layout'
+import { DefaultSettings, VERSION, lockedLabels, type Settings } from './layout'
 import { lastSeen, resolveTitle, status } from './patch'
 import { notify } from './state'
 import type { ComponentType, ReactNode } from 'react'
@@ -57,8 +58,38 @@ function Screen({ api }: Props) {
 		notify()
 	}
 
-	const hiddenCount =
-		settings.hiddenGroups.length + settings.hiddenRows.length
+	// Valenced's own group can be moved but never removed, so anything stored
+	// against it is ignored and left out of the list below.
+	const locked = lockedLabels(lastSeen.sections)
+	const shownGroups = settings.hiddenGroups.filter(
+		label => !locked.includes(label),
+	)
+	const shownRows = settings.hiddenRows.filter(
+		row => !locked.includes(row.group),
+	)
+
+	const hiddenCount = shownGroups.length + shownRows.length
+
+	const copyLog = () => {
+		const text = [
+			`Settings Layout ${VERSION}`,
+			`List patch: ${status.overview ? 'on' : 'off'}`,
+			`Titles: ${status.titles ? 'on' : 'off'}`,
+			`Edit mode: ${settings.editMode ? 'on' : 'off'}`,
+			`Removed: ${settings.hiddenGroups.length} groups, ${settings.hiddenRows.length} settings`,
+			'',
+			settings.lastError
+				? `Last error at ${settings.lastErrorAt ?? 'an unknown time'}:\n${settings.lastError}`
+				: 'No error was recorded.',
+		].join('\n')
+
+		try {
+			Clipboard.setString(text)
+			setNotice('Log copied to the clipboard.')
+		} catch (error) {
+			setNotice(`Could not copy the log: ${String(error)}`)
+		}
+	}
 
 	const groups = lastSeen.sections
 		.map(section => (typeof section.label === 'string' ? section.label : ''))
@@ -86,10 +117,10 @@ function Screen({ api }: Props) {
 
 					<Text style={styles.sectionLabel}>Groups</Text>
 					<View style={styles.card}>
-						{settings.hiddenGroups.length === 0 ? (
+						{shownGroups.length === 0 ? (
 							<Empty text="No groups removed." />
 						) : (
-							settings.hiddenGroups.map(label => (
+							shownGroups.map(label => (
 								<View key={label} style={styles.row}>
 									<Text style={styles.rowText} numberOfLines={1}>
 										{label}
@@ -112,10 +143,10 @@ function Screen({ api }: Props) {
 
 					<Text style={styles.sectionLabel}>Settings</Text>
 					<View style={styles.card}>
-						{settings.hiddenRows.length === 0 ? (
+						{shownRows.length === 0 ? (
 							<Empty text="No settings removed." />
 						) : (
-							settings.hiddenRows.map(row => (
+							shownRows.map(row => (
 								<View key={`${row.group}-${row.id}`} style={styles.row}>
 									<View style={{ flex: 1 }}>
 										<Text style={styles.rowText} numberOfLines={1}>
@@ -200,7 +231,8 @@ function Screen({ api }: Props) {
 								<Text style={styles.rowText} numberOfLines={1}>
 									{label}
 								</Text>
-								{settings.hiddenGroups.includes(label) ? (
+								{settings.hiddenGroups.includes(label) &&
+								!locked.includes(label) ? (
 									<Text style={styles.tinyRed}>removed</Text>
 								) : null}
 							</View>
@@ -218,6 +250,18 @@ function Screen({ api }: Props) {
 						<Text style={styles.chev}>›</Text>
 					</View>
 				</Pressable>
+
+				<Text style={styles.sectionLabel}>Something went wrong?</Text>
+				<View style={styles.card}>
+					<Text style={styles.body}>
+						{settings.lastError
+							? 'The last error is saved here. Copy it and send it over instead of typing it out.'
+							: 'No error has been recorded yet. The button copies the plugin state anyway.'}
+					</Text>
+					<Pressable style={styles.secondary} onPress={copyLog}>
+						<Text style={styles.secondaryText}>Copy log</Text>
+					</Pressable>
+				</View>
 
 				{status.overview ? null : (
 					<Text style={styles.warn}>

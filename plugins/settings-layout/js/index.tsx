@@ -1,7 +1,7 @@
-import { DefaultSettings, type Settings } from './layout'
+import { DefaultSettings, dropLockedHidden, type Settings } from './layout'
 import { installSettingsLayout } from './patch'
 import SettingsScreen from './settings'
-import { notify } from './state'
+import { notify, setErrorSink } from './state'
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: { load: true, default: DefaultSettings },
@@ -22,6 +22,26 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 			notify()
 		}
+
+		// Kept so the plugin page can copy the last error in one tap. Written
+		// without notifying: this runs while something else is already failing.
+		setErrorSink(text => {
+			try {
+				void store.set(
+					{
+						...get(),
+						lastError: text.slice(0, 8000),
+						lastErrorAt: new Date().toISOString(),
+					},
+					true,
+				)
+			} catch {}
+		})
+
+		// A build that hid rows in Valenced's own group left them behind. Put
+		// that group back whole before anything else reads the layout.
+		const cleaned = dropLockedHidden(get())
+		if (cleaned) set(cleaned)
 
 		installSettingsLayout({
 			cleanup,

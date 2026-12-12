@@ -45,6 +45,8 @@ interface Props {
 	sections: Section[]
 	titleOf: (id: string) => string
 	notice: string | null
+	/** Groups the plugin must not remove (Valenced's own). */
+	locked?: (label: string) => boolean
 	onCommitGroups: (order: string[]) => void
 	onCommitRows: (label: string, order: string[]) => void
 	onDeleteGroup: (label: string) => void
@@ -380,13 +382,17 @@ export default function EditScreen(props: Props) {
 									<Text style={styles.groupLabel} numberOfLines={1}>
 										{label || 'Settings'}
 									</Text>
-									<Pressable
-										hitSlop={10}
-										onPress={() => confirmGroup(label)}
-										style={styles.trash}
-									>
-										<Text style={styles.trashText}>✕</Text>
-									</Pressable>
+									{props.locked?.(label) ? (
+										<Text style={styles.kept}>kept</Text>
+									) : (
+										<Pressable
+											hitSlop={10}
+											onPress={() => confirmGroup(label)}
+											style={styles.trash}
+										>
+											<Text style={styles.trashText}>✕</Text>
+										</Pressable>
+									)}
 								</View>
 
 								{ids.map((id, rowIndex) => {
@@ -402,13 +408,15 @@ export default function EditScreen(props: Props) {
 											<Text style={styles.rowText} numberOfLines={1}>
 												{titleOf(id)}
 											</Text>
-											<Pressable
-												hitSlop={10}
-												onPress={() => confirmRow(label, id)}
-												style={styles.trash}
-											>
-												<Text style={styles.trashText}>✕</Text>
-											</Pressable>
+											{props.locked?.(label) ? null : (
+												<Pressable
+													hitSlop={10}
+													onPress={() => confirmRow(label, id)}
+													style={styles.trash}
+												>
+													<Text style={styles.trashText}>✕</Text>
+												</Pressable>
+											)}
 										</View>
 									)
 								})}
@@ -556,6 +564,12 @@ const styles = StyleSheet.create({
 		borderTopColor: C.line,
 	},
 	rowText: { color: C.text, fontSize: 15, flex: 1 },
+	kept: {
+		color: C.dim,
+		fontSize: 12,
+		fontWeight: '600',
+		paddingHorizontal: 4,
+	},
 	trash: {
 		width: 28,
 		height: 28,

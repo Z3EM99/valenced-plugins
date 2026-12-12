@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { getModules } from '@valenced/modules/finders'
-import { withProps } from '@valenced/modules/finders/filters'
+import { withName, withProps } from '@valenced/modules/finders/filters'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { instead } from '@valenced/patcher'
+import { getErrorStack } from '@valenced/utils/error'
 import EditScreen, { EditBoundary } from './edit'
-import { applyLayout, humanise, type Section, type Settings } from './layout'
-import { subscribe } from './state'
+import {
+	applyLayout,
+	humanise,
+	lockedLabels,
+	type Section,
+	type Settings,
+} from './layout'
+import { recordError, subscribe } from './state'
 
 const LIST_PATH = 'modules/settings/native/renderer/SettingListRenderer.tsx'
 const HARNESS_PATH = 'modules/settings/native/renderer/SettingHookHarness.tsx'
@@ -67,7 +74,77 @@ function stopLater(ctx: InstallContext, stop: unknown): void {
 	if (typeof stop === 'function') ctx.cleanup(stop as () => void)
 }
 
+/** Keeps the text of an error so the plugin page can copy it. Never throws. */
+function keepError(error: unknown, extra?: string): void {
+	try {
+		const stack = getErrorStack(error)
+		recordError(extra ? `${stack}\n\n${extra}` : stack)
+	} catch {}
+}
+
+/**
+ * Records what went wrong without changing how anything behaves: the app's own
+ * error reporting and Discord's error boundary keep doing exactly what they
+ * did, and only the text of the last error is kept for the copy button.
+ */
+function installErrorRecorder(ctx: InstallContext): void {
+	const utils = (globalThis as { ErrorUtils?: Record<string, unknown> })
+		.ErrorUtils
+
+	if (utils) {
+		for (const key of ['reportError', 'reportFatalError']) {
+			const previous = utils[key]
+			if (typeof previous !== 'function') continue
+
+			const report = previous as (error: unknown) => unknown
+			utils[key] = (error: unknown) => {
+				keepError(error)
+				return report(error)
+			}
+			ctx.cleanup(() => {
+				utils[key] = previous
+			})
+		}
+	}
+
+	// Render errors land in Discord's boundary, which is what Valenced's recovery
+	// screen draws from. Recording only: nothing here alters it.
+	stopLater(
+		ctx,
+		getModules(withName('ErrorBoundary'), (mod: unknown) => {
+			const proto = (mod as { prototype?: Record<string, unknown> })?.prototype
+			if (!proto || typeof proto !== 'object') return
+
+			const previous = proto.componentDidCatch
+			proto.componentDidCatch = function (
+				this: unknown,
+				error: unknown,
+				info: unknown,
+			) {
+				const stack = (info as { componentStack?: string } | undefined)
+					?.componentStack
+				keepError(error, stack ? `Component stack:${stack}` : undefined)
+
+				if (typeof previous === 'function') {
+					return (previous as (...args: unknown[]) => unknown).call(
+						this,
+						error,
+						info,
+					)
+				}
+			}
+
+			ctx.cleanup(() => {
+				if (previous === undefined) delete proto.componentDidCatch
+				else proto.componentDidCatch = previous
+			})
+		}),
+	)
+}
+
 export function installSettingsLayout(ctx: InstallContext): void {
+	installErrorRecorder(ctx)
+
 	// Discord's own titles for settings, when this build exposes the cache.
 	stopLater(
 		ctx,
@@ -192,10 +269,13 @@ export function installSettingsLayout(ctx: InstallContext): void {
 					)
 				} catch (error) {
 					ctx.log(`settings list left alone: ${String(error)}`)
+					keepError(error)
 					return <Original {...props} />
 				}
 
 				if (!sections || !settings.editMode) return list
+
+				const locked = lockedLabels(sections)
 
 				return (
 					<>
@@ -206,6 +286,7 @@ export function installSettingsLayout(ctx: InstallContext): void {
 									sections={sections}
 									titleOf={resolveTitle}
 									notice={null}
+									locked={label => locked.includes(label)}
 									onCommitGroups={commitGroups}
 									onCommitRows={commitRows}
 									onDeleteGroup={deleteGroup}

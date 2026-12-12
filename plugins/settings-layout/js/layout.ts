@@ -17,7 +17,14 @@ export interface Settings {
 	hiddenRows: HiddenRow[]
 	/** Whether Discord's Settings screen is in edit mode right now. */
 	editMode: boolean
+	/** The last error the plugin saw, kept so it can be copied in one tap. */
+	lastError?: string
+	/** When that error was recorded. */
+	lastErrorAt?: string
 }
+
+/** The version this file ships with, for the copied log. */
+export const VERSION = '1.0.3'
 
 export const DefaultSettings: Settings = {
 	groups: [],
@@ -38,6 +45,39 @@ const SEP = '\u0000'
 
 export const labelOf = (section: Section | undefined): string =>
 	typeof section?.label === 'string' ? section.label : ''
+
+/**
+ * Valenced's own group: the row that opens its settings and the row that opens
+ * the plugin list. Hiding either one would take away the way back to the
+ * plugin, so they can be moved but never removed.
+ */
+const LOCKED_IDS = ['Valenced', 'ValencedPlugins']
+
+export function isLockedSection(section: Section | undefined): boolean {
+	if (!section) return false
+	if (idsOf(section).some(id => LOCKED_IDS.includes(id))) return true
+	return labelOf(section) === 'Valenced'
+}
+
+/** The labels of the groups that cannot be removed. */
+export function lockedLabels(sections: Section[]): string[] {
+	return sections.filter(isLockedSection).map(labelOf).filter(Boolean)
+}
+
+/** Drops stored removals that target a protected group. */
+export function dropLockedHidden(settings: Settings): Settings | null {
+	const locked = (label: string) => label === 'Valenced'
+	const hiddenGroups = (settings.hiddenGroups ?? []).filter(
+		label => !locked(label),
+	)
+	const hiddenRows = (settings.hiddenRows ?? []).filter(
+		row => !locked(row.group),
+	)
+	const changed =
+		hiddenGroups.length !== (settings.hiddenGroups ?? []).length ||
+		hiddenRows.length !== (settings.hiddenRows ?? []).length
+	return changed ? { ...settings, hiddenGroups, hiddenRows } : null
+}
 
 export const idsOf = (section: Section | undefined): string[] =>
 	Array.isArray(section?.settings)
@@ -78,7 +118,10 @@ export function applyLayout(
 		(settings.hiddenRows ?? []).map(row => `${row.group}${SEP}${row.id}`),
 	)
 
-	const kept = sections.filter(section => !hiddenGroups.has(labelOf(section)))
+	const kept = sections.filter(
+		section =>
+			isLockedSection(section) || !hiddenGroups.has(labelOf(section)),
+	)
 
 	const withRows = kept.map(section => {
 		const label = labelOf(section)
@@ -94,7 +137,8 @@ export function applyLayout(
 			next = [...ids].sort((a, b) => fallback(a) - fallback(b))
 		}
 
-		next = next.filter(id => !hiddenRows.has(`${label}${SEP}${id}`))
+		if (!isLockedSection(section))
+			next = next.filter(id => !hiddenRows.has(`${label}${SEP}${id}`))
 
 		return { ...section, settings: next }
 	})
