@@ -130,6 +130,7 @@ function Screen({ api }: Props) {
 			`Rows: ${diagnostics.rowsIn} in, ${diagnostics.rowsOut} out`,
 			`Builder ran after last change: ${diagnostics.rebuiltAfterChange}`,
 			`Settings row: ${settingsRow.state} (section: ${settingsRow.section})`,
+			`Section items: ${settingsRow.detail || 'none'}`,
 			`Blocklist store: ${blocklist.state}`,
 			`Settings the builder used: ${diagnostics.source}`,
 			`Removals the builder sees: ${diagnostics.removals}`,
@@ -212,7 +213,7 @@ function Screen({ api }: Props) {
 								rows: { ...settings.rows, ...rows },
 								editMode: false,
 							})
-							setNotice('Layout saved.')
+							setNotice('Saved')
 							setView('main')
 						}}
 						onDeleteGroup={label =>

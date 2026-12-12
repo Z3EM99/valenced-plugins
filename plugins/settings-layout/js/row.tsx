@@ -23,7 +23,9 @@ const ITEM = 'SettingsLayout'
 const SECTION = 'VALENCED'
 const ANCHOR = 'ValencedThemes'
 
-function EditorRoute() {
+function EditorRoute(props: {
+	navigation?: { goBack?: () => void }
+}) {
 	const settings = readSettings()
 	const [note, setNote] = useState('')
 	const [, bump] = useState(0)
@@ -46,14 +48,22 @@ function EditorRoute() {
 				removedGroups={settings.hiddenGroups}
 				removedRows={settings.hiddenRows.map(row => row.id)}
 				onRestoreBlocked={() => setNote('Restore the group first.')}
-				onDone={(order, rows) =>
+				onDone={(order, rows) => {
 					save({
 						...settings,
 						groups: order,
 						rows: { ...settings.rows, ...rows },
 						editMode: false,
 					})
-				}
+
+					// Say it saved, then leave the list the way Done does.
+					setNote('Saved')
+					setTimeout(() => {
+						try {
+							props.navigation?.goBack?.()
+						} catch {}
+					}, 700)
+				}}
 				onDeleteGroup={label =>
 					save({
 						...settings,
@@ -112,7 +122,12 @@ function EditorRoute() {
 }
 
 /** What the Copy log says about the row. */
-export const rowStatus = { state: 'not tried', section: 'none' }
+export const rowStatus = {
+	state: 'not tried',
+	section: 'none',
+	/** What the section held when the row was placed, for the Copy log. */
+	detail: '',
+}
 
 /** Adds the row to Discord's Settings. Returns its undo. */
 export function installSettingsRow(): () => void {
@@ -155,6 +170,7 @@ function register(): () => void {
 		try {
 			remove?.()
 			remove = addSettingsItemToSection(SECTION, items => {
+				rowStatus.detail = items.slice(0, 8).join(', ')
 				if (items.includes(ANCHOR)) placed = true
 				if (items.includes(ITEM)) return items
 				const at = items.indexOf(ANCHOR)
