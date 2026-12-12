@@ -123,7 +123,7 @@ function Screen({ api }: Props) {
 			`Sections: ${diagnostics.sectionsIn} in, ${diagnostics.sectionsOut} out`,
 			`Rows: ${diagnostics.rowsIn} in, ${diagnostics.rowsOut} out`,
 			`Builder ran after last change: ${diagnostics.rebuiltAfterChange}`,
-			`Blocklist store: ${blocklist.state}, write hook: ${blocklist.hooked}`,
+			`Blocklist store: ${blocklist.state}, merge hook: ${blocklist.hooked}, merges: ${blocklist.merges}`,
 			`Blocklist write: base ${blocklist.base}, ours ${blocklist.ours}, after ${blocklist.afterSize}, ours present: ${blocklist.afterHas}, same instance: ${blocklist.sameInstance}`,
 			`Ids we added: ${blocklist.ours} (${blocklist.sample || 'none'})`,
 			`Store right now: ${now.size} ids, ours present: ${now.has}`,
