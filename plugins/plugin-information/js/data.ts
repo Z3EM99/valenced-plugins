@@ -13,6 +13,7 @@ import initialHistory from './first-releases.json'
 import moreHistory from './more-release-history.json'
 import moreFirst from './more-first-releases.json'
 import aliases from './store-aliases.json'
+import deploymentEvidence from '../scripts/deployment-evidence.json'
 
 const call = callNativeMethod as unknown as (
 	name: string,
@@ -222,99 +223,59 @@ export function isCommunityImport(entry: Entry, date: string | undefined): boole
 	return storeKey(entry.repo) === 'valenced/valenced-community-plugins' && date === '2026-10-24T13:41:30Z'
 }
 
-async function readText(url: string): Promise<string> {
+export type DateCatalog = {
+	schema: number
+	aliases: Record<string, string>
+	stores: Record<string, CatalogStore>
+}
+type CatalogStore = {
+	versions: Record<string, string>
+	first: Record<string, string>
+	versionsFromDeployments?: Record<string, string>
+	firstFromDeployments?: Record<string, string>
+}
+
+export const CatalogUrl = 'https://raw.githubusercontent.com/Z3EM99/valenced-plugins/gh-pages/plugin-dates.json'
+let catalog: DateCatalog | undefined
+let catalogRequest: Promise<DateCatalog> | undefined
+let lastRefresh = 0
+
+export function loadDateCatalog(): Promise<DateCatalog> {
+	if (catalog && Date.now() - lastRefresh < 60 * 60 * 1000) return Promise.resolve(catalog)
+	if (catalogRequest) return catalogRequest
 	const controller = new AbortController()
 	const timer = setTimeout(() => controller.abort(), 6000)
-	try {
-		const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/atom+xml' } })
-		if (!response.ok) throw new Error(`Commit feed HTTP ${response.status}`)
-		return await response.text()
-	} finally {
-		clearTimeout(timer)
-	}
+	catalogRequest = fetch(CatalogUrl, { signal: controller.signal })
+		.then(async response => {
+			if (!response.ok) throw new Error(`Date catalog HTTP ${response.status}`)
+			const candidate = await response.json() as DateCatalog
+			if (candidate?.schema !== 1 || !candidate?.stores || !candidate?.aliases) throw new Error('Unrecognized date catalog')
+			catalog = candidate
+			lastRefresh = Date.now()
+			return candidate
+		})
+		.catch(error => {
+			if (catalog) return catalog
+			throw error
+		})
+		.finally(() => {
+			clearTimeout(timer)
+			catalogRequest = undefined
+		})
+	return catalogRequest
 }
 
-/** Published artifact links come from the same on-device cache the Valenced UI reads. */
-async function loadArtifacts(repo: string): Promise<Map<string, string>> {
-	const raw = unwrap(await call('valenced.plugins.repos.listPlugins', [repo]))
-	if (!Array.isArray(raw)) throw new Error('invalid repository response')
-	const result = new Map<string, string>()
-	for (const listing of raw) {
-		if (!listing || typeof listing.id !== 'string') continue
-		for (const [v, metadata] of Object.entries(listing.versions ?? {})) {
-			const url = (metadata as { url?: string } | null)?.url
-			if (typeof url === 'string') result.set(`${listing.id}@${v}`, url)
-		}
-	}
-	return result
-}
-
-async function releaseDate(target: GitHubTarget): Promise<string | undefined> {
-	const segments = [target.owner, target.repo, target.branch]
-	if (!segments.every(segment => /^[\w.-]+$/.test(segment) && segment !== '.' && segment !== '..')) return
-	const path = target.path.split('/').map(part => {
-		const decoded = decodeURIComponent(part)
-		if (!decoded || decoded === '.' || decoded === '..' || /[/\\]/.test(decoded)) throw new Error('invalid artifact path')
-		return encodeURIComponent(decoded)
-	}).join('/')
-	const xml = await readText(`https://github.com/${target.owner}/${target.repo}/commits/${target.branch}/${path}.atom`)
-	const first = /<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/.exec(xml)?.[1]
-	const date = first && /<updated>([^<]+)<\/updated>/.exec(first)?.[1]
-	return date && Number.isFinite(Date.parse(date)) ? new Date(date).toISOString() : undefined
-}
-
-export interface Resolved {
-	dates: Record<string, string>
-	unknown: string[]
-	diagnostics: string[]
-}
-
-const NextAttempt = new Map<string, number>()
-let feedPausedUntil = 0
-
-export async function resolveDates(
-	entries: Entry[],
-	known: { dates?: Record<string, string> },
-	onDate: (key: string, date: string) => void,
-	active: () => boolean,
-): Promise<Resolved> {
-	const dates = { ...known.dates, ...bundledDates(entries) }
-	const unknown: string[] = []
-	const diagnostics: string[] = []
-	const repoCache = new Map<string, Promise<Map<string, string>>>()
-	let budget = 10
-	for (const entry of entries) {
-		if (!active()) break
-		const key = `${entry.id}@${entry.version}`
-		if (dates[key]) continue
-		try {
-			if (!entry.repo) throw new Error('no source repository')
-			if (budget < 1) throw new Error('queued for next visit')
-			if (feedPausedUntil > Date.now()) throw new Error('commit feed asked to retry later')
-			const attemptKey = `${entry.repo}:${key}`
-			if ((NextAttempt.get(attemptKey) ?? 0) > Date.now()) throw new Error('retry cooling down')
-			let artifacts = repoCache.get(entry.repo)
-			if (!artifacts) {
-				artifacts = loadArtifacts(entry.repo)
-				repoCache.set(entry.repo, artifacts)
-			}
-			const artifact = (await artifacts).get(key)
-			const target = artifact ? githubTarget(artifact) : null
-			if (!active()) break
-			if (!target) throw new Error(artifact ? 'unsupported release source' : 'installed version not in the cached index')
-			NextAttempt.set(attemptKey, Date.now() + 60 * 60 * 1000)
-			budget--
-			const date = await releaseDate(target)
-			if (!date) throw new Error('no matching public commit')
-			if (!active()) break
-			dates[key] = date
-			onDate(key, date)
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : 'lookup failed'
-			if (reason === 'Commit feed HTTP 429') feedPausedUntil = Date.now() + 10 * 60 * 1000
-			unknown.push(key)
-			if (diagnostics.length < 30) diagnostics.push(`${key}: ${reason.slice(0, 120)}`)
-		}
-	}
-	return { dates, unknown, diagnostics }
+export function catalogDate(entry: Entry, mode: 'updates' | 'releases', catalog?: DateCatalog): { stamp?: string; deployed?: boolean } {
+	const repo = entry.repo?.replace(/\/+$/, '').replace(/\/index\.json$/, '').toLowerCase()
+	const key = (repo ? catalog?.aliases[repo] : undefined) ?? storeKey(entry.repo)
+	const store = key && Object.hasOwn(catalog?.stores ?? {}, key) ? catalog?.stores[key] : undefined
+	const version = `${entry.id}@${entry.version}`
+	const date = mode === 'releases' ? store?.first[entry.id] : store?.versions[version]
+	if (typeof date === 'string' && Number.isFinite(Date.parse(date))) return { stamp: date }
+	const evidence = key ? (deploymentEvidence as Record<string, Record<'first' | 'versions', Record<string, { date: string }>>>)[key] : undefined
+	const alternative = mode === 'releases'
+		? store?.firstFromDeployments?.[entry.id] ?? evidence?.first[entry.id]?.date
+		: store?.versionsFromDeployments?.[version] ?? evidence?.versions[version]?.date
+	if (typeof alternative === 'string' && Number.isFinite(Date.parse(alternative))) return { stamp: alternative, deployed: true }
+	return { stamp: mode === 'releases' ? firstReleaseOf(entry) : bundledDates([entry])[version] }
 }

@@ -1,0 +1,62 @@
+{
+  "hakuxyz/valenced-plugins": {
+    "first": {
+      "hakuxyz.oneko": {
+        "date": "2026-11-18T19:30:05Z",
+        "source": "https://github.com/hakuxyz/valenced-plugins/actions/runs/44381060719"
+      },
+      "hakuxyz.reaction-logger": {
+        "date": "2026-11-21T21:35:04Z",
+        "source": "https://github.com/hakuxyz/valenced-plugins/actions/runs/44952250705"
+      }
+    },
+    "versions": {
+      "hakuxyz.oneko@1.0.3": {
+        "date": "2026-11-21T17:38:06Z",
+        "source": "https://github.com/hakuxyz/valenced-plugins/actions/runs/44931088916"
+      },
+      "hakuxyz.reaction-logger@1.0.0": {
+        "date": "2026-11-21T21:42:02Z",
+        "source": "https://github.com/hakuxyz/valenced-plugins/actions/runs/44952854021"
+      }
+    }
+  },
+  "yumistra/freestyle-valenced": {
+    "first": {
+      "yumistra.multi-rpc": {
+        "date": "2026-11-07T07:43:26Z",
+        "source": "https://github.com/yumistra/freestyle-valenced/actions/runs/42352235869"
+      },
+      "yumistra.server-count": {
+        "date": "2026-11-18T13:29:49Z",
+        "source": "https://github.com/yumistra/freestyle-valenced/actions/runs/44313459299"
+      },
+      "yumistra.silent-leave": {
+        "date": "2026-10-28T06:53:48Z",
+        "source": "https://github.com/yumistra/freestyle-valenced/actions/runs/40646352826"
+      },
+      "yumistra.voice-changer": {
+        "date": "2026-11-30T11:57:38Z",
+        "source": "https://github.com/yumistra/freestyle-valenced/actions/runs/46413153996"
+      }
+    },
+    "versions": {
+      "yumistra.multi-rpc@1.0.4": {
+        "date": "2026-11-12T12:44:27Z",
+        "source": "https://github.com/yumistra/freestyle-valenced/actions/runs/43219833529"
+      },
+      "yumistra.server-count@1.0.0": {
+        "date": "2026-11-18T13:29:49Z",
+        "source": "https://github.com/yumistra/freestyle-valenced/actions/runs/44313459299"
+      },
+      "yumistra.silent-leave@1.0.2": {
+        "date": "2026-11-07T09:34:20Z",
+        "source": "https://github.com/yumistra/freestyle-valenced/actions/runs/42360029196"
+      },
+      "yumistra.voice-changer@1.0.0": {
+        "date": "2026-11-30T11:57:38Z",
+        "source": "https://github.com/yumistra/freestyle-valenced/actions/runs/46413153996"
+      }
+    }
+  }
+}

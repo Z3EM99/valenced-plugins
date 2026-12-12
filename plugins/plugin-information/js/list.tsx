@@ -10,12 +10,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { api } from './api'
-import { type Entry, bundledDates, firstReleaseOf, isCommunityImport, loadInstalled, resolveDates } from './data'
+import { type Entry, catalogDate, isCommunityImport, loadDateCatalog, loadInstalled, type DateCatalog } from './data'
 import { whenOf } from './format'
 import { buildLog } from './log'
 import { paletteFor, type Palette } from './palette'
-import { sortedEntries, type SortMode } from './sort'
-import { getSettings, getStorageError, settingsReady, updateSettings } from './store'
+import { sortedEntries } from './sort'
+import SortChips from './sort-chips'
+import { getStorageError, settingsReady, updateSettings } from './store'
 import { Page, useSettings } from './ui'
 
 interface Nav {
@@ -29,7 +30,7 @@ const Row = ({
 	date,
 	time,
 	last,
-	imported,
+	sourceLabel,
 	Icon,
 }: {
 	entry: Entry
@@ -37,7 +38,7 @@ const Row = ({
 	date: string
 	time: string
 	last: boolean
-	imported?: boolean
+	sourceLabel?: string
 	Icon?: (props: {
 		icon?: string
 		size?: number
@@ -117,7 +118,7 @@ const Row = ({
 				<Text style={{ color: palette.text, fontSize: 13, fontWeight: '600' }}>
 					{date}
 				</Text>
-				{imported ? <Text style={{ color: palette.muted, fontSize: 10 }}>Store import</Text> : null}
+				{sourceLabel ? <Text style={{ color: palette.muted, fontSize: 10 }}>{sourceLabel}</Text> : null}
 				{time ? (
 					<Text style={{ color: palette.muted, fontSize: 12, marginTop: 2 }}>
 						{time}
@@ -137,16 +138,15 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 	const settings = useSettings()
 	const palette = paletteFor(settings.theme)
 	const [entries, setEntries] = useState<Entry[] | null>(null)
-	const [unknown, setUnknown] = useState<string[]>([])
+	const [catalog, setCatalog] = useState<DateCatalog | undefined>(undefined)
 	const [diagnostics, setDiagnostics] = useState<string[]>([])
-	const [lookingUp, setLookingUp] = useState(mode === 'updates')
+	const [lookingUp, setLookingUp] = useState(true)
 	const [error, setError] = useState('')
 	const [notice, setNotice] = useState('')
 	const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 	useEffect(() => () => clearTimeout(noticeTimer.current), [])
 
 	useLayoutEffect(() => {
-		if (mode !== 'updates') return
 		navigation?.setOptions?.({
 			headerRight: () => (
 				<Pressable accessibilityRole="button" accessibilityLabel="Plugin settings"
@@ -164,21 +164,15 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 		settingsReady().then(loadInstalled)
 			.then(async list => {
 				if (!alive) return
-				if (mode !== 'updates') {
-					setEntries(list)
-					return
-				}
-				const known = { ...getSettings().dates, ...bundledDates(list) }
-				updateSettings({ dates: known })
 				setEntries(list)
-
-				const resolved = await resolveDates(list, { dates: known }, (key, date) => {
-					updateSettings({ dates: { ...getSettings().dates, [key]: date } })
-				}, () => alive)
-				if (!alive) return
-				setUnknown(resolved.unknown)
-				setDiagnostics(resolved.diagnostics)
-				setLookingUp(false)
+				try {
+					const result = await loadDateCatalog()
+					if (alive) setCatalog(result)
+				} catch (failure) {
+					if (alive) setDiagnostics([String(failure)])
+				} finally {
+					if (alive) setLookingUp(false)
+				}
 			})
 			.catch(error => {
 				if (!alive) return
@@ -196,13 +190,13 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 		}
 	}, [])
 
-	const dates = useMemo(() => {
-		if (mode === 'updates') return settings.dates ?? {}
-		return Object.fromEntries((entries ?? []).flatMap(entry => {
-			const stamp = firstReleaseOf(entry)
-			return stamp ? [[`${entry.id}@${entry.version}`, stamp]] : []
-		}))
-	}, [entries, mode, settings.dates])
+	const facts = useMemo(() => Object.fromEntries((entries ?? []).map(entry => [
+		`${entry.id}@${entry.version}`, catalogDate(entry, mode, catalog),
+	])), [entries, mode, catalog])
+	const dates = useMemo(() => Object.fromEntries(Object.entries(facts).flatMap(([key, value]) =>
+		value.stamp ? [[key, value.stamp]] : [],
+	)), [facts])
+	const unknown = Object.entries(facts).filter(([, value]) => !value.stamp).map(([key]) => key)
 
 	const rows = useMemo(() => sortedEntries(entries ?? [], dates, settings.sortOrder), [entries, dates, settings.sortOrder])
 
@@ -223,7 +217,7 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 					diagnostics,
 					lookingUp,
 					error: [error, getStorageError()].filter(Boolean).join('; '),
-					settings,
+					settings: { ...settings, dates },
 					unknown,
 				}),
 			)
@@ -256,19 +250,8 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 					{header}
 				</Text>
 
-				{entries ? <View accessibilityRole="radiogroup" accessibilityLabel="Sort plugins"
-					style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-					{([['name', 'A to Z'], ['newest', 'Newest first']] as const).map(([value, label]: readonly [SortMode, string]) => {
-						const selected = settings.sortOrder === value
-						return <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected }}
-							onPress={() => updateSettings({ sortOrder: value })}
-							style={{ justifyContent: 'center', alignItems: 'center', minHeight: 44, paddingHorizontal: 14,
-								borderRadius: 22, borderWidth: 1, borderColor: selected ? palette.blue : palette.line,
-								backgroundColor: selected ? palette.header : palette.bg }}>
-							<Text style={{ color: palette.text, fontWeight: selected ? '700' : '500' }}>{label}</Text>
-						</Pressable>
-					})}
-				</View> : null}
+				{entries ? <SortChips order={settings.sortOrder} palette={palette}
+					select={sortOrder => updateSettings({ sortOrder })} /> : null}
 
 				<View
 					style={{
@@ -286,7 +269,7 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 							<Row
 								date={lookingUp && when.unknown ? 'Checking date…' : when.date}
 								entry={entry}
-								imported={(!!when.date || !!when.time) && isCommunityImport(entry, dates[`${entry.id}@${entry.version}`])}
+								sourceLabel={!(when.date || when.time) ? undefined : facts[`${entry.id}@${entry.version}`]?.deployed ? (mode === 'releases' ? 'First store deployment' : 'Version first deployed') : isCommunityImport(entry, dates[`${entry.id}@${entry.version}`]) ? 'Store import' : undefined}
 								Icon={Icon}
 								key={entry.id}
 								last={index === rows.length - 1}
@@ -320,7 +303,7 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 					) : null}
 				</View>
 
-				{unknown.length ? (
+				{!lookingUp && unknown.length ? (
 					<Text
 						style={{
 							color: palette.muted,
@@ -332,7 +315,7 @@ export default function InformationScreen({ navigation, mode = 'updates' }: Scre
 					>
 						{'No release date for '}
 						{unknown.length === 1 ? 'one plugin' : `${unknown.length} plugins`}
-						{'. Shown as Date unknown rather than a guess.'}
+						{'. No public date was verified.'}
 					</Text>
 				) : null}
 

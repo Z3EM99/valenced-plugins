@@ -74,7 +74,6 @@ function ThemeRow({
 export default function SettingsScreen() {
 	const settings = useSettings()
 	const palette = paletteFor(settings.theme)
-	const [notice, setNotice] = useState('')
 	const [ready, setReady] = useState(false)
 	useEffect(() => {
 		let mounted = true
@@ -186,31 +185,6 @@ export default function SettingsScreen() {
 				</View>
 			</View>
 
-			<Section palette={palette} title="Release dates">
-				<Pressable
-					accessibilityRole="button"
-					onPress={() => {
-						updateSettings({ dates: {} })
-						setNotice('Cleared. Open the list again to read them.')
-					}}
-					style={{
-						alignItems: 'center',
-						flexDirection: 'row',
-						minHeight: 52,
-						paddingHorizontal: 14,
-					}}
-				>
-					<View style={{ flex: 1 }}>
-						<Text style={{ color: palette.text, fontSize: 16 }}>
-							Re-read release dates
-						</Text>
-						<Text style={{ color: palette.muted, fontSize: 12, marginTop: 2 }}>
-							Forgets the saved dates and reads them from GitHub again.
-						</Text>
-					</View>
-				</Pressable>
-			</Section>
-
 			<Text
 				style={{
 					color: palette.muted,
@@ -222,7 +196,7 @@ export default function SettingsScreen() {
 				{`Plugins Information ${VERSION}`}
 			</Text>
 
-			{notice || storageError ? (
+			{storageError ? (
 				<Text
 					style={{
 						color: palette.muted,
@@ -231,7 +205,7 @@ export default function SettingsScreen() {
 						paddingHorizontal: 4,
 					}}
 				>
-					{storageError || notice}
+					{storageError}
 				</Text>
 			) : null}
 		</Page>
