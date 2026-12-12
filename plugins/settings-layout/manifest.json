@@ -5,7 +5,7 @@
     "description": "Move, reorder and hide rows in Discord's Settings, with drag and drop.",
     "author": "Z3EM_EGY",
     "icon": "SettingsIcon",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "dependencies": {
         "valenced.api": {
             "version": ">=1"

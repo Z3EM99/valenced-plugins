@@ -4,7 +4,6 @@ import { ReactNavigationNative } from '@valenced/externals/react-navigation'
 import { getModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
-import { instead } from '@valenced/patcher'
 import { getErrorStack } from '@valenced/utils/error'
 import EditScreen, { EditBoundary } from './edit'
 import {
@@ -91,6 +90,44 @@ export function resolveTitle(id: string): string {
 interface Node {
 	sections?: Section[]
 	[key: string]: unknown
+}
+
+/**
+ * Replaces one export of a module and puts the original back on cleanup.
+ *
+ * Discord's modules define their exports with getters, so a plain assignment
+ * throws; the descriptor is rewritten instead. React compares the element type,
+ * so swapping the export makes the list a different component: it remounts
+ * instead of re-rendering with a different number of hooks, which is what broke
+ * when the plugin was removed while the screen was alive.
+ */
+function replaceExport(
+	target: Record<string, unknown>,
+	key: string,
+	value: unknown,
+): () => void {
+	const original = Object.getOwnPropertyDescriptor(target, key)
+
+	const put = (next: unknown, descriptor?: PropertyDescriptor) => {
+		if (descriptor) {
+			Object.defineProperty(target, key, { ...descriptor, value: next })
+			return
+		}
+		Object.defineProperty(target, key, {
+			value: next,
+			writable: true,
+			configurable: true,
+			enumerable: true,
+		})
+	}
+
+	put(value)
+
+	return () => {
+		try {
+			put(original?.value, original)
+		} catch {}
+	}
 }
 
 /** Registers a finder's unsubscribe with the plugin, when it returns one. */
@@ -206,13 +243,10 @@ export function installSettingsLayout(ctx: InstallContext): void {
 	stopLater(
 		ctx,
 		getModuleWithImportedPath(LIST_PATH, (mod: unknown) => {
-			const exported = (mod as { SearchableSettingsList?: unknown })
-				?.SearchableSettingsList
-			const isFunction = typeof exported === 'function'
-			const holder = exported as { type?: unknown } | undefined
-			const inner = isFunction ? exported : holder?.type
+			const holder = mod as Record<string, unknown>
+			const exported = holder.SearchableSettingsList
 
-			if (!exported || typeof inner !== 'function') {
+			if (!exported) {
 				status.error =
 					'Discord moved the Settings list, so the plugin cannot draw it.'
 				ctx.log('settings list module found, but its component is missing')
@@ -221,7 +255,10 @@ export function installSettingsLayout(ctx: InstallContext): void {
 
 			status.overview = true
 
-			const Original = inner as unknown as (
+			// Whatever the module exports: a memo component, a plain component or
+			// Valenced's own patched version. It is rendered as a child, so its
+			// hooks stay its own.
+			const Original = exported as unknown as (
 				props: Record<string, unknown>,
 			) => any
 
@@ -407,26 +444,28 @@ export function installSettingsLayout(ctx: InstallContext): void {
 				)
 			}
 
-			const hook = (args: unknown[]) => (
-				<LayoutHost {...((args[0] ?? {}) as Record<string, unknown>)} />
+			// A plain function, not a proxy around Discord's component: React sees a
+			// different element type, so removing the plugin remounts the list
+			// instead of re-rendering it with another hook count.
+			const Host = (props: Record<string, unknown>) => (
+				<LayoutHost {...props} />
 			)
 
-			ctx.cleanup(
-				isFunction
-					? instead(
-							mod as Record<string, (...a: unknown[]) => unknown>,
-							'SearchableSettingsList',
-							hook,
-						)
-					: instead(
-							exported as unknown as Record<
-								string,
-								(...a: unknown[]) => unknown
-							>,
-							'type',
-							hook,
-						),
-			)
+			try {
+				ctx.cleanup(replaceExport(holder, 'SearchableSettingsList', Host))
+
+				if (holder.SearchableSettingsList !== Host) {
+					status.overview = false
+					status.error =
+						'Discord locked its Settings list, so the plugin cannot draw it.'
+					ctx.log('settings list module is not writable')
+				}
+			} catch (error) {
+				status.overview = false
+				status.error =
+					'Discord locked its Settings list, so the plugin cannot draw it.'
+				ctx.log(`could not patch the settings list: ${String(error)}`)
+			}
 		}),
 	)
 }

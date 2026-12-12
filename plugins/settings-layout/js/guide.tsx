@@ -9,6 +9,14 @@ import { discordPalette, paletteKey, type Palette } from './theme'
  * hundred bytes instead of a video file.
  */
 
+/**
+ * Discord's plugin build rewrites react-native imports to `valenced.react...`
+ * and gets a member-expression JSX tag wrong: Animated.View in JSX came out as
+ * `Animated.valenced.react...View`, which is undefined at render. Aliasing it
+ * to a plain identifier keeps the tag a name the rewrite can handle.
+ */
+const AnimatedView = Animated.View
+
 const ROW_H = 36
 const GAP = 6
 const STEP = ROW_H + GAP
@@ -91,9 +99,9 @@ export default function Guide() {
 				<Text style={styles.rowText}>Valenced</Text>
 			</View>
 
-			<Animated.View style={[styles.slot, styles.target, { top: STEP * 2, opacity: drop }]} />
+			<AnimatedView style={[styles.slot, styles.target, { top: STEP * 2, opacity: drop }]} />
 
-			<Animated.View
+			<AnimatedView
 				style={[
 					styles.row,
 					styles.held,
@@ -105,12 +113,12 @@ export default function Guide() {
 				]}
 			>
 				<Text style={styles.rowText}>Nitro</Text>
-				<Animated.View style={[styles.finger, { opacity: held }]} />
-			</Animated.View>
+				<AnimatedView style={[styles.finger, { opacity: held }]} />
+			</AnimatedView>
 
-			<Animated.View style={[styles.saved, { opacity: saved }]}>
+			<AnimatedView style={[styles.saved, { opacity: saved }]}>
 				<Text style={styles.savedText}>Layout saved</Text>
-			</Animated.View>
+			</AnimatedView>
 		</View>
 	)
 }
