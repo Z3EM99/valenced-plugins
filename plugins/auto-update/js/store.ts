@@ -6,6 +6,7 @@ let current: Settings = DefaultSettings
 let save: (next: Settings) => void = () => {}
 let load: Promise<void> = Promise.resolve()
 let error = ''
+let startError = ''
 const listeners = new Set<() => void>()
 
 function notify() {
@@ -15,7 +16,7 @@ function notify() {
 export function initStore(loaded: Promise<Settings>, persist: (next: Settings) => void) {
 	error = ''
 	current = DefaultSettings
-	load = loaded
+	load = Promise.resolve(loaded)
 		.then(value => {
 			if (!value || typeof value !== 'object') throw new Error('no settings returned')
 			current = { ...DefaultSettings, ...value }
@@ -30,6 +31,12 @@ export function initStore(loaded: Promise<Settings>, persist: (next: Settings) =
 export const settingsReady = () => load
 export const getSettings = () => current
 export const getStorageError = () => error
+export const getStartError = () => startError
+
+export function setStartError(message: string) {
+	startError = message
+}
+
 
 export function reportStorageError(message: string) {
 	error = message

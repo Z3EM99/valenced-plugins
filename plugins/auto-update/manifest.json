@@ -5,7 +5,7 @@
     "description": "Installs plugin updates as soon as they land and reloads once, with a blacklist of the plugins that never update on their own.",
     "author": "Z3EM_EGY",
     "icon": "RefreshIcon",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "dependencies": {
         "valenced.api": {
             "version": ">=1"

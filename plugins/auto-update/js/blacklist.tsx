@@ -176,7 +176,7 @@ export default function BlacklistScreen({ onBack }: { onBack?: () => void }) {
 			? [...settings.blacklist, id]
 			: settings.blacklist.filter(entry => entry !== id)
 		updateSettings({ blacklist })
-		void syncHolds({ ...settings, blacklist })
+		void syncHolds({ ...settings, blacklist }).catch(() => {})
 	}
 
 	const plugins = (entries ?? []).filter(entry => entry.kind === 'plugin')

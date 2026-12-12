@@ -127,19 +127,25 @@ export default function SettingsScreen({ navigation }: { navigation?: Nav }) {
 
 	const runCheck = () => {
 		setNotice('Checking…')
-		void check().then(result => setNotice(result))
+		void check()
+			.then(result => setNotice(result))
+			.catch(error => setNotice(String(error)))
 	}
 
 	const copyLog = () => {
-		Clipboard.setString(
+		try {
+			Clipboard.setString(
 			buildLog({
 				entries: entries ?? [],
 				settings,
 				result: notice || status.lastResult,
 				storageError,
 			}),
-		)
-		setNotice('Log copied')
+			)
+			setNotice('Log copied')
+		} catch (error) {
+			setNotice(`Could not copy the log: ${String(error)}`)
+		}
 	}
 
 	if (inline) return <BlacklistScreen onBack={() => setInline(false)} />

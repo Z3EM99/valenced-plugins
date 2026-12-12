@@ -26,16 +26,47 @@ export const rowStatus = {
 /** Adds the row to Discord's Settings. Returns its undo. */
 export function installSettingsRow(): () => void {
 	let undo: () => void = () => {}
+	let done = false
+	let tries = 0
+	let timer: ReturnType<typeof setInterval> | undefined
 
-	const stop = onSettingsModulesLoaded(() => {
-		undo = register()
-	})
+	// A throw here would escape into the start lifecycle, which Valenced reports
+	// as a failed start and disables the plugin for, so every attempt is guarded
+	// and retried until the settings modules accept the row.
+	const attempt = () => {
+		if (done) return
+		try {
+			undo = register()
+			done = true
+			rowStatus.state = 'registered'
+		} catch (error) {
+			rowStatus.state = `failed: ${String(error).slice(0, 80)}`
+		}
+	}
 
-	rowStatus.state = 'registered'
+	let stop: () => void = () => {}
+	try {
+		stop = onSettingsModulesLoaded(attempt)
+	} catch (error) {
+		rowStatus.state = `subscribe failed: ${String(error).slice(0, 60)}`
+	}
+
+	timer = setInterval(() => {
+		if (done || ++tries > 20) {
+			if (timer) clearInterval(timer)
+			return
+		}
+		attempt()
+	}, 700)
 
 	return () => {
-		stop()
-		undo()
+		if (timer) clearInterval(timer)
+		try {
+			stop()
+		} catch {}
+		try {
+			undo()
+		} catch {}
 	}
 }
 

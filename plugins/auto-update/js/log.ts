@@ -2,6 +2,7 @@
 
 import { VERSION, type Settings } from './settings'
 import type { Entry } from './native'
+import { getStartError } from './store'
 import { status } from './updater'
 
 export function clockTime(at: number, hour12: boolean): string {
@@ -55,6 +56,8 @@ export function buildLog(input: {
 	if (status.error) lines.push(`error: ${status.error}`)
 	if (settings.lastError) lines.push(`last error: ${settings.lastError}`)
 	if (storageError) lines.push(`storage: ${storageError}`)
+	const startError = getStartError()
+	if (startError) lines.push(`start: ${startError}`)
 
 	return lines.join('\n')
 }

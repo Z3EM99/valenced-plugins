@@ -7,7 +7,7 @@
  */
 
 import { callNativeMethod } from '@valenced/modules/native'
-import { readFileSync } from '@valenced/modules/native/fs'
+import { existsSync, readFileSync } from '@valenced/modules/native/fs'
 import { pluginDistDirFor } from '@valenced/plugins/constants'
 
 const call = callNativeMethod as unknown as (
@@ -93,7 +93,9 @@ export function versionOf(version: unknown): string {
 /** The version sitting in the install folder, when it is not the one running. */
 function pendingOf(id: string, live: string): string | undefined {
 	try {
-		const text = readFileSync(`${pluginDistDirFor(id)}/manifest.json`)
+		const path = `${pluginDistDirFor(id)}/manifest.json`
+		if (!path || path.startsWith('undefined') || !existsSync(path)) return undefined
+		const text = readFileSync(path)
 		const onDisk = versionOf((JSON.parse(text) as { version?: unknown }).version)
 		return onDisk && onDisk !== live ? onDisk : undefined
 	} catch {
