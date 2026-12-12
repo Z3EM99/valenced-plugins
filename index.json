@@ -476,19 +476,6 @@
         "latest": "1.0.9"
       },
       "versions": {
-        "1.0.8": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.settings-layout@1.0.8.zip",
-          "sha256": "123b8133daabeddbe1395d31563e3da059cae67d5252ae7ec69a25081f949690",
-          "size": 8349,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
         "1.0.9": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.settings-layout@1.0.9.zip",
           "sha256": "adacd16f4e7a3ec1d296fe69985a355af337f726c9b073ecaec67d56aba27fc7",
