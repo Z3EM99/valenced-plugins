@@ -64,22 +64,28 @@ interface Spans {
 }
 
 /** Vertical layout of the list, from the fixed heights we draw with. */
-function measure(sections: Section[]): Spans {
+function measure(
+	sections: Section[],
+	isHidden?: (section: Section, rowIndex: number) => boolean,
+): Spans {
 	const groups: Spans['groups'] = []
 	const rows: number[][] = []
+	const hide = (section: Section, rowIndex: number) =>
+		isHidden ? isHidden(section, rowIndex) : false
 	let y = 0
 
 	for (const section of sections) {
 		const top = y
-		y += HEADER_H
+		const groupHidden = hide(section, -1)
+		if (!groupHidden) y += HEADER_H
 		const tops: number[] = []
 		for (let i = 0; i < idsOf(section).length; i++) {
 			tops.push(y)
-			y += ROW_H
+			if (!groupHidden && !hide(section, i)) y += ROW_H
 		}
 		groups.push({ top, bottom: y, height: y - top })
 		rows.push(tops)
-		y += GAP
+		if (!groupHidden) y += GAP
 	}
 
 	return { groups, rows, total: y }
@@ -203,6 +209,7 @@ export default function EditScreen(props: Props) {
 
 	const sectionsRef = useRef(sections)
 	sectionsRef.current = sections
+	const hiddenRef = useRef<(section: Section, rowIndex: number) => boolean>(() => false)
 	const dragRef = useRef<Drag | null>(null)
 	dragRef.current = drag
 
@@ -235,6 +242,7 @@ export default function EditScreen(props: Props) {
 		if (timer.current) clearTimeout(timer.current)
 		timer.current = null
 		armed.current = false
+		candidate.current = null
 	}
 
 	/**
@@ -288,7 +296,7 @@ export default function EditScreen(props: Props) {
 	const update = (contentY: number) => {
 		const current = dragRef.current
 		if (!current) return
-		const spans = measure(sectionsRef.current)
+		const spans = measure(sectionsRef.current, hiddenRef.current)
 		const target =
 			current.kind === 'group'
 				? groupAt(spans, contentY)
@@ -346,7 +354,7 @@ export default function EditScreen(props: Props) {
 	const pan = useRef(
 		PanResponder.create({
 			onStartShouldSetPanResponder: () => false,
-			onMoveShouldSetPanResponder: () => armed.current,
+			onMoveShouldSetPanResponder: () => armed.current && candidate.current !== null,
 			onPanResponderGrant: () => {
 				beginFromCandidate()
 			},
@@ -391,34 +399,6 @@ export default function EditScreen(props: Props) {
 		props.onDeleteRow(label, id)
 	}
 
-	const bringGroup = (label: string) => {
-		setHidden(previous => ({
-			groups: previous.groups.filter(item => item !== label),
-			rows: previous.rows.filter(row => row.group !== label),
-		}))
-		props.onRestoreGroup?.(label)
-	}
-
-	/** One press brings it back; a row inside a removed group brings the group. */
-	const bringRow = (label: string, id: string) => {
-		const insideGoneGroup = hidden.groups.includes(label)
-		setHidden(previous =>
-			insideGoneGroup
-				? {
-						groups: previous.groups.filter(item => item !== label),
-						rows: previous.rows.filter(row => row.group !== label),
-					}
-				: {
-						groups: previous.groups,
-						rows: previous.rows.filter(
-							row => !(row.group === label && row.id === id),
-						),
-					},
-		)
-		if (insideGoneGroup) props.onRestoreGroup?.(label)
-		else props.onRestoreRow?.(label, id)
-	}
-
 	const leave = () => {
 		if (dirty) {
 			setAsk({ kind: 'leave' })
@@ -427,7 +407,17 @@ export default function EditScreen(props: Props) {
 		props.onBack?.()
 	}
 
-	const spans = measure(sections)
+	const isHidden = (section: Section, rowIndex: number) => {
+		const label = labelOf(section)
+		if (hidden.groups.includes(label)) return true
+		if (rowIndex < 0) return false
+		const id = idsOf(section)[rowIndex]
+		return hidden.rows.some(row => row.group === label && row.id === id)
+	}
+
+	hiddenRef.current = isHidden
+
+	const spans = measure(sections, isHidden)
 	const dragging = drag !== null
 
 	if (ask) {
@@ -500,10 +490,10 @@ export default function EditScreen(props: Props) {
 				<Text style={styles.barTitle} numberOfLines={1}>
 					Settings Layout
 				</Text>
-				<View style={styles.barSpacer} />
 				<Pressable onPress={finish} hitSlop={12} style={styles.saveButton}>
 					<Text style={styles.saveText}>Save</Text>
 				</Pressable>
+				<View style={styles.barSpacer} />
 				{props.onOpenSettings ? (
 					<Pressable
 						onPress={props.onOpenSettings}
@@ -568,42 +558,25 @@ export default function EditScreen(props: Props) {
 						const groupDrag =
 							drag?.kind === 'group' && drag.sectionIndex === sectionIndex
 						const groupSpan = spans.groups[sectionIndex]
-						const gone = hidden.groups.includes(label)
+
+						// Removed things are not drawn here at all: they come back
+						// from Deleted items, so the list is only what is kept.
+						if (hidden.groups.includes(label)) return null
 
 						return (
 							<View key={`${label}-${sectionIndex}`}>
 								<View style={[styles.group, groupDrag && styles.hidden]}>
-									{gone ? (
-										<Pressable
-											onPress={() => bringGroup(label)}
-											onPressIn={disarm}
-											hitSlop={6}
-											style={styles.restoreArea}
-										>
-											<Text style={[styles.groupLabel, styles.goneText]} numberOfLines={1}>
-												{label || 'Settings'}
-											</Text>
-											<Text style={styles.restoreHint} numberOfLines={1}>
-												Tap To Restore
-											</Text>
-										</Pressable>
-									) : (
-										<View
-											onTouchStart={event =>
-												arm('group', sectionIndex, -1, event.nativeEvent.pageY, groupSpan?.top ?? 0)
-											}
-											style={styles.grabArea}
-										>
-											<Text style={styles.groupLabel} numberOfLines={1}>
-												{label || 'Settings'}
-											</Text>
-										</View>
-									)}
-									{gone ? (
-										<Text style={styles.goneLabel} numberOfLines={1}>
-											Removed
+									<View
+										onTouchStart={event =>
+											arm('group', sectionIndex, -1, event.nativeEvent.pageY, groupSpan?.top ?? 0)
+										}
+										style={styles.grabArea}
+									>
+										<Text style={styles.groupLabel} numberOfLines={1}>
+											{label || 'Settings'}
 										</Text>
-									) : props.locked?.(label) ? (
+									</View>
+									{props.locked?.(label) ? (
 										<Text style={styles.kept}>kept</Text>
 									) : (
 										<Pressable
@@ -618,9 +591,7 @@ export default function EditScreen(props: Props) {
 								</View>
 
 								{ids.map((id, rowIndex) => {
-									const rowGone =
-										gone ||
-										hidden.rows.some(row => row.group === label && row.id === id)
+									if (isHidden(section, rowIndex)) return null
 									const rowDrag =
 										drag?.kind === 'row' &&
 										drag.sectionIndex === sectionIndex &&
@@ -630,44 +601,24 @@ export default function EditScreen(props: Props) {
 											key={`${id}-${rowIndex}`}
 											style={[styles.row, rowDrag && styles.hidden]}
 										>
-											{rowGone ? (
-												<Pressable
-													onPress={() => bringRow(label, id)}
-													hitSlop={6}
-													onPressIn={disarm}
-													style={styles.restoreArea}
-												>
-													<Text style={[styles.rowText, styles.goneText]} numberOfLines={1}>
-														{titleOf(id)}
-													</Text>
-													<Text style={styles.restoreHint} numberOfLines={1}>
-														Tap To Restore
-													</Text>
-												</Pressable>
-											) : (
-												<View
-													onTouchStart={event =>
-														arm(
-															'row',
-															sectionIndex,
-															rowIndex,
-															event.nativeEvent.pageY,
-															spans.rows[sectionIndex]?.[rowIndex] ??
-																(spans.groups[sectionIndex]?.top ?? 0) + HEADER_H,
-														)
-													}
-													style={styles.grabArea}
-												>
-													<Text style={styles.rowText} numberOfLines={1}>
-														{titleOf(id)}
-													</Text>
-												</View>
-											)}
-											{props.locked?.(label) ? null : rowGone ? (
-												<Text style={styles.goneLabel} numberOfLines={1}>
-													Removed
+											<View
+												onTouchStart={event =>
+													arm(
+														'row',
+														sectionIndex,
+														rowIndex,
+														event.nativeEvent.pageY,
+														spans.rows[sectionIndex]?.[rowIndex] ??
+															(spans.groups[sectionIndex]?.top ?? 0) + HEADER_H,
+													)
+												}
+												style={styles.grabArea}
+											>
+												<Text style={styles.rowText} numberOfLines={1}>
+													{titleOf(id)}
 												</Text>
-											) : (
+											</View>
+											{props.locked?.(label) ? null : (
 												<Pressable
 													hitSlop={10}
 													onPressIn={disarm}
@@ -779,6 +730,7 @@ const makeStyles = (C: Palette) =>
 		borderBottomColor: C.line,
 	},
 	backButton: { paddingRight: 10, paddingVertical: 4 },
+	saveGap: { width: 10 },
 	gearButton: { paddingLeft: 8, paddingVertical: 4 },
 	barSpacer: { flex: 1 },
 	saveButton: { paddingLeft: 12, paddingVertical: 4 },
@@ -875,7 +827,7 @@ const makeStyles = (C: Palette) =>
 	rowText: { color: C.text, fontSize: 15, flex: 1 },
 	pill: {
 		alignSelf: 'center',
-		marginTop: 8,
+		marginTop: 6,
 		backgroundColor: C.blue,
 		borderRadius: 999,
 		paddingHorizontal: 14,
