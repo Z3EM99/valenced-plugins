@@ -6,7 +6,6 @@
  * The page is drawn in Onyx whatever theme the app is on.
  */
 
-import Page from '@valenced/components/Page'
 import { useState } from 'react'
 import {
 	Image,
@@ -67,12 +66,11 @@ export default function SettingsComponent() {
 					.slice(0, 12)
 
 	return (
-		<Page>
-			<ScrollView
-				style={styles.page}
-				contentContainerStyle={styles.body}
-				keyboardShouldPersistTaps="handled"
-			>
+		<ScrollView
+			style={styles.page}
+			contentContainerStyle={styles.body}
+			keyboardShouldPersistTaps="handled"
+		>
 				<Text style={styles.lead}>
 					Type a username, or open anyone profile and tap the button
 				</Text>
@@ -130,8 +128,7 @@ export default function SettingsComponent() {
 				</View>
 
 				<CopySheetModal userId={target} onClose={() => setTarget(null)} />
-			</ScrollView>
-		</Page>
+		</ScrollView>
 	)
 }
 
@@ -179,7 +176,13 @@ function ResultRow({ user, onCopy }: { user: Any; onCopy: () => void }) {
 }
 
 const styles = StyleSheet.create({
-	page: { flex: 1, backgroundColor: palette.bg },
+	page: {
+		flex: 1,
+		backgroundColor: palette.bg,
+		marginHorizontal: -16,
+		marginTop: -8,
+		marginBottom: -16,
+	},
 	body: { padding: 16, paddingBottom: 40 },
 	lead: { color: palette.muted, fontSize: 13, marginBottom: 14 },
 	search: {

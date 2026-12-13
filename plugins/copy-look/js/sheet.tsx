@@ -9,12 +9,13 @@
 import { ToastActionCreators } from '@valenced/discord/actions'
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
 	ActivityIndicator,
 	Image,
 	Linking,
 	Modal,
+	PanResponder,
 	Pressable,
 	ScrollView,
 	StyleSheet,
@@ -126,6 +127,22 @@ export default function CopySheet({
 	const [guild, setGuild] = useState<GuildState | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [previewMine, setPreviewMine] = useState(false)
+
+	// Dragging the header down closes the sheet, like any other sheet in the app.
+	const pan = useRef(
+		PanResponder.create({
+			onMoveShouldSetPanResponder: (
+				_event: unknown,
+				gesture: { dy: number; dx: number },
+			) => gesture.dy > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+			onPanResponderRelease: (
+				_event: unknown,
+				gesture: { dy: number; vy: number },
+			) => {
+				if (gesture.dy > 90 || gesture.vy > 0.7) onClose()
+			},
+		}),
+	).current
 	const [steps, setSteps] = useState<Step[] | null>(null)
 	const [choices, setChoices] = useState<Choices>({
 		avatar: false,
@@ -207,7 +224,18 @@ export default function CopySheet({
 			<View style={styles.backdrop}>
 				<Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
 				<View style={styles.sheet}>
-					<View style={styles.handle} />
+					<View style={styles.header} {...pan.panHandlers}>
+						<View style={styles.handle} />
+					</View>
+					<Pressable
+						onPress={onClose}
+						hitSlop={14}
+						style={styles.close}
+						accessibilityRole="button"
+						accessibilityLabel="Close"
+					>
+						<Text style={styles.closeText}>✕</Text>
+					</Pressable>
 					<View style={styles.loading}>
 						<ActivityIndicator color={palette.accent} />
 						<Text style={styles.loadingText}>Reading the profile</Text>
@@ -324,11 +352,22 @@ export default function CopySheet({
 		<View style={styles.backdrop}>
 			<Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
 			<View style={styles.sheet}>
-				<View style={styles.handle} />
-				<Text style={styles.title}>Copy appearance</Text>
-				<Text style={styles.subtitle}>
-					{`From @${look.username || look.displayName} · nothing changes until you press Apply`}
-				</Text>
+				<View style={styles.header} {...pan.panHandlers}>
+					<View style={styles.handle} />
+					<Text style={styles.title}>Copy appearance</Text>
+					<Text style={styles.subtitle}>
+						{`From @${look.username || look.displayName} · nothing changes until you press Apply`}
+					</Text>
+				</View>
+				<Pressable
+					onPress={onClose}
+					hitSlop={14}
+					style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+					accessibilityRole="button"
+					accessibilityLabel="Close"
+				>
+					<Text style={styles.closeText}>✕</Text>
+				</Pressable>
 
 				<ScrollView
 					style={styles.scroll}
@@ -570,6 +609,17 @@ const styles = StyleSheet.create({
 		paddingBottom: 14,
 		maxHeight: '94%',
 	},
+	header: { paddingBottom: 2 },
+	close: {
+		position: 'absolute',
+		top: 8,
+		right: 12,
+		width: 32,
+		height: 32,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	closeText: { color: palette.muted, fontSize: 16, fontWeight: '600' },
 	handle: {
 		alignSelf: 'center',
 		width: 42,
