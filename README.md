@@ -33,6 +33,20 @@ How the test works:
 - **Reading the level** - a bar that barely moves means the mic is quiet or too far away; one pinned at the top means you are too loud or too close
 - Nothing is sent anywhere, and a recording stays on the phone
 
+### Copy Look
+
+`com.z3em99.copy-look` - copies the look of the profile you are looking at onto your own, after a preview. A **Copy look** button sits next to the name on any profile; the plugin's own page has a name search for the people Discord already knows on the phone.
+
+What can be copied, each with its own switch in the sheet:
+
+- **Avatar** and **banner**
+- **Accent colour**, with the profile's theme colours
+- **Avatar decoration** and **profile effect**
+- **Nameplate** and **profile frame**
+- **Server tag** - the sheet names the server behind the tag. If you are in that server it offers a button to open it; if you are not, it offers the invite when the server has a public one, and says plainly when the server is private.
+
+Your name, bio and badges are never copied. Nothing changes until you press **Apply to my profile**, and each part reports on its own if Discord refused it.
+
 ### Muted Folder Mentions
 
 `com.z3em99.muted-folder-mentions` - hides the mention count on muted servers that sit inside a folder, on the server icon and on the folder icon.
