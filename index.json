@@ -36,7 +36,7 @@
       "author": "Z3EM_EGY",
       "icon": "CopyIcon",
       "channels": {
-        "latest": "1.0.7"
+        "latest": "1.0.8"
       },
       "versions": {
         "1.0.0": {
@@ -108,6 +108,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.copy-look@1.0.7.zip",
           "sha256": "702c594b12cfe91b655ee57074c6748644abe7fd1ec8bcc2216c5c918af649fb",
           "size": 11700,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.8": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.copy-look@1.0.8.zip",
+          "sha256": "5b900c2ad8b01625e96e8e232e0e9114b01a03b3799b19782c9bbaa40e17a8e5",
+          "size": 11786,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
