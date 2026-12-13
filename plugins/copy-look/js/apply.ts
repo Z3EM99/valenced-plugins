@@ -21,6 +21,7 @@ import {
 	ownCollectibles,
 	avatarUrl,
 	bannerUrl,
+	profileBannerHash,
 } from './look'
 
 type Any = Record<string, any>
@@ -43,6 +44,8 @@ export interface Choices {
 export interface Step {
 	label: string
 	ok: boolean
+	/** Not a failure: something he does not own, said plainly. */
+	info?: boolean
 	note?: string
 }
 
@@ -421,15 +424,6 @@ export async function applyLook(
 		)
 	}
 
-	if (choices.banner && look.bannerHash) {
-		await copyImage(
-			rowLabels.banner,
-			look.bannerHash,
-			force => bannerUrl(look.userId, look.bannerHash, 1024, force) ?? '',
-			'banner',
-		)
-	}
-
 	if (choices.colour) {
 		const body: Any = {}
 		if (typeof look.accentColor === 'number') body.accent_color = look.accentColor
@@ -533,7 +527,12 @@ export async function applyLook(
 			if (options.clearUnowned) {
 				try {
 					await send({ [field]: null }, `${label} (cleared)`)
-					steps.push({ label, ok: false, note: 'cleared: you do not own it' })
+					steps.push({
+						label,
+						ok: true,
+						info: true,
+						note: 'you do not own it, so it was cleared',
+					})
 					return
 				} catch {
 					// Fall through to the refusal below.
@@ -616,32 +615,69 @@ export async function applyLook(
 			if (wantsFrame) steps.push({ label: rowLabels.frame, ok: true })
 		} catch (error) {
 			const failure = describeError(error)
-
-			// With the setting on, a part he does not own is cleared rather than
-			// left in place next to the copied one, so the look is never mixed.
-			if (options.clearUnowned) {
-				const cleared = kept.length > 0 ? [...kept] : []
-				try {
-					await send({ collectibles_sku_ids: cleared }, 'clear unowned')
-					const note = 'cleared: you do not own it'
-					if (wantsEffect) {
-						steps.push({ label: rowLabels.effect, ok: false, note })
-					}
-					if (wantsFrame) {
-						steps.push({ label: rowLabels.frame, ok: false, note })
-					}
-					return steps
-				} catch {
-					// Fall through to the refusal below.
+			const refuse = () => {
+				if (wantsEffect) {
+					steps.push({ label: rowLabels.effect, ok: false, note: failure })
+				}
+				if (wantsFrame) {
+					steps.push({ label: rowLabels.frame, ok: false, note: failure })
 				}
 			}
 
-			if (wantsEffect) {
-				steps.push({ label: rowLabels.effect, ok: false, note: failure })
+			// With the setting on, a part he does not own is cleared rather than
+			// left in place next to the copied one, so the look is never mixed.
+			if (!options.clearUnowned) {
+				refuse()
+			} else {
+				const cleared = kept.length > 0 ? [...kept] : []
+				try {
+					await send({ collectibles_sku_ids: cleared }, 'clear unowned')
+					const note = 'you do not own it, so it was cleared'
+					if (wantsEffect) {
+						steps.push({ label: rowLabels.effect, ok: true, info: true, note })
+					}
+					if (wantsFrame) {
+						steps.push({ label: rowLabels.frame, ok: true, info: true, note })
+					}
+				} catch {
+					refuse()
+				}
 			}
-			if (wantsFrame) {
-				steps.push({ label: rowLabels.frame, ok: false, note: failure })
+		}
+	}
+
+	// The banner goes last: it is the largest body, and a write after it used to
+	// leave the app showing a profile without it. It is also read back, so a
+	// banner Discord did not keep is retried at a smaller size instead of
+	// looking like it worked.
+	if (choices.banner && look.bannerHash) {
+		const before = await profileBannerHash(userId)
+		let done = false
+
+		for (const size of [600, 480]) {
+			try {
+				const uri = await imageDataUri(
+					bannerUrl(look.userId, look.bannerHash, size, 'png') ?? '',
+				)
+				await send({ banner: uri }, `Banner ${size}`)
+				const after = await profileBannerHash(userId)
+				if (after === undefined || after !== before) {
+					steps.push({ label: rowLabels.banner, ok: true })
+					done = true
+					break
+				}
+				note(`banner ${size}: Discord kept the old one`)
+			} catch (error) {
+				note(`banner ${size}: failed - ${describeError(error)}`)
 			}
+		}
+
+		if (!done) {
+			steps.push({
+				label: rowLabels.banner,
+				ok: false,
+				note: 'Discord did not keep the banner',
+			})
 		}
 	}
 

@@ -377,6 +377,24 @@ export function ownCollectibles(): Collectible[] {
 	return collectiblesOf(profileOf(id))
 }
 
+/** The banner hash Discord holds for a user right now, for a read-back check. */
+export async function profileBannerHash(
+	userId: string,
+): Promise<string | null | undefined> {
+	const client = http()
+	const endpoints = constants()
+	if (!client?.get || !endpoints?.Endpoints?.USER_PROFILE) return undefined
+	try {
+		const { body } = await client.get({
+			url: endpoints.Endpoints.USER_PROFILE(userId),
+		})
+		const banner = body?.user_profile?.banner
+		return typeof banner === 'string' ? banner : null
+	} catch {
+		return undefined
+	}
+}
+
 /** The custom status of one user, as the presence store holds it. */
 export function customStatus(userId: string): CustomStatus | null {
 	try {
