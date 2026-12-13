@@ -321,14 +321,14 @@ function skuOf(item: { skuId?: string; sku_id?: string } | undefined): string | 
 }
 
 /** The custom status setter, if this build exposes one. */
-function statusSetter(): ((status: Any) => Promise<unknown>) | null {
+function statusSetter(): ((status: Any | null) => Promise<unknown>) | null {
 	for (const name of ['setCustomStatus', 'updateCustomStatus']) {
 		try {
 			const found = lookupModule(withProps(name))[0] as Any
 			const call = found?.[name]
 			if (typeof call === 'function') {
 				note(`status setter: ${name}`)
-				return status => call(status)
+				return (status: Any | null) => call(status)
 			}
 		} catch {
 			// Try the next name.
@@ -415,13 +415,42 @@ export async function applyLook(
 		}
 	}
 
-	if (choices.avatar && look.avatarHash) {
-		await copyImage(
-			rowLabels.avatar,
-			look.avatarHash,
-			force => avatarUrl(look.userId, look.avatarHash, 512, force) ?? '',
-			'avatar',
-		)
+	const setOrClear = async (
+		label: string,
+		body: Any,
+		clearBody: Any,
+		has: boolean,
+		clearNote = 'nothing on this profile, so yours was cleared',
+	) => {
+		if (has) {
+			try {
+				await send(body, label)
+				steps.push({ label, ok: true })
+				return
+			} catch (error) {
+				steps.push({ label, ok: false, note: describeError(error) })
+				return
+			}
+		}
+		try {
+			await send(clearBody, `${label} (clear)`)
+			steps.push({ label, ok: true, info: true, note: clearNote })
+		} catch (error) {
+			steps.push({ label, ok: false, note: describeError(error) })
+		}
+	}
+
+	if (choices.avatar) {
+		if (look.avatarHash) {
+			await copyImage(
+				rowLabels.avatar,
+				look.avatarHash,
+				force => avatarUrl(look.userId, look.avatarHash, 512, force) ?? '',
+				'avatar',
+			)
+		} else {
+			await setOrClear(rowLabels.avatar, {}, { avatar: null }, false)
+		}
 	}
 
 	if (choices.colour) {
@@ -430,44 +459,34 @@ export async function applyLook(
 		if (look.themeColors && look.themeColors.length > 0) {
 			body.theme_colors = look.themeColors
 		}
-		if (Object.keys(body).length > 0) {
-			try {
-				await send(body, rowLabels.colour)
-				steps.push({ label: rowLabels.colour, ok: true })
-			} catch (error) {
-				steps.push({
-					label: rowLabels.colour,
-					ok: false,
-					note: describeError(error),
-				})
-			}
-		}
+		await setOrClear(
+			rowLabels.colour,
+			body,
+			{ accent_color: null, theme_colors: null },
+			Object.keys(body).length > 0,
+		)
 	}
 
-	if (choices.bio && look.bio) {
-		try {
-			await send({ bio: look.bio }, rowLabels.bio)
-			steps.push({ label: rowLabels.bio, ok: true })
-		} catch (error) {
-			steps.push({ label: rowLabels.bio, ok: false, note: describeError(error) })
-		}
+	if (choices.bio) {
+		await setOrClear(
+			rowLabels.bio,
+			{ bio: look.bio },
+			{ bio: '' },
+			look.bio.length > 0,
+		)
 	}
 
-	if (choices.pronouns && look.pronouns) {
-		try {
-			await send({ pronouns: look.pronouns }, rowLabels.pronouns)
-			steps.push({ label: rowLabels.pronouns, ok: true })
-		} catch (error) {
-			steps.push({
-				label: rowLabels.pronouns,
-				ok: false,
-				note: describeError(error),
-			})
-		}
+	if (choices.pronouns) {
+		await setOrClear(
+			rowLabels.pronouns,
+			{ pronouns: look.pronouns },
+			{ pronouns: '' },
+			look.pronouns.length > 0,
+		)
 	}
 
-	if (choices.nameStyles && look.nameStyles) {
-		const styles = look.nameStyles
+	if (choices.nameStyles) {
+		const styles = look.nameStyles ?? {}
 		const body: Any = {}
 		const fontId = styles.fontId ?? styles.font_id
 		const effectId = styles.effectId ?? styles.effect_id
@@ -475,21 +494,19 @@ export async function applyLook(
 		if (typeof fontId === 'number') body.display_name_font_id = fontId
 		if (typeof effectId === 'number') body.display_name_effect_id = effectId
 		if (Array.isArray(colors)) body.display_name_colors = colors
-		if (Object.keys(body).length > 0) {
-			try {
-				await send(body, rowLabels.nameStyles)
-				steps.push({ label: rowLabels.nameStyles, ok: true })
-			} catch (error) {
-				steps.push({
-					label: rowLabels.nameStyles,
-					ok: false,
-					note: describeError(error),
-				})
-			}
-		}
+		await setOrClear(
+			rowLabels.nameStyles,
+			body,
+			{
+				display_name_font_id: null,
+				display_name_effect_id: null,
+				display_name_colors: null,
+			},
+			Object.keys(body).length > 0,
+		)
 	}
 
-	if (choices.status && look.status) {
+	if (choices.status) {
 		const setter = statusSetter()
 		if (!setter) {
 			note('status: no setter in this build')
@@ -498,7 +515,7 @@ export async function applyLook(
 				ok: false,
 				note: 'this build has no status setter a plugin can reach',
 			})
-		} else {
+		} else if (look.status) {
 			try {
 				await setter({
 					text: look.status.text,
@@ -514,10 +531,42 @@ export async function applyLook(
 					note: describeError(error),
 				})
 			}
+		} else {
+			try {
+				await setter(null)
+				note('status: cleared')
+				steps.push({
+					label: rowLabels.status,
+					ok: true,
+					info: true,
+					note: 'nothing on this profile, so yours was cleared',
+				})
+			} catch (error) {
+				steps.push({
+					label: rowLabels.status,
+					ok: false,
+					note: describeError(error),
+				})
+			}
 		}
 	}
 
-	const copySku = async (label: string, field: string, sku: string) => {
+	const copySku = async (label: string, field: string, sku: string | null) => {
+		if (!sku) {
+			try {
+				await send({ [field]: null }, `${label} (clear)`)
+				steps.push({
+					label,
+					ok: true,
+					info: true,
+					note: 'nothing on this profile, so yours was cleared',
+				})
+			} catch (error) {
+				steps.push({ label, ok: false, note: describeError(error) })
+			}
+			return
+		}
+
 		try {
 			await send({ [field]: sku }, label)
 			steps.push({ label, ok: true })
@@ -542,16 +591,32 @@ export async function applyLook(
 		}
 	}
 
-	if (choices.decoration && look.decorationSkuId) {
+	if (choices.decoration) {
 		await copySku(rowLabels.decoration, 'avatar_decoration_sku_id', look.decorationSkuId)
 	}
 
-	if (choices.nameplate && look.nameplateSkuId) {
+	if (choices.nameplate) {
 		await copySku(rowLabels.nameplate, 'nameplate_sku_id', look.nameplateSkuId)
 	}
 
-	if (choices.tag && look.guild?.guildId) {
-		if (!isMember(look.guild.guildId)) {
+	if (choices.tag) {
+		if (!look.guild?.guildId) {
+			try {
+				await send({ primary_guild_id: null }, `${rowLabels.tag} (clear)`)
+				steps.push({
+					label: rowLabels.tag,
+					ok: true,
+					info: true,
+					note: 'no tag on this profile, so yours was cleared',
+				})
+			} catch (error) {
+				steps.push({
+					label: rowLabels.tag,
+					ok: false,
+					note: describeError(error),
+				})
+			}
+		} else if (!isMember(look.guild.guildId)) {
 			note('tag: not a member')
 			steps.push({
 				label: rowLabels.tag,
@@ -572,8 +637,8 @@ export async function applyLook(
 		}
 	}
 
-	const wantsEffect = choices.effect && look.effectSkuId
-	const wantsFrame = choices.frame && look.frameSkuId
+	const wantsEffect = choices.effect
+	const wantsFrame = choices.frame
 
 	if (wantsEffect || wantsFrame) {
 		const mine = ownCollectibles()
@@ -611,8 +676,21 @@ export async function applyLook(
 
 		try {
 			await send({ collectibles_sku_ids: list }, 'effect and frame')
-			if (wantsEffect) steps.push({ label: rowLabels.effect, ok: true })
-			if (wantsFrame) steps.push({ label: rowLabels.frame, ok: true })
+			const clearNote = 'nothing on this profile, so yours was cleared'
+			if (wantsEffect) {
+				steps.push(
+					look.effectSkuId
+						? { label: rowLabels.effect, ok: true }
+						: { label: rowLabels.effect, ok: true, info: true, note: clearNote },
+				)
+			}
+			if (wantsFrame) {
+				steps.push(
+					look.frameSkuId
+						? { label: rowLabels.frame, ok: true }
+						: { label: rowLabels.frame, ok: true, info: true, note: clearNote },
+				)
+			}
 		} catch (error) {
 			const failure = describeError(error)
 			const refuse = () => {
@@ -650,6 +728,24 @@ export async function applyLook(
 	// leave the app showing a profile without it. It is also read back, so a
 	// banner Discord did not keep is retried at a smaller size instead of
 	// looking like it worked.
+	if (choices.banner && !look.bannerHash) {
+		try {
+			await send({ banner: null }, `${rowLabels.banner} (clear)`)
+			steps.push({
+				label: rowLabels.banner,
+				ok: true,
+				info: true,
+				note: 'nothing on this profile, so yours was cleared',
+			})
+		} catch (error) {
+			steps.push({
+				label: rowLabels.banner,
+				ok: false,
+				note: describeError(error),
+			})
+		}
+	}
+
 	if (choices.banner && look.bannerHash) {
 		const before = await profileBannerHash(userId)
 		let done = false

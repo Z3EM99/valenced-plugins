@@ -156,18 +156,18 @@ export default function CopySheet({
 	).current
 	const [steps, setSteps] = useState<Step[] | null>(null)
 	const [choices, setChoices] = useState<Choices>({
-		avatar: false,
-		banner: false,
-		colour: false,
-		decoration: false,
-		effect: false,
-		nameplate: false,
-		tag: false,
-		frame: false,
-		bio: false,
-		pronouns: false,
-		status: false,
-		nameStyles: false,
+		avatar: true,
+		banner: true,
+		colour: true,
+		decoration: true,
+		effect: true,
+		nameplate: true,
+		tag: true,
+		frame: true,
+		bio: true,
+		pronouns: true,
+		status: true,
+		nameStyles: true,
 	})
 
 	useEffect(() => {
@@ -176,30 +176,27 @@ export default function CopySheet({
 			const loaded = await loadLook(userId)
 			if (!alive) return
 			setLook(loaded)
+			// Every part starts switched on: a part the source does not have
+			// clears his own, so a second copy never leaves the first one behind.
 			setChoices({
-				avatar: Boolean(loaded.avatarHash),
-				banner: Boolean(loaded.bannerHash),
-				colour:
-					typeof loaded.accentColor === 'number' ||
-					Boolean(loaded.themeColors?.length),
-				decoration: Boolean(loaded.decorationSkuId),
-				effect: Boolean(loaded.effectSkuId),
-				nameplate: Boolean(loaded.nameplateSkuId),
-				tag: false,
-				frame: Boolean(loaded.frameSkuId),
-				bio: loaded.bio.length > 0,
-				pronouns: loaded.pronouns.length > 0,
-				status: Boolean(loaded.status),
-				nameStyles: Boolean(loaded.nameStyles),
+				avatar: true,
+				banner: true,
+				colour: true,
+				decoration: true,
+				effect: true,
+				nameplate: true,
+				tag: true,
+				frame: true,
+				bio: true,
+				pronouns: true,
+				status: true,
+				nameStyles: true,
 			})
 
 			if (loaded.guild) {
 				const resolved = await resolveGuild(loaded.guild.guildId)
 				if (!alive) return
 				setGuild(resolved)
-				if (resolved.state === 'member') {
-					setChoices(previous => ({ ...previous, tag: true }))
-				}
 			}
 		})()
 		return () => {
@@ -297,6 +294,7 @@ export default function CopySheet({
 		key: keyof Choices
 		label: string
 		available: boolean
+		empty: boolean
 		note?: string
 		sku?: string | null
 		owned?: boolean
@@ -304,92 +302,109 @@ export default function CopySheet({
 		{
 			key: 'avatar',
 			label: rowLabels.avatar,
-			available: Boolean(look.avatarHash),
-			note: look.avatarHash ? undefined : 'not set on this profile',
+			available: true,
+			empty: !look.avatarHash,
+			note: look.avatarHash ? undefined : 'nothing on this profile, so yours is cleared',
 		},
 		{
 			key: 'banner',
 			label: rowLabels.banner,
-			available: Boolean(look.bannerHash),
-			note: look.bannerHash ? undefined : 'not set on this profile',
+			available: true,
+			empty: !look.bannerHash,
+			note: look.bannerHash ? undefined : 'nothing on this profile, so yours is cleared',
 		},
 		{
 			key: 'colour',
 			label: rowLabels.colour,
-			available:
-				typeof look.accentColor === 'number' || Boolean(look.themeColors?.length),
+			available: true,
+			empty:
+				typeof look.accentColor !== 'number' && !look.themeColors?.length,
 			note:
 				typeof look.accentColor === 'number' || look.themeColors?.length
 					? undefined
-					: 'not set on this profile',
+					: 'nothing on this profile, so yours is cleared',
 		},
 		{
 			key: 'decoration',
 			label: rowLabels.decoration,
-			available: Boolean(look.decorationSkuId),
-			note: look.decorationSkuId ? undefined : 'none on this profile',
+			available: true,
+			empty: !look.decorationSkuId,
+			note: look.decorationSkuId ? undefined : 'nothing on this profile, so yours is cleared',
 			sku: look.decorationSkuId,
 			owned: own ? own.decorationSkuId === look.decorationSkuId : undefined,
 		},
 		{
 			key: 'effect',
 			label: rowLabels.effect,
-			available: Boolean(look.effectSkuId),
-			note: look.effectSkuId ? undefined : 'none on this profile',
+			available: true,
+			empty: !look.effectSkuId,
+			note: look.effectSkuId ? undefined : 'nothing on this profile, so yours is cleared',
 			sku: look.effectSkuId,
 			owned: own ? own.effectSkuId === look.effectSkuId : undefined,
 		},
 		{
 			key: 'nameplate',
 			label: rowLabels.nameplate,
-			available: Boolean(look.nameplateSkuId),
-			note: look.nameplateSkuId ? undefined : 'none on this profile',
+			available: true,
+			empty: !look.nameplateSkuId,
+			note: look.nameplateSkuId ? undefined : 'nothing on this profile, so yours is cleared',
 			sku: look.nameplateSkuId,
 			owned: own ? own.nameplateSkuId === look.nameplateSkuId : undefined,
 		},
 		{
 			key: 'tag',
 			label: rowLabels.tag,
-			available: Boolean(look.guild),
-			note: look.guild
-				? guild?.state === 'member'
+			available: true,
+			empty: !look.guild,
+			note: !look.guild
+				? 'no tag on this profile, so yours is cleared'
+				: guild?.state === 'member'
 					? undefined
-					: 'you are not in that server, so Discord will refuse it'
-				: 'no server tag',
+					: 'you are not in that server, so Discord will refuse it',
 		},
 		{
 			key: 'frame',
 			label: rowLabels.frame,
-			available: Boolean(look.frameSkuId),
-			note: look.frameSkuId ? undefined : 'none on this profile',
+			available: true,
+			empty: !look.frameSkuId,
+			note: look.frameSkuId ? undefined : 'nothing on this profile, so yours is cleared',
 			sku: look.frameSkuId,
 			owned: own ? own.frameSkuId === look.frameSkuId : undefined,
 		},
 		{
 			key: 'bio',
 			label: rowLabels.bio,
-			available: look.bio.length > 0,
-			note: look.bio.length > 0 ? undefined : 'empty on this profile',
+			available: true,
+			empty: look.bio.length === 0,
+			note: look.bio.length > 0 ? undefined : 'nothing on this profile, so yours is cleared',
 		},
 		{
 			key: 'pronouns',
 			label: rowLabels.pronouns,
-			available: look.pronouns.length > 0,
-			note: look.pronouns.length > 0 ? undefined : 'empty on this profile',
+			available: true,
+			empty: look.pronouns.length === 0,
+			note:
+				look.pronouns.length > 0
+					? undefined
+					: 'nothing on this profile, so yours is cleared',
 		},
 		{
 			key: 'status',
 			label: rowLabels.status,
-			available: Boolean(look.status),
+			available: true,
+			empty: !look.status,
 			note: look.status
 				? look.status.text || 'a status with an emoji'
-				: 'no custom status',
+				: 'nothing on this profile, so yours is cleared',
 		},
 		{
 			key: 'nameStyles',
 			label: rowLabels.nameStyles,
-			available: Boolean(look.nameStyles),
-			note: look.nameStyles ? undefined : 'default name style',
+			available: true,
+			empty: !look.nameStyles,
+			note: look.nameStyles
+				? undefined
+				: 'nothing on this profile, so yours is cleared',
 		},
 	]
 
@@ -397,18 +412,17 @@ export default function CopySheet({
 		.filter(row => row.available && choices[row.key])
 		.map(row => row.label)
 
-	// Parts he does not own, which the clear setting would remove instead of mix.
-	const mayClear = rows
+	// Parts this run would clear: nothing on the source, or not owned by him.
+	const willClear = rows
 		.filter(
 			row =>
-				row.available &&
 				choices[row.key] &&
-				row.sku &&
-				row.owned === false &&
-				(row.key === 'decoration' ||
-					row.key === 'effect' ||
-					row.key === 'nameplate' ||
-					row.key === 'frame'),
+				(row.empty ||
+					(row.owned === false &&
+						(row.key === 'decoration' ||
+							row.key === 'effect' ||
+							row.key === 'nameplate' ||
+							row.key === 'frame'))),
 		)
 		.map(row => row.label)
 
@@ -536,9 +550,8 @@ export default function CopySheet({
 								</Pressable>
 							) : null}
 							<Switch
-								value={Boolean(choices[row.key]) && row.available}
+								value={Boolean(choices[row.key])}
 								onValueChange={value => toggle(row.key, value)}
-								disabled={!row.available}
 								trackColor={{ false: palette.off, true: palette.accent }}
 								thumbColor={palette.onAccent}
 							/>
@@ -564,9 +577,9 @@ export default function CopySheet({
 									? `This changes: ${chosen.join(', ')}.`
 									: 'Nothing is switched on, so there is nothing to copy.'}
 							</Text>
-							{clearUnowned() && mayClear.length > 0 ? (
+							{willClear.length > 0 ? (
 								<Text style={styles.confirmWarn}>
-									{`You do not own ${mayClear.join(' or ')}: if Discord refuses it, your own one is cleared so the look is not mixed.`}
+									{`This clears your own ${willClear.join(', ')}: the other profile has nothing there, or you do not own it.`}
 								</Text>
 							) : null}
 							<View style={styles.confirmActions}>
