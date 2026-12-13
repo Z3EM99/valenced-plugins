@@ -14,11 +14,14 @@ import {
 	Pressable,
 	ScrollView,
 	StyleSheet,
+	Switch,
 	Text,
 	TextInput,
 	View,
 } from 'react-native'
 import { runLog } from './apply'
+import { DefaultSettings, save, type Settings } from './state'
+import type { PluginApi } from '@valenced/plugins/types'
 import { avatarUrl, currentUserId, knownUsers } from './look'
 import { CopySheetModal } from './sheet'
 import { palette } from './theme'
@@ -47,7 +50,12 @@ function rank(user: Any, needle: string): number {
 	return 2
 }
 
-export default function SettingsComponent() {
+export default function SettingsComponent({
+	api,
+}: {
+	api: PluginApi<{ jsonStorage: Settings }>
+}) {
+	const settings: Settings = { ...DefaultSettings, ...api.jsonStorage.use() }
 	const [query, setQuery] = useState('')
 	const [submitted, setSubmitted] = useState('')
 	const [target, setTarget] = useState<string | null>(null)
@@ -77,6 +85,22 @@ export default function SettingsComponent() {
 				<Text style={styles.lead}>
 					Type a username, or open anyone profile and tap the button
 				</Text>
+
+				<View style={styles.settingRow}>
+					<View style={styles.settingText}>
+						<Text style={styles.settingLabel}>Clear a part you do not own</Text>
+						<Text style={styles.settingNote}>
+							When Discord refuses a decoration, nameplate, effect or frame, your
+							own one is cleared instead of being left next to the copied look.
+						</Text>
+					</View>
+					<Switch
+						value={settings.clearUnowned}
+						onValueChange={value => save({ clearUnowned: value })}
+						trackColor={{ false: palette.off, true: palette.accent }}
+						thumbColor={palette.onAccent}
+					/>
+				</View>
 
 				<View style={styles.logRow}>
 					<Pressable
@@ -215,6 +239,17 @@ const styles = StyleSheet.create({
 	},
 	body: { padding: 16, paddingBottom: 40 },
 	lead: { color: palette.muted, fontSize: 13, marginBottom: 10 },
+	settingRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		backgroundColor: palette.row,
+		borderRadius: 14,
+		padding: 12,
+		marginBottom: 12,
+	},
+	settingText: { flex: 1, paddingRight: 12 },
+	settingLabel: { color: palette.strong, fontSize: 14, fontWeight: '600' },
+	settingNote: { color: palette.muted, fontSize: 11, lineHeight: 16, marginTop: 3 },
 	logRow: {
 		flexDirection: 'row',
 		alignItems: 'center',

@@ -41,6 +41,7 @@ import {
 	readLook,
 	resolveGuild,
 } from './look'
+import { clearUnowned } from './state'
 import { hex, palette } from './theme'
 
 function openGuild(guildId: string) {
@@ -139,10 +140,12 @@ export default function CopySheet({
 	// Dragging the header down closes the sheet, like any other sheet in the app.
 	const pan = useRef(
 		PanResponder.create({
-			onMoveShouldSetPanResponder: (
+			onStartShouldSetPanResponderCapture: () => true,
+			onMoveShouldSetPanResponderCapture: (
 				_event: unknown,
 				gesture: { dy: number; dx: number },
-			) => gesture.dy > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+			) => gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+			onPanResponderTerminationRequest: () => false,
 			onPanResponderRelease: (
 				_event: unknown,
 				gesture: { dy: number; vy: number },
@@ -210,7 +213,9 @@ export default function CopySheet({
 		setBusy(true)
 		setSteps(null)
 		try {
-			const result = await applyLook(look, choices)
+			const result = await applyLook(look, choices, {
+				clearUnowned: clearUnowned(),
+			})
 			setSteps(result)
 			const failed = result.filter(step => !step.ok).length
 			try {
@@ -392,6 +397,21 @@ export default function CopySheet({
 		.filter(row => row.available && choices[row.key])
 		.map(row => row.label)
 
+	// Parts he does not own, which the clear setting would remove instead of mix.
+	const mayClear = rows
+		.filter(
+			row =>
+				row.available &&
+				choices[row.key] &&
+				row.sku &&
+				row.owned === false &&
+				(row.key === 'decoration' ||
+					row.key === 'effect' ||
+					row.key === 'nameplate' ||
+					row.key === 'frame'),
+		)
+		.map(row => row.label)
+
 	const toggle = (key: keyof Choices, value: boolean) =>
 		setChoices(previous => ({ ...previous, [key]: value }))
 
@@ -544,6 +564,11 @@ export default function CopySheet({
 									? `This changes: ${chosen.join(', ')}.`
 									: 'Nothing is switched on, so there is nothing to copy.'}
 							</Text>
+							{clearUnowned() && mayClear.length > 0 ? (
+								<Text style={styles.confirmWarn}>
+									{`You do not own ${mayClear.join(' or ')}: if Discord refuses it, your own one is cleared so the look is not mixed.`}
+								</Text>
+							) : null}
 							<View style={styles.confirmActions}>
 								<Pressable
 									onPress={() => setConfirming(false)}
@@ -875,6 +900,7 @@ const styles = StyleSheet.create({
 	},
 	confirmTitle: { color: palette.strong, fontSize: 15, fontWeight: '700' },
 	confirmBody: { color: palette.muted, fontSize: 12, marginTop: 6, lineHeight: 17 },
+	confirmWarn: { color: palette.bad, fontSize: 11, marginTop: 6, lineHeight: 16 },
 	confirmActions: {
 		flexDirection: 'row',
 		alignItems: 'center',

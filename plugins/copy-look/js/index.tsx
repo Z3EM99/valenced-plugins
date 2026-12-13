@@ -16,6 +16,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { currentUserId } from './look'
 import SettingsComponent from './settings'
 import { CopySheetModal } from './sheet'
+import { DefaultSettings, type Settings, state } from './state'
 import { palette } from './theme'
 import type { ReactElement, ReactNode } from 'react'
 
@@ -105,8 +106,12 @@ const withProfileHeader = createFilterGenerator(
 	([name]: [string]) => `z3em99.copy-look.named(${name})`,
 ) as unknown as (name: string) => any
 
-export default plugin({
-	start({ cleanup, plugin }) {
+export default plugin<{ jsonStorage: Settings }>({
+	jsonStorage: { load: true, default: DefaultSettings },
+
+	start({ cleanup, plugin, jsonStorage }) {
+		state.storage = jsonStorage as unknown as typeof state.storage
+
 		if (plugin.startedLate) {
 			plugin.requireReload()
 			return

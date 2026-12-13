@@ -334,7 +334,16 @@ function statusSetter(): ((status: Any) => Promise<unknown>) | null {
 	return null
 }
 
-export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
+export interface ApplyOptions {
+	/** When a part he does not own is refused, clear his own one instead of mixing. */
+	clearUnowned: boolean
+}
+
+export async function applyLook(
+	look: Look,
+	choices: Choices,
+	options: ApplyOptions = { clearUnowned: false },
+): Promise<Step[]> {
 	const steps: Step[] = []
 	clearLog()
 
@@ -514,33 +523,32 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 		}
 	}
 
-	if (choices.decoration && look.decorationSkuId) {
+	const copySku = async (label: string, field: string, sku: string) => {
 		try {
-			await send(
-				{ avatar_decoration_sku_id: look.decorationSkuId },
-				rowLabels.decoration,
-			)
-			steps.push({ label: rowLabels.decoration, ok: true })
+			await send({ [field]: sku }, label)
+			steps.push({ label, ok: true })
+			return
 		} catch (error) {
-			steps.push({
-				label: rowLabels.decoration,
-				ok: false,
-				note: describeError(error),
-			})
+			const failure = describeError(error)
+			if (options.clearUnowned) {
+				try {
+					await send({ [field]: null }, `${label} (cleared)`)
+					steps.push({ label, ok: false, note: 'cleared: you do not own it' })
+					return
+				} catch {
+					// Fall through to the refusal below.
+				}
+			}
+			steps.push({ label, ok: false, note: failure })
 		}
 	}
 
+	if (choices.decoration && look.decorationSkuId) {
+		await copySku(rowLabels.decoration, 'avatar_decoration_sku_id', look.decorationSkuId)
+	}
+
 	if (choices.nameplate && look.nameplateSkuId) {
-		try {
-			await send({ nameplate_sku_id: look.nameplateSkuId }, rowLabels.nameplate)
-			steps.push({ label: rowLabels.nameplate, ok: true })
-		} catch (error) {
-			steps.push({
-				label: rowLabels.nameplate,
-				ok: false,
-				note: describeError(error),
-			})
-		}
+		await copySku(rowLabels.nameplate, 'nameplate_sku_id', look.nameplateSkuId)
 	}
 
 	if (choices.tag && look.guild?.guildId) {
@@ -608,6 +616,26 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 			if (wantsFrame) steps.push({ label: rowLabels.frame, ok: true })
 		} catch (error) {
 			const failure = describeError(error)
+
+			// With the setting on, a part he does not own is cleared rather than
+			// left in place next to the copied one, so the look is never mixed.
+			if (options.clearUnowned) {
+				const cleared = kept.length > 0 ? [...kept] : []
+				try {
+					await send({ collectibles_sku_ids: cleared }, 'clear unowned')
+					const note = 'cleared: you do not own it'
+					if (wantsEffect) {
+						steps.push({ label: rowLabels.effect, ok: false, note })
+					}
+					if (wantsFrame) {
+						steps.push({ label: rowLabels.frame, ok: false, note })
+					}
+					return steps
+				} catch {
+					// Fall through to the refusal below.
+				}
+			}
+
 			if (wantsEffect) {
 				steps.push({ label: rowLabels.effect, ok: false, note: failure })
 			}
