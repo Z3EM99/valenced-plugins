@@ -17,6 +17,7 @@ import {
 	constants,
 	currentUser,
 	http,
+	isMember,
 	ownCollectibles,
 	avatarUrl,
 	bannerUrl,
@@ -315,11 +316,23 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 	}
 
 	if (choices.tag && look.guild?.guildId) {
-		try {
-			await send(accountUrl, { primary_guild_id: look.guild.guildId })
-			steps.push({ label: rowLabels.tag, ok: true })
-		} catch (error) {
-			steps.push({ label: rowLabels.tag, ok: false, note: describeError(error) })
+		if (!isMember(look.guild.guildId)) {
+			steps.push({
+				label: rowLabels.tag,
+				ok: false,
+				note: 'you are not in that server',
+			})
+		} else {
+			try {
+				await send(accountUrl, { primary_guild_id: look.guild.guildId })
+				steps.push({ label: rowLabels.tag, ok: true })
+			} catch (error) {
+				steps.push({
+					label: rowLabels.tag,
+					ok: false,
+					note: describeError(error),
+				})
+			}
 		}
 	}
 

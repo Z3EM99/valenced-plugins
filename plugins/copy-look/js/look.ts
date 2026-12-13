@@ -327,6 +327,16 @@ export function ownCollectibles(): Collectible[] {
 	return collectiblesOf(profileOf(id))
 }
 
+/** Whether he is already in a guild, which is what a server tag needs. */
+export function isMember(guildId: string): boolean {
+	try {
+		const guilds = store<{ getGuild?: (id: string) => Any }>('GuildStore')
+		return Boolean(guilds?.getGuild?.(guildId))
+	} catch {
+		return false
+	}
+}
+
 /**
  * The server behind a server tag. A plugin cannot mint an invite, so this asks
  * Discord what it will answer: the guild itself when he is a member, then the

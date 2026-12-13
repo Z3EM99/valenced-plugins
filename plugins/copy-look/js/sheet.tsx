@@ -26,9 +26,11 @@ import { applyLook, type Choices, type Step, rowLabels } from './apply'
 import {
 	avatarUrl,
 	bannerUrl,
+	currentUserId,
 	type GuildState,
 	type Look,
 	loadLook,
+	readLook,
 	resolveGuild,
 } from './look'
 import { hex, palette } from './theme'
@@ -41,6 +43,43 @@ function openGuild(guildId: string) {
 		found?.transitionToGuild?.(guildId)
 	} catch {
 		// Navigation is a convenience; the sheet already says where the tag is from.
+	}
+}
+
+/**
+ * Discord's shop page for one collectible. The client has no single documented
+ * entry point for a sku, so this asks for the shop openers by name and uses the
+ * first one that exists; when none does, he is told where to look instead.
+ */
+function openCollectibleShop(skuId: string, name: string) {
+	const openers = [
+		'openCollectiblesShop',
+		'navigateToCollectiblesShop',
+		'showCollectiblesShop',
+		'openCollectiblesShopHome',
+	]
+
+	for (const opener of openers) {
+		try {
+			const found = lookupModule(withProps(opener))[0] as
+				| Record<string, (options: unknown) => unknown>
+				| undefined
+			const call = found?.[opener]
+			if (typeof call === 'function') {
+				call({ skuId, initialProductSkuId: skuId, skuIds: [skuId] })
+				return
+			}
+		} catch {
+			// Try the next name.
+		}
+	}
+
+	try {
+		ToastActionCreators.open('com.z3em99.copy-look.shop', {
+			text: `The shop could not be opened from here. Look for ${name} in the shop.`,
+		})
+	} catch {
+		// Nothing else to do.
 	}
 }
 
@@ -86,6 +125,7 @@ export default function CopySheet({
 	const [look, setLook] = useState<Look | null>(null)
 	const [guild, setGuild] = useState<GuildState | null>(null)
 	const [busy, setBusy] = useState(false)
+	const [previewMine, setPreviewMine] = useState(false)
 	const [steps, setSteps] = useState<Step[] | null>(null)
 	const [choices, setChoices] = useState<Choices>({
 		avatar: false,
@@ -177,15 +217,39 @@ export default function CopySheet({
 		)
 	}
 
-	const banner = bannerUrl(look.userId, look.bannerHash, 600)
-	const avatar = avatarUrl(look.userId, look.avatarHash, 160)
-	const accent = hex(look.accentColor)
+	// The card shows his account with the switched-on parts, once he asks for it.
+	const own = readLook(currentUserId() ?? '')
+	const mine = previewMine ? own : null
+	const banner = mine
+		? choices.banner
+			? bannerUrl(look.userId, look.bannerHash, 600)
+			: bannerUrl(mine.userId, mine.bannerHash, 600)
+		: bannerUrl(look.userId, look.bannerHash, 600)
+	const avatar = mine
+		? choices.avatar
+			? avatarUrl(look.userId, look.avatarHash, 160)
+			: avatarUrl(mine.userId, mine.avatarHash, 160)
+		: avatarUrl(look.userId, look.avatarHash, 160)
+	const accent = hex(
+		mine ? (choices.colour ? look.accentColor : mine.accentColor) : look.accentColor,
+	)
+	const tagText = mine
+		? choices.tag
+			? look.guild?.tag
+			: mine.guild?.tag
+		: look.guild?.tag
+	const shownName = mine
+		? mine.displayName || mine.username
+		: look.displayName || look.username
+	const shownHandle = mine ? mine.username : look.username
 
 	const rows: {
 		key: keyof Choices
 		label: string
 		available: boolean
 		note?: string
+		sku?: string | null
+		owned?: boolean
 	}[] = [
 		{
 			key: 'avatar',
@@ -214,27 +278,33 @@ export default function CopySheet({
 			label: rowLabels.decoration,
 			available: Boolean(look.decorationSkuId),
 			note: look.decorationSkuId ? undefined : 'none on this profile',
+			sku: look.decorationSkuId,
+			owned: own ? own.decorationSkuId === look.decorationSkuId : undefined,
 		},
 		{
 			key: 'effect',
 			label: rowLabels.effect,
 			available: Boolean(look.effectSkuId),
 			note: look.effectSkuId ? undefined : 'none on this profile',
+			sku: look.effectSkuId,
+			owned: own ? own.effectSkuId === look.effectSkuId : undefined,
 		},
 		{
 			key: 'nameplate',
 			label: rowLabels.nameplate,
 			available: Boolean(look.nameplateSkuId),
 			note: look.nameplateSkuId ? undefined : 'none on this profile',
+			sku: look.nameplateSkuId,
+			owned: own ? own.nameplateSkuId === look.nameplateSkuId : undefined,
 		},
 		{
 			key: 'tag',
 			label: rowLabels.tag,
-			available: Boolean(look.guild) && guild?.state === 'member',
+			available: Boolean(look.guild),
 			note: look.guild
 				? guild?.state === 'member'
 					? undefined
-					: 'you are not in that server'
+					: 'you are not in that server, so Discord will refuse it'
 				: 'no server tag',
 		},
 		{
@@ -242,6 +312,8 @@ export default function CopySheet({
 			label: rowLabels.frame,
 			available: Boolean(look.frameSkuId),
 			note: look.frameSkuId ? undefined : 'none on this profile',
+			sku: look.frameSkuId,
+			owned: own ? own.frameSkuId === look.frameSkuId : undefined,
 		},
 	]
 
@@ -284,18 +356,41 @@ export default function CopySheet({
 							</View>
 						</View>
 						<View style={styles.previewHead}>
-							<Text style={styles.previewTitle}>Preview</Text>
-							{look.guild?.tag ? (
-								<View style={styles.pill}>
-									<Text style={styles.pillText}>{look.guild.tag}</Text>
-								</View>
-							) : null}
+							<Text style={styles.previewTitle}>
+								{mine ? 'Your profile' : 'Preview'}
+							</Text>
+							<View style={styles.previewActions}>
+								{tagText ? (
+									<View style={styles.pill}>
+										<Text style={styles.pillText}>{tagText}</Text>
+									</View>
+								) : null}
+								<Pressable
+									onPress={() => setPreviewMine(value => !value)}
+									style={({ pressed }) => [
+										styles.previewButton,
+										pressed && styles.pressed,
+									]}
+									accessibilityRole="button"
+									accessibilityLabel={
+										mine ? 'Back to his look' : 'Preview my profile'
+									}
+								>
+									<Text style={styles.previewButtonText}>
+										{mine ? 'Back' : 'Preview mine'}
+									</Text>
+								</Pressable>
+							</View>
 						</View>
 						<Text style={styles.previewLine}>
-							Banner, colour, decoration and frame on a mock card
+							{mine
+								? `${shownName} · @${shownHandle}`
+								: 'Banner, colour, decoration and frame on a mock card'}
 						</Text>
 						<Text style={styles.previewNote}>
-							Your name, bio and badges stay yours.
+							{mine
+								? 'Your account with the parts you switched on. Nothing is applied until you press Apply.'
+								: 'Your name, bio and badges stay yours.'}
 						</Text>
 					</View>
 
@@ -313,10 +408,27 @@ export default function CopySheet({
 								>
 									{row.label}
 								</Text>
-								{row.note ? (
+								{row.sku && row.owned === false ? (
+									<Text style={styles.rowNote}>
+										{`you do not own this ${row.label.toLowerCase()}`}
+									</Text>
+								) : row.note ? (
 									<Text style={styles.rowNote}>{row.note}</Text>
 								) : null}
 							</View>
+							{row.sku && row.owned === false ? (
+								<Pressable
+									onPress={() => openCollectibleShop(row.sku!, row.label)}
+									style={({ pressed }) => [
+										styles.shop,
+										pressed && styles.pressed,
+									]}
+									accessibilityRole="button"
+									accessibilityLabel={`Open the shop for ${row.label}`}
+								>
+									<Text style={styles.shopText}>Shop</Text>
+								</Pressable>
+							) : null}
 							<Switch
 								value={Boolean(choices[row.key]) && row.available}
 								onValueChange={value => toggle(row.key, value)}
@@ -513,6 +625,25 @@ const styles = StyleSheet.create({
 		marginTop: 6,
 	},
 	previewTitle: { color: palette.strong, fontSize: 15, fontWeight: '600' },
+	previewActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+	previewButton: {
+		borderWidth: 1,
+		borderColor: palette.accent,
+		borderRadius: 999,
+		paddingHorizontal: 10,
+		paddingVertical: 4,
+	},
+	previewButtonText: { color: palette.accent, fontSize: 11, fontWeight: '600' },
+	pressed: { opacity: 0.7 },
+	shop: {
+		borderWidth: 1,
+		borderColor: palette.accent,
+		borderRadius: 999,
+		paddingHorizontal: 10,
+		paddingVertical: 4,
+		marginRight: 10,
+	},
+	shopText: { color: palette.accent, fontSize: 11, fontWeight: '600' },
 	pill: {
 		backgroundColor: palette.off,
 		borderRadius: 6,
