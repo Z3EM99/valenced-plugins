@@ -71,6 +71,16 @@ export function clearLog() {
 	runLog.length = 0
 }
 
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+/** How long Discord asked us to wait, in ms, when a request was rate limited. */
+function retryAfter(error: unknown): number | undefined {
+	const body = (error as Any)?.body
+	const value = body?.retry_after ?? body?.retryAfter
+	if (typeof value === 'number' && value > 0) return Math.min(value * 1000, 6000)
+	return undefined
+}
+
 function note(line: string) {
 	runLog.push(line)
 }
@@ -369,7 +379,11 @@ export async function applyLook(
 		]
 	}
 
+	let sent = 0
+
 	const send = async (body: Any, label: string) => {
+		// A burst of writes is what gets a later one dropped, so they are spaced.
+		if (sent++ > 0) await sleep(200)
 		note(`${label}: ${JSON.stringify(body).slice(0, 240)}`)
 		try {
 			const result = await writer.send(body)
@@ -750,11 +764,12 @@ export async function applyLook(
 		const before = await profileBannerHash(userId)
 		let done = false
 
-		for (const size of [600, 480]) {
+		for (const size of [600, 512, 480]) {
 			try {
 				const uri = await imageDataUri(
 					bannerUrl(look.userId, look.bannerHash, size, 'png') ?? '',
 				)
+				await sleep(400)
 				await send({ banner: uri }, `Banner ${size}`)
 				const after = await profileBannerHash(userId)
 				if (after === undefined || after !== before) {
@@ -765,6 +780,11 @@ export async function applyLook(
 				note(`banner ${size}: Discord kept the old one`)
 			} catch (error) {
 				note(`banner ${size}: failed - ${describeError(error)}`)
+				const wait = retryAfter(error)
+				if (wait) {
+					note(`banner ${size}: waiting ${wait}ms as Discord asked`)
+					await sleep(wait)
+				}
 			}
 		}
 
