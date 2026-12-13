@@ -141,8 +141,8 @@ function EditorRoute(props: {
 		return unsubscribe
 	}, [])
 
-	// Tapping the row always lands on the plugin's own page. The editor is a
-	// separate step from there, never the first thing that opens.
+	// The row opens the editor; the plugin's own page is a tap away, on the
+	// gear in the editor's header.
 	if (mode !== 'edit') {
 		return <SettingsScreen onEditLayout={() => setMode('edit')} />
 	}
