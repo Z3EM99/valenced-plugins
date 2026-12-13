@@ -613,30 +613,42 @@ export default function CopySheet({
 						</View>
 					) : null}
 
-					{steps ? (
+					<Text style={styles.footnote}>
+						Server tag only works if you are in that server. Frame and nameplate
+						only if Discord lets the account use them.
+					</Text>
+
+					<View style={styles.logRow}>
 						<Pressable
 							onPress={() => {
+								const body =
+									runLog.length > 0
+										? runLog.join('\n')
+										: 'Copy Look: no run yet.'
 								try {
-									Clipboard.setString(runLog.join('\n'))
+									Clipboard.setString(body)
 									ToastActionCreators.open('com.z3em99.copy-look.log', {
-										text: 'Log copied',
+										text: runLog.length > 0 ? 'Log copied' : 'Nothing run yet',
 									})
 								} catch {
 									// Nothing to copy from.
 								}
 							}}
-							style={({ pressed }) => [styles.logButton, pressed && styles.pressed]}
+							style={({ pressed }) => [
+								styles.logButton,
+								pressed && styles.pressed,
+							]}
 							accessibilityRole="button"
 							accessibilityLabel="Copy log"
 						>
 							<Text style={styles.logText}>Copy log</Text>
 						</Pressable>
-					) : null}
-
-					<Text style={styles.footnote}>
-						Server tag only works if you are in that server. Frame and nameplate
-						only if Discord lets the account use them.
-					</Text>
+						<Text style={styles.logHint}>
+							{runLog.length > 0
+								? `${runLog.length} lines from the last run`
+								: 'no run yet'}
+						</Text>
+					</View>
 				</ScrollView>
 			</View>
 		</View>
@@ -745,7 +757,7 @@ const styles = StyleSheet.create({
 		marginBottom: 12,
 	},
 	scroll: { flexGrow: 0 },
-	scrollBody: { paddingBottom: 26 },
+	scrollBody: { paddingBottom: 44 },
 	loading: { alignItems: 'center', paddingVertical: 40, gap: 10 },
 	loadingText: { color: palette.muted, fontSize: 13 },
 	preview: {
@@ -884,6 +896,14 @@ const styles = StyleSheet.create({
 	dot: { width: 6, height: 6, borderRadius: 3, marginTop: 6 },
 	resultText: { color: palette.muted, fontSize: 12, flex: 1 },
 	resultLabel: { color: palette.text, fontWeight: '600' },
+	logRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		marginTop: 12,
+		marginBottom: 8,
+	},
+	logHint: { color: palette.muted, fontSize: 11 },
 	logButton: {
 		alignSelf: 'flex-start',
 		borderWidth: 1,
