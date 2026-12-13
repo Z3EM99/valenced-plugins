@@ -327,8 +327,22 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 	const wantsFrame = choices.frame && look.frameSkuId
 
 	if (wantsEffect || wantsFrame) {
+		const mine = ownCollectibles()
 		const kept: string[] = []
-		for (const item of ownCollectibles()) {
+
+		// If his own profile is not cached, the list would arrive without his
+		// decoration and nameplate, and Discord would drop them. Seed them from
+		// the account itself so a copied effect never costs him what he owns.
+		if (mine.length === 0) {
+			const self = currentUser()
+			const decoration =
+				self?.avatarDecoration?.skuId ?? self?.avatar_decoration_data?.sku_id
+			const nameplate = self?.collectibles?.nameplate?.skuId
+			if (typeof decoration === 'string') kept.push(decoration)
+			if (typeof nameplate === 'string') kept.push(nameplate)
+		}
+
+		for (const item of mine) {
 			const sku = skuOf(item)
 			if (!sku) continue
 			if (item.type === EFFECT_TYPE) {
