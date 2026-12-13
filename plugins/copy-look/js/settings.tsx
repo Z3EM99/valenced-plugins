@@ -6,6 +6,8 @@
  * The page is drawn in Onyx whatever theme the app is on.
  */
 
+import { ToastActionCreators } from '@valenced/discord/actions'
+import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { useState } from 'react'
 import {
 	Image,
@@ -16,6 +18,7 @@ import {
 	TextInput,
 	View,
 } from 'react-native'
+import { runLog } from './apply'
 import { avatarUrl, currentUserId, knownUsers } from './look'
 import { CopySheetModal } from './sheet'
 import { palette } from './theme'
@@ -74,6 +77,33 @@ export default function SettingsComponent() {
 				<Text style={styles.lead}>
 					Type a username, or open anyone profile and tap the button
 				</Text>
+
+				<View style={styles.logRow}>
+					<Pressable
+						onPress={() => {
+							const body =
+								runLog.length > 0 ? runLog.join('\n') : 'Copy Look: no run yet.'
+							try {
+								Clipboard.setString(body)
+								ToastActionCreators.open('com.z3em99.copy-look.log', {
+									text: runLog.length > 0 ? 'Log copied' : 'Nothing run yet',
+								})
+							} catch {
+								// Nothing to copy from.
+							}
+						}}
+						style={({ pressed }) => [styles.logButton, pressed && styles.pressed]}
+						accessibilityRole="button"
+						accessibilityLabel="Copy log"
+					>
+						<Text style={styles.logText}>Copy log</Text>
+					</Pressable>
+					<Text style={styles.logHint}>
+						{runLog.length > 0
+							? `${runLog.length} lines from the last run`
+							: 'no run yet'}
+					</Text>
+				</View>
 
 				<View style={styles.search}>
 					<View style={styles.glass} />
@@ -184,7 +214,22 @@ const styles = StyleSheet.create({
 		marginBottom: -16,
 	},
 	body: { padding: 16, paddingBottom: 40 },
-	lead: { color: palette.muted, fontSize: 13, marginBottom: 14 },
+	lead: { color: palette.muted, fontSize: 13, marginBottom: 10 },
+	logRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		marginBottom: 14,
+	},
+	logHint: { color: palette.muted, fontSize: 11 },
+	logButton: {
+		borderWidth: 1,
+		borderColor: palette.line,
+		borderRadius: 999,
+		paddingHorizontal: 14,
+		paddingVertical: 6,
+	},
+	logText: { color: palette.text, fontSize: 12, fontWeight: '600' },
 	search: {
 		flexDirection: 'row',
 		alignItems: 'center',
