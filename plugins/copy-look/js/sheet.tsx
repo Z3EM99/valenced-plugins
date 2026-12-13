@@ -127,6 +127,7 @@ export default function CopySheet({
 	const [guild, setGuild] = useState<GuildState | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [previewMine, setPreviewMine] = useState(false)
+	const [confirming, setConfirming] = useState(false)
 
 	// Dragging the header down closes the sheet, like any other sheet in the app.
 	const pan = useRef(
@@ -190,6 +191,7 @@ export default function CopySheet({
 
 	const apply = async () => {
 		if (!look || busy) return
+		setConfirming(false)
 		setBusy(true)
 		setSteps(null)
 		try {
@@ -345,6 +347,10 @@ export default function CopySheet({
 		},
 	]
 
+	const chosen = rows
+		.filter(row => row.available && choices[row.key])
+		.map(row => row.label)
+
 	const toggle = (key: keyof Choices, value: boolean) =>
 		setChoices(previous => ({ ...previous, [key]: value }))
 
@@ -487,23 +493,61 @@ export default function CopySheet({
 						</View>
 					) : null}
 
-					<Pressable
-						onPress={apply}
-						disabled={busy}
-						style={({ pressed }) => [
-							styles.apply,
-							pressed && styles.applyPressed,
-							busy && styles.applyBusy,
-						]}
-						accessibilityRole="button"
-						accessibilityLabel="Apply to my profile"
-					>
-						{busy ? (
-							<ActivityIndicator color={palette.onAccent} />
-						) : (
-							<Text style={styles.applyText}>Apply to my profile</Text>
-						)}
-					</Pressable>
+					{confirming ? (
+						<View style={styles.confirm}>
+							<Text style={styles.confirmTitle}>
+								Apply this look to your profile?
+							</Text>
+							<Text style={styles.confirmBody}>
+								{chosen.length > 0
+									? `This changes: ${chosen.join(', ')}.`
+									: 'Nothing is switched on, so there is nothing to copy.'}
+							</Text>
+							<View style={styles.confirmActions}>
+								<Pressable
+									onPress={() => setConfirming(false)}
+									style={({ pressed }) => [
+										styles.cancelButton,
+										pressed && styles.pressed,
+									]}
+									accessibilityRole="button"
+									accessibilityLabel="Cancel"
+								>
+									<Text style={styles.cancelText}>Cancel</Text>
+								</Pressable>
+								<Pressable
+									onPress={apply}
+									style={({ pressed }) => [
+										styles.apply,
+										styles.applyInline,
+										pressed && styles.applyPressed,
+									]}
+									accessibilityRole="button"
+									accessibilityLabel="Yes, apply it"
+								>
+									<Text style={styles.applyText}>Yes, apply it</Text>
+								</Pressable>
+							</View>
+						</View>
+					) : (
+						<Pressable
+							onPress={() => setConfirming(true)}
+							disabled={busy}
+							style={({ pressed }) => [
+								styles.apply,
+								pressed && styles.applyPressed,
+								busy && styles.applyBusy,
+							]}
+							accessibilityRole="button"
+							accessibilityLabel="Apply to my profile"
+						>
+							{busy ? (
+								<ActivityIndicator color={palette.onAccent} />
+							) : (
+								<Text style={styles.applyText}>Apply to my profile</Text>
+							)}
+						</Pressable>
+					)}
 
 					{steps ? (
 						<View style={styles.results}>
@@ -749,6 +793,31 @@ const styles = StyleSheet.create({
 	applyPressed: { opacity: 0.85 },
 	applyBusy: { opacity: 0.7 },
 	applyText: { color: palette.onAccent, fontSize: 16, fontWeight: '700' },
+	applyInline: { flex: 1, marginTop: 0 },
+	confirm: {
+		backgroundColor: palette.row,
+		borderRadius: 14,
+		padding: 14,
+		marginTop: 4,
+	},
+	confirmTitle: { color: palette.strong, fontSize: 15, fontWeight: '700' },
+	confirmBody: { color: palette.muted, fontSize: 12, marginTop: 6, lineHeight: 17 },
+	confirmActions: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		marginTop: 12,
+	},
+	cancelButton: {
+		borderWidth: 1,
+		borderColor: palette.line,
+		borderRadius: 14,
+		height: 50,
+		paddingHorizontal: 18,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	cancelText: { color: palette.text, fontSize: 15, fontWeight: '600' },
 	results: { marginTop: 10, gap: 4 },
 	result: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
 	dot: { width: 6, height: 6, borderRadius: 3, marginTop: 6 },
