@@ -30,6 +30,30 @@
         }
       }
     },
+    "com.z3em99.copy-look": {
+      "name": "Copy Look",
+      "description": "Copies the look of the profile you are viewing - avatar, banner, colour, decoration, effect, nameplate, server tag and frame - after a preview.",
+      "author": "Z3EM_EGY",
+      "icon": "CopyIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.copy-look@1.0.0.zip",
+          "sha256": "b97fc30dd4026612043aefa1523b04539c4f642b548361cb61aa4f0bc718783c",
+          "size": 9241,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.fonts-emojis": {
       "name": "Fonts & Emojis",
       "description": "Thirteen fonts and five emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
