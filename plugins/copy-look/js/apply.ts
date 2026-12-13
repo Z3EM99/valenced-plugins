@@ -14,9 +14,8 @@ import {
 	EFFECT_TYPE,
 	FRAME_TYPE,
 	type Look,
-	constants,
+	accountRequest,
 	currentUser,
-	http,
 	isMember,
 	ownCollectibles,
 	avatarUrl,
@@ -172,7 +171,13 @@ export function describeError(error: unknown): string {
 		if (detail) return detail
 	}
 	const message = failure?.message
-	if (typeof message === 'string' && message) return message
+	if (typeof message === 'string' && message) {
+		// The networking layer's own wording tells him nothing useful.
+		if (message.includes('Request has been terminated')) {
+			return 'the request did not go through'
+		}
+		return message
+	}
 	return 'Discord refused the change'
 }
 
@@ -190,41 +195,33 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 		return [{ label: 'Profile', ok: false, note: 'No signed-in account' }]
 	}
 
-	const client = http()
-	const endpoints = constants()
-	if (!client?.patch || !endpoints) {
+	// Discord's own save, so the route and the method are its own. Everything
+	// goes to that one account route, which is what accepts an avatar, a banner,
+	// the colour and the collectibles together.
+	const account = accountRequest()
+	if (typeof account?.saveProfileAndAccountRequest !== 'function') {
 		return [
 			{
 				label: 'Discord',
 				ok: false,
-				note: 'The account modules are not loaded yet',
+				note: 'The account save is not loaded yet. Reopen the app and try again.',
 			},
 		]
 	}
 
-	const accountUrl = endpoints.ME ?? '/users/@me'
-	const profileUrl = endpoints.Endpoints?.USER_PROFILE?.(userId) ?? '/users/@me/profile'
-
-	const send = (url: string, body: Any) =>
-		client.patch({
-			url,
-			body,
-			oldFormErrors: true,
-			// Discord's HTTP resolves with the error body unless this is set.
-			rejectWithError: true,
-		})
+	const send = (body: Any) =>
+		account.saveProfileAndAccountRequest?.(body, {}) as Promise<unknown>
 
 	const copyImage = async (
 		label: string,
 		hash: string,
 		url: (force: 'png' | 'gif') => string,
 		field: string,
-		target: string,
 	) => {
 		const animated = hash.startsWith('a_')
 		try {
 			const uri = await imageDataUri(url(animated ? 'gif' : 'png'))
-			await send(target, { [field]: uri })
+			await send({ [field]: uri })
 			steps.push({
 				label,
 				ok: true,
@@ -237,7 +234,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 			}
 			try {
 				const uri = await imageDataUri(url('png'))
-				await send(target, { [field]: uri })
+				await send({ [field]: uri })
 				steps.push({
 					label,
 					ok: true,
@@ -255,7 +252,6 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 			look.avatarHash,
 			force => avatarUrl(look.userId, look.avatarHash, 512, force) ?? '',
 			'avatar',
-			accountUrl,
 		)
 	}
 
@@ -265,7 +261,6 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 			look.bannerHash,
 			force => bannerUrl(look.userId, look.bannerHash, 1024, force) ?? '',
 			'banner',
-			profileUrl,
 		)
 	}
 
@@ -277,7 +272,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 		}
 		if (Object.keys(body).length > 0) {
 			try {
-				await send(profileUrl, body)
+				await send(body)
 				steps.push({ label: rowLabels.colour, ok: true })
 			} catch (error) {
 				steps.push({
@@ -291,7 +286,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 
 	if (choices.decoration && look.decorationSkuId) {
 		try {
-			await send(accountUrl, { avatar_decoration_sku_id: look.decorationSkuId })
+			await send({ avatar_decoration_sku_id: look.decorationSkuId })
 			steps.push({ label: rowLabels.decoration, ok: true })
 		} catch (error) {
 			steps.push({
@@ -304,7 +299,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 
 	if (choices.nameplate && look.nameplateSkuId) {
 		try {
-			await send(accountUrl, { nameplate_sku_id: look.nameplateSkuId })
+			await send({ nameplate_sku_id: look.nameplateSkuId })
 			steps.push({ label: rowLabels.nameplate, ok: true })
 		} catch (error) {
 			steps.push({
@@ -324,7 +319,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 			})
 		} else {
 			try {
-				await send(accountUrl, { primary_guild_id: look.guild.guildId })
+				await send({ primary_guild_id: look.guild.guildId })
 				steps.push({ label: rowLabels.tag, ok: true })
 			} catch (error) {
 				steps.push({
@@ -374,7 +369,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 		if (wantsFrame && look.frameSkuId) list.push(look.frameSkuId)
 
 		try {
-			await send(profileUrl, { collectibles_sku_ids: list })
+			await send({ collectibles_sku_ids: list })
 			if (wantsEffect) steps.push({ label: rowLabels.effect, ok: true })
 			if (wantsFrame) steps.push({ label: rowLabels.frame, ok: true })
 		} catch (error) {

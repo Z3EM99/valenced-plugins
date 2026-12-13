@@ -62,6 +62,35 @@ export interface Http {
 	patch(options: Any): Promise<{ body?: Any }>
 }
 
+export interface AccountRequest {
+	saveProfileAndAccountRequest?: (body: Any, headers?: Any) => Promise<unknown>
+}
+
+/**
+ * Discord's own account save, the one its Save button uses. It is called with
+ * the body only, so the URL and the method are Discord's own and never guessed
+ * here - a relative or hand-built url is exactly what the API rejects.
+ */
+let cachedAccount: AccountRequest | undefined
+export function accountRequest(): AccountRequest | undefined {
+	if (cachedAccount) return cachedAccount
+	try {
+		getModules(
+			withProps<AccountRequest>('saveProfileAndAccountRequest'),
+			module => {
+				if (cachedAccount) return
+				if (typeof module?.saveProfileAndAccountRequest === 'function') {
+					cachedAccount = module
+				}
+			},
+			{ max: 5 },
+		)
+	} catch {
+		cachedAccount = undefined
+	}
+	return cachedAccount
+}
+
 export interface Constants {
 	ME?: string
 	Endpoints?: { USER_PROFILE?: (userId: string) => string }
