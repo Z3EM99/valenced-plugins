@@ -33,7 +33,7 @@ import { askDiscordToRebuild } from './refresh'
 import Guide from './guide'
 import { paletteFor, paletteKey, themeChoices, type Palette } from './theme'
 import ThemeScreen from './themeScreen'
-import { notify, setLiveSettings } from './state'
+import { liveSettings, notify, setLiveSettings, subscribe } from './state'
 import type { ComponentType, ReactNode } from 'react'
 import type { PluginApi } from '@valenced/plugins/types'
 
@@ -75,7 +75,9 @@ export default function SettingsScreen(props: Props) {
 
 function Screen({ api, onEditLayout }: Props) {
 	const used = api?.jsonStorage?.use?.()
-	const stored = (used ?? readSettings()) as Partial<Settings>
+	// Read the live copy, not the stored one: a pick has to show on this screen
+	// straight away, before the write reaches the disk.
+	const stored = (used ?? liveSettings(readSettings)) as Partial<Settings>
 	const settings: Settings = { ...DefaultSettings, ...stored }
 	const C = paletteFor(settings.theme)
 	const styles = useMemo(() => makeStyles(C), [paletteKey(C)])
@@ -84,6 +86,11 @@ function Screen({ api, onEditLayout }: Props) {
 	const [tutorial, setTutorial] = useState(false)
 	const [search, setSearch] = useState('')
 	const [resetAsk, setResetAsk] = useState(false)
+
+	// Opened from Discord's Settings row there is no api to subscribe with, and
+	// a write would only show after the page was closed and opened again.
+	const [, redraw] = useState(0)
+	useEffect(() => subscribe(() => redraw(value => value + 1)), [])
 
 	// The stored layout is loaded after the plugin starts, so the builder's
 	// captured copy has to be filled again once the page has it.

@@ -11,6 +11,7 @@ import SettingsScreen from './settings'
 import EditScreen, { EditBoundary } from './edit'
 import { lockedLabels } from './layout'
 import { lastSeen, resolveTitle } from './patch'
+import { liveSettings, subscribe } from './state'
 import { paletteFor } from './theme'
 import { flushWrites, readSettings, writeSettings } from './write'
 
@@ -37,11 +38,15 @@ function EditorRoute(props: {
 		) => (() => void) | undefined
 	}
 }) {
-	const settings = readSettings()
+	const settings = liveSettings(readSettings)
 	const palette = paletteFor(settings.theme)
 	const [note, setNote] = useState('')
-	const [mode, setMode] = useState<'main' | 'edit'>('main')
+	// The row is here to edit the layout, so it opens the editor. The plugin's
+	// own page stays one tap away, on the gear in the header.
+	const [mode, setMode] = useState<'main' | 'edit'>('edit')
 	const [, bump] = useState(0)
+
+	useEffect(() => subscribe(() => bump(value => value + 1)), [])
 	const [headerReady, setHeaderReady] = useState(0)
 	const actions = useRef<EditorActions | null>(null)
 	const sections = lastSeen.raw.length > 0 ? lastSeen.raw : lastSeen.sections
