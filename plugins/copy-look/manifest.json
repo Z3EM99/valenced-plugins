@@ -5,7 +5,7 @@
     "description": "Copies the look of the profile you are viewing - avatar, banner, colour, decoration, effect, nameplate, server tag and frame - after a preview.",
     "author": "Z3EM_EGY",
     "icon": "CopyIcon",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "dependencies": {
         "valenced.api": { "version": ">=1" },
         "discord": { "version": "*" }

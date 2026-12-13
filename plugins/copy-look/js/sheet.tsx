@@ -7,6 +7,7 @@
  */
 
 import { ToastActionCreators } from '@valenced/discord/actions'
+import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { useEffect, useRef, useState } from 'react'
@@ -23,7 +24,13 @@ import {
 	Text,
 	View,
 } from 'react-native'
-import { applyLook, type Choices, type Step, rowLabels } from './apply'
+import {
+	applyLook,
+	type Choices,
+	type Step,
+	rowLabels,
+	runLog,
+} from './apply'
 import {
 	avatarUrl,
 	bannerUrl,
@@ -154,6 +161,10 @@ export default function CopySheet({
 		nameplate: false,
 		tag: false,
 		frame: false,
+		bio: false,
+		pronouns: false,
+		status: false,
+		nameStyles: false,
 	})
 
 	useEffect(() => {
@@ -173,6 +184,10 @@ export default function CopySheet({
 				nameplate: Boolean(loaded.nameplateSkuId),
 				tag: false,
 				frame: Boolean(loaded.frameSkuId),
+				bio: loaded.bio.length > 0,
+				pronouns: loaded.pronouns.length > 0,
+				status: Boolean(loaded.status),
+				nameStyles: Boolean(loaded.nameStyles),
 			})
 
 			if (loaded.guild) {
@@ -344,6 +359,32 @@ export default function CopySheet({
 			note: look.frameSkuId ? undefined : 'none on this profile',
 			sku: look.frameSkuId,
 			owned: own ? own.frameSkuId === look.frameSkuId : undefined,
+		},
+		{
+			key: 'bio',
+			label: rowLabels.bio,
+			available: look.bio.length > 0,
+			note: look.bio.length > 0 ? undefined : 'empty on this profile',
+		},
+		{
+			key: 'pronouns',
+			label: rowLabels.pronouns,
+			available: look.pronouns.length > 0,
+			note: look.pronouns.length > 0 ? undefined : 'empty on this profile',
+		},
+		{
+			key: 'status',
+			label: rowLabels.status,
+			available: Boolean(look.status),
+			note: look.status
+				? look.status.text || 'a status with an emoji'
+				: 'no custom status',
+		},
+		{
+			key: 'nameStyles',
+			label: rowLabels.nameStyles,
+			available: Boolean(look.nameStyles),
+			note: look.nameStyles ? undefined : 'default name style',
 		},
 	]
 
@@ -570,6 +611,26 @@ export default function CopySheet({
 								</View>
 							))}
 						</View>
+					) : null}
+
+					{steps ? (
+						<Pressable
+							onPress={() => {
+								try {
+									Clipboard.setString(runLog.join('\n'))
+									ToastActionCreators.open('com.z3em99.copy-look.log', {
+										text: 'Log copied',
+									})
+								} catch {
+									// Nothing to copy from.
+								}
+							}}
+							style={({ pressed }) => [styles.logButton, pressed && styles.pressed]}
+							accessibilityRole="button"
+							accessibilityLabel="Copy log"
+						>
+							<Text style={styles.logText}>Copy log</Text>
+						</Pressable>
 					) : null}
 
 					<Text style={styles.footnote}>
@@ -823,5 +884,15 @@ const styles = StyleSheet.create({
 	dot: { width: 6, height: 6, borderRadius: 3, marginTop: 6 },
 	resultText: { color: palette.muted, fontSize: 12, flex: 1 },
 	resultLabel: { color: palette.text, fontWeight: '600' },
+	logButton: {
+		alignSelf: 'flex-start',
+		borderWidth: 1,
+		borderColor: palette.line,
+		borderRadius: 999,
+		paddingHorizontal: 14,
+		paddingVertical: 6,
+		marginTop: 12,
+	},
+	logText: { color: palette.text, fontSize: 12, fontWeight: '600' },
 	footnote: { color: palette.muted, fontSize: 11, marginTop: 12, lineHeight: 16 },
 })

@@ -49,6 +49,16 @@ export interface Look {
 	nameplateSkuId: string | null
 	frameSkuId: string | null
 	guild: GuildRef | null
+	bio: string
+	pronouns: string
+	nameStyles: Any | null
+	status: CustomStatus | null
+}
+
+export interface CustomStatus {
+	text: string
+	emojiName: string | null
+	emojiId: string | null
 }
 
 export type GuildState =
@@ -258,6 +268,10 @@ export function readLook(userId: string): Look | null {
 		nameplateSkuId: skuOf(nameplate ?? byType(collectibles, NAMEPLATE_TYPE)),
 		frameSkuId: skuOf(profile?.profileFrame ?? byType(collectibles, FRAME_TYPE)),
 		guild: primaryGuildOf(user),
+		bio: typeof profile?.bio === 'string' ? profile.bio : '',
+		pronouns: typeof profile?.pronouns === 'string' ? profile.pronouns : '',
+		nameStyles: user.displayNameStyles ?? user.display_name_styles ?? null,
+		status: customStatus(userId),
 	}
 }
 
@@ -310,6 +324,9 @@ export async function fetchLook(userId: string): Promise<Partial<Look> | null> {
 			typeof guildId === 'string' && guildId.length > 0
 				? { guildId, tag: primary.tag ?? null, badge: primary.badge ?? null }
 				: null,
+		bio: typeof profile.bio === 'string' ? profile.bio : '',
+		pronouns: typeof profile.pronouns === 'string' ? profile.pronouns : '',
+		nameStyles: user.display_name_styles ?? user.displayNameStyles ?? null,
 	}
 
 	return patch
@@ -330,6 +347,10 @@ export async function loadLook(userId: string): Promise<Look> {
 		nameplateSkuId: null,
 		frameSkuId: null,
 		guild: null,
+		bio: '',
+		pronouns: '',
+		nameStyles: null,
+		status: null,
 	}
 
 	try {
@@ -354,6 +375,30 @@ export function ownCollectibles(): Collectible[] {
 	const id = currentUserId()
 	if (!id) return []
 	return collectiblesOf(profileOf(id))
+}
+
+/** The custom status of one user, as the presence store holds it. */
+export function customStatus(userId: string): CustomStatus | null {
+	try {
+		const presence = store<{
+			getCustomStatus?: (id: string) => Any
+			getUserStatus?: (id: string) => Any
+		}>('PresenceStore')
+		const raw = presence?.getCustomStatus?.(userId)
+		if (!raw || typeof raw !== 'object') return null
+		const text = typeof raw.text === 'string' ? raw.text : ''
+		const emojiName =
+			raw.emojiName ?? raw.emoji_name ?? raw.emoji?.name ?? null
+		const emojiId = raw.emojiId ?? raw.emoji_id ?? raw.emoji?.id ?? null
+		if (!text && !emojiName && !emojiId) return null
+		return {
+			text,
+			emojiName: typeof emojiName === 'string' ? emojiName : null,
+			emojiId: typeof emojiId === 'string' ? emojiId : null,
+		}
+	} catch {
+		return null
+	}
 }
 
 /** Whether he is already in a guild, which is what a server tag needs. */

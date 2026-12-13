@@ -1,20 +1,21 @@
 /**
  * Writes a look onto his own account.
  *
- * Nothing here runs until he presses Apply. Each part is its own request, so a
- * part Discord refuses (a Nitro-only decoration, a server he is not in) is
- * reported on its own and never takes the rest of the copy down with it.
+ * Nothing here runs until he presses Apply and confirms. Each part is its own
+ * request, so a part Discord refuses is reported on its own and never takes the
+ * rest of the copy down with it.
  *
- * The field names follow what Discord's own mobile client sends when its Save
- * button runs: avatar and the account cosmetics on the account, banner, accent
- * colour, theme colours and the collectibles list on the profile.
+ * The write goes through Discord's own save where this build exposes it, so the
+ * route and the method are Discord's and never guessed here. Every attempt is
+ * written to the run log, which the sheet can copy out.
  */
 
+import { getModules, lookupModule } from '@valenced/modules/finders'
+import { withProps } from '@valenced/modules/finders/filters'
 import {
 	EFFECT_TYPE,
 	FRAME_TYPE,
 	type Look,
-	accountRequest,
 	currentUser,
 	isMember,
 	ownCollectibles,
@@ -33,6 +34,10 @@ export interface Choices {
 	nameplate: boolean
 	tag: boolean
 	frame: boolean
+	bio: boolean
+	pronouns: boolean
+	status: boolean
+	nameStyles: boolean
 }
 
 export interface Step {
@@ -50,7 +55,133 @@ export const rowLabels = {
 	nameplate: 'Nameplate',
 	tag: 'Server tag',
 	frame: 'Profile frame',
+	bio: 'Bio',
+	pronouns: 'Pronouns',
+	status: 'Status',
+	nameStyles: 'Name style',
 } as const
+
+/** Everything this run tried, in order, for the Copy log button. */
+export const runLog: string[] = []
+
+export function clearLog() {
+	runLog.length = 0
+}
+
+function note(line: string) {
+	runLog.push(line)
+}
+
+interface Writer {
+	name: string
+	send: (body: Any) => Promise<unknown>
+}
+
+/**
+ * Discord's account save, resolved when Apply is pressed. Different builds
+ * expose it in different modules, so this asks for each shape by name and
+ * records what it found instead of failing silently.
+ */
+function findWriter(): Writer | { error: string } {
+	const tried: string[] = []
+
+	// 1. The save the profile editor's Save button calls.
+	let direct: Writer | undefined
+	try {
+		getModules(
+			withProps<Any>('saveProfileAndAccountRequest'),
+			module => {
+				if (direct) return
+				const call = module?.saveProfileAndAccountRequest
+				if (typeof call === 'function') {
+					direct = {
+						name: 'saveProfileAndAccountRequest',
+						send: body => call(body, {}),
+					}
+				}
+			},
+			{ max: 10 },
+		)
+	} catch (error) {
+		tried.push(`saveProfileAndAccountRequest: ${String(error)}`)
+	}
+	if (direct) {
+		note(`writer: ${direct.name}`)
+		return direct
+	}
+	tried.push('saveProfileAndAccountRequest: not found')
+
+	// 2. The older account save, same module family.
+	let legacy: Writer | undefined
+	try {
+		getModules(
+			withProps<Any>('saveAccountChanges'),
+			module => {
+				if (legacy) return
+				const call = module?.saveAccountChanges
+				if (typeof call === 'function') {
+					legacy = {
+						name: 'saveAccountChanges',
+						send: body => call(body, false),
+					}
+				}
+			},
+			{ max: 10 },
+		)
+	} catch (error) {
+		tried.push(`saveAccountChanges: ${String(error)}`)
+	}
+	if (legacy) {
+		note(`writer: ${legacy.name}`)
+		return legacy
+	}
+	tried.push('saveAccountChanges: not found')
+
+	// 3. Discord's HTTP layer with the account url read from its own constants.
+	let client:
+		| { patch?: (options: Any) => Promise<unknown> }
+		| undefined
+	try {
+		const found = lookupModule(withProps('HTTP', 'patch'))[0] as
+			| { HTTP?: { patch?: (options: Any) => Promise<unknown> } }
+			| undefined
+		client = found?.HTTP
+	} catch (error) {
+		tried.push(`HTTP: ${String(error)}`)
+	}
+
+	if (typeof client?.patch === 'function') {
+		const patch = client.patch.bind(client)
+		let url: string | undefined
+		try {
+			getModules(
+				withProps<Any>('Endpoints'),
+				module => {
+					if (url) return
+					for (const candidate of [module?.ME, module?.Endpoints?.ME]) {
+						if (typeof candidate === 'string' && candidate.startsWith('/')) {
+							url = candidate
+							return
+						}
+					}
+				},
+				{ max: 20 },
+			)
+		} catch {
+			// Fall through to the documented path below.
+		}
+
+		const target = url ?? '/users/@me'
+		note(`writer: HTTP.patch ${target}`)
+		return {
+			name: `HTTP.patch ${target}`,
+			send: body => patch({ url: target, body, oldFormErrors: true }),
+		}
+	}
+	tried.push('HTTP.patch: not found')
+
+	return { error: tried.join('; ') }
+}
 
 const MIME: Record<string, string> = {
 	png: 'image/png',
@@ -86,7 +217,6 @@ function toBase64(bytes: Uint8Array): string {
 	return out
 }
 
-/** The image behind a CDN url, as the data uri Discord accepts for an upload. */
 async function imageDataUri(url: string): Promise<string> {
 	try {
 		return await imageViaXhr(url)
@@ -166,13 +296,13 @@ export function describeError(error: unknown): string {
 	if (body && typeof body === 'object') {
 		const message = typeof body.message === 'string' ? body.message : ''
 		const detail = firstError(body.errors)
-		if (message && detail) return `${message} (${detail})`
-		if (message) return message
+		const code = typeof body.code === 'number' ? ` [${body.code}]` : ''
+		if (message && detail) return `${message}${code} (${detail})`
+		if (message) return `${message}${code}`
 		if (detail) return detail
 	}
 	const message = failure?.message
 	if (typeof message === 'string' && message) {
-		// The networking layer's own wording tells him nothing useful.
 		if (message.includes('Request has been terminated')) {
 			return 'the request did not go through'
 		}
@@ -187,30 +317,57 @@ function skuOf(item: { skuId?: string; sku_id?: string } | undefined): string | 
 	return typeof sku === 'string' ? sku : null
 }
 
+/** The custom status setter, if this build exposes one. */
+function statusSetter(): ((status: Any) => Promise<unknown>) | null {
+	for (const name of ['setCustomStatus', 'updateCustomStatus']) {
+		try {
+			const found = lookupModule(withProps(name))[0] as Any
+			const call = found?.[name]
+			if (typeof call === 'function') {
+				note(`status setter: ${name}`)
+				return status => call(status)
+			}
+		} catch {
+			// Try the next name.
+		}
+	}
+	return null
+}
+
 export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 	const steps: Step[] = []
+	clearLog()
+
 	const me = currentUser()
 	const userId = me?.id
 	if (typeof userId !== 'string') {
 		return [{ label: 'Profile', ok: false, note: 'No signed-in account' }]
 	}
+	note(`account: ${userId}`)
 
-	// Discord's own save, so the route and the method are its own. Everything
-	// goes to that one account route, which is what accepts an avatar, a banner,
-	// the colour and the collectibles together.
-	const account = accountRequest()
-	if (typeof account?.saveProfileAndAccountRequest !== 'function') {
+	const writer = findWriter()
+	if ('error' in writer) {
+		note(`no writer: ${writer.error}`)
 		return [
 			{
 				label: 'Discord',
 				ok: false,
-				note: 'The account save is not loaded yet. Reopen the app and try again.',
+				note: `No account save found. Looked for ${writer.error}`,
 			},
 		]
 	}
 
-	const send = (body: Any) =>
-		account.saveProfileAndAccountRequest?.(body, {}) as Promise<unknown>
+	const send = async (body: Any, label: string) => {
+		note(`${label}: ${JSON.stringify(body).slice(0, 240)}`)
+		try {
+			const result = await writer.send(body)
+			note(`${label}: ok`)
+			return result
+		} catch (error) {
+			note(`${label}: failed - ${describeError(error)}`)
+			throw error
+		}
+	}
 
 	const copyImage = async (
 		label: string,
@@ -221,7 +378,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 		const animated = hash.startsWith('a_')
 		try {
 			const uri = await imageDataUri(url(animated ? 'gif' : 'png'))
-			await send({ [field]: uri })
+			await send({ [field]: uri }, label)
 			steps.push({
 				label,
 				ok: true,
@@ -234,7 +391,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 			}
 			try {
 				const uri = await imageDataUri(url('png'))
-				await send({ [field]: uri })
+				await send({ [field]: uri }, `${label} (still)`)
 				steps.push({
 					label,
 					ok: true,
@@ -272,7 +429,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 		}
 		if (Object.keys(body).length > 0) {
 			try {
-				await send(body)
+				await send(body, rowLabels.colour)
 				steps.push({ label: rowLabels.colour, ok: true })
 			} catch (error) {
 				steps.push({
@@ -284,9 +441,85 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 		}
 	}
 
+	if (choices.bio && look.bio) {
+		try {
+			await send({ bio: look.bio }, rowLabels.bio)
+			steps.push({ label: rowLabels.bio, ok: true })
+		} catch (error) {
+			steps.push({ label: rowLabels.bio, ok: false, note: describeError(error) })
+		}
+	}
+
+	if (choices.pronouns && look.pronouns) {
+		try {
+			await send({ pronouns: look.pronouns }, rowLabels.pronouns)
+			steps.push({ label: rowLabels.pronouns, ok: true })
+		} catch (error) {
+			steps.push({
+				label: rowLabels.pronouns,
+				ok: false,
+				note: describeError(error),
+			})
+		}
+	}
+
+	if (choices.nameStyles && look.nameStyles) {
+		const styles = look.nameStyles
+		const body: Any = {}
+		const fontId = styles.fontId ?? styles.font_id
+		const effectId = styles.effectId ?? styles.effect_id
+		const colors = styles.colors ?? styles.display_name_colors
+		if (typeof fontId === 'number') body.display_name_font_id = fontId
+		if (typeof effectId === 'number') body.display_name_effect_id = effectId
+		if (Array.isArray(colors)) body.display_name_colors = colors
+		if (Object.keys(body).length > 0) {
+			try {
+				await send(body, rowLabels.nameStyles)
+				steps.push({ label: rowLabels.nameStyles, ok: true })
+			} catch (error) {
+				steps.push({
+					label: rowLabels.nameStyles,
+					ok: false,
+					note: describeError(error),
+				})
+			}
+		}
+	}
+
+	if (choices.status && look.status) {
+		const setter = statusSetter()
+		if (!setter) {
+			note('status: no setter in this build')
+			steps.push({
+				label: rowLabels.status,
+				ok: false,
+				note: 'this build has no status setter a plugin can reach',
+			})
+		} else {
+			try {
+				await setter({
+					text: look.status.text,
+					emoji_name: look.status.emojiName,
+					emoji_id: look.status.emojiId,
+				})
+				note('status: ok')
+				steps.push({ label: rowLabels.status, ok: true })
+			} catch (error) {
+				steps.push({
+					label: rowLabels.status,
+					ok: false,
+					note: describeError(error),
+				})
+			}
+		}
+	}
+
 	if (choices.decoration && look.decorationSkuId) {
 		try {
-			await send({ avatar_decoration_sku_id: look.decorationSkuId })
+			await send(
+				{ avatar_decoration_sku_id: look.decorationSkuId },
+				rowLabels.decoration,
+			)
 			steps.push({ label: rowLabels.decoration, ok: true })
 		} catch (error) {
 			steps.push({
@@ -299,7 +532,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 
 	if (choices.nameplate && look.nameplateSkuId) {
 		try {
-			await send({ nameplate_sku_id: look.nameplateSkuId })
+			await send({ nameplate_sku_id: look.nameplateSkuId }, rowLabels.nameplate)
 			steps.push({ label: rowLabels.nameplate, ok: true })
 		} catch (error) {
 			steps.push({
@@ -312,6 +545,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 
 	if (choices.tag && look.guild?.guildId) {
 		if (!isMember(look.guild.guildId)) {
+			note('tag: not a member')
 			steps.push({
 				label: rowLabels.tag,
 				ok: false,
@@ -319,7 +553,7 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 			})
 		} else {
 			try {
-				await send({ primary_guild_id: look.guild.guildId })
+				await send({ primary_guild_id: look.guild.guildId }, rowLabels.tag)
 				steps.push({ label: rowLabels.tag, ok: true })
 			} catch (error) {
 				steps.push({
@@ -369,13 +603,17 @@ export async function applyLook(look: Look, choices: Choices): Promise<Step[]> {
 		if (wantsFrame && look.frameSkuId) list.push(look.frameSkuId)
 
 		try {
-			await send({ collectibles_sku_ids: list })
+			await send({ collectibles_sku_ids: list }, 'effect and frame')
 			if (wantsEffect) steps.push({ label: rowLabels.effect, ok: true })
 			if (wantsFrame) steps.push({ label: rowLabels.frame, ok: true })
 		} catch (error) {
-			const note = describeError(error)
-			if (wantsEffect) steps.push({ label: rowLabels.effect, ok: false, note })
-			if (wantsFrame) steps.push({ label: rowLabels.frame, ok: false, note })
+			const failure = describeError(error)
+			if (wantsEffect) {
+				steps.push({ label: rowLabels.effect, ok: false, note: failure })
+			}
+			if (wantsFrame) {
+				steps.push({ label: rowLabels.frame, ok: false, note: failure })
+			}
 		}
 	}
 
