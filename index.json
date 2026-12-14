@@ -709,6 +709,36 @@
           }
         }
       }
+    },
+    "com.z3em99.silent": {
+      "name": "Silent",
+      "description": "Edit, leave, type, mention, send and call without anyone being told.",
+      "author": "Z3EM_EGY",
+      "contributors": [
+        "coder.gg <1099039269391171765> (https://github.com/il1ll \"Silent Edit\")",
+        "Yumistra (https://github.com/yumistra \"Silent Leave, Silent Mentions, Silent Messages\")",
+        "Palm <629368283354628116> (https://github.com/PalmDevs \"Silent Typing, original Better Calls\")",
+        "MarkLong0467 (https://github.com/MarkLong0467 \"Better Calls port\")"
+      ],
+      "icon": "BellSlashIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.0.zip",
+          "sha256": "ad60e22754b0ca73dfe86d5f886876ae6f5404ed9b342fd47aa712d5d545dc19",
+          "size": 6102,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
     }
   }
 }
