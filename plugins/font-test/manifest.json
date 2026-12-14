@@ -2,18 +2,15 @@
 	"format": 1,
 	"id": "com.z3em99.font-test",
 	"name": "Font Test",
-	"description": "Six fonts, each with the languages it really covers and a live example drawn in the font.",
+	"description": "Every font your installed plugins bring, with the languages each covers and a word you type drawn in the font.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
 		},
 		"discord": {
-			"version": "*"
-		},
-		"valenced.api.themes": {
 			"version": "*"
 		}
 	},

@@ -34,7 +34,7 @@ export interface FontDefinition {
 const Arabic: FontLanguage = {
 	native: 'العربية',
 	english: 'Arabic',
-	sample: 'السلام عليكم، إزيك النهاردة؟',
+	sample: 'أهلا بك، كيف حالك اليوم؟',
 	rtl: true,
 }
 
@@ -48,7 +48,7 @@ const Persian: FontLanguage = {
 const Urdu: FontLanguage = {
 	native: 'اردو',
 	english: 'Urdu',
-	sample: 'السلام علیکم، آپ کیسے ہیں؟',
+	sample: 'آپ کیسے ہیں؟',
 	rtl: true,
 }
 
@@ -181,3 +181,15 @@ export const Fonts: FontDefinition[] = [
 export function fontById(id: string): FontDefinition | undefined {
 	return Fonts.find(font => font.id === id)
 }
+
+/** Every language this plugin can recognise in a pack's description. */
+export const LanguageTokens: [string, FontLanguage][] = [
+	['العربية', Arabic],
+	['فارسی', Persian],
+	['اردو', Urdu],
+	['English', English],
+	['Español', Spanish],
+	['Русский', Russian],
+	['Tiếng Việt', Vietnamese],
+	['Türkçe', Turkish],
+]

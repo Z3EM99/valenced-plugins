@@ -1,10 +1,20 @@
-import { useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+	Animated,
+	Image,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	Text,
+	TextInput,
+	View,
+} from 'react-native'
 import RealPage from '@valenced/components/Page'
-import { Fonts, FrontFontIds, fontById } from './fonts'
-import { previewFamilyOf } from './preview'
+import { Stores } from '@valenced/discord/flux'
+import { FrontFontIds } from './fonts'
+import { faceOf, fontEntries } from './library'
 import type { ReactNode } from 'react'
-import type { FontDefinition } from './fonts'
+import type { FontEntry } from './library'
 
 /** Page's props are typed as StackProps, which leaves children out even though it renders them. */
 const Page = RealPage as unknown as (props: { children?: ReactNode }) => ReactNode
@@ -21,53 +31,121 @@ const Palette = {
 	text: '#f2f3f5',
 	muted: '#b5bac1',
 	dim: '#949ba4',
-	gold: '#f0b232',
 	blue: '#5865f2',
 	button: '#4e5058',
 }
 
-type Route = { page: 'main' } | { page: 'list' } | { page: 'font'; id: string }
+/** Drawn in the example while the field is still empty. */
+const DefaultWord = 'أهلا'
+
+/** Discord's display name fonts by id, for an account that has a name style. */
+const NameStyleFonts: Record<number, string> = {
+	1: 'Bangers',
+	2: 'BioRhyme',
+	3: 'CherryBombOne',
+	4: 'Chicle',
+	5: 'Compagnon',
+	6: 'MuseoModerno',
+	7: 'NeoCastel',
+	8: 'PixelifySans',
+	9: 'Ribes',
+	10: 'Sinistre',
+	12: 'ZillaSlab',
+	13: 'PlaypenSans',
+	14: 'Orbitron',
+	15: 'NewRocker',
+	16: 'Kalam',
+}
+
+interface Account {
+	name: string
+	avatar?: string
+	/** The family of the account's own name style, when it has one. */
+	styleFont?: string
+}
+
+type Route = { page: 'main' } | { page: 'list' } | { page: 'font'; key: string }
 
 export default function SettingsComponent() {
 	const [route, setRoute] = useState<Route>({ page: 'main' })
+	const [word, setWord] = useState('')
+	const account = useAccount()
+	const entries = useMemo(() => fontEntries(), [])
 
 	if (route.page === 'list') {
 		return (
 			<FontListPage
+				entries={entries}
 				onBack={() => setRoute({ page: 'main' })}
-				onOpen={id => setRoute({ page: 'font', id })}
+				onOpen={key => setRoute({ page: 'font', key })}
 			/>
 		)
 	}
 
 	if (route.page === 'font') {
-		const font = fontById(route.id)
-		if (font) {
+		const entry = entries.find(item => item.key === route.key)
+		if (entry) {
 			return (
-				<FontPage font={font} onBack={() => setRoute({ page: 'list' })} />
+				<FontPage
+					entry={entry}
+					account={account}
+					word={word}
+					onWord={setWord}
+					onBack={() => setRoute({ page: 'list' })}
+				/>
 			)
 		}
 	}
 
-	return <FrontPage onMore={() => setRoute({ page: 'list' })} />
+	return (
+		<FrontPage
+			entries={entries}
+			account={account}
+			word={word}
+			onWord={setWord}
+			onMore={() => setRoute({ page: 'list' })}
+		/>
+	)
 }
 
-/** The two fonts he picked, plus the way into the rest. */
-function FrontPage({ onMore }: { onMore: () => void }) {
+/** The two fonts on the front screen, plus the way into the rest. */
+function FrontPage({
+	entries,
+	account,
+	word,
+	onWord,
+	onMore,
+}: {
+	entries: FontEntry[]
+	account?: Account
+	word: string
+	onWord: (word: string) => void
+	onMore: () => void
+}) {
+	const front = FrontFontIds.map(id =>
+		entries.find(entry => entry.key === `own/${id}`),
+	).filter((entry): entry is FontEntry => Boolean(entry))
+
 	return (
 		<Page>
 			<ScrollView contentContainerStyle={styles.page}>
 				<View>
 					<Text style={styles.title}>Font Test</Text>
 					<Text style={styles.subtitle}>
-						Six fonts, to try how a font shows its languages and its example.
+						Every font your installed plugins bring, with the languages each one
+						covers.
 					</Text>
 				</View>
 
-				{FrontFontIds.map(id => {
-					const font = fontById(id)
-					return font ? <FontCard key={id} font={font} /> : null
-				})}
+				{front.map(entry => (
+					<FontCard
+						key={entry.key}
+						entry={entry}
+						account={account}
+						word={word}
+						onWord={onWord}
+					/>
+				))}
 
 				<Pressable style={styles.button} onPress={onMore}>
 					<Text style={styles.buttonText}>See more Fonts</Text>
@@ -83,12 +161,15 @@ function FrontPage({ onMore }: { onMore: () => void }) {
 	)
 }
 
+/** One flat list: our fonts and every font another installed plugin registers. */
 function FontListPage({
+	entries,
 	onBack,
 	onOpen,
 }: {
+	entries: FontEntry[]
 	onBack: () => void
-	onOpen: (id: string) => void
+	onOpen: (key: string) => void
 }) {
 	return (
 		<Page>
@@ -97,28 +178,26 @@ function FontListPage({
 				<View>
 					<Text style={styles.title}>Fonts</Text>
 					<Text style={styles.subtitle}>
-						{Fonts.length} fonts in Font Test
+						{entries.length} fonts from your installed plugins
 					</Text>
 				</View>
 
 				<View style={styles.list}>
-					{Fonts.map(font => (
+					{entries.map(entry => (
 						<Pressable
-							key={font.id}
+							key={entry.key}
 							style={styles.row}
-							onPress={() => onOpen(font.id)}
+							onPress={() => onOpen(entry.key)}
 						>
 							<View style={styles.rowText}>
 								<Text
-									style={[styles.rowName, faceOf(font)]}
+									style={[styles.rowName, faceStyle(entry)]}
 									numberOfLines={1}
 								>
-									{font.name}
+									{entry.name}
 								</Text>
-								<Text style={styles.rowMeta}>
-									{font.family}
-									{'   ·   '}
-									{font.languages.length} languages
+								<Text style={styles.rowMeta} numberOfLines={1}>
+									{metaOf(entry)}
 								</Text>
 							</View>
 							<Text style={styles.chevron}>{'›'}</Text>
@@ -131,43 +210,47 @@ function FontListPage({
 }
 
 function FontPage({
-	font,
+	entry,
+	account,
+	word,
+	onWord,
 	onBack,
 }: {
-	font: FontDefinition
+	entry: FontEntry
+	account?: Account
+	word: string
+	onWord: (word: string) => void
 	onBack: () => void
 }) {
-	const face = faceOf(font)
-
 	return (
 		<Page>
 			<ScrollView contentContainerStyle={styles.page}>
 				<BackBar onPress={onBack} />
 
 				<View>
-					<Text style={[styles.detailName, face]}>{font.name}</Text>
-					<Text style={styles.subtitle}>
-						{font.family}
-						{'   ·   '}
-						{font.languages.length} languages
-					</Text>
+					<Text style={[styles.detailName, faceStyle(entry)]}>{entry.name}</Text>
+					<Text style={styles.subtitle}>{metaOf(entry)}</Text>
 				</View>
 
-				<Example font={font} />
+				<Example entry={entry} account={account} word={word} onWord={onWord} />
 
 				<View>
 					<Text style={styles.eyebrow}>LANGUAGES</Text>
-					<Text style={styles.eyebrowNote}>each line is drawn in this font</Text>
+					<Text style={styles.eyebrowNote}>
+						{entry.source.kind === 'own'
+							? 'each line is drawn in this font'
+							: 'as the plugin lists them'}
+					</Text>
 				</View>
 
 				<View style={styles.list}>
-					{font.languages.map(language => (
+					{entry.languages.map(language => (
 						<View key={language.english} style={styles.langRow}>
 							<View style={styles.langLeft}>
 								<Text
 									style={[
 										styles.langNative,
-										face,
+										faceStyle(entry),
 										language.rtl ? styles.rtl : null,
 									]}
 								>
@@ -178,7 +261,7 @@ function FontPage({
 							<Text
 								style={[
 									styles.langSample,
-									face,
+									faceStyle(entry),
 									language.rtl ? styles.rtl : null,
 								]}
 								numberOfLines={2}
@@ -188,7 +271,15 @@ function FontPage({
 						</View>
 					))}
 
-					{font.arabic ? null : (
+					{entry.undeclared ? (
+						<View style={[styles.langRow, styles.langRowMuted]}>
+							<Text style={[styles.langSample, styles.langMissing]}>
+								This font's plugin does not list its languages.
+							</Text>
+						</View>
+					) : null}
+
+					{entry.source.kind === 'own' && !entry.languages.some(l => l.rtl) ? (
 						<View style={[styles.langRow, styles.langRowMuted]}>
 							<View style={styles.langLeft}>
 								<Text style={styles.langMissing}>{'العربية'}</Text>
@@ -198,74 +289,158 @@ function FontPage({
 								falls back to the phone font
 							</Text>
 						</View>
-					)}
+					) : null}
 				</View>
 			</ScrollView>
 		</Page>
 	)
 }
 
-/** One font on the front screen: name, the languages it covers, and a message. */
-function FontCard({ font }: { font: FontDefinition }) {
-	const face = faceOf(font)
-	const shown = font.languages.slice(0, 4)
-	const rest = font.languages.length - shown.length
+/** One font on the front screen: name, the languages it covers, and the word. */
+function FontCard({
+	entry,
+	account,
+	word,
+	onWord,
+}: {
+	entry: FontEntry
+	account?: Account
+	word: string
+	onWord: (word: string) => void
+}) {
+	const shown = entry.languages.slice(0, 4)
+	const rest = entry.languages.length - shown.length
 
 	return (
 		<View style={styles.card}>
 			<View style={styles.cardHead}>
-				<Text style={[styles.cardName, face]} numberOfLines={1}>
-					{font.name}
+				<Text style={[styles.cardName, faceStyle(entry)]} numberOfLines={1}>
+					{entry.name}
 				</Text>
-				<Text style={styles.cardFamily}>{font.family}</Text>
+				<Text style={styles.cardFamily}>{entry.family}</Text>
 			</View>
 
 			<Text style={styles.eyebrow}>LANGUAGES</Text>
 			<View style={styles.chips}>
 				{shown.map(language => (
 					<View key={language.english} style={styles.chip}>
-						<Text style={[styles.chipText, face]}>{language.native}</Text>
+						<Text style={[styles.chipText, faceStyle(entry)]}>
+							{language.native}
+						</Text>
 					</View>
 				))}
 				{rest > 0 ? (
 					<View style={styles.chip}>
-						<Text style={[styles.chipText, face]}>{`+${rest}`}</Text>
+						<Text style={[styles.chipText, faceStyle(entry)]}>{`+${rest}`}</Text>
 					</View>
 				) : null}
 			</View>
 
-			<Example font={font} />
+			<Example entry={entry} account={account} word={word} onWord={onWord} />
 		</View>
 	)
 }
 
-/** A real message drawn in the font: Arabic right to left, English under it. */
-function Example({ font }: { font: FontDefinition }) {
-	const face = faceOf(font)
-	const arabic = font.languages.find(language => language.rtl)
-	const english = font.languages.find(language => language.english === 'English')
+/**
+ * A message header with the account's own name and picture, the word drawn in
+ * the font, and the field he types in.
+ */
+function Example({
+	entry,
+	account,
+	word,
+	onWord,
+}: {
+	entry: FontEntry
+	account?: Account
+	word: string
+	onWord: (word: string) => void
+}) {
+	const face = faceStyle(entry)
+	const nameFace = account?.styleFont
+		? { fontFamily: account.styleFont }
+		: (face ?? undefined)
+	const shown = word.trim() ? word : DefaultWord
+	const rtl = isRtl(shown)
+	const caret = useBlink()
+	const [focused, setFocused] = useState(false)
 
 	return (
 		<View style={styles.example}>
 			<View style={styles.exampleHead}>
-				<View style={styles.avatar}>
-					<Text style={styles.avatarLetter}>Z</Text>
-				</View>
-				<Text style={styles.exampleName}>Z3EM</Text>
+				<Avatar account={account} />
+				<Text style={[styles.exampleName, nameFace]} numberOfLines={1}>
+					{account?.name ?? 'You'}
+				</Text>
 				<Text style={styles.exampleTime}>today at 12:14</Text>
 			</View>
 
-			{arabic ? (
-				<Text style={[styles.arabic, face, styles.rtl]}>{arabic.sample}</Text>
-			) : null}
-
-			<Text style={[styles.latin, face]}>
-				{english?.sample ?? 'Hello, how are you today?'}
+			<Text
+				style={[styles.preview, face, rtl ? styles.rtl : null]}
+				numberOfLines={2}
+			>
+				{shown}
 			</Text>
 
-			{arabic ? null : (
-				<Text style={styles.fallback}>Arabic falls back to the phone font</Text>
-			)}
+			<View style={styles.field}>
+				{!rtl && !focused ? <Caret value={caret} /> : null}
+				<TextInput
+					style={[styles.input, face, rtl ? styles.rtl : null]}
+					value={word}
+					onChangeText={onWord}
+					onFocus={() => setFocused(true)}
+					onBlur={() => setFocused(false)}
+					placeholder={DefaultWord}
+					placeholderTextColor={Palette.dim}
+					selectionColor={Palette.blue}
+					maxLength={40}
+				/>
+				{rtl && !focused ? <Caret value={caret} /> : null}
+			</View>
+		</View>
+	)
+}
+
+/** The thin line that blinks in the empty field, so it reads as something to tap. */
+function Caret({ value }: { value: Animated.Value }) {
+	return <Animated.View style={[styles.caret, { opacity: value }]} />
+}
+
+function useBlink(): Animated.Value {
+	const value = useRef(new Animated.Value(1)).current
+
+	useEffect(() => {
+		const loop = Animated.loop(
+			Animated.sequence([
+				Animated.timing(value, {
+					toValue: 0,
+					duration: 520,
+					useNativeDriver: true,
+				}),
+				Animated.timing(value, {
+					toValue: 1,
+					duration: 520,
+					useNativeDriver: true,
+				}),
+			]),
+		)
+		loop.start()
+		return () => loop.stop()
+	}, [value])
+
+	return value
+}
+
+function Avatar({ account }: { account?: Account }) {
+	if (account?.avatar) {
+		return <Image source={{ uri: account.avatar }} style={styles.avatar} />
+	}
+
+	return (
+		<View style={styles.avatar}>
+			<Text style={styles.avatarLetter}>
+				{(account?.name ?? 'Y').trim().charAt(0).toUpperCase()}
+			</Text>
 		</View>
 	)
 }
@@ -279,10 +454,51 @@ function BackBar({ onPress }: { onPress: () => void }) {
 	)
 }
 
+/** Family, language count and the plugin the font came from. */
+function metaOf(entry: FontEntry): string {
+	const count =
+		entry.languages.length === 1
+			? '1 language'
+			: `${entry.languages.length} languages`
+	const languages = entry.undeclared ? 'languages not listed' : count
+	return `${entry.family}   ·   ${languages}   ·   from ${entry.plugin}`
+}
+
 /** The font family to draw in, or undefined when the native side refused. */
-function faceOf(font: FontDefinition) {
-	const family = previewFamilyOf(font)
+function faceStyle(entry: FontEntry) {
+	const family = faceOf(entry)
 	return family ? { fontFamily: family } : undefined
+}
+
+/** The signed-in account: display name, picture, and name style font. */
+function useAccount(): Account | undefined {
+	return useMemo(() => {
+		try {
+			const user = (Stores as any).UserStore?.getCurrentUser?.()
+			if (!user) return undefined
+
+			const hash: string | null = user.avatar ?? null
+			const animated = typeof hash === 'string' && hash.startsWith('a_')
+			const styleFont = NameStyleFonts[user.displayNameStyles?.font_id as number]
+
+			return {
+				name: user.globalName || user.username || 'You',
+				avatar: hash
+					? `https://cdn.discordapp.com/avatars/${user.id}/${hash}.${
+							animated ? 'gif' : 'png'
+						}?size=80`
+					: undefined,
+				styleFont,
+			}
+		} catch {
+			return undefined
+		}
+	}, [])
+}
+
+/** Arabic and other right-to-left scripts start a right-aligned field. */
+function isRtl(text: string): boolean {
+	return /[\u0590-\u08ff]/.test(text)
 }
 
 const styles = StyleSheet.create({
@@ -358,7 +574,7 @@ const styles = StyleSheet.create({
 		borderWidth: 1,
 		borderRadius: 14,
 		padding: 14,
-		gap: 8,
+		gap: 10,
 	},
 	exampleHead: {
 		flexDirection: 'row',
@@ -379,7 +595,8 @@ const styles = StyleSheet.create({
 		color: '#ffffff',
 	},
 	exampleName: {
-		fontSize: 14,
+		flexShrink: 1,
+		fontSize: 15,
 		fontWeight: '700',
 		color: Palette.text,
 	},
@@ -387,18 +604,28 @@ const styles = StyleSheet.create({
 		fontSize: 12,
 		color: Palette.dim,
 	},
-	arabic: {
-		marginTop: 4,
-		fontSize: 22,
+	preview: {
+		marginTop: 2,
+		fontSize: 30,
 		color: Palette.text,
 	},
-	latin: {
-		fontSize: 16,
-		color: Palette.muted,
+	field: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		borderBottomWidth: 1,
+		borderBottomColor: Palette.border,
+		paddingBottom: 4,
 	},
-	fallback: {
-		fontSize: 12,
-		color: Palette.dim,
+	input: {
+		flex: 1,
+		paddingVertical: 6,
+		fontSize: 20,
+		color: Palette.text,
+	},
+	caret: {
+		width: 2,
+		height: 22,
+		backgroundColor: Palette.text,
 	},
 	rtl: {
 		textAlign: 'right',
