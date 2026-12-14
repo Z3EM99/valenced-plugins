@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useState } from 'react'
+import { Component, useMemo, useState } from 'react'
 import {
 	Image,
 	Pressable,
@@ -10,9 +10,9 @@ import {
 } from 'react-native'
 import RealPage from '@valenced/components/Page'
 import { Stores } from '@valenced/discord/flux'
-import { FrontFontIds } from './fonts'
 import { faceOf, fontEntries } from './library'
 import type { ReactNode } from 'react'
+import type { FontLanguage } from './fonts'
 import type { FontEntry } from './library'
 
 /** Page's props are typed as StackProps, which leaves children out even though it renders them. */
@@ -34,8 +34,8 @@ const Palette = {
 	button: '#4e5058',
 }
 
-/** Drawn in the example while the field is still empty. */
-const DefaultWord = 'أهلا'
+/** Shown greyed in the field while it is empty. */
+const Placeholder = 'Type here'
 
 /** Discord's display name fonts by id, for an account that has a name style. */
 const NameStyleFonts: Record<number, string> = {
@@ -63,7 +63,7 @@ interface Account {
 	styleFont?: string
 }
 
-type Route = { page: 'main' } | { page: 'list' } | { page: 'font'; key: string }
+type Route = { page: 'list' } | { page: 'font'; key: string }
 
 /**
  * A settings screen that throws takes the plugin row down with it, so anything
@@ -103,21 +103,12 @@ export default function SettingsComponent() {
 	)
 }
 
+/** The settings screen opens on the list: there is no front page above it. */
 function FontTestScreen() {
-	const [route, setRoute] = useState<Route>({ page: 'main' })
+	const [route, setRoute] = useState<Route>({ page: 'list' })
 	const [word, setWord] = useState('')
 	const account = useAccount()
 	const entries = useMemo(() => fontEntries(), [])
-
-	if (route.page === 'list') {
-		return (
-			<FontListPage
-				entries={entries}
-				onBack={() => setRoute({ page: 'main' })}
-				onOpen={key => setRoute({ page: 'font', key })}
-			/>
-		)
-	}
 
 	if (route.page === 'font') {
 		const entry = entries.find(item => item.key === route.key)
@@ -135,83 +126,24 @@ function FontTestScreen() {
 	}
 
 	return (
-		<FrontPage
+		<FontListPage
 			entries={entries}
-			account={account}
-			word={word}
-			onWord={setWord}
-			onMore={() => setRoute({ page: 'list' })}
+			onOpen={key => setRoute({ page: 'font', key })}
 		/>
-	)
-}
-
-/** The two fonts on the front screen, plus the way into the rest. */
-function FrontPage({
-	entries,
-	account,
-	word,
-	onWord,
-	onMore,
-}: {
-	entries: FontEntry[]
-	account?: Account
-	word: string
-	onWord: (word: string) => void
-	onMore: () => void
-}) {
-	const front = FrontFontIds.map(id =>
-		entries.find(entry => entry.key === `own/${id}`),
-	).filter((entry): entry is FontEntry => Boolean(entry))
-
-	return (
-		<Page>
-			<ScrollView contentContainerStyle={styles.page}>
-				<View>
-					<Text style={styles.title}>Font Test</Text>
-					<Text style={styles.subtitle}>
-						Every font your installed plugins bring, with the languages each one
-						covers.
-					</Text>
-				</View>
-
-				{front.map(entry => (
-					<FontCard
-						key={entry.key}
-						entry={entry}
-						account={account}
-						word={word}
-						onWord={onWord}
-					/>
-				))}
-
-				<Pressable style={styles.button} onPress={onMore}>
-					<Text style={styles.buttonText}>See more Fonts</Text>
-					<Text style={styles.buttonChevron}>{'›'}</Text>
-				</Pressable>
-
-				<Text style={styles.note}>
-					The fonts here are copies, so nothing changes in Fonts & Emojis. Pick a
-					font from the list to see every language it draws.
-				</Text>
-			</ScrollView>
-		</Page>
 	)
 }
 
 /** One flat list: our fonts and every font another installed plugin registers. */
 function FontListPage({
 	entries,
-	onBack,
 	onOpen,
 }: {
 	entries: FontEntry[]
-	onBack: () => void
 	onOpen: (key: string) => void
 }) {
 	return (
 		<Page>
 			<ScrollView contentContainerStyle={styles.page}>
-				<BackBar onPress={onBack} />
 				<View>
 					<Text style={styles.title}>Fonts</Text>
 					<Text style={styles.subtitle}>
@@ -259,6 +191,8 @@ function FontPage({
 	onWord: (word: string) => void
 	onBack: () => void
 }) {
+	const rows = languageRows(entry)
+
 	return (
 		<Page>
 			<ScrollView contentContainerStyle={styles.page}>
@@ -281,32 +215,44 @@ function FontPage({
 				</View>
 
 				<View style={styles.list}>
-					{entry.languages.map(language => (
-						<View key={language.english} style={styles.langRow}>
+					{rows.map(row =>
+						row.kind === 'fallback' ? (
+							<View key='fallback' style={[styles.langRow, styles.langRowMuted]}>
+								<View style={styles.langLeft}>
+									<Text style={styles.langMissing}>{'العربية'}</Text>
+									<Text style={styles.langEnglish}>Arabic</Text>
+								</View>
+								<Text style={[styles.langSample, styles.langMissing]}>
+									falls back to the phone font
+								</Text>
+							</View>
+						) : (
+						<View key={row.language.english} style={styles.langRow}>
 							<View style={styles.langLeft}>
 								<Text
 									style={[
 										styles.langNative,
 										faceStyle(entry),
-										language.rtl ? styles.rtl : null,
+										row.language.rtl ? styles.rtl : null,
 									]}
 								>
-									{language.native}
+									{row.language.native}
 								</Text>
-								<Text style={styles.langEnglish}>{language.english}</Text>
+								<Text style={styles.langEnglish}>{row.language.english}</Text>
 							</View>
 							<Text
 								style={[
 									styles.langSample,
 									faceStyle(entry),
-									language.rtl ? styles.rtl : null,
+									row.language.rtl ? styles.rtl : null,
 								]}
 								numberOfLines={2}
 							>
-								{language.sample}
+								{row.language.sample}
 							</Text>
 						</View>
-					))}
+						),
+					)}
 
 					{entry.undeclared ? (
 						<View style={[styles.langRow, styles.langRowMuted]}>
@@ -316,71 +262,46 @@ function FontPage({
 						</View>
 					) : null}
 
-					{entry.source.kind === 'own' && !entry.languages.some(l => l.rtl) ? (
-						<View style={[styles.langRow, styles.langRowMuted]}>
-							<View style={styles.langLeft}>
-								<Text style={styles.langMissing}>{'العربية'}</Text>
-								<Text style={styles.langEnglish}>Arabic</Text>
-							</View>
-							<Text style={[styles.langSample, styles.langMissing]}>
-								falls back to the phone font
-							</Text>
-						</View>
-					) : null}
 				</View>
 			</ScrollView>
 		</Page>
 	)
 }
 
-/** One font on the front screen: name, the languages it covers, and the word. */
-function FontCard({
-	entry,
-	account,
-	word,
-	onWord,
-}: {
-	entry: FontEntry
-	account?: Account
-	word: string
-	onWord: (word: string) => void
-}) {
-	const shown = entry.languages.slice(0, 4)
-	const rest = entry.languages.length - shown.length
+/**
+ * English first, Arabic second, then whatever the font declares for the rest.
+ * English is the phone's primary language, so it leads; Arabic follows because
+ * it is the one the fonts are being judged on.
+ */
+function orderedLanguages(entry: FontEntry) {
+	const rank = (english: string) =>
+		english === 'English' ? 0 : english === 'Arabic' ? 1 : 2
+	return entry.languages
+		.map((language, index) => ({ language, index }))
+		.sort((a, b) => rank(a.language.english) - rank(b.language.english) || a.index - b.index)
+		.map(item => item.language)
+}
 
-	return (
-		<View style={styles.card}>
-			<View style={styles.cardHead}>
-				<Text style={[styles.cardName, faceStyle(entry)]} numberOfLines={1}>
-					{entry.name}
-				</Text>
-				<Text style={styles.cardFamily}>{entry.family}</Text>
-			</View>
+type Row = { kind: 'language'; language: FontLanguage } | { kind: 'fallback' }
 
-			<Text style={styles.eyebrow}>LANGUAGES</Text>
-			<View style={styles.chips}>
-				{shown.map(language => (
-					<View key={language.english} style={styles.chip}>
-						<Text style={[styles.chipText, faceStyle(entry)]}>
-							{language.native}
-						</Text>
-					</View>
-				))}
-				{rest > 0 ? (
-					<View style={styles.chip}>
-						<Text style={[styles.chipText, faceStyle(entry)]}>{`+${rest}`}</Text>
-					</View>
-				) : null}
-			</View>
-
-			<Example entry={entry} account={account} word={word} onWord={onWord} />
-		</View>
-	)
+/**
+ * The rows on a font page. Our own fonts that cannot draw Arabic still get an
+ * Arabic row, right after English, saying it falls back to the phone font.
+ */
+function languageRows(entry: FontEntry): Row[] {
+	const ordered = orderedLanguages(entry)
+	const rows: Row[] = ordered.map(language => ({ kind: 'language', language }))
+	const missingArabic = entry.source.kind === 'own' && !entry.languages.some(l => l.rtl)
+	if (missingArabic) {
+		rows.splice(ordered[0]?.english === 'English' ? 1 : 0, 0, { kind: 'fallback' })
+	}
+	return rows
 }
 
 /**
- * A message header with the account's own name and picture, the word drawn in
- * the font, and the field he types in.
+ * A message header with the account's own name and picture, and the field that
+ * draws the word in the font. The field is the only place the word is drawn:
+ * no separate preview above it, so there is nothing to tap but the field.
  */
 function Example({
 	entry,
@@ -397,10 +318,7 @@ function Example({
 	const nameFace = account?.styleFont
 		? { fontFamily: account.styleFont }
 		: (face ?? undefined)
-	const shown = word.trim() ? word : DefaultWord
-	const rtl = isRtl(shown)
-	const caret = useBlink()
-	const [focused, setFocused] = useState(false)
+	const rtl = isRtl(word)
 
 	return (
 		<View style={styles.example}>
@@ -412,51 +330,19 @@ function Example({
 				<Text style={styles.exampleTime}>today at 12:14</Text>
 			</View>
 
-			<Text
-				style={[styles.preview, face, rtl ? styles.rtl : null]}
-				numberOfLines={2}
-			>
-				{shown}
-			</Text>
-
 			<View style={styles.field}>
-				{!rtl && !focused ? <Caret on={caret} /> : null}
+				{word.length === 0 ? <View style={styles.caret} /> : null}
 				<TextInput
 					style={[styles.input, face, rtl ? styles.rtl : null]}
 					value={word}
 					onChangeText={onWord}
-					onFocus={() => setFocused(true)}
-					onBlur={() => setFocused(false)}
-					placeholder={DefaultWord}
+					placeholder={Placeholder}
 					placeholderTextColor={Palette.dim}
-					selectionColor={Palette.blue}
 					maxLength={40}
 				/>
-				{rtl && !focused ? <Caret on={caret} /> : null}
 			</View>
 		</View>
 	)
-}
-
-/**
- * The thin line that blinks in the empty field, so it reads as something to tap.
- * A plain interval rather than Animated: the plugin bundler rewrites imported
- * symbols inside member expressions, and `Animated.View` came out of it as a
- * broken property chain that threw on the first paint.
- */
-function Caret({ on }: { on: boolean }) {
-	return <View style={[styles.caret, { opacity: on ? 1 : 0 }]} />
-}
-
-function useBlink(): boolean {
-	const [on, setOn] = useState(true)
-
-	useEffect(() => {
-		const timer = setInterval(() => setOn(value => !value), 520)
-		return () => clearInterval(timer)
-	}, [])
-
-	return on
 }
 
 function Avatar({ account }: { account?: Account }) {
@@ -632,27 +518,28 @@ const styles = StyleSheet.create({
 		fontSize: 12,
 		color: Palette.dim,
 	},
-	preview: {
-		marginTop: 2,
-		fontSize: 30,
-		color: Palette.text,
-	},
 	field: {
 		flexDirection: 'row',
 		alignItems: 'center',
-		borderBottomWidth: 1,
-		borderBottomColor: Palette.border,
-		paddingBottom: 4,
+		gap: 2,
+		backgroundColor: Palette.card,
+		borderColor: Palette.border,
+		borderWidth: 1,
+		borderRadius: 12,
+		paddingHorizontal: 14,
+		paddingVertical: 10,
+		minHeight: 66,
 	},
 	input: {
 		flex: 1,
-		paddingVertical: 6,
-		fontSize: 20,
+		padding: 0,
+		fontSize: 30,
 		color: Palette.text,
 	},
 	caret: {
 		width: 2,
-		height: 22,
+		height: 28,
+		borderRadius: 1,
 		backgroundColor: Palette.text,
 	},
 	rtl: {
