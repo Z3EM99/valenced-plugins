@@ -199,11 +199,11 @@
     },
     "com.z3em99.font-test": {
       "name": "Font Test",
-      "description": "Six fonts, each with the languages it really covers and a live example drawn in the font.",
+      "description": "Every font your installed plugins bring, with the languages each covers and a word you type drawn in the font.",
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.0"
+        "latest": "1.0.1"
       },
       "versions": {
         "1.0.0": {
@@ -218,6 +218,19 @@
               "version": "*"
             },
             "valenced.api.themes": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.1.zip",
+          "sha256": "cc352b1324906e47c2812108e3827540f5be8969f996b49491f40a6b4840484a",
+          "size": 1134242,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
               "version": "*"
             }
           }
