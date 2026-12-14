@@ -249,12 +249,12 @@
       }
     },
     "com.z3em99.liquid-chat": {
-      "name": "Liquid Chat",
-      "description": "Frosted liquid-glass message bar, with strength, colour and fine tuning.",
+      "name": "Transparent Chat",
+      "description": "A transparent, frosted message bar, with strength, colour and fine tuning.",
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.20"
+        "latest": "1.0.21"
       },
       "versions": {
         "0.1.0": {
@@ -456,6 +456,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.20.zip",
           "sha256": "9574c525e00ecd273e111553a21674f5bedff7fbe3adf2eae74f11fd9f0314aa",
           "size": 9409,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.21": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.21.zip",
+          "sha256": "92b5e47223941a7e7c185352e6ee517deff570257160472f369c16157dabbb70",
+          "size": 9418,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
