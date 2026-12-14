@@ -199,17 +199,33 @@
     },
     "com.z3em99.fonts-emojis": {
       "name": "Fonts & Emojis",
-      "description": "Thirteen fonts and five emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
+      "description": "Thirty fonts and five emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.2"
+        "latest": "1.0.3"
       },
       "versions": {
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.fonts-emojis@1.0.2.zip",
           "sha256": "b4ea7305bbb28a45de211c119262a361d8e3238602060a21dc303422b40e592f",
           "size": 33602448,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.api.themes": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.3": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.fonts-emojis@1.0.3.zip",
+          "sha256": "3e257f0c83375bfca62871ab6203d2fcc8d628f72c0719f1cceb23aa63a4e6b9",
+          "size": 36359488,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
