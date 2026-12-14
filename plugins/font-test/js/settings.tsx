@@ -12,7 +12,6 @@ import RealPage from '@valenced/components/Page'
 import { Stores } from '@valenced/discord/flux'
 import { faceOf, fontEntries } from './library'
 import type { ReactNode } from 'react'
-import type { FontLanguage } from './fonts'
 import type { FontEntry } from './library'
 
 /** Page's props are typed as StackProps, which leaves children out even though it renders them. */
@@ -191,7 +190,7 @@ function FontPage({
 	onWord: (word: string) => void
 	onBack: () => void
 }) {
-	const rows = languageRows(entry)
+	const languages = orderedLanguages(entry)
 
 	return (
 		<Page>
@@ -215,44 +214,32 @@ function FontPage({
 				</View>
 
 				<View style={styles.list}>
-					{rows.map(row =>
-						row.kind === 'fallback' ? (
-							<View key='fallback' style={[styles.langRow, styles.langRowMuted]}>
-								<View style={styles.langLeft}>
-									<Text style={styles.langMissing}>{'العربية'}</Text>
-									<Text style={styles.langEnglish}>Arabic</Text>
-								</View>
-								<Text style={[styles.langSample, styles.langMissing]}>
-									This font has no Arabic letters, so the phone font draws it
-								</Text>
-							</View>
-						) : (
-						<View key={row.language.english} style={styles.langRow}>
+					{languages.map(language => (
+						<View key={language.english} style={styles.langRow}>
 							<View style={styles.langLeft}>
 								<Text
 									style={[
 										styles.langNative,
 										faceStyle(entry),
-										row.language.rtl ? styles.rtl : null,
+										language.rtl ? styles.rtl : null,
 									]}
 								>
-									{row.language.native}
+									{language.native}
 								</Text>
-								<Text style={styles.langEnglish}>{row.language.english}</Text>
+								<Text style={styles.langEnglish}>{language.english}</Text>
 							</View>
 							<Text
 								style={[
 									styles.langSample,
 									faceStyle(entry),
-									row.language.rtl ? styles.rtl : null,
+									language.rtl ? styles.rtl : null,
 								]}
 								numberOfLines={2}
 							>
-								{row.language.sample}
+								{language.sample}
 							</Text>
 						</View>
-						),
-					)}
+					))}
 
 					{entry.undeclared ? (
 						<View style={[styles.langRow, styles.langRowMuted]}>
@@ -282,26 +269,11 @@ function orderedLanguages(entry: FontEntry) {
 		.map(item => item.language)
 }
 
-type Row = { kind: 'language'; language: FontLanguage } | { kind: 'fallback' }
-
-/**
- * The rows on a font page. Our own fonts that cannot draw Arabic still get an
- * Arabic row, right after English, saying it This font has no Arabic letters, so the phone font draws it.
- */
-function languageRows(entry: FontEntry): Row[] {
-	const ordered = orderedLanguages(entry)
-	const rows: Row[] = ordered.map(language => ({ kind: 'language', language }))
-	const missingArabic = entry.source.kind === 'own' && !entry.languages.some(l => l.rtl)
-	if (missingArabic) {
-		rows.splice(ordered[0]?.english === 'English' ? 1 : 0, 0, { kind: 'fallback' })
-	}
-	return rows
-}
-
 /**
  * A message header with the account's own name and picture, and the field that
- * draws the word in the font. The field is the only place the word is drawn:
- * no separate preview above it, so there is nothing to tap but the field.
+ * draws the word in the font. The field is ordinary text until he taps it: a
+ * real input only exists while he is typing, so nothing on the screen holds a
+ * text cursor the app can draw its handle for.
  */
 function Example({
 	entry,
@@ -348,7 +320,6 @@ function Example({
 					/>
 				) : (
 					<Pressable style={styles.fieldTap} onPress={() => setEditing(true)}>
-						{empty ? <View style={styles.caret} /> : null}
 						<Text
 							style={[
 								styles.fieldText,
@@ -545,19 +516,18 @@ const styles = StyleSheet.create({
 		borderWidth: 1,
 		borderRadius: 12,
 		paddingHorizontal: 14,
-		paddingVertical: 10,
-		minHeight: 66,
+		paddingVertical: 6,
+		minHeight: 48,
 		justifyContent: 'center',
 	},
 	fieldTap: {
 		flexDirection: 'row',
 		alignItems: 'center',
-		gap: 3,
-		minHeight: 40,
+		minHeight: 30,
 	},
 	fieldText: {
 		flexShrink: 1,
-		fontSize: 30,
+		fontSize: 24,
 		color: Palette.text,
 	},
 	fieldPlaceholder: {
@@ -566,15 +536,9 @@ const styles = StyleSheet.create({
 	},
 	input: {
 		padding: 0,
-		minHeight: 40,
-		fontSize: 30,
+		minHeight: 30,
+		fontSize: 24,
 		color: Palette.text,
-	},
-	caret: {
-		width: 2,
-		height: 24,
-		borderRadius: 1,
-		backgroundColor: Palette.text,
 	},
 	rtl: {
 		textAlign: 'right',
