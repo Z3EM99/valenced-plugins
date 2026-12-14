@@ -252,23 +252,48 @@ function insertButton(tree: any, side: 'left' | 'right') {
 	return tree
 }
 
+/**
+ * Keeps one row drawing when the settings change, so the button can move from
+ * one row to the other without a reload.
+ *
+ * The row on its own only redraws when the app redraws it, which is why the
+ * side used to need a reload. This wraps the row's component in one that reads
+ * the settings, and gives the row a key that is its side: when the side changes
+ * the key changes, so React throws the old row's tree away and mounts a fresh
+ * one in the other row. Nothing is reused, so no fiber sees a different number
+ * of hooks, which is what broke the two-copy builds.
+ */
+function installSide(
+	cleanup: Cleanup,
+	path: string,
+	side: 'left' | 'right',
+): void {
+	cleanup(
+		getModuleWithImportedPath(path, (module: any) => {
+			const Actions = module?.default
+			if (!Actions) return
+
+			cleanup(after(Actions, 'type', (tree: any) => insertButton(tree, side)))
+
+			try {
+				const Wrapped = (props: any) => {
+					const current = useSettings()
+					return createElement(Actions, { ...props, key: current.side })
+				}
+				module.default = Wrapped
+				cleanup(() => {
+					if (module.default === Wrapped) module.default = Actions
+				})
+			} catch {
+				// If the row cannot be wrapped, the side simply lands on the next redraw.
+			}
+		}) as any,
+	)
+}
+
 export function installQuickButton(cleanup: Cleanup): void {
-	cleanup(
-		getModuleWithImportedPath(LEFT_PATH, ({ default: Actions }: any) => {
-			if (Actions)
-				cleanup(
-					after(Actions, 'type', (tree: any) => insertButton(tree, 'left')),
-				)
-		}) as any,
-	)
-	cleanup(
-		getModuleWithImportedPath(RIGHT_PATH, ({ default: Actions }: any) => {
-			if (Actions)
-				cleanup(
-					after(Actions, 'type', (tree: any) => insertButton(tree, 'right')),
-				)
-		}) as any,
-	)
+	installSide(cleanup, LEFT_PATH, 'left')
+	installSide(cleanup, RIGHT_PATH, 'right')
 }
 
 const styles = StyleSheet.create({
