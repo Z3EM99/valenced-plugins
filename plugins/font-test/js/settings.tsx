@@ -223,7 +223,7 @@ function FontPage({
 									<Text style={styles.langEnglish}>Arabic</Text>
 								</View>
 								<Text style={[styles.langSample, styles.langMissing]}>
-									falls back to the phone font
+									This font has no Arabic letters, so the phone font draws it
 								</Text>
 							</View>
 						) : (
@@ -286,7 +286,7 @@ type Row = { kind: 'language'; language: FontLanguage } | { kind: 'fallback' }
 
 /**
  * The rows on a font page. Our own fonts that cannot draw Arabic still get an
- * Arabic row, right after English, saying it falls back to the phone font.
+ * Arabic row, right after English, saying it This font has no Arabic letters, so the phone font draws it.
  */
 function languageRows(entry: FontEntry): Row[] {
 	const ordered = orderedLanguages(entry)
@@ -319,6 +319,8 @@ function Example({
 		? { fontFamily: account.styleFont }
 		: (face ?? undefined)
 	const rtl = isRtl(word)
+	const [editing, setEditing] = useState(false)
+	const empty = word.length === 0
 
 	return (
 		<View style={styles.example}>
@@ -331,15 +333,34 @@ function Example({
 			</View>
 
 			<View style={styles.field}>
-				{word.length === 0 ? <View style={styles.caret} /> : null}
-				<TextInput
-					style={[styles.input, face, rtl ? styles.rtl : null]}
-					value={word}
-					onChangeText={onWord}
-					placeholder={Placeholder}
-					placeholderTextColor={Palette.dim}
-					maxLength={40}
-				/>
+				{editing ? (
+					<TextInput
+						autoFocus
+						style={[styles.input, face, rtl ? styles.rtl : null]}
+						value={word}
+						onChangeText={onWord}
+						onBlur={() => setEditing(false)}
+						onSubmitEditing={() => setEditing(false)}
+						placeholder={Placeholder}
+						placeholderTextColor={Palette.dim}
+						maxLength={40}
+						returnKeyType='done'
+					/>
+				) : (
+					<Pressable style={styles.fieldTap} onPress={() => setEditing(true)}>
+						{empty ? <View style={styles.caret} /> : null}
+						<Text
+							style={[
+								styles.fieldText,
+								empty ? styles.fieldPlaceholder : face,
+								!empty && rtl ? styles.rtl : null,
+							]}
+							numberOfLines={1}
+						>
+							{empty ? Placeholder : word}
+						</Text>
+					</Pressable>
+				)}
 			</View>
 		</View>
 	)
@@ -519,9 +540,6 @@ const styles = StyleSheet.create({
 		color: Palette.dim,
 	},
 	field: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 2,
 		backgroundColor: Palette.card,
 		borderColor: Palette.border,
 		borderWidth: 1,
@@ -529,16 +547,32 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 14,
 		paddingVertical: 10,
 		minHeight: 66,
+		justifyContent: 'center',
+	},
+	fieldTap: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 3,
+		minHeight: 40,
+	},
+	fieldText: {
+		flexShrink: 1,
+		fontSize: 30,
+		color: Palette.text,
+	},
+	fieldPlaceholder: {
+		fontSize: 20,
+		color: Palette.dim,
 	},
 	input: {
-		flex: 1,
 		padding: 0,
+		minHeight: 40,
 		fontSize: 30,
 		color: Palette.text,
 	},
 	caret: {
 		width: 2,
-		height: 28,
+		height: 24,
 		borderRadius: 1,
 		backgroundColor: Palette.text,
 	},
