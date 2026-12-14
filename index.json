@@ -744,6 +744,19 @@
               "version": "*"
             }
           }
+        },
+        "1.0.2": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.2.zip",
+          "sha256": "401c3e767d01a23a6691046567d4c65f39082f41e2234c9abfeb1d9d226e3886",
+          "size": 6320,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
         }
       }
     }
