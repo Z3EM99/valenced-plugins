@@ -24,11 +24,24 @@ import {
 	Text,
 	View,
 } from 'react-native'
+import { copyLog } from './log'
 import { FEATURE_ROWS } from './rows'
 import { settings, update, useSettings } from './store'
 import { palette } from './theme'
-import { Toggle } from './toggle'
+import { SideChoice, Toggle } from './toggle'
 import type { Settings } from './store'
+
+/**
+ * The quick button: a Silent button in the chat bar that opens a short sheet
+ * with every switch, so a switch can be flipped without leaving the chat.
+ *
+ * The same element key is looked for and taken out of the row before the button
+ * is put back on its side, so a redraw never stacks a second one, and the button
+ * is a sibling of the chat bar's own buttons rather than something laid over them.
+ *
+ * The sheet is drawn like the remove-confirmation sheet in Settings Layout: a
+ * scrim over the app and a card in Onyx colours.
+ */
 
 type Cleanup = (...fns: Array<() => unknown>) => unknown
 
@@ -37,9 +50,6 @@ const LEFT_PATH =
 const RIGHT_PATH =
 	'modules/chat_input/native/action_buttons/ChatInputRightActions.tsx'
 const BUTTON_KEY = 'com.z3em99.silent.quick'
-
-/** Which end of the chat bar the button sits on. */
-const SIDE: 'left' | 'right' = 'left'
 
 function SilentIcon({ size = 24 }: { size?: number }) {
 	const Icon =
@@ -56,7 +66,11 @@ function SilentIcon({ size = 24 }: { size?: number }) {
 }
 
 function QuickButton() {
+	const current = useSettings()
 	const [open, setOpen] = useState(false)
+
+	// Turning it off takes the button away at once, without waiting for the chat bar to redraw.
+	if (!current.quick) return null
 
 	return (
 		<>
@@ -114,13 +128,44 @@ function QuickSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 								/>
 							</View>
 						))}
+						<View style={styles.row}>
+							<Text style={styles.rowLabel}>Button side</Text>
+							<SideChoice
+								value={current.side}
+								onChange={side => update({ side })}
+							/>
+						</View>
 					</ScrollView>
+
+					<Pressable
+						style={({ pressed }) => [styles.turnOff, pressed && styles.pressed]}
+						accessibilityRole="button"
+						accessibilityLabel="Turn the Silent button off"
+						onPress={() => {
+							onClose()
+							update({ quick: false })
+						}}
+					>
+						<Text style={styles.turnOffText}>Turn the button off</Text>
+					</Pressable>
+
 					<View style={styles.actions}>
 						<Pressable
-							style={styles.close}
-							onPress={onClose}
+							style={({ pressed }) => [
+								styles.secondary,
+								pressed && styles.pressed,
+							]}
+							accessibilityRole="button"
+							accessibilityLabel="Copy log"
+							onPress={copyLog}
+						>
+							<Text style={styles.secondaryText}>Copy log</Text>
+						</Pressable>
+						<Pressable
+							style={({ pressed }) => [styles.close, pressed && styles.pressed]}
 							accessibilityRole="button"
 							accessibilityLabel="Close"
+							onPress={onClose}
 						>
 							<Text style={styles.closeText}>Close</Text>
 						</Pressable>
@@ -147,7 +192,8 @@ function insertButton(tree: any, side: 'left' | 'right') {
 	)
 	if (at !== -1) children.splice(at, 1)
 
-	if (!settings().quick || SIDE !== side) return tree
+	const current = settings()
+	if (!current.quick || current.side !== side) return tree
 
 	const button = createElement(QuickButton, { key: BUTTON_KEY })
 	if (side === 'left') children.push(button)
@@ -222,7 +268,29 @@ const styles = StyleSheet.create({
 		flex: 1,
 		paddingRight: 12,
 	},
-	actions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12 },
+	turnOff: {
+		marginTop: 12,
+		borderWidth: 1,
+		borderColor: palette.line,
+		borderRadius: 9,
+		paddingVertical: 9,
+		alignItems: 'center',
+	},
+	turnOffText: { color: palette.red, fontSize: 14, fontWeight: '600' },
+	actions: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		marginTop: 12,
+	},
+	secondary: {
+		paddingHorizontal: 14,
+		paddingVertical: 9,
+		borderRadius: 9,
+		borderWidth: 1,
+		borderColor: palette.line,
+	},
+	secondaryText: { color: palette.body, fontSize: 14, fontWeight: '600' },
 	close: {
 		paddingHorizontal: 16,
 		paddingVertical: 9,

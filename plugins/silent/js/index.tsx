@@ -14,7 +14,11 @@ import SettingsComponent from './settings'
 import { bind, DEFAULTS, settings } from './store'
 import type { Settings } from './store'
 
-const on = (key: keyof Settings) => () => settings()[key]
+/** The switch keys, so a feature patch only ever reads a boolean. */
+type SwitchKey =
+	'edit' | 'leave' | 'typing' | 'mentions' | 'messages' | 'call' | 'quick'
+
+const on = (key: SwitchKey) => () => Boolean(settings()[key])
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {

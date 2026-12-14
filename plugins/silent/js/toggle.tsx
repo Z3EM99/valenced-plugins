@@ -2,7 +2,7 @@
  * Part of Silent, which is free software under the GNU General Public License,
  * version 3 or later. See the LICENSE file at the repository root.
  */
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { palette } from './theme'
 
 /** The white pill of the approved page: a black knob when it is on, a grey one when it is off. */
@@ -33,6 +33,34 @@ export function Toggle({
 	)
 }
 
+/** Left or right of the chat bar, as two chips. */
+export function SideChoice({
+	value,
+	onChange,
+}: {
+	value: 'left' | 'right'
+	onChange: (side: 'left' | 'right') => void
+}) {
+	return (
+		<View style={styles.chips}>
+			{(['left', 'right'] as const).map(side => (
+				<Pressable
+					key={side}
+					onPress={() => onChange(side)}
+					accessibilityRole="button"
+					accessibilityLabel={side === 'left' ? 'Left' : 'Right'}
+					accessibilityState={{ selected: value === side }}
+					style={[styles.chip, value === side && styles.chipOn]}
+				>
+					<Text style={[styles.chipText, value === side && styles.chipTextOn]}>
+						{side === 'left' ? 'Left' : 'Right'}
+					</Text>
+				</Pressable>
+			))}
+		</View>
+	)
+}
+
 const styles = StyleSheet.create({
 	track: {
 		width: 40,
@@ -47,4 +75,14 @@ const styles = StyleSheet.create({
 	knobOn: { backgroundColor: palette.knobOn },
 	knobOff: { backgroundColor: palette.knobOff },
 	pressed: { opacity: 0.75 },
+	chips: { flexDirection: 'row', gap: 8 },
+	chip: {
+		borderRadius: 8,
+		paddingHorizontal: 14,
+		paddingVertical: 6,
+		backgroundColor: palette.trackOff,
+	},
+	chipOn: { backgroundColor: palette.text },
+	chipText: { color: palette.body, fontSize: 13, fontWeight: '600' },
+	chipTextOn: { color: palette.knobOn },
 })

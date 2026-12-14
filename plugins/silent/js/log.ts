@@ -2,6 +2,9 @@
  * Part of Silent, which is free software under the GNU General Public License,
  * version 3 or later. See the LICENSE file at the repository root.
  */
+import { ToastActionCreators } from '@valenced/discord/actions'
+import { Clipboard } from '@valenced/externals/react-native-clipboard'
+
 const MAX_LINES = 200
 const lines: string[] = []
 
@@ -22,4 +25,17 @@ export function noteError(where: string, error: unknown): void {
 		(error as { message?: string })?.message ??
 		String(error)
 	log(`${where} failed: ${message}`)
+}
+
+/** Copies the log, for the settings page and the quick sheet. */
+export function copyLog(): void {
+	try {
+		;(Clipboard as unknown as { setString(text: string): void }).setString(
+			logText(),
+		)
+		ToastActionCreators.open('com.z3em99.silent.log', { text: 'Log copied' })
+		log('log: copied')
+	} catch {
+		// Nothing to copy to.
+	}
 }

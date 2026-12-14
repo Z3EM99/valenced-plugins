@@ -10,6 +10,8 @@ export interface Settings {
 	messages: boolean
 	call: boolean
 	quick: boolean
+	/** Which end of the chat bar the quick button sits on. */
+	side: 'left' | 'right'
 }
 
 export const DEFAULTS: Settings = {
@@ -20,6 +22,7 @@ export const DEFAULTS: Settings = {
 	messages: true,
 	call: true,
 	quick: false,
+	side: 'left',
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
