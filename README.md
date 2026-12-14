@@ -56,6 +56,30 @@ Settings for the plugin:
 - **Hide mention count** (on by default)
 - **Also hide the unread dot** (off by default)
 
+### Silent
+
+`com.z3em99.silent` - one plugin for the quiet versions of six things Discord tells people about. Each has its own switch, and the settings page is drawn in Onyx, always.
+
+- **Silent Edit** - your edit arrives as the new text with no `(edited)` mark. Discord has no such thing, so the old message is replaced by a new one with the same content.
+- **Silent Leave** - leaving a group DM does not tell the people in it.
+- **Silent Typing** - the typing indicator never shows for you.
+- **Silent Mentions** - mentions stay in the message, nobody is notified. Replies do not ping either.
+- **Silent Messages** - every message you send arrives without a notification.
+- **Silent Call** - the call connects, their phone does not ring.
+- **Quick button** - a Silent button in the chat bar that opens the same six switches in a short sheet, so you can flip one without leaving the chat.
+
+There is a **Copy log** button on the settings page for when something does not work.
+
+Every switch is on except the quick button, and each takes effect without a reload.
+
+Credits, all GPL-3.0 and each ported here:
+
+- **Silent Edit** - coder.gg ([il1ll/ValencedPlugins](https://github.com/il1ll/ValencedPlugins))
+- **Silent Leave**, **Silent Mentions**, **Silent Messages** - Yumistra ([Freestyle-Valenced](https://github.com/yumistra/Freestyle-Valenced))
+- **Silent Typing** - Palm ([valenced-community-plugins](https://github.com/Valenced/valenced-community-plugins))
+- **Silent Call** - Palm's Better Calls, ported to Valenced by MarkLong0467 ([EskimoPlugins](https://github.com/MarkLong0467/EskimoPlugins))
+- The chat bar button is placed the way Translator places its own - hieuxyz00 ([valenced-plugins](https://github.com/hieuxyz00/valenced-plugins))
+
 ## Themes
 
 Theme plugins show up in **Settings -> Valenced -> Themes**, not in the plugin list. They change what is drawn on this phone only; nothing is written to the account.

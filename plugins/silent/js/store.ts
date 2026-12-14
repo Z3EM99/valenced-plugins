@@ -1,0 +1,41 @@
+/** One switch per feature, plus the quick button in the chat bar. */
+export interface Settings {
+	edit: boolean
+	leave: boolean
+	typing: boolean
+	mentions: boolean
+	messages: boolean
+	call: boolean
+	quick: boolean
+}
+
+export const DEFAULTS: Settings = {
+	edit: true,
+	leave: true,
+	typing: true,
+	mentions: true,
+	messages: true,
+	call: true,
+	quick: false,
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let storage: any = null
+
+export function bind(next: any): void {
+	storage = next
+}
+
+export function settings(): Settings {
+	return { ...DEFAULTS, ...(storage?.cache ?? {}) }
+}
+
+/** Reads the settings and redraws when they change. */
+export function useSettings(): Settings {
+	storage?.use?.()
+	return settings()
+}
+
+export function update(patch: Partial<Settings>): void {
+	void storage?.set?.({ ...settings(), ...patch }, true)
+}
