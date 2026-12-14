@@ -28,7 +28,7 @@ import { copyLog } from './log'
 import { FEATURE_ROWS } from './rows'
 import { settings, subscribe, update, useSettings } from './store'
 import { palette } from './theme'
-import { SideChoice, Toggle } from './toggle'
+import { Toggle } from './toggle'
 import type { Settings } from './store'
 
 /**
@@ -136,13 +136,6 @@ function QuickSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 								/>
 							</View>
 						))}
-						<View style={styles.row}>
-							<Text style={styles.rowLabel}>Button side</Text>
-							<SideChoice
-								value={current.side}
-								onChange={side => update({ side })}
-							/>
-						</View>
 					</ScrollView>
 
 					<Pressable
