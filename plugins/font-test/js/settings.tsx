@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Component, useEffect, useMemo, useState } from 'react'
 import {
-	Animated,
 	Image,
 	Pressable,
 	ScrollView,
@@ -66,7 +65,45 @@ interface Account {
 
 type Route = { page: 'main' } | { page: 'list' } | { page: 'font'; key: string }
 
+/**
+ * A settings screen that throws takes the plugin row down with it, so anything
+ * unexpected is caught here and shown as a line of text instead. This has to be
+ * a class: a try/catch around a component's return catches nothing, because the
+ * component body runs later, inside React's own render.
+ */
+class Guard extends Component<{ children?: ReactNode }, { message?: string }> {
+	state: { message?: string } = {}
+
+	static getDerivedStateFromError(error: unknown) {
+		return { message: String(error) }
+	}
+
+	render() {
+		if (this.state.message !== undefined) {
+			return (
+				<Page>
+					<View style={styles.page}>
+						<Text style={styles.title}>Font Test</Text>
+						<Text style={styles.subtitle}>
+							The screen could not be drawn: {this.state.message}
+						</Text>
+					</View>
+				</Page>
+			)
+		}
+		return this.props.children as ReactNode
+	}
+}
+
 export default function SettingsComponent() {
+	return (
+		<Guard>
+			<FontTestScreen />
+		</Guard>
+	)
+}
+
+function FontTestScreen() {
 	const [route, setRoute] = useState<Route>({ page: 'main' })
 	const [word, setWord] = useState('')
 	const account = useAccount()
@@ -383,7 +420,7 @@ function Example({
 			</Text>
 
 			<View style={styles.field}>
-				{!rtl && !focused ? <Caret value={caret} /> : null}
+				{!rtl && !focused ? <Caret on={caret} /> : null}
 				<TextInput
 					style={[styles.input, face, rtl ? styles.rtl : null]}
 					value={word}
@@ -395,40 +432,31 @@ function Example({
 					selectionColor={Palette.blue}
 					maxLength={40}
 				/>
-				{rtl && !focused ? <Caret value={caret} /> : null}
+				{rtl && !focused ? <Caret on={caret} /> : null}
 			</View>
 		</View>
 	)
 }
 
-/** The thin line that blinks in the empty field, so it reads as something to tap. */
-function Caret({ value }: { value: Animated.Value }) {
-	return <Animated.View style={[styles.caret, { opacity: value }]} />
+/**
+ * The thin line that blinks in the empty field, so it reads as something to tap.
+ * A plain interval rather than Animated: the plugin bundler rewrites imported
+ * symbols inside member expressions, and `Animated.View` came out of it as a
+ * broken property chain that threw on the first paint.
+ */
+function Caret({ on }: { on: boolean }) {
+	return <View style={[styles.caret, { opacity: on ? 1 : 0 }]} />
 }
 
-function useBlink(): Animated.Value {
-	const value = useRef(new Animated.Value(1)).current
+function useBlink(): boolean {
+	const [on, setOn] = useState(true)
 
 	useEffect(() => {
-		const loop = Animated.loop(
-			Animated.sequence([
-				Animated.timing(value, {
-					toValue: 0,
-					duration: 520,
-					useNativeDriver: true,
-				}),
-				Animated.timing(value, {
-					toValue: 1,
-					duration: 520,
-					useNativeDriver: true,
-				}),
-			]),
-		)
-		loop.start()
-		return () => loop.stop()
-	}, [value])
+		const timer = setInterval(() => setOn(value => !value), 520)
+		return () => clearInterval(timer)
+	}, [])
 
-	return value
+	return on
 }
 
 function Avatar({ account }: { account?: Account }) {

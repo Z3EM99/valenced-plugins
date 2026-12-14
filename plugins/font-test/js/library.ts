@@ -1,4 +1,3 @@
-import { pList } from '@valenced/plugins/_'
 import { Fonts, LanguageTokens, fontById } from './fonts'
 import { previewFamilyOf } from './preview'
 import type { FontLanguage } from './fonts'
@@ -35,13 +34,17 @@ interface StoreLike {
 }
 
 /**
- * The themes plugin's store, which holds every registered pack. Reached through
- * Valenced's own plugin list, the same object the Themes screen reads. Undefined
- * when Valenced's internals move, in which case the list falls back to our six.
+ * The themes plugin's store, which holds every registered pack. Read off the
+ * global Valenced API rather than imported: the bundler rewrites imported
+ * symbols inside member expressions, and an import here came out as a broken
+ * property chain on a module his build does not expose, which threw on the
+ * first paint. Read defensively, so a missing module just means our six.
  */
 function themesStore(): StoreLike | undefined {
 	try {
-		const plugin = (pList as unknown as Map<string, any>)?.get?.(ThemesPluginId)
+		const root = (globalThis as any)?.valenced
+		const plugins = root?.hidden?.plugins?.internal?.pList
+		const plugin = plugins?.get?.(ThemesPluginId)
 		return plugin?.api?.themesInternal?.store
 	} catch {
 		return undefined
