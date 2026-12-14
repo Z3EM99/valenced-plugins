@@ -42,6 +42,11 @@ export function useSettings(): Settings {
 	return settings()
 }
 
+/** Runs the listener whenever the stored settings change. */
+export function subscribe(listener: () => void): void {
+	storage?.subscribe?.(() => listener())
+}
+
 export function update(patch: Partial<Settings>): void {
 	void storage?.set?.({ ...settings(), ...patch }, true)
 }

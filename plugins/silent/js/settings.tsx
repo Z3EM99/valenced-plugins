@@ -22,7 +22,7 @@ function versionText(
 	version: { nums?: number[]; label?: string } | undefined,
 ): string {
 	const nums = Array.isArray(version?.nums) ? version.nums : []
-	const base = nums.length > 0 ? nums.join('.') : '1.0.7'
+	const base = nums.length > 0 ? nums.join('.') : '1.0.8'
 	return version?.label ? `${base} ${version.label}` : base
 }
 

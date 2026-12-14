@@ -26,7 +26,7 @@ import {
 } from 'react-native'
 import { copyLog } from './log'
 import { FEATURE_ROWS } from './rows'
-import { settings, update, useSettings } from './store'
+import { settings, subscribe, update, useSettings } from './store'
 import { palette } from './theme'
 import { SideChoice, Toggle } from './toggle'
 import type { Settings } from './store'
@@ -227,6 +227,34 @@ function QuickSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 	)
 }
 
+/** The children array of each row, kept from the last draw of that row. */
+const rows: { left?: any[]; right?: any[] } = {}
+
+/**
+ * The side changed: take the button out of the bar and put a fresh one in the
+ * other row, the way a reload would leave it.
+ *
+ * React only reads these children when it draws the row, and nothing here can
+ * make it draw, so the swap shows on the bar's next draw. If a row has never
+ * been drawn there is nothing to swap, and the next draw places the button.
+ */
+function moveButton(side: 'left' | 'right'): void {
+	if (!settings().quick) return
+
+	for (const list of [rows.left, rows.right]) {
+		if (!list) continue
+		for (let at = list.length - 1; at >= 0; at--) {
+			const child = list[at]
+			if (child && typeof child === 'object' && child.key === BUTTON_KEY)
+				list.splice(at, 1)
+		}
+	}
+
+	const target = rows[side]
+	if (!target) return
+	target.push(createElement(QuickButton, { key: BUTTON_KEY }))
+}
+
 function insertButton(tree: any, side: 'left' | 'right') {
 	const node = findInReactFiber(
 		tree,
@@ -238,6 +266,7 @@ function insertButton(tree: any, side: 'left' | 'right') {
 	if (!node) return tree
 
 	const children: any[] = node.props.children
+	rows[side] = children
 	const at = children.findIndex(
 		child => child && typeof child === 'object' && child.key === BUTTON_KEY,
 	)
@@ -253,6 +282,14 @@ function insertButton(tree: any, side: 'left' | 'right') {
 }
 
 export function installQuickButton(cleanup: Cleanup): void {
+	let side = settings().side
+	subscribe(() => {
+		const next = settings().side
+		if (next === side) return
+		side = next
+		moveButton(next)
+	})
+
 	cleanup(
 		getModuleWithImportedPath(LEFT_PATH, ({ default: Actions }: any) => {
 			if (Actions)
