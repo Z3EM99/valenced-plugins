@@ -79,6 +79,10 @@ A role with more than one colour (a gradient role) shows its primary colour, bec
 
 There is a switch on the plugin's page, and a **Copy log** button for when something does not work.
 
+### Test
+
+`com.z3em99.test` - a sandbox plugin, kept in the repo on purpose. Each version tries one way of keeping a message's text colour when another plugin draws its own chat bubbles, and says in its log what it did to each row, so the Copy log button shows which route ran.
+
 ## Themes
 
 Theme plugins show up in **Settings -> Valenced -> Themes**, not in the plugin list. They change what is drawn on this phone only; nothing is written to the account.
