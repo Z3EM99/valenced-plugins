@@ -4,21 +4,18 @@
  */
 
 /**
- * Two paired switches and one of its own. The role colour goes on the bubble,
- * on the text, or both; at least one of those two is always on, which is why
- * the text reads as on whenever the bubble is off. The third switch moves the
- * text out of the bubble's own text view altogether.
+ * Two independent switches. Either one can be on with the other off, or both
+ * can be on; the only state they refuse is both off, which is why the text
+ * reads as on whenever the bubble is off.
  */
 export interface Settings {
 	bubble: boolean
 	text: boolean
-	outside: boolean
 }
 
 export const DEFAULTS: Settings = {
 	bubble: false,
 	text: true,
-	outside: false,
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -33,7 +30,7 @@ export function settings(): Settings {
 	const stored = (storage?.cache ?? {}) as Partial<Settings>
 	const bubble = stored.bubble === true
 	const text = stored.text === true || !bubble
-	return { bubble, text, outside: stored.outside === true }
+	return { bubble, text }
 }
 
 /** Reads the settings and redraws when they change. */

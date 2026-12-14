@@ -2,10 +2,9 @@
  * Part of Test, which is free software under the GNU General Public License,
  * version 3 or later. See the LICENSE file at the repository root.
  *
- * The paired-switch behaviour - the switch that is the only one on stays
- * locked, and the other one takes over when it is switched off - is taken from
- * Mute Bubble by coder.gg (https://github.com/il1ll/ValencedPlugins, plugin
- * mutebubble, GPL-3.0-or-later). Changed here for two colour targets.
+ * The two colour switches are independent, and the only state they refuse is
+ * both off: switching off the one that is on while the other is already off
+ * turns the other one on instead.
  */
 import Page from '@valenced/components/Page'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
@@ -25,7 +24,6 @@ const bubbleIcon = iconName([
 	'BubbleIcon',
 ])
 const textIcon = iconName(['TextIcon', 'PencilIcon', 'FontIcon'])
-const outsideIcon = iconName(['ArrowUpIcon', 'ExitIcon', 'LinkIcon'])
 
 export default function SettingsComponent({
 	api,
@@ -33,7 +31,7 @@ export default function SettingsComponent({
 	api: PluginApi<{ jsonStorage: Settings }>
 }) {
 	if (api?.jsonStorage) bind(api.jsonStorage)
-	const { bubble, text, outside } = useSettings()
+	const { bubble, text } = useSettings()
 
 	return (
 		<Page>
@@ -44,44 +42,22 @@ export default function SettingsComponent({
 							bubbleIcon ? <TableRowAssetIcon name={bubbleIcon} /> : undefined
 						}
 						label="Colour the bubble"
-						subLabel={
-							bubble && !text
-								? 'Turn on the text colour to hide this one'
-								: 'The role colour fills the bubble behind the words.'
-						}
+						subLabel="The role colour fills the bubble behind the words."
 						value={bubble}
-						disabled={bubble && !text}
 						onValueChange={value => {
-							if (!value && !text) return
-							update(value ? { bubble: true } : { bubble: false, text: true })
+							if (value) update({ bubble: true })
+							else update(text ? { bubble: false } : { bubble: false, text: true })
 						}}
 					/>
 					<TableSwitchRow
 						icon={textIcon ? <TableRowAssetIcon name={textIcon} /> : undefined}
 						label="Colour the text"
-						subLabel={
-							text && !bubble
-								? 'Turn on the bubble colour to hide this one'
-								: 'The role colour goes on the words themselves.'
-						}
+						subLabel="The role colour goes on the words themselves."
 						value={text}
-						disabled={text && !bubble}
 						onValueChange={value => {
-							if (!value && !bubble) return
-							update({ text: value })
+							if (value) update({ text: true })
+							else update(bubble ? { text: false } : { text: false, bubble: true })
 						}}
-					/>
-				</TableRowGroup>
-
-				<TableRowGroup>
-					<TableSwitchRow
-						icon={
-							outsideIcon ? <TableRowAssetIcon name={outsideIcon} /> : undefined
-						}
-						label="Text outside the bubble"
-						subLabel="Moves the words into their own card, drawn apart from the bubble's text."
-						value={outside}
-						onValueChange={value => update({ outside: value })}
 					/>
 				</TableRowGroup>
 

@@ -14,9 +14,8 @@ const SUMMARY_EVERY = 100
 
 /** The routes this build can take, for the log and the page. */
 export const variantOf = (): string => {
-	const { bubble, text, outside } = settings()
+	const { bubble, text } = settings()
 	const routes: string[] = []
-	if (outside) routes.push('outside the bubble')
 	if (bubble) routes.push('bubble')
 	if (text) routes.push('text')
 	return routes.join(' and ')
@@ -28,7 +27,6 @@ interface RowMessage {
 	guildId?: string
 	channelId?: string
 	content?: unknown
-	embeds?: unknown
 	textColor?: number | null
 	roleColor?: number | null
 	usernameColor?: number | null
@@ -67,56 +65,6 @@ function guildOfChannel(channelId: string | undefined): string | undefined {
 
 const hexOf = (color: number): string =>
 	`#${(color >>> 0).toString(16).padStart(8, '0').slice(2)}`
-
-/** The words of a content tree, in order, with the markup flattened away. */
-function plainText(nodes: unknown[]): string {
-	let out = ''
-	const walk = (list: unknown[]) => {
-		for (const node of list) {
-			if (!node || typeof node !== 'object') continue
-			const entry = node as Record<string, unknown>
-			if (Array.isArray(entry.content)) walk(entry.content)
-			else if (typeof entry.content === 'string') out += entry.content
-			if (Array.isArray(entry.items)) {
-				for (const item of entry.items) {
-					if (Array.isArray(item)) walk(item)
-				}
-			}
-		}
-	}
-	walk(nodes)
-	return out
-}
-
-/**
- * An embed that carries the message's words, with the colour the embed body is
- * drawn in. It is a view of its own, so a bubble plugin that repaints the
- * message's text view does not reach it. The message's own parsed content goes
- * in as it is, so mentions, emoji and formatting survive the move, and the
- * plain words go in as the raw fallback.
- */
-function outsideEmbed(
-	message: RowMessage,
-	nodes: unknown[],
-	text: string,
-	color: number,
-) {
-	return {
-		id: `com.z3em99.test:${message.id ?? 'message'}`,
-		type: 'rich',
-		spoiler: '',
-		obscure: '',
-		obscureAwaitingScan: '',
-		verifyAge: false,
-		obscureHideControls: false,
-		obscureIsOpaque: false,
-		rawDescription: text,
-		description: nodes,
-		fields: [],
-		headerTextColor: color,
-		bodyTextColor: color,
-	}
-}
 
 /**
  * Copies the content tree with the colour on every text node. Discord caches
@@ -168,7 +116,7 @@ function paintNodes(
 	return changed ? next : nodes
 }
 
-/** Colours a message row: inside the bubble, on the words, or outside both. */
+/** Colours a message row: the bubble behind the words, the words, or both. */
 export function styleRow(row: Row | undefined): Row | undefined {
 	if (!row || row.type !== MESSAGE_ROW) return row
 
@@ -188,33 +136,10 @@ export function styleRow(row: Row | undefined): Row | undefined {
 	}
 
 	const hex = hexOf(text.color)
-	const { bubble, text: onText, outside } = settings()
+	const { bubble, text: onText } = settings()
 
 	let next: RowMessage = message
 	let did = false
-
-	if (outside) {
-		const nodes = Array.isArray(message.content) ? message.content : []
-		const words = plainText(nodes)
-		if (words.trim().length === 0) {
-			if (first('outside-empty')) {
-				log(`row ${message.id ?? '?'}: outside skipped, no words`)
-			}
-		} else {
-			did = true
-			const kept = Array.isArray(message.embeds) ? message.embeds : []
-			next = {
-				...next,
-				content: [],
-				embeds: [...kept, outsideEmbed(message, nodes, words, text.color)],
-			}
-			if (first('outside')) {
-				log(
-					`row ${message.id ?? '?'}: text moved outside the bubble, bodyTextColor ${hex} from ${text.source}`,
-				)
-			}
-		}
-	}
 
 	if (onText) {
 		did = true
