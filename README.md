@@ -58,7 +58,7 @@ Settings for the plugin:
 
 ### Silent
 
-`com.z3em99.silent` - one plugin for the quiet versions of six things Discord tells people about. Each has its own switch, and the settings page is drawn in Onyx, always.
+`com.z3em99.silent` - one plugin for the quiet versions of six things Discord tells people about. Each has its own switch, in a settings page built from Discord's own rows, so it follows whatever theme the app is on.
 
 - **Silent Edit** - your edit arrives as the new text with no `(edited)` mark. Discord has no such thing, so the old message is replaced by a new one with the same content.
 - **Silent Leave** - leaving a group DM does not tell the people in it.

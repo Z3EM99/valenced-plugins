@@ -5,7 +5,7 @@
 	"description": "Edit, leave, type, mention, send and call without anyone being told.",
 	"author": "Z3EM_EGY",
 	"icon": "BellSlashIcon",
-	"version": "1.0.11",
+	"version": "1.0.12",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
