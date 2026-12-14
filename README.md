@@ -12,9 +12,9 @@ Valenced reads the plugin list from GitHub Pages and checks for updates at most 
 
 ## Plugins
 
-### Liquid Chat
+### Transparent Chat
 
-`com.z3em99.liquid-chat` - gives the message bar a frosted liquid-glass look: blur, saturation, a colour tint, a top highlight, rounded corners, a thin border and a soft shadow.
+`com.z3em99.liquid-chat` - gives the message bar a frosted, see-through look: blur, saturation, a colour tint, a top highlight, rounded corners, a thin border and a soft shadow.
 
 Settings for the plugin:
 

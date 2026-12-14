@@ -1,11 +1,11 @@
 {
     "format": 1,
     "id": "com.z3em99.liquid-chat",
-    "name": "Liquid Chat",
-    "description": "Frosted liquid-glass message bar, with strength, colour and fine tuning.",
+    "name": "Transparent Chat",
+    "description": "A transparent, frosted message bar, with strength, colour and fine tuning.",
     "author": "Z3EM_EGY",
     "icon": "SparklesIcon",
-    "version": "1.0.20",
+    "version": "1.0.21",
     "dependencies": {
         "valenced.api": { "version": ">=1" },
         "discord": { "version": "*" }

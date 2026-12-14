@@ -23,7 +23,7 @@ export function logLines(): string[] {
 
 export function logText(): string {
 	if (lines.length === 0) {
-		return 'No Liquid Chat log lines yet. Open a chat once so the plugin starts.'
+		return 'No Transparent Chat log lines yet. Open a chat once so the plugin starts.'
 	}
 	return lines.join('\n')
 }

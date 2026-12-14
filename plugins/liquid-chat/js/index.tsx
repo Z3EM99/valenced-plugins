@@ -55,7 +55,7 @@ export default plugin<{ jsonStorage: Settings }>({
 		}
 		// First line on purpose: if this never shows in the Valenced log, the
 		// plugin did not load at all, which is a different problem from a throw.
-		say('Liquid Chat start called')
+		say('Transparent Chat start called')
 		storage = jsonStorage
 
 		// Nothing in here may throw: Valenced stops and disables a plugin whose
@@ -84,7 +84,7 @@ export default plugin<{ jsonStorage: Settings }>({
 						}
 
 						cleanup(instead(ChatInput, 'type', hook as any))
-						say('Liquid Chat is dressing the message bar')
+						say('Transparent Chat is dressing the message bar')
 					} catch (error) {
 						warn(`could not patch ChatInput: ${String(error)}`)
 					}
@@ -105,7 +105,7 @@ export default plugin<{ jsonStorage: Settings }>({
 						const found = exports?.default
 						if (found == null) return
 						BlurView = found
-						say('Liquid Chat found the blur view')
+						say('Transparent Chat found the blur view')
 					}),
 				)
 			} catch (error) {
@@ -142,7 +142,7 @@ export default plugin<{ jsonStorage: Settings }>({
 
 					cleanup(instead(Actions, 'type', hook as any))
 					actionsPatched = true
-					say('Liquid Chat can clear the action buttons')
+					say('Transparent Chat can clear the action buttons')
 				}),
 			)
 		} catch (error) {
@@ -179,7 +179,7 @@ export default plugin<{ jsonStorage: Settings }>({
 
 						cleanup(instead(contextBar, 'type', hook as any))
 						replyPatched = true
-						say('Liquid Chat is dressing the reply banner')
+						say('Transparent Chat is dressing the reply banner')
 					} catch (error) {
 						warn(`could not patch the reply banner: ${String(error)}`)
 					}
@@ -189,7 +189,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			warn(`could not find the reply banner: ${String(error)}`)
 		}
 
-		say('Liquid Chat started')
+		say('Transparent Chat started')
 
 		// The blue band under the composer is an Android-only strip that paints
 		// Discord's own background colour over the space the home indicator sits
@@ -220,7 +220,7 @@ export default plugin<{ jsonStorage: Settings }>({
 
 						cleanup(instead(strip, 'type', hook as any))
 						stripPatched = true
-						say('Liquid Chat can clear the bottom strip')
+						say('Transparent Chat can clear the bottom strip')
 					} catch (error) {
 						warn(`could not patch the bottom strip: ${String(error)}`)
 					}

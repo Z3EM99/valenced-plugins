@@ -68,7 +68,7 @@ export default function SettingsComponent(props: Props) {
 			<Page>
 				<View style={styles.page}>
 					<Text variant="text-md/semibold" color="text-default">
-						Liquid Chat
+						Transparent Chat
 					</Text>
 					<Text variant="text-sm/medium" color="text-muted">
 						The settings screen could not be drawn: {String(error)}
@@ -239,7 +239,7 @@ function ReplyScreen({
 				<View style={styles.page}>
 					<Pressable style={styles.button} onPress={onBack}>
 						<Text variant="text-sm/semibold" color="text-default">
-							‹ Liquid Chat
+							‹ Transparent Chat
 						</Text>
 					</Pressable>
 
@@ -776,7 +776,7 @@ function LogCard() {
 				Log
 			</Text>
 			<Text variant="text-xs/medium" color="text-muted">
-				Liquid Chat keeps the last {recent.length} lines it logged in memory.
+				Transparent Chat keeps the last {recent.length} lines it logged in memory.
 			</Text>
 			<View style={styles.buttonRow}>
 				<Pressable
