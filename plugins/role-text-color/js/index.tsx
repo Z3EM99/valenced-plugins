@@ -24,7 +24,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Role Text Color started')
+		log('Role Text Color 1.0.1 started')
 
 		cleanup(() => {
 			bind(null)

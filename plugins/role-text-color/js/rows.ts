@@ -10,15 +10,23 @@ import { settings } from './store'
 /** The row type that carries rendered message content. */
 const MESSAGE_ROW = 1
 
+/** How many rows are described in full, so the log stays readable. */
+const DETAIL_ROWS = 3
+/** How often the running counts are written out. */
+const SUMMARY_EVERY = 100
+
 interface RowMessage {
 	id?: string
 	authorId?: string
 	guildId?: string
 	channelId?: string
-	/** The colour the chat view paints the message's text with. */
 	textColor?: number | null
-	colorString?: string | null
 	roleColor?: number | null
+	usernameColor?: number | null
+	authorColor?: number | null
+	nameColor?: number | null
+	displayNameColor?: number | null
+	colorString?: string | null
 }
 
 interface Row {
@@ -28,6 +36,13 @@ interface Row {
 
 /** A gradient role is noted once per member, so the log stays readable. */
 const noted = new Set<string>()
+
+let seen = 0
+let coloured = 0
+let noMember = 0
+let noColour = 0
+let detailed = 0
+let saidNoTextField = false
 
 function guildOfChannel(channelId: string | undefined): string | undefined {
 	if (!channelId) return undefined
@@ -41,6 +56,19 @@ function guildOfChannel(channelId: string | undefined): string | undefined {
 	} catch {
 		return undefined
 	}
+}
+
+const hex = (color: number): string =>
+	`#${(color >>> 0).toString(16).padStart(8, '0').slice(2)}`
+
+/** The colour-looking fields a row carries, so the log shows what this build sends. */
+function colorFields(message: RowMessage): string {
+	const fields: string[] = []
+	for (const [key, value] of Object.entries(message)) {
+		if (!/colou?r/i.test(key)) continue
+		fields.push(`${key}=${typeof value === 'number' ? hex(value) : String(value)}`)
+	}
+	return fields.length > 0 ? fields.join(' ') : 'none'
 }
 
 /**
@@ -58,8 +86,35 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 	const guildId = message.guildId ?? guildOfChannel(message.channelId)
 	if (!guildId) return row
 
+	seen++
+
+	if (!saidNoTextField && !('textColor' in message)) {
+		saidNoTextField = true
+		log(
+			`this build's message rows carry no textColor field: ${colorFields(message)}`,
+		)
+	}
+
 	const text = roleText(guildId, message.authorId, message)
-	if (!text) return row
+
+	if (detailed < DETAIL_ROWS) {
+		detailed++
+		log(`row ${message.id ?? '?'}: ${colorFields(message)}`)
+		log(
+			text.color == null
+				? `row ${message.id ?? '?'}: no colour (${text.reason})`
+				: `row ${message.id ?? '?'}: ${hex(text.color)} from ${text.source}`,
+		)
+	}
+
+	if (text.color == null) {
+		if (text.member) noColour++
+		else noMember++
+		if (seen % SUMMARY_EVERY === 0) {
+			log(`rows ${seen}: coloured ${coloured}, no member ${noMember}, no colour ${noColour}`)
+		}
+		return row
+	}
 
 	if (text.gradient) {
 		const key = `${guildId}:${message.authorId}`
@@ -69,6 +124,11 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 		}
 	}
 
+	coloured++
+	if (seen % SUMMARY_EVERY === 0) {
+		log(`rows ${seen}: coloured ${coloured}, no member ${noMember}, no colour ${noColour}`)
+	}
+
 	if (message.textColor === text.color) return row
 	return { ...row, message: { ...message, textColor: text.color } }
 }
@@ -76,4 +136,10 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 /** A new chat view starts with a fresh set of notes. */
 export function forgetNoted(): void {
 	noted.clear()
+	seen = 0
+	coloured = 0
+	noMember = 0
+	noColour = 0
+	detailed = 0
+	saidNoTextField = false
 }

@@ -2,6 +2,7 @@
  * Part of Role Text Color, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
+import { Tokens } from '@valenced/discord/common/tokens'
 import { Stores } from '@valenced/discord/flux'
 import { processColor } from 'react-native'
 
@@ -36,19 +37,39 @@ interface GuildLike {
 	roles?: Record<string, RoleLike> | Map<string, RoleLike>
 }
 
+/** Every field a message row has been seen to carry a colour in. */
 interface MessageLike {
-	colorString?: string | null
+	textColor?: number | null
 	roleColor?: number | null
+	usernameColor?: number | null
+	authorColor?: number | null
+	nameColor?: number | null
+	displayNameColor?: number | null
+	colorString?: string | null
 }
 
-/** The colour to draw, and whether the role behind it has more than one. */
+/** The colour to draw, where it came from, and whether the role has more than one. */
 export interface RoleText {
 	color: number
 	gradient: boolean
+	source: string
+}
+
+/** Why a message got no colour, for the log. */
+export type RoleTextResult =
+	| RoleText
+	| { color: null; reason: string; member: boolean }
+
+const stores = (): Record<string, any> => {
+	try {
+		return Stores as unknown as Record<string, any>
+	} catch {
+		return {}
+	}
 }
 
 /** A hex string, or a plain colour number, as the int the chat view takes. */
-function toInt(value: string | number | null | undefined): number | null {
+function toInt(value: unknown): number | null {
 	if (value == null || value === '') return null
 	try {
 		const processed = processColor(value as never)
@@ -58,10 +79,19 @@ function toInt(value: string | number | null | undefined): number | null {
 	}
 }
 
+function firstInt(...values: unknown[]): number | null {
+	for (const value of values) {
+		const color = toInt(value)
+		if (color != null && color !== 0) return color
+	}
+	return null
+}
+
 function primaryOf(role: RoleLike | undefined): string | number | null {
 	if (!role) return null
 	const primary = role.colorStrings?.primaryColor
 	if (typeof primary === 'string' && primary.length > 0) return primary
+	if (typeof primary === 'number' && primary !== 0) return primary
 	if (typeof role.colorString === 'string' && role.colorString.length > 0) {
 		return role.colorString
 	}
@@ -74,7 +104,10 @@ function hasGradient(colors: ColorStrings | null | undefined): boolean {
 	return Boolean(colors.secondaryColor || colors.tertiaryColor)
 }
 
-function roleById(guild: GuildLike | undefined, id: string): RoleLike | undefined {
+function roleById(
+	guild: GuildLike | undefined,
+	id: string,
+): RoleLike | undefined {
 	const roles = guild?.roles
 	if (!roles) return undefined
 	if (typeof (roles as Map<string, RoleLike>).get === 'function') {
@@ -130,47 +163,86 @@ function colorRole(
 	return best
 }
 
+/** The theme's own message text colour, so a default name colour is never copied. */
+function defaultTextColor(): number | null {
+	try {
+		const theme = stores().ThemeStore?.theme
+		const { colors, internal } = (Tokens as any).default ?? {}
+		if (!colors || !internal) return null
+		for (const name of ['TEXT_NORMAL', 'TEXT_DEFAULT', 'TEXT_PRIMARY']) {
+			const token = colors[name]
+			if (!token) continue
+			const resolved = internal.resolveSemanticColor(theme, token)
+			const color = toInt(resolved)
+			if (color != null) return color
+		}
+	} catch {
+		// No theme colours to compare against.
+	}
+	return null
+}
+
 /**
- * The colour a message's text should take in this server, or null to leave it
- * as Discord drew it: no member, no colour on any role, or a colour the view
- * cannot take.
+ * The colour a message's text should take in this server, or the reason it
+ * keeps Discord's own. The row's own role colour is read first, so the colour
+ * does not depend on whether this device has the author's member record.
  */
 export function roleText(
 	guildId: string,
 	userId: string,
 	message: MessageLike,
-): RoleText | null {
+): RoleTextResult {
 	let member: MemberLike | undefined
 	let guild: GuildLike | undefined
 	try {
-		member = (Stores as Record<string, any>).GuildMemberStore?.getMember?.(
-			guildId,
-			userId,
-		)
+		member = stores().GuildMemberStore?.getMember?.(guildId, userId)
 	} catch {
 		member = undefined
 	}
 	try {
-		guild = (Stores as Record<string, any>).GuildStore?.getGuild?.(guildId)
+		guild = stores().GuildStore?.getGuild?.(guildId)
 	} catch {
 		guild = undefined
 	}
 
 	const role = member ? colorRole(guild, member) : undefined
-	const hex =
-		primaryOf(role) ??
-		member?.colorStrings?.primaryColor ??
-		member?.colorString ??
-		message?.colorString ??
-		message?.roleColor ??
-		null
+	const gradient =
+		hasGradient(role?.colorStrings) || hasGradient(member?.colorStrings)
 
-	const color = toInt(hex)
-	if (color == null) return null
+	const sources: Array<[string, unknown]> = [
+		// Discord's own role colour for this message's author.
+		['row roleColor', message.roleColor],
+		['role', primaryOf(role)],
+		['member colors', member?.colorStrings?.primaryColor],
+		['member colorString', member?.colorString],
+		['row colorString', message.colorString],
+	]
+
+	for (const [source, value] of sources) {
+		const color = firstInt(value)
+		if (color != null) return { color, gradient, source }
+	}
+
+	// Last: the colour the name is drawn in, which is the role colour on builds
+	// where the row does not carry one of its own. A name colour that is only
+	// the plain text colour is skipped, so an author with no coloured role keeps
+	// Discord's own text colour.
+	const nameColor = firstInt(
+		message.usernameColor,
+		message.authorColor,
+		message.nameColor,
+		message.displayNameColor,
+	)
+	if (nameColor != null) {
+		const plain = firstInt(message.textColor) ?? defaultTextColor()
+		if (plain == null || nameColor !== plain) {
+			return { color: nameColor, gradient, source: 'name colour' }
+		}
+	}
 
 	return {
-		color,
-		gradient:
-			hasGradient(role?.colorStrings) || hasGradient(member?.colorStrings),
+		color: null,
+		member: member != null,
+		reason: member == null ? 'no member record' : 'member has no colour',
 	}
 }
