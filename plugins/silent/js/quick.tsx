@@ -15,7 +15,7 @@ import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finde
 import { after } from '@valenced/patcher'
 import { lookupGeneratedIconComponent } from '@valenced/utils/discord'
 import { findInReactFiber } from '@valenced/utils/react'
-import { createElement, useEffect, useState } from 'react'
+import { createElement, useState } from 'react'
 import {
 	Modal,
 	Pressable,
@@ -26,7 +26,7 @@ import {
 } from 'react-native'
 import { copyLog } from './log'
 import { FEATURE_ROWS } from './rows'
-import { update, useSettings } from './store'
+import { settings, update, useSettings } from './store'
 import { palette } from './theme'
 import { SideChoice, Toggle } from './toggle'
 import type { Settings } from './store'
@@ -35,16 +35,9 @@ import type { Settings } from './store'
  * The quick button: a Silent button in the chat bar that opens a short sheet
  * with every switch, so a switch can be flipped without leaving the chat.
  *
- * One copy of the button sits at each end of the chat bar from the moment the
- * plugin starts. A copy draws only when the saved side is its own, so picking
- * Left or Right moves the button on the spot: the copies are already there, one
- * stops drawing and the other starts. A copy that is not drawing renders
- * nothing, so it takes no space and covers nothing.
- *
- * Every copy is the same component with the same hooks in the same order on
- * every render: the hooks run first, and only then does the copy decide whether
- * it draws. The sheet belongs to the copy that is drawing, so it is drawn by the
- * end of the chat bar the button is on.
+ * The same element key is looked for and taken out of the row before the button
+ * is put back on its side, so a redraw never stacks a second one, and the button
+ * is a sibling of the chat bar's own buttons rather than something laid over them.
  *
  * The sheet is drawn like the remove-confirmation sheet in Settings Layout: a
  * scrim over the app and a card in Onyx colours.
@@ -56,99 +49,70 @@ const LEFT_PATH =
 	'modules/chat_input/native/action_buttons/ChatInputActions.tsx'
 const RIGHT_PATH =
 	'modules/chat_input/native/action_buttons/ChatInputRightActions.tsx'
+const BUTTON_KEY = 'com.z3em99.silent.quick'
 
-/** One key per end, so the two copies are never mistaken for each other. */
-const KEY_LEFT = 'com.z3em99.silent.quick.left'
-const KEY_RIGHT = 'com.z3em99.silent.quick.right'
-
-function SilentIcon() {
+function SilentIcon({ size = 24 }: { size?: number }) {
 	const Icon =
 		lookupGeneratedIconComponent('BellSlashIcon') ??
 		lookupGeneratedIconComponent('BellIcon')
 	if (!Icon) return null
-	return <Icon size="md" color={palette.body} />
+	return (
+		<Icon
+			size="md"
+			color={palette.body}
+			style={{ width: size, height: size }}
+		/>
+	)
 }
 
-/** The button and, when it is the copy on the saved side, the sheet it opens. */
-export function SilentQuick({ side }: { side: 'left' | 'right' }) {
+export function QuickButton() {
 	const current = useSettings()
 	const [open, setOpen] = useState(false)
-	const [confirming, setConfirming] = useState(false)
 
-	const showing = Boolean(current.quick) && current.side === side
-
-	// A copy that stops drawing forgets the sheet, so it does not come back later.
-	useEffect(() => {
-		if (!showing) {
-			setOpen(false)
-			setConfirming(false)
-		}
-	}, [showing])
+	// Turning it off takes the button away at once, without waiting for the chat bar to redraw.
+	if (!current.quick) return null
 
 	return (
 		<>
-			{showing ? (
-				<Pressable
-					testID={side === 'left' ? KEY_LEFT : KEY_RIGHT}
-					accessibilityLabel="Silent"
-					accessibilityRole="button"
-					accessibilityState={{ selected: open }}
-					onPress={() => setOpen(true)}
-					hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-					style={({ pressed }) => [styles.button, pressed && styles.pressed]}
-				>
-					<SilentIcon />
-				</Pressable>
-			) : null}
-
-			{showing ? (
-				<QuickSheet
-					open={open}
-					confirming={confirming}
-					onAskToTurnOff={() => setConfirming(true)}
-					onKeepButton={() => setConfirming(false)}
-					onClose={() => setOpen(false)}
-					onTurnOff={() => {
-						setConfirming(false)
-						setOpen(false)
-						update({ quick: false })
-					}}
-				/>
-			) : null}
+			<Pressable
+				testID={BUTTON_KEY}
+				accessibilityLabel="Silent"
+				accessibilityRole="button"
+				accessibilityState={{ selected: open }}
+				onPress={() => setOpen(true)}
+				hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+				style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+			>
+				<SilentIcon />
+			</Pressable>
+			<QuickSheet open={open} onClose={() => setOpen(false)} />
 		</>
 	)
 }
 
-/** The sheet itself. Its hooks are the first thing it does on every render. */
-export function QuickSheet({
-	open,
-	confirming,
-	onAskToTurnOff,
-	onKeepButton,
-	onClose,
-	onTurnOff,
-}: {
-	open: boolean
-	confirming: boolean
-	onAskToTurnOff: () => void
-	onKeepButton: () => void
-	onClose: () => void
-	onTurnOff: () => void
-}) {
+function QuickSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 	const current = useSettings()
+	// The only hook this version adds to 1.0.2's sheet, and it runs on every render.
+	const [confirming, setConfirming] = useState(false)
+
+	// Closing always forgets a question that was never answered, without another hook.
+	const close = () => {
+		setConfirming(false)
+		onClose()
+	}
 
 	return (
 		<Modal
 			visible={open}
 			transparent
 			animationType="fade"
-			onRequestClose={onClose}
+			onRequestClose={close}
 			statusBarTranslucent
 		>
 			<View style={styles.scrim}>
 				<Pressable
 					style={StyleSheet.absoluteFill}
-					onPress={onClose}
+					onPress={close}
 					accessibilityLabel="Close Silent"
 				/>
 				<View style={styles.dialog}>
@@ -185,7 +149,7 @@ export function QuickSheet({
 						style={({ pressed }) => [styles.turnOff, pressed && styles.pressed]}
 						accessibilityRole="button"
 						accessibilityLabel="Turn the Silent button off"
-						onPress={onAskToTurnOff}
+						onPress={() => setConfirming(true)}
 					>
 						<Text style={styles.turnOffText}>Turn the button off</Text>
 					</Pressable>
@@ -206,7 +170,7 @@ export function QuickSheet({
 							style={({ pressed }) => [styles.close, pressed && styles.pressed]}
 							accessibilityRole="button"
 							accessibilityLabel="Close"
-							onPress={onClose}
+							onPress={close}
 						>
 							<Text style={styles.closeText}>Close</Text>
 						</Pressable>
@@ -217,7 +181,7 @@ export function QuickSheet({
 					<View style={styles.overlay}>
 						<Pressable
 							style={StyleSheet.absoluteFill}
-							onPress={onKeepButton}
+							onPress={() => setConfirming(false)}
 							accessibilityLabel="Cancel"
 						/>
 						<View style={styles.dialog}>
@@ -235,7 +199,7 @@ export function QuickSheet({
 									]}
 									accessibilityRole="button"
 									accessibilityLabel="Cancel"
-									onPress={onKeepButton}
+									onPress={() => setConfirming(false)}
 								>
 									<Text style={styles.secondaryText}>Cancel</Text>
 								</Pressable>
@@ -246,7 +210,11 @@ export function QuickSheet({
 									]}
 									accessibilityRole="button"
 									accessibilityLabel="Turn off"
-									onPress={onTurnOff}
+									onPress={() => {
+										setConfirming(false)
+										onClose()
+										update({ quick: false })
+									}}
 								>
 									<Text style={styles.dangerText}>Turn off</Text>
 								</Pressable>
@@ -259,7 +227,6 @@ export function QuickSheet({
 	)
 }
 
-/** Puts this end's copy in the row, once. */
 function insertButton(tree: any, side: 'left' | 'right') {
 	const node = findInReactFiber(
 		tree,
@@ -271,15 +238,17 @@ function insertButton(tree: any, side: 'left' | 'right') {
 	if (!node) return tree
 
 	const children: any[] = node.props.children
-	const key = side === 'left' ? KEY_LEFT : KEY_RIGHT
 	const at = children.findIndex(
-		child => !!child && typeof child === 'object' && child.key === key,
+		child => child && typeof child === 'object' && child.key === BUTTON_KEY,
 	)
-	if (at !== -1) return tree
+	if (at !== -1) children.splice(at, 1)
 
-	const element = createElement(SilentQuick, { key, side })
-	if (side === 'left') children.push(element)
-	else children.unshift(element)
+	const current = settings()
+	if (!current.quick || current.side !== side) return tree
+
+	const button = createElement(QuickButton, { key: BUTTON_KEY })
+	if (side === 'left') children.push(button)
+	else children.unshift(button)
 	return tree
 }
 
