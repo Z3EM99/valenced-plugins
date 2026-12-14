@@ -66,11 +66,10 @@ Settings for the plugin:
 - **Silent Mentions** - mentions stay in the message, nobody is notified. Replies do not ping either.
 - **Silent Messages** - every message you send arrives without a notification.
 - **Silent Call** - the call connects, their phone does not ring.
-- **Quick button** - a Silent button in the chat bar that opens the same six switches in a short sheet, so you can flip one without leaving the chat.
 
-The quick sheet also carries **Copy log**, a **Left / Right** choice for which end of the chat bar the button sits on, and a **Turn the button off** button, which asks before it does it. The same Left / Right choice is the last setting on the plugin's page, and **Copy log** is on the page too.
+There is a **Copy log** button on the page for when something does not work.
 
-Every switch is on except the quick button, and each takes effect without a reload.
+Every switch is on, and each takes effect without a reload.
 
 ## Themes
 

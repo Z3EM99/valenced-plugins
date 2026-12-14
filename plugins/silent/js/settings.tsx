@@ -5,10 +5,10 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { RowIcon } from './icons'
 import { copyLog } from './log'
-import { FEATURE_ROWS, QUICK_ROW } from './rows'
+import { FEATURE_ROWS } from './rows'
 import { bind, update, useSettings } from './store'
 import { palette } from './theme'
-import { SideChoice, Toggle } from './toggle'
+import { Toggle } from './toggle'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { FeatureRow } from './rows'
 import type { Settings } from './store'
@@ -22,7 +22,7 @@ function versionText(
 	version: { nums?: number[]; label?: string } | undefined,
 ): string {
 	const nums = Array.isArray(version?.nums) ? version.nums : []
-	const base = nums.length > 0 ? nums.join('.') : '1.0.10'
+	const base = nums.length > 0 ? nums.join('.') : '1.0.11'
 	return version?.label ? `${base} ${version.label}` : base
 }
 
@@ -74,35 +74,6 @@ export default function SettingsComponent({
 					onChange={value => update({ [row.key]: value } as Partial<Settings>)}
 				/>
 			))}
-
-			<Text style={styles.sectionLabel}>Chat bar</Text>
-			<Card
-				row={QUICK_ROW}
-				value={Boolean(settings[QUICK_ROW.key])}
-				onChange={value =>
-					update({ [QUICK_ROW.key]: value } as Partial<Settings>)
-				}
-			/>
-
-			<View style={styles.card}>
-				<View style={styles.cardTop}>
-					<View style={styles.icon}>
-						<RowIcon
-							names={['ArrowsLeftRightIcon', 'SwitchIcon', 'SettingsIcon']}
-						/>
-					</View>
-					<Text style={styles.title}>Button side</Text>
-				</View>
-				<Text style={styles.description}>
-					Which end of the chat bar the Silent button sits on.
-				</Text>
-				<View style={styles.sideRow}>
-					<SideChoice
-						value={settings.side}
-						onChange={side => update({ side })}
-					/>
-				</View>
-			</View>
 
 			<View style={styles.logRow}>
 				<Pressable
@@ -161,16 +132,6 @@ const styles = StyleSheet.create({
 		lineHeight: 19,
 		marginTop: 4,
 		paddingLeft: 26,
-	},
-	sideRow: { flexDirection: 'row', marginTop: 10, paddingLeft: 26 },
-	sectionLabel: {
-		color: palette.muted,
-		fontSize: 11,
-		fontWeight: '700',
-		letterSpacing: 1.4,
-		textTransform: 'uppercase',
-		marginTop: 10,
-		marginBottom: 10,
 	},
 	logRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
 	logButton: {

@@ -9,14 +9,12 @@ import { installSilentMentions } from './features/mentions'
 import { installSilentMessages } from './features/messages'
 import { installSilentTyping } from './features/typing'
 import { log } from './log'
-import { installQuickButton } from './quick'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS, settings } from './store'
 import type { Settings } from './store'
 
 /** The switch keys, so a feature patch only ever reads a boolean. */
-type SwitchKey =
-	'edit' | 'leave' | 'typing' | 'mentions' | 'messages' | 'call' | 'quick'
+type SwitchKey = 'edit' | 'leave' | 'typing' | 'mentions' | 'messages' | 'call'
 
 const on = (key: SwitchKey) => () => Boolean(settings()[key])
 
@@ -36,7 +34,6 @@ export default plugin<{ jsonStorage: Settings }>({
 		installSilentMentions(cleanup, on('mentions'))
 		installSilentMessages(cleanup, on('messages'))
 		installSilentCall(cleanup, on('call'))
-		installQuickButton(cleanup)
 	},
 	SettingsComponent,
 })

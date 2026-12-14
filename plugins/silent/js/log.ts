@@ -27,7 +27,7 @@ export function noteError(where: string, error: unknown): void {
 	log(`${where} failed: ${message}`)
 }
 
-/** Copies the log, for the settings page and the quick sheet. */
+/** Copies the log, for the settings page. */
 export function copyLog(): void {
 	try {
 		;(Clipboard as unknown as { setString(text: string): void }).setString(

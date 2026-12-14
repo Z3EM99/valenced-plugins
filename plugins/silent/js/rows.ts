@@ -4,7 +4,7 @@
  */
 import type { Settings } from './store'
 
-/** One feature switch: what the settings page and the quick sheet both show. */
+/** One feature switch: what the settings page shows. */
 export interface FeatureRow {
 	key: keyof Settings
 	title: string
@@ -51,10 +51,3 @@ export const FEATURE_ROWS: FeatureRow[] = [
 		icons: ['PhoneCallIcon', 'CallIcon'],
 	},
 ]
-
-export const QUICK_ROW: FeatureRow = {
-	key: 'quick',
-	title: 'Quick button',
-	description: 'A Silent button in the chat bar that opens these switches.',
-	icons: ['AddCircleIcon', 'PlusIcon', 'SettingsIcon'],
-}

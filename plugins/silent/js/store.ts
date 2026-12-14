@@ -9,9 +9,6 @@ export interface Settings {
 	mentions: boolean
 	messages: boolean
 	call: boolean
-	quick: boolean
-	/** Which end of the chat bar the quick button sits on. */
-	side: 'left' | 'right'
 }
 
 export const DEFAULTS: Settings = {
@@ -21,8 +18,6 @@ export const DEFAULTS: Settings = {
 	mentions: true,
 	messages: true,
 	call: true,
-	quick: false,
-	side: 'left',
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -40,11 +35,6 @@ export function settings(): Settings {
 export function useSettings(): Settings {
 	storage?.use?.()
 	return settings()
-}
-
-/** Runs the listener whenever the stored settings change. */
-export function subscribe(listener: () => void): void {
-	storage?.subscribe?.(() => listener())
 }
 
 export function update(patch: Partial<Settings>): void {
