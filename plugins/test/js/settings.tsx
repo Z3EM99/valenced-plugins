@@ -7,7 +7,7 @@ import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { iconName } from './icons'
 import { copyLog } from './log'
-import { bind, setTarget, useSettings } from './store'
+import { bind, toggle, useSettings } from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { Settings } from './store'
 
@@ -40,20 +40,21 @@ export default function SettingsComponent({
 						label="Colour the bubble"
 						subLabel="The role colour fills the bubble behind the words."
 						value={settings.bubble}
-						onValueChange={value => setTarget(value ? 'bubble' : 'text')}
+						onValueChange={value => toggle('bubble', value)}
 					/>
 					<TableSwitchRow
 						icon={textIcon ? <TableRowAssetIcon name={textIcon} /> : undefined}
 						label="Colour the text"
 						subLabel="The role colour goes on the words themselves."
 						value={settings.text}
-						onValueChange={value => setTarget(value ? 'text' : 'bubble')}
+						onValueChange={value => toggle('text', value)}
 					/>
 				</TableRowGroup>
 
 				<Text variant="text-sm/medium" color="text-muted">
-					One of the two is always on: switching one off switches the other on.
-					Open a server chat, then Copy log here to see which one ran.
+					Both can be on at once. At least one stays on: switching the last one
+					off switches the other on. Open a server chat, then Copy log here to
+					see which ran.
 				</Text>
 
 				<TableRowGroup>

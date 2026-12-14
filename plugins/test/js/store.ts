@@ -4,9 +4,9 @@
  */
 
 /**
- * Two switches, and exactly one of them is ever on: the colour goes either on
- * the bubble or on the text. Turning one off turns the other on, and turning
- * one on turns the other off, in the same write.
+ * Two independent switches: the role colour can go on the bubble, on the text,
+ * or on both. The one state that is not allowed is both off, so switching the
+ * last one off switches the other on in the same write.
  */
 export interface Settings {
 	bubble: boolean
@@ -25,21 +25,13 @@ export function bind(next: any): void {
 	storage = next
 }
 
-/** The stored pair, forced back to exactly one target. */
+/** The stored pair, forced back to at least one target. */
 export function settings(): Settings {
 	const stored = (storage?.cache ?? {}) as Partial<Settings>
-	if (stored.bubble === true && stored.text !== true) {
-		return { bubble: true, text: false }
-	}
-	if (stored.text === true && stored.bubble !== true) {
-		return { bubble: false, text: true }
-	}
-	if (stored.bubble === true && stored.text === true) {
-		// Never both: the bubble wins, so the state stays one of the two.
-		return { bubble: true, text: false }
-	}
-	// Never neither: with nothing stored, the text is the target.
-	return { bubble: false, text: true }
+	const bubble = stored.bubble === true
+	const text = stored.text === true
+	if (!bubble && !text) return { ...DEFAULTS }
+	return { bubble, text }
 }
 
 /** Reads the settings and redraws when they change. */
@@ -48,11 +40,12 @@ export function useSettings(): Settings {
 	return settings()
 }
 
-/** Writes both switches at once, so the page shows the pair immediately. */
-export function setTarget(target: 'bubble' | 'text'): void {
-	const next: Settings =
-		target === 'bubble'
-			? { bubble: true, text: false }
-			: { bubble: false, text: true }
+/** Flips one switch, and keeps the other on if this was the last one on. */
+export function toggle(which: 'bubble' | 'text', value: boolean): void {
+	const next: Settings = { ...settings(), [which]: value }
+	if (!next.bubble && !next.text) {
+		if (which === 'bubble') next.text = true
+		else next.bubble = true
+	}
 	void storage?.set?.(next, true)
 }

@@ -18,8 +18,10 @@ const SUMMARY_EVERY = 100
  * which the chat view paints the words with. "bubble" writes the colour onto
  * the message's text nodes, the field that reached the bubble last time.
  */
-export const variantOf = (): string =>
-	settings().bubble ? 'bubble' : 'text'
+export const variantOf = (): string => {
+	const { bubble, text } = settings()
+	return bubble && text ? 'bubble and text' : bubble ? 'bubble' : 'text'
+}
 
 interface RowMessage {
 	id?: string
@@ -138,32 +140,42 @@ export function styleRow(row: Row | undefined): Row | undefined {
 	}
 
 	const hex = hexOf(text.color)
-	const target = settings().bubble ? 'bubble' : 'text'
+	const { bubble, text: onText } = settings()
+	const detail = detailed < DETAIL_ROWS
+	if (detail) detailed++
 
-	if (target === 'text') {
-		applied++
-		if (detailed < DETAIL_ROWS) {
-			detailed++
-			log(`row ${message.id ?? '?'}: text ${hex} from ${text.source}`)
+	let next: RowMessage = message
+	let did = false
+
+	if (onText) {
+		did = true
+		if (detail) log(`row ${message.id ?? '?'}: text ${hex} from ${text.source}`)
+		if (message.textColor !== text.color) {
+			next = { ...next, textColor: text.color }
 		}
-		if (message.textColor === text.color) return row
-		return { ...row, message: { ...message, textColor: text.color } }
 	}
 
-	const count: { value: number; keys?: string } = { value: 0 }
-	if (!Array.isArray(message.content)) {
-		skipped++
-		return row
+	if (bubble) {
+		const count: { value: number; keys?: string } = { value: 0 }
+		if (Array.isArray(message.content)) {
+			const content = paintNodes(
+				message.content,
+				text.color,
+				hex,
+				count,
+			) as unknown[]
+			if (count.value > 0) {
+				did = true
+				next = { ...next, content }
+			}
+			if (detail) {
+				log(`row ${message.id ?? '?'}: bubble ${hex} on ${count.value} text node(s)`)
+				log(`row ${message.id ?? '?'}: text node fields: ${count.keys ?? 'none'}`)
+			}
+		}
 	}
-	const content = paintNodes(message.content, text.color, hex, count) as unknown[]
 
-	if (detailed < DETAIL_ROWS) {
-		detailed++
-		log(`row ${message.id ?? '?'}: bubble ${hex} on ${count.value} text node(s)`)
-		log(`row ${message.id ?? '?'}: text node fields: ${count.keys ?? 'none'}`)
-	}
-
-	if (count.value === 0) {
+	if (!did) {
 		skipped++
 		return row
 	}
@@ -173,7 +185,7 @@ export function styleRow(row: Row | undefined): Row | undefined {
 		log(`rows ${seen}: applied ${applied}, skipped ${skipped}`)
 	}
 
-	return { ...row, message: { ...message, content } }
+	return next === message ? row : { ...row, message: next }
 }
 
 /** A new chat view starts with fresh counts. */

@@ -5,7 +5,7 @@
 	"description": "Sandbox for trying ways to keep a message's text colour, one per version.",
 	"author": "Z3EM_EGY",
 	"icon": "BeakerIcon",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
