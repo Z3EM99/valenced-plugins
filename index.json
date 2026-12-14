@@ -719,32 +719,6 @@
         "latest": "1.0.10"
       },
       "versions": {
-        "1.0.10": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.10.zip",
-          "sha256": "71eb4e065cb2c74cbfa11a87084dc29e3b9b17c9f09d646cd162347a79d58bf8",
-          "size": 6543,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.2.zip",
-          "sha256": "401c3e767d01a23a6691046567d4c65f39082f41e2234c9abfeb1d9d226e3886",
-          "size": 6320,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
         "1.0.5": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.5.zip",
           "sha256": "4b759fa865ccc1d2328336be56d5b2b933669041382355afc4eb07405e22e731",
@@ -758,23 +732,10 @@
             }
           }
         },
-        "1.0.8": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.8.zip",
-          "sha256": "613cf5ac98565e47a8b1439fd809eee67606aa0defbe114d24827a8d117e3c59",
-          "size": 6680,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.9": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.9.zip",
-          "sha256": "04d4e3549257168b4f4865bb5b811e0d7cb023a78ebb34fb8f6caeba58d5c524",
-          "size": 6655,
+        "1.0.10": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.10.zip",
+          "sha256": "71eb4e065cb2c74cbfa11a87084dc29e3b9b17c9f09d646cd162347a79d58bf8",
+          "size": 6543,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
