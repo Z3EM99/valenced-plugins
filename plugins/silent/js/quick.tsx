@@ -15,7 +15,7 @@ import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finde
 import { after } from '@valenced/patcher'
 import { lookupGeneratedIconComponent } from '@valenced/utils/discord'
 import { findInReactFiber } from '@valenced/utils/react'
-import { createElement, useState } from 'react'
+import { createElement, useEffect, useState } from 'react'
 import {
 	Modal,
 	Pressable,
@@ -26,7 +26,7 @@ import {
 } from 'react-native'
 import { copyLog } from './log'
 import { FEATURE_ROWS } from './rows'
-import { settings, update, useSettings } from './store'
+import { update, useSettings } from './store'
 import { palette } from './theme'
 import { SideChoice, Toggle } from './toggle'
 import type { Settings } from './store'
@@ -35,9 +35,14 @@ import type { Settings } from './store'
  * The quick button: a Silent button in the chat bar that opens a short sheet
  * with every switch, so a switch can be flipped without leaving the chat.
  *
- * The same element key is looked for and taken out of the row before the button
- * is put back on its side, so a redraw never stacks a second one, and the button
- * is a sibling of the chat bar's own buttons rather than something laid over them.
+ * The button goes into both ends of the chat bar and each copy draws only when
+ * the saved side is its own, so picking Left or Right moves the button on the
+ * spot: the copies are already in the chat bar, they just stop and start
+ * drawing. Nothing is laid over anything, and a copy that is not drawing takes
+ * no space.
+ *
+ * The sheet itself is drawn by one host that stays in the chat bar whatever the
+ * side, so the sheet does not close when the button moves.
  *
  * The sheet is drawn like the remove-confirmation sheet in Settings Layout: a
  * scrim over the app and a card in Onyx colours.
@@ -50,6 +55,29 @@ const LEFT_PATH =
 const RIGHT_PATH =
 	'modules/chat_input/native/action_buttons/ChatInputRightActions.tsx'
 const BUTTON_KEY = 'com.z3em99.silent.quick'
+const HOST_KEY = 'com.z3em99.silent.sheet'
+
+// The sheet lives here, not in a copy of the button, so it survives the button
+// moving to the other end.
+let sheetOpen = false
+const listeners = new Set<() => void>()
+
+function setSheetOpen(open: boolean): void {
+	sheetOpen = open
+	for (const listener of listeners) listener()
+}
+
+function useSheetOpen(): boolean {
+	const [, bump] = useState(0)
+	useEffect(() => {
+		const listener = () => bump(value => value + 1)
+		listeners.add(listener)
+		return () => {
+			listeners.delete(listener)
+		}
+	}, [])
+	return sheetOpen
+}
 
 function SilentIcon({ size = 24 }: { size?: number }) {
 	const Icon =
@@ -65,33 +93,46 @@ function SilentIcon({ size = 24 }: { size?: number }) {
 	)
 }
 
-function QuickButton() {
+/** One copy of the button, for one end of the chat bar. */
+function SilentButton({ side }: { side: 'left' | 'right' }) {
 	const current = useSettings()
-	const [open, setOpen] = useState(false)
-
-	// Turning it off takes the button away at once, without waiting for the chat bar to redraw.
-	if (!current.quick) return null
+	if (!current.quick || current.side !== side) return null
 
 	return (
-		<>
-			<Pressable
-				testID={BUTTON_KEY}
-				accessibilityLabel="Silent"
-				accessibilityRole="button"
-				accessibilityState={{ selected: open }}
-				onPress={() => setOpen(true)}
-				hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-				style={({ pressed }) => [styles.button, pressed && styles.pressed]}
-			>
-				<SilentIcon />
-			</Pressable>
-			<QuickSheet open={open} onClose={() => setOpen(false)} />
-		</>
+		<Pressable
+			testID={BUTTON_KEY}
+			accessibilityLabel="Silent"
+			accessibilityRole="button"
+			accessibilityState={{ selected: sheetOpen }}
+			onPress={() => setSheetOpen(true)}
+			hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+			style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+		>
+			<SilentIcon />
+		</Pressable>
+	)
+}
+
+/** The one place the sheet is drawn from, kept in the chat bar at all times. */
+function SheetHost() {
+	const current = useSettings()
+	const open = useSheetOpen()
+	return (
+		<QuickSheet
+			open={open && current.quick}
+			onClose={() => setSheetOpen(false)}
+		/>
 	)
 }
 
 function QuickSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 	const current = useSettings()
+	const [confirming, setConfirming] = useState(false)
+
+	// Closing the sheet forgets a confirmation that was never answered.
+	useEffect(() => {
+		if (!open) setConfirming(false)
+	}, [open])
 
 	return (
 		<Modal
@@ -141,10 +182,7 @@ function QuickSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 						style={({ pressed }) => [styles.turnOff, pressed && styles.pressed]}
 						accessibilityRole="button"
 						accessibilityLabel="Turn the Silent button off"
-						onPress={() => {
-							onClose()
-							update({ quick: false })
-						}}
+						onPress={() => setConfirming(true)}
 					>
 						<Text style={styles.turnOffText}>Turn the button off</Text>
 					</Pressable>
@@ -171,11 +209,58 @@ function QuickSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 						</Pressable>
 					</View>
 				</View>
+
+				{confirming ? (
+					<View style={styles.overlay}>
+						<Pressable
+							style={StyleSheet.absoluteFill}
+							onPress={() => setConfirming(false)}
+							accessibilityLabel="Cancel"
+						/>
+						<View style={styles.dialog}>
+							<Text style={styles.dialogTitle}>Turn the button off?</Text>
+							<Text style={styles.dialogBody}>
+								The Silent button leaves the chat bar. The switches keep
+								working, and the button can be brought back from the settings
+								page.
+							</Text>
+							<View style={styles.actions}>
+								<Pressable
+									style={({ pressed }) => [
+										styles.secondary,
+										pressed && styles.pressed,
+									]}
+									accessibilityRole="button"
+									accessibilityLabel="Cancel"
+									onPress={() => setConfirming(false)}
+								>
+									<Text style={styles.secondaryText}>Cancel</Text>
+								</Pressable>
+								<Pressable
+									style={({ pressed }) => [
+										styles.danger,
+										pressed && styles.pressed,
+									]}
+									accessibilityRole="button"
+									accessibilityLabel="Turn off"
+									onPress={() => {
+										setConfirming(false)
+										setSheetOpen(false)
+										update({ quick: false })
+									}}
+								>
+									<Text style={styles.dangerText}>Turn off</Text>
+								</Pressable>
+							</View>
+						</View>
+					</View>
+				) : null}
 			</View>
 		</Modal>
 	)
 }
 
+/** Keeps one copy of the button in this row, and the sheet host in the left one. */
 function insertButton(tree: any, side: 'left' | 'right') {
 	const node = findInReactFiber(
 		tree,
@@ -187,17 +272,22 @@ function insertButton(tree: any, side: 'left' | 'right') {
 	if (!node) return tree
 
 	const children: any[] = node.props.children
-	const at = children.findIndex(
-		child => child && typeof child === 'object' && child.key === BUTTON_KEY,
-	)
-	if (at !== -1) children.splice(at, 1)
+	for (let at = children.length - 1; at >= 0; at--) {
+		const key =
+			children[at] && typeof children[at] === 'object'
+				? children[at].key
+				: undefined
+		if (key === BUTTON_KEY || key === HOST_KEY) children.splice(at, 1)
+	}
 
-	const current = settings()
-	if (!current.quick || current.side !== side) return tree
-
-	const button = createElement(QuickButton, { key: BUTTON_KEY })
+	const button = createElement(SilentButton, { key: BUTTON_KEY, side })
 	if (side === 'left') children.push(button)
 	else children.unshift(button)
+
+	// The sheet's host rides along in the left row, which is there whatever the side.
+	if (side === 'left')
+		children.push(createElement(SheetHost, { key: HOST_KEY }))
+
 	return tree
 }
 
@@ -298,4 +388,22 @@ const styles = StyleSheet.create({
 		backgroundColor: palette.trackOff,
 	},
 	closeText: { color: palette.text, fontSize: 14, fontWeight: '600' },
+	overlay: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		top: 0,
+		bottom: 0,
+		backgroundColor: palette.scrim,
+		alignItems: 'center',
+		justifyContent: 'center',
+		padding: 24,
+	},
+	danger: {
+		paddingHorizontal: 16,
+		paddingVertical: 9,
+		borderRadius: 9,
+		backgroundColor: palette.red,
+	},
+	dangerText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
 })
