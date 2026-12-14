@@ -1,0 +1,70 @@
+/*
+ * Part of Role Text Color, which is free software under the GNU General Public
+ * License, version 3 or later. See the LICENSE file at the repository root.
+ */
+import { getModules } from '@valenced/modules/finders'
+import { withName } from '@valenced/modules/finders/filters'
+import { instead } from '@valenced/patcher'
+import { log, noteError } from './log'
+import { forgetNoted, styleRow } from './rows'
+import SettingsComponent from './settings'
+import { bind, DEFAULTS } from './store'
+import type { Settings } from './store'
+
+interface RowManager {
+	prototype: {
+		generate(args: unknown): unknown
+	}
+}
+
+export default plugin<{ jsonStorage: Settings }>({
+	jsonStorage: {
+		load: true,
+		default: DEFAULTS,
+	},
+	start({ cleanup, jsonStorage }) {
+		bind(jsonStorage)
+		log('Role Text Color started')
+
+		cleanup(() => {
+			bind(null)
+			forgetNoted()
+		})
+
+		// Every row the chat list draws comes from here, including messages in
+		// threads. The colour goes on the message the row carries, which is what
+		// the chat view paints its text with.
+		cleanup(
+			getModules(withName<RowManager>('RowManager'), RowManager => {
+				const prototype = RowManager?.prototype
+				if (!prototype || typeof prototype.generate !== 'function') {
+					log('RowManager.generate is missing, so nothing is coloured')
+					return
+				}
+
+				cleanup(
+					instead(
+						prototype,
+						'generate',
+						function (
+							this: unknown,
+							args: any[],
+							original: (...params: any[]) => any,
+						) {
+							const row = original.apply(this, args)
+							try {
+								return styleRow(row as never, args?.[0])
+							} catch (error) {
+								noteError('row', error)
+								return row
+							}
+						},
+					),
+				)
+
+				log("message text follows its author's top role")
+			}),
+		)
+	},
+	SettingsComponent,
+})

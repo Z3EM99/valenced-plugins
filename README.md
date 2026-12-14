@@ -71,6 +71,14 @@ There is a **Copy log** button on the page for when something does not work.
 
 Every switch is on, and each takes effect without a reload.
 
+### Role Text Color
+
+`com.z3em99.role-text-color` - draws a message in the colour of the role that gives its author their name colour: the highest role with one. Servers only; DMs, webhooks and authors with no coloured role keep Discord's own text colour.
+
+A role with more than one colour (a gradient role) shows its primary colour, because the chat view paints message text with a single colour.
+
+There is a switch on the plugin's page, and a **Copy log** button for when something does not work.
+
 ## Themes
 
 Theme plugins show up in **Settings -> Valenced -> Themes**, not in the plugin list. They change what is drawn on this phone only; nothing is written to the account.
