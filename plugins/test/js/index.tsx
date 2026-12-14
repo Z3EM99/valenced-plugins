@@ -6,7 +6,7 @@ import { getModules } from '@valenced/modules/finders'
 import { withName } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
 import { log, noteError } from './log'
-import { resetCounts, styleRow, VARIANT } from './rows'
+import { resetCounts, styleRow, variantOf } from './rows'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS } from './store'
 import type { Settings } from './store'
@@ -24,8 +24,8 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Test 1.0.1 started')
-		log(`variant: ${VARIANT}`)
+		log('Test 1.0.2 started')
+		log(`target: ${variantOf()}`)
 
 		cleanup(() => {
 			bind(null)

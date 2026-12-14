@@ -14,12 +14,12 @@ const DETAIL_ROWS = 3
 const SUMMARY_EVERY = 100
 
 /**
- * The variant this build tries. 1.0.0 puts the colour on the message's text
- * nodes instead of on the row, so the colour becomes part of the drawn text
- * rather than the view's own colour, which is what a bubble plugin overwrites.
+ * Where this build puts the colour. "text" writes the row's own text colour,
+ * which the chat view paints the words with. "bubble" writes the colour onto
+ * the message's text nodes, the field that reached the bubble last time.
  */
-export const VARIANT =
-	'colorString on text nodes only (roleColor and color dropped)'
+export const variantOf = (): string =>
+	settings().bubble ? 'bubble' : 'text'
 
 interface RowMessage {
 	id?: string
@@ -39,7 +39,7 @@ interface Row {
 }
 
 let seen = 0
-let painted = 0
+let applied = 0
 let skipped = 0
 let detailed = 0
 
@@ -62,7 +62,7 @@ const hexOf = (color: number): string =>
 
 /**
  * Copies the content tree with the colour on every text node. Discord caches
- * parsed nodes, so nothing is written in place; only a changed tree is returned.
+ * parsed nodes, so nothing is written in place.
  */
 function paintNodes(
 	nodes: unknown[],
@@ -104,7 +104,7 @@ function paintNodes(
 					// field names instead of the ones this plugin guessed.
 					count.keys = Object.keys(copy).join(',')
 				}
-				copy = { ...copy, colorString: hex }
+				copy = { ...copy, colorString: hex, roleColor: color, color }
 			}
 		}
 
@@ -115,13 +115,9 @@ function paintNodes(
 	return changed ? next : nodes
 }
 
-/**
- * Colours a message row's text nodes with the author's top role colour, so the
- * colour travels inside the text itself.
- */
+/** Colours a message row: on the words, or on the nodes that reach the bubble. */
 export function styleRow(row: Row | undefined): Row | undefined {
 	if (!row || row.type !== MESSAGE_ROW) return row
-	if (!settings().enabled) return row
 
 	const message = row.message
 	if (!message?.authorId) return row
@@ -142,27 +138,39 @@ export function styleRow(row: Row | undefined): Row | undefined {
 	}
 
 	const hex = hexOf(text.color)
+	const target = settings().bubble ? 'bubble' : 'text'
+
+	if (target === 'text') {
+		applied++
+		if (detailed < DETAIL_ROWS) {
+			detailed++
+			log(`row ${message.id ?? '?'}: text ${hex} from ${text.source}`)
+		}
+		if (message.textColor === text.color) return row
+		return { ...row, message: { ...message, textColor: text.color } }
+	}
+
 	const count: { value: number; keys?: string } = { value: 0 }
-	const content = Array.isArray(message.content)
-		? (paintNodes(message.content, text.color, hex, count) as unknown[])
-		: message.content
+	if (!Array.isArray(message.content)) {
+		skipped++
+		return row
+	}
+	const content = paintNodes(message.content, text.color, hex, count) as unknown[]
 
 	if (detailed < DETAIL_ROWS) {
 		detailed++
-		log(
-			`row ${message.id ?? '?'}: ${hex} on ${count.value} text node(s), from ${text.source}`,
-		)
+		log(`row ${message.id ?? '?'}: bubble ${hex} on ${count.value} text node(s)`)
 		log(`row ${message.id ?? '?'}: text node fields: ${count.keys ?? 'none'}`)
 	}
 
-	if (!Array.isArray(message.content) || count.value === 0) {
+	if (count.value === 0) {
 		skipped++
 		return row
 	}
 
-	painted++
+	applied++
 	if (seen % SUMMARY_EVERY === 0) {
-		log(`rows ${seen}: painted ${painted}, skipped ${skipped}`)
+		log(`rows ${seen}: applied ${applied}, skipped ${skipped}`)
 	}
 
 	return { ...row, message: { ...message, content } }
@@ -171,7 +179,7 @@ export function styleRow(row: Row | undefined): Row | undefined {
 /** A new chat view starts with fresh counts. */
 export function resetCounts(): void {
 	seen = 0
-	painted = 0
+	applied = 0
 	skipped = 0
 	detailed = 0
 }
