@@ -10,7 +10,6 @@ import { settings } from './store'
 /** The row type that carries rendered message content. */
 const MESSAGE_ROW = 1
 
-const DETAIL_ROWS = 3
 const SUMMARY_EVERY = 100
 
 /** The routes this build can take, for the log and the page. */
@@ -44,7 +43,13 @@ interface Row {
 let seen = 0
 let applied = 0
 let skipped = 0
-let detailed = 0
+/** One detail line per route, so a long session still shows what each one did. */
+let logged: Record<string, boolean> = {}
+const first = (key: string): boolean => {
+	if (logged[key]) return false
+	logged[key] = true
+	return true
+}
 
 function guildOfChannel(channelId: string | undefined): string | undefined {
 	if (!channelId) return undefined
@@ -86,9 +91,16 @@ function plainText(nodes: unknown[]): string {
 /**
  * An embed that carries the message's words, with the colour the embed body is
  * drawn in. It is a view of its own, so a bubble plugin that repaints the
- * message's text view does not reach it.
+ * message's text view does not reach it. The message's own parsed content goes
+ * in as it is, so mentions, emoji and formatting survive the move, and the
+ * plain words go in as the raw fallback.
  */
-function outsideEmbed(message: RowMessage, text: string, color: number) {
+function outsideEmbed(
+	message: RowMessage,
+	nodes: unknown[],
+	text: string,
+	color: number,
+) {
 	return {
 		id: `com.z3em99.test:${message.id ?? 'message'}`,
 		type: 'rich',
@@ -99,7 +111,7 @@ function outsideEmbed(message: RowMessage, text: string, color: number) {
 		obscureHideControls: false,
 		obscureIsOpaque: false,
 		rawDescription: text,
-		description: [{ type: 'text', content: text }],
+		description: nodes,
 		fields: [],
 		headerTextColor: color,
 		bodyTextColor: color,
@@ -171,35 +183,32 @@ export function styleRow(row: Row | undefined): Row | undefined {
 	const text = roleText(guildId, message.authorId, message)
 	if (text.color == null) {
 		skipped++
-		if (detailed < DETAIL_ROWS) {
-			detailed++
-			log(`row ${message.id ?? '?'}: no colour (${text.reason})`)
-		}
+		if (first('skip')) log(`row ${message.id ?? '?'}: no colour (${text.reason})`)
 		return row
 	}
 
 	const hex = hexOf(text.color)
 	const { bubble, text: onText, outside } = settings()
-	const detail = detailed < DETAIL_ROWS
-	if (detail) detailed++
 
 	let next: RowMessage = message
 	let did = false
 
 	if (outside) {
-		const words = Array.isArray(message.content)
-			? plainText(message.content)
-			: ''
+		const nodes = Array.isArray(message.content) ? message.content : []
+		const words = plainText(nodes)
 		if (words.trim().length === 0) {
-			if (detail) log(`row ${message.id ?? '?'}: outside skipped, no words`)
+			if (first('outside-empty')) {
+				log(`row ${message.id ?? '?'}: outside skipped, no words`)
+			}
 		} else {
 			did = true
+			const kept = Array.isArray(message.embeds) ? message.embeds : []
 			next = {
 				...next,
 				content: [],
-				embeds: [outsideEmbed(message, words, text.color)],
+				embeds: [...kept, outsideEmbed(message, nodes, words, text.color)],
 			}
-			if (detail) {
+			if (first('outside')) {
 				log(
 					`row ${message.id ?? '?'}: text moved outside the bubble, bodyTextColor ${hex} from ${text.source}`,
 				)
@@ -209,7 +218,7 @@ export function styleRow(row: Row | undefined): Row | undefined {
 
 	if (onText) {
 		did = true
-		if (detail) log(`row ${message.id ?? '?'}: text ${hex} from ${text.source}`)
+		if (first('text')) log(`row ${message.id ?? '?'}: text ${hex} from ${text.source}`)
 		if (next.textColor !== text.color) {
 			next = { ...next, textColor: text.color }
 		}
@@ -228,7 +237,7 @@ export function styleRow(row: Row | undefined): Row | undefined {
 				did = true
 				next = { ...next, content }
 			}
-			if (detail) {
+			if (first('bubble')) {
 				log(`row ${message.id ?? '?'}: bubble ${hex} on ${count.value} text node(s)`)
 			}
 		}
@@ -252,5 +261,5 @@ export function resetCounts(): void {
 	seen = 0
 	applied = 0
 	skipped = 0
-	detailed = 0
+	logged = {}
 }

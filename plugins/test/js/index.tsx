@@ -24,7 +24,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Test 1.0.4 started')
+		log('Test 1.0.5 started')
 		log(`target: ${variantOf()}`)
 
 		cleanup(() => {
