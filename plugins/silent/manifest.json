@@ -4,14 +4,8 @@
 	"name": "Silent",
 	"description": "Edit, leave, type, mention, send and call without anyone being told.",
 	"author": "Z3EM_EGY",
-	"contributors": [
-		"coder.gg <1099039269391171765> (https://github.com/il1ll \"Silent Edit\")",
-		"Yumistra (https://github.com/yumistra \"Silent Leave, Silent Mentions, Silent Messages\")",
-		"Palm <629368283354628116> (https://github.com/PalmDevs \"Silent Typing, original Better Calls\")",
-		"MarkLong0467 (https://github.com/MarkLong0467 \"Better Calls port\")"
-	],
 	"icon": "BellSlashIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

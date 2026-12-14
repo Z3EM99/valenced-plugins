@@ -1,10 +1,14 @@
-/**
- * Silent Mentions - from Yumistra's Silent Mentions (Freestyle-Valenced),
- * GPL-3.0.
+/*
+ * Silent Mentions, a port of "Silent Mentions" by Yumistra (https://github.com/yumistra/Freestyle-Valenced).
+ * Copyright (C) Yumistra. Changed for the combined Silent plugin.
  *
- * Mentions stay in the message, but Discord is told not to notify anyone about
- * them: the same `allowed_mentions` an empty ping list gives a bot or a webhook.
- * Replies are not announced either.
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. It is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+ * details, in the LICENSE file at the repository root.
  */
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'

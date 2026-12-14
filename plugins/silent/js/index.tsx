@@ -1,17 +1,7 @@
-/**
- * Silent: six quiet switches and a quick button, in one plugin.
- *
- * Ported from four GPL-3.0 plugins, each credited in the manifest and the
- * repository README:
- *  - Silent Edit: coder.gg (il1ll/ValencedPlugins)
- *  - Silent Leave, Silent Mentions, Silent Messages: Yumistra (Freestyle-Valenced)
- *  - Silent Typing: Palm (Valenced/valenced-community-plugins)
- *  - Silent Call: Palm's Better Calls, ported by MarkLong0467 (EskimoPlugins)
- *
- * Every patch stays installed and asks the switch each time it runs, so a
- * switch takes effect without a reload.
+/*
+ * Part of Silent, which is free software under the GNU General Public License,
+ * version 3 or later. See the LICENSE file at the repository root.
  */
-
 import { installSilentCall } from './features/call'
 import { installSilentEdit } from './features/edit'
 import { installSilentLeave } from './features/leave'

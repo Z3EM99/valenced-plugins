@@ -1,3 +1,7 @@
+/*
+ * Part of Silent, which is free software under the GNU General Public License,
+ * version 3 or later. See the LICENSE file at the repository root.
+ */
 import type { Settings } from './store'
 
 /** One feature switch: what the settings page and the quick sheet both show. */

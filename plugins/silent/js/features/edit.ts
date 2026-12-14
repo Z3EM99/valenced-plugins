@@ -1,10 +1,14 @@
-/**
- * Silent Edit - from coder.gg's Silent Edit (il1ll/ValencedPlugins), GPL-3.0.
+/*
+ * Silent Edit, a port of "Silent Edit" by coder.gg (https://github.com/il1ll/ValencedPlugins).
+ * Copyright (C) coder.gg. Changed for the combined Silent plugin.
  *
- * Discord has no "edit without the (edited) mark", so the plugin does what the
- * original does: it posts the new text as a fresh message with the old one's
- * nonce and then deletes the old message. Anyone reading the channel sees an
- * ordinary message; nothing says it was edited.
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. It is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+ * details, in the LICENSE file at the repository root.
  */
 import { ToastActionCreators } from '@valenced/discord/actions'
 import { getModules, lookupModule } from '@valenced/modules/finders'

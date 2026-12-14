@@ -1,7 +1,6 @@
-/**
- * The plugin draws its own screens, so it needs its own colours. They are the
- * colours of the page he approved, pinned: Onyx, with no theme picker on
- * purpose.
+/*
+ * Part of Silent, which is free software under the GNU General Public License,
+ * version 3 or later. See the LICENSE file at the repository root.
  */
 export const palette = {
 	bg: '#1B1B23',

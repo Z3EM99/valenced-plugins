@@ -1,9 +1,14 @@
-/**
- * Silent Leave - from Yumistra's Silent Leave (Freestyle-Valenced), GPL-3.0.
+/*
+ * Silent Leave, a port of "Silent Leave" by Yumistra (https://github.com/yumistra/Freestyle-Valenced).
+ * Copyright (C) Yumistra. Changed for the combined Silent plugin.
  *
- * Leaving a group DM tells everyone in it. Discord's own leave call takes a
- * `silent` flag that it never sets from the app; this sets it, so the group
- * disappears for him and the others are not told.
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. It is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+ * details, in the LICENSE file at the repository root.
  */
 import { Stores } from '@valenced/discord/flux'
 import { getModules } from '@valenced/modules/finders'

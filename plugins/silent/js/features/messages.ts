@@ -1,9 +1,14 @@
-/**
- * Silent Messages - from Yumistra's Silent Messages (Freestyle-Valenced),
- * GPL-3.0, which ports siguma's Revenge plugin.
+/*
+ * Silent Messages, a port of "Silent Messages" by Yumistra (https://github.com/yumistra/Freestyle-Valenced).
+ * Copyright (C) Yumistra. Changed for the combined Silent plugin.
  *
- * Discord keeps quiet for a message that starts with @silent. The plugin puts
- * that in front of what he sends, so the message arrives without a notification.
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. It is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+ * details, in the LICENSE file at the repository root.
  */
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'

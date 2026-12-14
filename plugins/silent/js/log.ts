@@ -1,4 +1,7 @@
-/** The last few things the plugin did, for the Copy log button. */
+/*
+ * Part of Silent, which is free software under the GNU General Public License,
+ * version 3 or later. See the LICENSE file at the repository root.
+ */
 const MAX_LINES = 200
 const lines: string[] = []
 

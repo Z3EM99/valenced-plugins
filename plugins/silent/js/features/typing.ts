@@ -1,9 +1,15 @@
-/**
- * Silent Typing - from Palm's Silent Typing
- * (Valenced/valenced-community-plugins), GPL-3.0.
+/*
+ * Silent Typing, a port of "Silent Typing" by Palm (https://github.com/PalmDevs,
+ * published in https://github.com/Valenced/valenced-community-plugins).
+ * Copyright (C) Palm. Changed for the combined Silent plugin.
  *
- * Discord tells the channel you started typing. Dropping the event before it is
- * dispatched hides the indicator and nothing else.
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. It is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+ * details, in the LICENSE file at the repository root.
  */
 import { onFluxEventDispatched } from '@valenced/discord/flux'
 

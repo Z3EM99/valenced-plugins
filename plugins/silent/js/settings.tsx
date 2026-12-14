@@ -1,6 +1,6 @@
-/**
- * The plugin's own page, drawn in the colours he approved: Onyx, with no theme
- * picker anywhere.
+/*
+ * Part of Silent, which is free software under the GNU General Public License,
+ * version 3 or later. See the LICENSE file at the repository root.
  */
 import { ToastActionCreators } from '@valenced/discord/actions'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'

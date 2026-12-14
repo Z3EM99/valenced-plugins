@@ -1,4 +1,7 @@
-/** One switch per feature, plus the quick button in the chat bar. */
+/*
+ * Part of Silent, which is free software under the GNU General Public License,
+ * version 3 or later. See the LICENSE file at the repository root.
+ */
 export interface Settings {
 	edit: boolean
 	leave: boolean

@@ -1,14 +1,15 @@
-/**
- * The quick button: a Silent button in the chat bar that opens a short sheet
- * with every switch, so a switch can be flipped without leaving the chat.
+/*
+ * The chat bar button is placed the way "Translator" places its own, by hieuxyz00
+ * (https://github.com/hieuxyz00/valenced-plugins). Copyright (C) hieuxyz00.
+ * Changed for the combined Silent plugin.
  *
- * The button goes into the chat bar the way the Translator plugin puts its own
- * there (hieuxyz00/valenced-plugins, GPL-3.0): the same element key is looked
- * for and taken out of the row before the button is put back on its side, so a
- * redraw never stacks a second one.
- *
- * The sheet is drawn like the remove-confirmation sheet in Settings Layout: a
- * scrim over the app and a card in Onyx colours.
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. It is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+ * details, in the LICENSE file at the repository root.
  */
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { after } from '@valenced/patcher'

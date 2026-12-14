@@ -72,14 +72,6 @@ There is a **Copy log** button on the settings page for when something does not 
 
 Every switch is on except the quick button, and each takes effect without a reload.
 
-Credits, all GPL-3.0 and each ported here:
-
-- **Silent Edit** - coder.gg ([il1ll/ValencedPlugins](https://github.com/il1ll/ValencedPlugins))
-- **Silent Leave**, **Silent Mentions**, **Silent Messages** - Yumistra ([Freestyle-Valenced](https://github.com/yumistra/Freestyle-Valenced))
-- **Silent Typing** - Palm ([valenced-community-plugins](https://github.com/Valenced/valenced-community-plugins))
-- **Silent Call** - Palm's Better Calls, ported to Valenced by MarkLong0467 ([EskimoPlugins](https://github.com/MarkLong0467/EskimoPlugins))
-- The chat bar button is placed the way Translator places its own - hieuxyz00 ([valenced-plugins](https://github.com/hieuxyz00/valenced-plugins))
-
 ## Themes
 
 Theme plugins show up in **Settings -> Valenced -> Themes**, not in the plugin list. They change what is drawn on this phone only; nothing is written to the account.

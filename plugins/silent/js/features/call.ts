@@ -1,12 +1,15 @@
-/**
- * Silent Call - from the silent call part of Better Calls
- * (MarkLong0467/EskimoPlugins), which ports PalmDevs' Revenge plugin, GPL-3.0.
+/*
+ * Silent Call, from the silent call part of "Better Calls" by Palm (https://github.com/PalmDevs),
+ * ported to Valenced by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins).
+ * Copyright (C) Palm. Changed for the combined Silent plugin.
  *
- * Every way Discord has of ringing a DM ends in one request,
- * `POST /channels/<id>/call/ring`. Stopping that request means the call connects
- * and the other person's phone never rings. Discord's HTTP module exports `post`
- * twice, once on the module and once on an `HTTP` object the call code uses, so
- * both are watched.
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. It is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+ * details, in the LICENSE file at the repository root.
  */
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
