@@ -18,7 +18,8 @@ const SUMMARY_EVERY = 100
  * nodes instead of on the row, so the colour becomes part of the drawn text
  * rather than the view's own colour, which is what a bubble plugin overwrites.
  */
-export const VARIANT = 'content-node colour only (row textColor left alone)'
+export const VARIANT =
+	'colorString on text nodes only (roleColor and color dropped)'
 
 interface RowMessage {
 	id?: string
@@ -67,7 +68,7 @@ function paintNodes(
 	nodes: unknown[],
 	color: number,
 	hex: string,
-	count: { value: number },
+	count: { value: number; keys?: string },
 ): unknown[] {
 	let changed = false
 
@@ -98,7 +99,12 @@ function paintNodes(
 		if ((type === 'text' || type == null) && typeof text === 'string') {
 			if (text.length > 0) {
 				count.value++
-				copy = { ...copy, colorString: hex, roleColor: color, color }
+				if (count.value === 1 && !count.keys) {
+					// What this build's own text nodes carry, so the log shows the real
+					// field names instead of the ones this plugin guessed.
+					count.keys = Object.keys(copy).join(',')
+				}
+				copy = { ...copy, colorString: hex }
 			}
 		}
 
@@ -136,7 +142,7 @@ export function styleRow(row: Row | undefined): Row | undefined {
 	}
 
 	const hex = hexOf(text.color)
-	const count = { value: 0 }
+	const count: { value: number; keys?: string } = { value: 0 }
 	const content = Array.isArray(message.content)
 		? (paintNodes(message.content, text.color, hex, count) as unknown[])
 		: message.content
@@ -146,6 +152,7 @@ export function styleRow(row: Row | undefined): Row | undefined {
 		log(
 			`row ${message.id ?? '?'}: ${hex} on ${count.value} text node(s), from ${text.source}`,
 		)
+		log(`row ${message.id ?? '?'}: text node fields: ${count.keys ?? 'none'}`)
 	}
 
 	if (!Array.isArray(message.content) || count.value === 0) {
