@@ -20,12 +20,10 @@ interface RowMessage {
 	authorId?: string
 	guildId?: string
 	channelId?: string
+	content?: unknown
 	textColor?: number | null
 	roleColor?: number | null
 	usernameColor?: number | null
-	authorColor?: number | null
-	nameColor?: number | null
-	displayNameColor?: number | null
 	colorString?: string | null
 }
 
@@ -39,10 +37,8 @@ const noted = new Set<string>()
 
 let seen = 0
 let coloured = 0
-let noMember = 0
-let noColour = 0
+let skipped = 0
 let detailed = 0
-let saidNoTextField = false
 
 function guildOfChannel(channelId: string | undefined): string | undefined {
 	if (!channelId) return undefined
@@ -58,25 +54,67 @@ function guildOfChannel(channelId: string | undefined): string | undefined {
 	}
 }
 
-const hex = (color: number): string =>
+const hexOf = (color: number): string =>
 	`#${(color >>> 0).toString(16).padStart(8, '0').slice(2)}`
 
-/** The colour-looking fields a row carries, so the log shows what this build sends. */
-function colorFields(message: RowMessage): string {
-	const fields: string[] = []
-	for (const [key, value] of Object.entries(message)) {
-		if (!/colou?r/i.test(key)) continue
-		fields.push(`${key}=${typeof value === 'number' ? hex(value) : String(value)}`)
-	}
-	return fields.length > 0 ? fields.join(' ') : 'none'
+/**
+ * Copies the content tree with the colour on every text node. The colour rides
+ * on the message's own text this way, which is the form that shows up in the
+ * chat, including under a plugin that draws its own bubbles. Discord caches
+ * parsed nodes, so nothing is written in place.
+ */
+function paintNodes(
+	nodes: unknown[],
+	color: number,
+	hex: string,
+	count: { value: number },
+): unknown[] {
+	let changed = false
+
+	const next = nodes.map(node => {
+		if (!node || typeof node !== 'object') return node
+		let copy: Record<string, unknown> = node as Record<string, unknown>
+
+		const children = copy.content
+		if (Array.isArray(children)) {
+			const kids = paintNodes(children, color, hex, count)
+			if (kids !== children) copy = { ...copy, content: kids }
+		}
+
+		const items = copy.items
+		if (Array.isArray(items)) {
+			let itemsChanged = false
+			const nextItems = items.map(item => {
+				if (!Array.isArray(item)) return item
+				const kids = paintNodes(item, color, hex, count)
+				if (kids !== item) itemsChanged = true
+				return kids
+			})
+			if (itemsChanged) copy = { ...copy, items: nextItems }
+		}
+
+		const type = copy.type
+		const text = copy.content
+		if ((type === 'text' || type == null) && typeof text === 'string') {
+			if (text.length > 0) {
+				count.value++
+				copy = { ...copy, colorString: hex, roleColor: color, color }
+			}
+		}
+
+		if (copy !== node) changed = true
+		return copy
+	})
+
+	return changed ? next : nodes
 }
 
 /**
- * Gives a message row the colour of its author's top role. Runs on every row
- * Discord generates, so it copies the message instead of writing to it, and
- * leaves anything it cannot colour exactly as Discord drew it.
+ * Colours a message row with the author's top role colour. Runs on every row
+ * Discord generates, so it copies what it changes and leaves anything it cannot
+ * colour exactly as Discord drew it.
  */
-export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
+export function styleRow(row: Row | undefined): Row | undefined {
 	if (!row || row.type !== MESSAGE_ROW) return row
 	if (!settings().enabled) return row
 
@@ -88,31 +126,31 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 
 	seen++
 
-	if (!saidNoTextField && !('textColor' in message)) {
-		saidNoTextField = true
-		log(
-			`this build's message rows carry no textColor field: ${colorFields(message)}`,
-		)
+	const text = roleText(guildId, message.authorId, message)
+	if (text.color == null) {
+		skipped++
+		if (detailed < DETAIL_ROWS) {
+			detailed++
+			log(`row ${message.id ?? '?'}: no colour (${text.reason})`)
+		}
+		return row
 	}
 
-	const text = roleText(guildId, message.authorId, message)
+	const hex = hexOf(text.color)
+	const count = { value: 0 }
+	const content = Array.isArray(message.content)
+		? (paintNodes(message.content, text.color, hex, count) as unknown[])
+		: message.content
 
 	if (detailed < DETAIL_ROWS) {
 		detailed++
-		log(`row ${message.id ?? '?'}: ${colorFields(message)}`)
 		log(
-			text.color == null
-				? `row ${message.id ?? '?'}: no colour (${text.reason})`
-				: `row ${message.id ?? '?'}: ${hex(text.color)} from ${text.source}`,
+			`row ${message.id ?? '?'}: ${hex} on ${count.value} text node(s), from ${text.source}`,
 		)
 	}
 
-	if (text.color == null) {
-		if (text.member) noColour++
-		else noMember++
-		if (seen % SUMMARY_EVERY === 0) {
-			log(`rows ${seen}: coloured ${coloured}, no member ${noMember}, no colour ${noColour}`)
-		}
+	if (!Array.isArray(message.content) || count.value === 0) {
+		skipped++
 		return row
 	}
 
@@ -126,20 +164,17 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 
 	coloured++
 	if (seen % SUMMARY_EVERY === 0) {
-		log(`rows ${seen}: coloured ${coloured}, no member ${noMember}, no colour ${noColour}`)
+		log(`rows ${seen}: coloured ${coloured}, skipped ${skipped}`)
 	}
 
-	if (message.textColor === text.color) return row
-	return { ...row, message: { ...message, textColor: text.color } }
+	return { ...row, message: { ...message, content } }
 }
 
-/** A new chat view starts with a fresh set of notes. */
+/** A new chat view starts with a fresh set of notes and counts. */
 export function forgetNoted(): void {
 	noted.clear()
 	seen = 0
 	coloured = 0
-	noMember = 0
-	noColour = 0
+	skipped = 0
 	detailed = 0
-	saidNoTextField = false
 }
