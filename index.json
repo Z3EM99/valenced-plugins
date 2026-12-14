@@ -673,6 +673,30 @@
         }
       }
     },
+    "com.z3em99.role-text-color": {
+      "name": "Role Text Color",
+      "description": "Draws each message in the colour of its author's top role.",
+      "author": "Z3EM_EGY",
+      "icon": "PaintPaletteIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-text-color@1.0.0.zip",
+          "sha256": "0cd64304e759792c9c12630e717697becae66e14479d979a9ca9927adf6886dd",
+          "size": 2309,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.settings-layout": {
       "name": "Settings Layout",
       "description": "Move, reorder and hide rows in Discord's Settings, with drag and drop.",
