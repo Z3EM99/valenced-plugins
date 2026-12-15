@@ -11,6 +11,7 @@ import {
 	ScrollView,
 	StyleSheet,
 	Text as RNText,
+	TextInput,
 	View,
 } from 'react-native'
 import { hexToHsl, hueHex } from './colour'
@@ -372,12 +373,27 @@ function Wheel({ settings }: { settings: Settings }) {
 		Math.min(85, Math.max(20, Math.round(start.light))),
 	)
 	const [size, setSize] = useState(0)
+	const [typing, setTyping] = useState(false)
+	const [draft, setDraft] = useState(settings.colour)
 
 	const pick = (nextHue: number, nextSat: number, nextLight: number) => {
 		setHue(nextHue)
 		setSat(nextSat)
 		setLight(nextLight)
 		update({ colour: hueHex(nextHue, nextSat, nextLight) })
+	}
+
+	/** A typed #RRGGBB becomes the colour, and the wheel moves to it. */
+	const applyDraft = () => {
+		const code = draft.trim().toUpperCase()
+		const hex = code.startsWith('#') ? code : `#${code}`
+		if (!/^#[0-9a-fA-F]{6}$/.test(hex)) {
+			setDraft(hueHex(hue, sat, light))
+			return
+		}
+		const next = hexToHsl(hex)
+		setDraft(hex)
+		pick(next.hue, next.sat, Math.min(85, Math.max(20, next.light)))
 	}
 
 	const radius = size / 2
@@ -437,6 +453,46 @@ function Wheel({ settings }: { settings: Settings }) {
 					accessibilityLabel="Brightness"
 				/>
 			</View>
+
+			{typing ? (
+				<View style={styles.codeField}>
+					<TextInput
+						value={draft}
+						onChangeText={setDraft}
+						onSubmitEditing={applyDraft}
+						autoFocus
+						autoCapitalize="characters"
+						autoCorrect={false}
+						maxLength={7}
+						placeholder="#RRGGBB"
+						placeholderTextColor="#949ba4"
+						style={styles.codeInput}
+					/>
+					<Pressable
+						onPress={applyDraft}
+						style={styles.codeApply}
+						accessibilityLabel="Apply colour code"
+					>
+						<Text variant="text-sm/semibold" color="text-default">
+							Apply
+						</Text>
+					</Pressable>
+				</View>
+			) : (
+				<Pressable
+					onPress={() => {
+						setDraft(hueHex(hue, sat, light))
+						setTyping(true)
+					}}
+					style={styles.codeButton}
+					accessibilityLabel="Type a colour code"
+				>
+					<Text variant="text-sm/medium" color="text-default">
+						Type a colour code
+					</Text>
+					<RNText style={styles.codeHint}>{hueHex(hue, sat, light)}</RNText>
+				</Pressable>
+			)}
 
 			<View style={styles.currentRow}>
 				<Text variant="text-sm/medium" color="text-muted">
@@ -562,6 +618,33 @@ const styles: Record<string, any> = {
 		borderColor: '#ffffff',
 	},
 	brightness: { marginTop: 10, gap: 8 },
+	codeButton: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		marginTop: 12,
+		paddingHorizontal: 14,
+		paddingVertical: 12,
+		borderRadius: 12,
+		backgroundColor: 'rgba(255, 255, 255, 0.06)',
+	},
+	codeHint: { color: '#949ba4', fontSize: 13 },
+	codeField: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+	codeInput: {
+		flex: 1,
+		color: '#f2f3f5',
+		backgroundColor: 'rgba(255, 255, 255, 0.08)',
+		borderRadius: 12,
+		paddingHorizontal: 12,
+		paddingVertical: 10,
+		fontSize: 15,
+	},
+	codeApply: {
+		paddingHorizontal: 16,
+		paddingVertical: 10,
+		borderRadius: 12,
+		backgroundColor: 'rgba(255, 255, 255, 0.14)',
+	},
 	currentRow: {
 		flexDirection: 'row',
 		alignItems: 'center',
