@@ -1,5 +1,5 @@
 /*
- * Part of Chat Text Color, which is free software under the GNU General Public
+ * Part of Custom Text Color, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 import { ToastActionCreators } from '@valenced/discord/actions'
@@ -17,7 +17,7 @@ export function log(line: string): void {
 export function logText(): string {
 	return lines.length > 0
 		? lines.join('\n')
-		: 'Chat Text Color: nothing logged yet.'
+		: 'Custom Text Color: nothing logged yet.'
 }
 
 export function noteError(where: string, error: unknown): void {

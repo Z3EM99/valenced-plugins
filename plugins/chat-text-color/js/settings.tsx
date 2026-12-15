@@ -1,5 +1,5 @@
 /*
- * Part of Chat Text Color, which is free software under the GNU General Public
+ * Part of Custom Text Color, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 import { Stores } from '@valenced/discord/flux'
@@ -87,7 +87,7 @@ export default function SettingsComponent({
 		return (
 			<Page>
 				<View style={styles.page}>
-					<RNText style={styles.errorTitle}>Chat Text Color</RNText>
+					<RNText style={styles.errorTitle}>Custom Text Color</RNText>
 					<RNText style={styles.errorText}>
 						The settings screen could not be drawn: {String(error)}
 					</RNText>

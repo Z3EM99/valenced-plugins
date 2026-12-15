@@ -1,5 +1,5 @@
 /*
- * Part of Chat Text Color, which is free software under the GNU General Public
+ * Part of Custom Text Color, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
  * The sizes the colour row and the colour wheel take, worked out from the width

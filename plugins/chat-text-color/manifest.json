@@ -1,11 +1,11 @@
 {
 	"format": 1,
 	"id": "com.z3em99.chat-text-color",
-	"name": "Chat Text Color",
+	"name": "Custom Text Color",
 	"description": "Colours the text of messages in every chat, one colour or a rainbow that runs from message to message.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.5",
+	"version": "1.0.6",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
