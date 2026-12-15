@@ -17,6 +17,7 @@ import {
 } from 'react-native'
 import { hexToHsl, hueHex } from './colour'
 import { iconName } from './icons'
+import { swatchSize, wheelSize } from './layout'
 import { copyLog } from './log'
 import { MAX_CYCLE, MIN_CYCLE, bind, update, useSettings } from './store'
 import { WHEEL_URI } from './wheel'
@@ -71,23 +72,6 @@ const QUICK: Array<[string, string]> = [
 	['#F0A46B', 'Peach'],
 ]
 
-/**
- * The eight circles in the colour row have to share one line at the phone's
- * width, so their size comes from the screen rather than from flex, which is
- * what wrapped the wheel onto a second row.
- */
-const rowGap = 8
-function swatchSize(): number {
-	const width = Dimensions.get('window').width
-	const usable = width - 64 - rowGap * 7
-	return Math.max(26, Math.min(40, Math.floor(usable / 8)))
-}
-
-/** The picker wheel is a square, sized to the sheet, so it stays a circle. */
-function wheelSize(): number {
-	const width = Dimensions.get('window').width
-	return Math.max(180, Math.min(280, Math.floor(width - 64)))
-}
 const penIcon = iconName(['PaintbrushIcon', 'PencilIcon', 'PaintPaletteIcon'])
 
 export default function SettingsComponent({
@@ -269,14 +253,18 @@ function SolidColour({
 	settings: Settings
 	onOpen: () => void
 }) {
-	const size = swatchSize()
+	const [rowWidth, setRowWidth] = useState(0)
+	const size = swatchSize(rowWidth, Dimensions.get('window').width)
 
 	return (
 		<View style={styles.group}>
 			<Text variant="text-xs/semibold" color="text-muted">
 				COLOUR
 			</Text>
-			<View style={styles.swatchRow}>
+			<View
+				style={styles.swatchRow}
+				onLayout={event => setRowWidth(event.nativeEvent.layout.width)}
+			>
 				{QUICK.map(([hex, name]) => (
 					<Pressable
 						key={hex}
@@ -388,8 +376,10 @@ function ColourSheet({
 							</Text>
 						</Pressable>
 					</View>
-					{/* Rebuilt on each open, so it starts from the colour in use. */}
-					{open ? <Wheel settings={settings} /> : null}
+					<ScrollView style={styles.sheetScroll}>
+						{/* Rebuilt on each open, so it starts from the colour in use. */}
+						{open ? <Wheel settings={settings} /> : null}
+					</ScrollView>
 				</View>
 			</View>
 		</Modal>
@@ -405,6 +395,7 @@ function Wheel({ settings }: { settings: Settings }) {
 	)
 	const [typing, setTyping] = useState(false)
 	const [draft, setDraft] = useState(settings.colour)
+	const [sheetWidth, setSheetWidth] = useState(0)
 
 	const pick = (nextHue: number, nextSat: number, nextLight: number) => {
 		setHue(nextHue)
@@ -426,7 +417,8 @@ function Wheel({ settings }: { settings: Settings }) {
 		pick(next.hue, next.sat, Math.min(85, Math.max(20, next.light)))
 	}
 
-	const size = wheelSize()
+	const window = Dimensions.get('window')
+	const size = wheelSize(sheetWidth, window.width, window.height)
 	const radius = size / 2
 	const radians = (hue * Math.PI) / 180
 	// Kept just inside the rim, so the ring stays whole when the colour is fully saturated.
@@ -435,7 +427,7 @@ function Wheel({ settings }: { settings: Settings }) {
 	const markerY = radius + Math.sin(radians) * markerRadius
 
 	return (
-		<View>
+		<View onLayout={event => setSheetWidth(event.nativeEvent.layout.width)}>
 			<Pressable
 				onPress={event => {
 					const { locationX, locationY } = event.nativeEvent
@@ -652,7 +644,7 @@ const styles: Record<string, any> = {
 		borderRadius: 12,
 		backgroundColor: 'rgba(255, 255, 255, 0.06)',
 	},
-	codeHint: { color: '#949ba4', fontSize: 13 },
+	codeHint: { color: '#949ba4', fontSize: 13, flexShrink: 1 },
 	codeField: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
 	codeInput: {
 		flex: 1,
@@ -680,7 +672,7 @@ const styles: Record<string, any> = {
 		paddingVertical: 12,
 	},
 	hexRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
-	hexValue: { flex: 1, color: '#dbdee1', fontSize: 14 },
+	hexValue: { flex: 1, flexShrink: 1, color: '#dbdee1', fontSize: 14 },
 	hexChip: { width: 34, height: 34, borderRadius: 9 },
 	card: {
 		backgroundColor: 'rgba(255, 255, 255, 0.04)',
