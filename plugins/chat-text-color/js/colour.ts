@@ -70,3 +70,30 @@ export function hexFor(settings: Settings, id: string): string {
 	const hue = (stepOf(id, settings.cycle) * 360) / Math.max(1, settings.cycle)
 	return hueHex(hue)
 }
+
+/** A #RRGGBB string as hue, saturation and lightness, for the colour wheel. */
+export function hexToHsl(hex: string): {
+	hue: number
+	sat: number
+	light: number
+} {
+	const match = /^#?([0-9a-fA-F]{6})$/.exec(String(hex).trim())
+	if (!match) return { hue: 0, sat: 0, light: 60 }
+	const int = Number.parseInt(match[1], 16)
+	const r = ((int >> 16) & 255) / 255
+	const g = ((int >> 8) & 255) / 255
+	const b = (int & 255) / 255
+	const max = Math.max(r, g, b)
+	const min = Math.min(r, g, b)
+	const light = (max + min) / 2
+	const delta = max - min
+	if (delta === 0) return { hue: 0, sat: 0, light: light * 100 }
+	const sat = delta / (1 - Math.abs(2 * light - 1))
+	let hue: number
+	if (max === r) hue = ((g - b) / delta) % 6
+	else if (max === g) hue = (b - r) / delta + 2
+	else hue = (r - g) / delta + 4
+	hue *= 60
+	if (hue < 0) hue += 360
+	return { hue, sat: sat * 100, light: light * 100 }
+}

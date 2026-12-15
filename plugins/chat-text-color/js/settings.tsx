@@ -2,19 +2,23 @@
  * Part of Chat Text Color, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
+import { Stores } from '@valenced/discord/flux'
 import { useState } from 'react'
-import { Pressable, ScrollView, Text as RNText, TextInput, View } from 'react-native'
-import { hueHex } from './colour'
+import {
+	Image,
+	Modal,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	Text as RNText,
+	View,
+} from 'react-native'
+import { hexToHsl, hueHex } from './colour'
 import { iconName } from './icons'
 import { copyLog } from './log'
-import {
-	MAX_CYCLE,
-	MIN_CYCLE,
-	bind,
-	update,
-	useSettings,
-} from './store'
-import type { Chats, Mode, ApplyTo, Settings } from './store'
+import { MAX_CYCLE, MIN_CYCLE, bind, update, useSettings } from './store'
+import { WHEEL_URI } from './wheel'
+import type { ApplyTo, Chats, Mode, Settings } from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { ReactNode } from 'react'
 
@@ -55,7 +59,7 @@ const TableRowAssetIcon = (props: any) => {
 	return <Real {...props} />
 }
 
-const SWATCHES: Array<[string, string]> = [
+const QUICK: Array<[string, string]> = [
 	['#F2F3F5', 'White'],
 	['#57F287', 'Mint'],
 	['#5DADEC', 'Sky'],
@@ -90,13 +94,10 @@ export default function SettingsComponent({
 	}
 }
 
-function SettingsScreen({
-	api,
-}: {
-	api: PluginApi<{ jsonStorage: Settings }>
-}) {
+function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) {
 	if (api?.jsonStorage) bind(api.jsonStorage)
 	const settings = useSettings()
+	const [sheet, setSheet] = useState(false)
 
 	return (
 		<Page>
@@ -119,7 +120,7 @@ function SettingsScreen({
 										variant="text-sm/semibold"
 										color={settings.mode === mode ? 'text-default' : 'text-muted'}
 									>
-										{mode === 'solid' ? 'Solid' : 'Rainbow'}
+										{mode === 'solid' ? 'Solid' : 'Per message'}
 									</Text>
 								</Pressable>
 							))}
@@ -127,9 +128,9 @@ function SettingsScreen({
 					</View>
 
 					{settings.mode === 'solid' ? (
-						<SolidColour settings={settings} />
+						<SolidColour settings={settings} onOpen={() => setSheet(true)} />
 					) : (
-						<RainbowCycle settings={settings} />
+						<CycleSettings settings={settings} />
 					)}
 
 					<Choice
@@ -146,8 +147,8 @@ function SettingsScreen({
 						title="CHATS"
 						options={[
 							['all', 'Every chat', 'Servers, DMs and group DMs'],
-							['servers', 'Servers only', 'DMs stay Discord\'s colour'],
-							['dms', 'DMs only', 'Servers stay Discord\'s colour'],
+							['servers', 'Servers only', "DMs stay Discord's colour"],
+							['dms', 'DMs only', "Servers stay Discord's colour"],
 						]}
 						value={settings.chats}
 						onPick={chats => update({ chats: chats as Chats })}
@@ -155,7 +156,7 @@ function SettingsScreen({
 
 					<View style={styles.note}>
 						<Text variant="text-sm/medium" color="text-muted">
-							Discord draws a message in one colour, so the rainbow runs from
+							Discord draws a message in one colour, so Per message runs from
 							message to message. If Speech Bubbles is on, it sets the text colour
 							itself and this plugin will not show until its text colour is off.
 						</Text>
@@ -163,9 +164,7 @@ function SettingsScreen({
 
 					<TableRowGroup>
 						<TableRow
-							icon={
-								penIcon ? <TableRowAssetIcon name={penIcon} /> : undefined
-							}
+							icon={penIcon ? <TableRowAssetIcon name={penIcon} /> : undefined}
 							label="Copy log"
 							subLabel="Puts the plugin's recent lines on the clipboard"
 							onPress={copyLog}
@@ -173,12 +172,39 @@ function SettingsScreen({
 					</TableRowGroup>
 				</View>
 			</ScrollView>
+
+			<ColourSheet
+				open={sheet}
+				settings={settings}
+				onClose={() => setSheet(false)}
+			/>
 		</Page>
 	)
 }
 
+/** The account this phone is signed in as, so the preview is the user's own. */
+function profile(): { name: string; avatar?: string; initial: string } {
+	try {
+		const user = (Stores as unknown as {
+			UserStore?: { getCurrentUser?: () => any }
+		})?.UserStore?.getCurrentUser?.()
+		const name: string = user?.globalName || user?.username || 'You'
+		const hash: string | undefined = user?.avatar ?? undefined
+		const avatar =
+			hash && user?.id
+				? `https://cdn.discordapp.com/avatars/${user.id}/${hash}.${
+						hash.startsWith('a_') ? 'gif' : 'png'
+					}?size=64`
+				: undefined
+		return { name, avatar, initial: name.trim().charAt(0).toUpperCase() || 'Y' }
+	} catch {
+		return { name: 'You', avatar: undefined, initial: 'Y' }
+	}
+}
+
 /** The colour a message would take, drawn in the plugin's own colours. */
 function Preview({ settings }: { settings: Settings }) {
+	const me = profile()
 	const lines =
 		settings.mode === 'solid'
 			? [settings.colour]
@@ -189,12 +215,16 @@ function Preview({ settings }: { settings: Settings }) {
 	return (
 		<View style={styles.preview}>
 			<View style={styles.previewRow}>
-				<View style={[styles.avatar, { backgroundColor: '#F47FFF' }]}>
-					<RNText style={styles.avatarText}>A</RNText>
-				</View>
+				{me.avatar ? (
+					<Image source={{ uri: me.avatar }} style={styles.avatarImage} />
+				) : (
+					<View style={[styles.avatar, { backgroundColor: '#5865F2' }]}>
+						<RNText style={styles.avatarText}>{me.initial}</RNText>
+					</View>
+				)}
 				<View style={styles.previewBody}>
 					<View style={styles.previewName}>
-						<RNText style={[styles.name, { color: '#F47FFF' }]}>Ava</RNText>
+						<RNText style={styles.name}>{me.name}</RNText>
 						<RNText style={styles.time}>Today at 2:14 AM</RNText>
 					</View>
 					<RNText style={[styles.previewText, { color: lines[0] }]}>
@@ -214,23 +244,24 @@ function Preview({ settings }: { settings: Settings }) {
 	)
 }
 
-function SolidColour({ settings }: { settings: Settings }) {
-	const [draft, setDraft] = useState(settings.colour)
-
+function SolidColour({
+	settings,
+	onOpen,
+}: {
+	settings: Settings
+	onOpen: () => void
+}) {
 	return (
 		<View style={styles.group}>
 			<Text variant="text-xs/semibold" color="text-muted">
 				COLOUR
 			</Text>
 			<View style={styles.swatchRow}>
-				{SWATCHES.map(([hex, name]) => (
+				{QUICK.map(([hex, name]) => (
 					<Pressable
 						key={hex}
 						accessibilityLabel={name}
-						onPress={() => {
-							setDraft(hex)
-							update({ colour: hex })
-						}}
+						onPress={() => update({ colour: hex })}
 						style={[
 							styles.swatch,
 							{ backgroundColor: hex },
@@ -238,39 +269,31 @@ function SolidColour({ settings }: { settings: Settings }) {
 						]}
 					/>
 				))}
+				{/* Always ringed, so it reads as the control that opens the wheel. */}
+				<Pressable
+					accessibilityLabel="All colours"
+					onPress={onOpen}
+					style={styles.wheelButton}
+				>
+					<Image source={{ uri: WHEEL_URI }} style={styles.wheelImage} />
+				</Pressable>
 			</View>
-			<View style={styles.hexRow}>
+			<View style={styles.currentRow}>
 				<Text variant="text-sm/medium" color="text-muted">
-					Custom colour
+					Current colour
 				</Text>
-				<TextInput
-					value={draft}
-					onChangeText={setDraft}
-					onEndEditing={() => {
-						if (/^#[0-9a-fA-F]{6}$/.test(draft)) {
-							update({ colour: draft.toUpperCase() })
-						} else {
-							setDraft(settings.colour)
-						}
-					}}
-					autoCapitalize="characters"
-					autoCorrect={false}
-					maxLength={7}
-					placeholder="#RRGGBB"
-					placeholderTextColor="#949ba4"
-					style={styles.hexInput}
-				/>
+				<RNText style={styles.hexValue}>{settings.colour}</RNText>
 				<View style={[styles.hexChip, { backgroundColor: settings.colour }]} />
 			</View>
 		</View>
 	)
 }
 
-function RainbowCycle({ settings }: { settings: Settings }) {
+function CycleSettings({ settings }: { settings: Settings }) {
 	return (
 		<View style={styles.group}>
 			<Text variant="text-xs/semibold" color="text-muted">
-				RAINBOW
+				PER MESSAGE
 			</Text>
 			<View style={styles.card}>
 				<View style={styles.sliderHeader}>
@@ -294,9 +317,136 @@ function RainbowCycle({ settings }: { settings: Settings }) {
 				/>
 			</View>
 			<Text variant="text-sm/medium" color="text-muted">
-				Every message takes the next colour, and the wheel starts again after this
+				Each message takes the next colour, and the wheel starts again after this
 				many messages.
 			</Text>
+		</View>
+	)
+}
+
+/** The colour wheel, in a sheet over the page, with a brightness slider under it. */
+function ColourSheet({
+	open,
+	settings,
+	onClose,
+}: {
+	open: boolean
+	settings: Settings
+	onClose: () => void
+}) {
+	return (
+		<Modal
+			visible={open}
+			transparent
+			animationType="slide"
+			statusBarTranslucent
+			onRequestClose={onClose}
+		>
+			<View style={styles.backdrop}>
+				<Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+				<View style={styles.sheet}>
+					<View style={styles.handle} />
+					<View style={styles.sheetHead}>
+						<Text variant="text-lg/semibold" color="text-default">
+							Colour
+						</Text>
+						<Pressable onPress={onClose} accessibilityLabel="Done">
+							<Text variant="text-md/medium" color="text-muted">
+								Done
+							</Text>
+						</Pressable>
+					</View>
+					{/* Rebuilt on each open, so it starts from the colour in use. */}
+					{open ? <Wheel settings={settings} /> : null}
+				</View>
+			</View>
+		</Modal>
+	)
+}
+
+function Wheel({ settings }: { settings: Settings }) {
+	const start = hexToHsl(settings.colour)
+	const [hue, setHue] = useState(start.hue)
+	const [sat, setSat] = useState(start.sat)
+	const [light, setLight] = useState(
+		Math.min(85, Math.max(20, Math.round(start.light))),
+	)
+	const [size, setSize] = useState(0)
+
+	const pick = (nextHue: number, nextSat: number, nextLight: number) => {
+		setHue(nextHue)
+		setSat(nextSat)
+		setLight(nextLight)
+		update({ colour: hueHex(nextHue, nextSat, nextLight) })
+	}
+
+	const radius = size / 2
+	const radians = (hue * Math.PI) / 180
+	const markerX = radius + Math.cos(radians) * radius * (sat / 100)
+	const markerY = radius + Math.sin(radians) * radius * (sat / 100)
+
+	return (
+		<View>
+			<Pressable
+				onLayout={event => setSize(event.nativeEvent.layout.width)}
+				onPress={event => {
+					const { locationX, locationY } = event.nativeEvent
+					if (!size) return
+					const dx = locationX - radius
+					const dy = locationY - radius
+					const distance = Math.min(1, Math.hypot(dx, dy) / radius)
+					const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
+					pick(nextHue, distance * 100, light)
+				}}
+				style={styles.wheelBig}
+			>
+				<Image source={{ uri: WHEEL_URI }} style={styles.wheelBigImage} />
+				{size > 0 ? (
+					<View
+						pointerEvents="none"
+						style={[
+							styles.marker,
+							{
+								left: markerX - 11,
+								top: markerY - 11,
+								backgroundColor: hueHex(hue, sat, light),
+							},
+						]}
+					/>
+				) : null}
+			</Pressable>
+
+			<View style={styles.brightness}>
+				<View style={styles.sliderHeader}>
+					<Text variant="text-sm/semibold" color="text-default">
+						Brightness
+					</Text>
+					<Text variant="text-sm/medium" color="text-muted">
+						{String(light)}
+					</Text>
+				</View>
+				<Slider
+					value={light}
+					step={1}
+					minimumValue={20}
+					maximumValue={85}
+					minValue={20}
+					maxValue={85}
+					onValueChange={(value: number) => pick(hue, sat, value)}
+					onChange={(value: number) => pick(hue, sat, value)}
+					accessibilityLabel="Brightness"
+				/>
+			</View>
+
+			<View style={styles.currentRow}>
+				<Text variant="text-sm/medium" color="text-muted">
+					Current colour
+				</Text>
+				<RNText style={styles.hexValue}>{hueHex(hue, sat, light)}</RNText>
+				<View
+					style={[styles.hexChip, { backgroundColor: hueHex(hue, sat, light) }]}
+				/>
+			</View>
 		</View>
 	)
 }
@@ -319,11 +469,7 @@ function Choice({
 			</Text>
 			<View style={styles.card}>
 				{options.map(([key, label, sub]) => (
-					<Pressable
-						key={key}
-						onPress={() => onPick(key)}
-						style={styles.choiceRow}
-					>
+					<Pressable key={key} onPress={() => onPick(key)} style={styles.choiceRow}>
 						<View style={styles.choiceText}>
 							<Text variant="text-md/medium" color="text-default">
 								{label}
@@ -354,7 +500,12 @@ const styles: Record<string, any> = {
 	},
 	previewRow: { flexDirection: 'row', gap: 10 },
 	previewBody: { flex: 1 },
-	previewName: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+	previewName: {
+		flexDirection: 'row',
+		alignItems: 'baseline',
+		gap: 6,
+		flexWrap: 'wrap',
+	},
 	avatar: {
 		width: 38,
 		height: 38,
@@ -362,8 +513,9 @@ const styles: Record<string, any> = {
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
-	avatarText: { color: '#111111', fontWeight: '700', fontSize: 15 },
-	name: { fontSize: 14.5, fontWeight: '700' },
+	avatarImage: { width: 38, height: 38, borderRadius: 19 },
+	avatarText: { color: '#ffffff', fontWeight: '700', fontSize: 15 },
+	name: { color: '#f2f3f5', fontSize: 14.5, fontWeight: '700' },
 	time: { fontSize: 11, color: '#949ba4' },
 	previewText: { fontSize: 15, lineHeight: 21, marginTop: 2 },
 	pills: { flexDirection: 'row', gap: 4 },
@@ -375,7 +527,7 @@ const styles: Record<string, any> = {
 		backgroundColor: 'rgba(255, 255, 255, 0.04)',
 	},
 	pillOn: { backgroundColor: 'rgba(255, 255, 255, 0.14)' },
-	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' },
 	swatch: {
 		width: SWATCH,
 		height: SWATCH,
@@ -384,16 +536,44 @@ const styles: Record<string, any> = {
 		borderColor: 'rgba(255, 255, 255, 0.12)',
 	},
 	swatchOn: { borderColor: 'rgba(255, 255, 255, 0.95)' },
-	hexRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
-	hexInput: {
-		flex: 1,
-		color: '#f2f3f5',
-		backgroundColor: 'rgba(255, 255, 255, 0.06)',
-		borderRadius: 10,
-		paddingHorizontal: 10,
-		paddingVertical: 8,
-		fontSize: 14,
+	wheelButton: {
+		width: SWATCH,
+		height: SWATCH,
+		borderRadius: SWATCH / 2,
+		overflow: 'hidden',
+		borderWidth: 2,
+		borderColor: '#ffffff',
 	},
+	wheelImage: { width: '100%', height: '100%' },
+	wheelBig: {
+		width: '100%',
+		aspectRatio: 1,
+		maxWidth: 280,
+		alignSelf: 'center',
+		marginTop: 6,
+	},
+	wheelBigImage: { width: '100%', height: '100%' },
+	marker: {
+		position: 'absolute',
+		width: 22,
+		height: 22,
+		borderRadius: 11,
+		borderWidth: 3,
+		borderColor: '#ffffff',
+	},
+	brightness: { marginTop: 10, gap: 8 },
+	currentRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		marginTop: 14,
+		backgroundColor: 'rgba(255, 255, 255, 0.06)',
+		borderRadius: 12,
+		paddingHorizontal: 14,
+		paddingVertical: 12,
+	},
+	hexRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
+	hexValue: { flex: 1, color: '#dbdee1', fontSize: 14 },
 	hexChip: { width: 34, height: 34, borderRadius: 9 },
 	card: {
 		backgroundColor: 'rgba(255, 255, 255, 0.04)',
@@ -423,15 +603,34 @@ const styles: Record<string, any> = {
 		justifyContent: 'center',
 	},
 	radioOn: { borderColor: '#5865f2' },
-	radioDot: {
-		width: 10,
-		height: 10,
-		borderRadius: 5,
-		backgroundColor: '#5865f2',
-	},
+	radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#5865f2' },
 	note: {
 		backgroundColor: 'rgba(255, 255, 255, 0.04)',
 		borderRadius: 12,
 		padding: 14,
+	},
+	backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.65)', justifyContent: 'flex-end' },
+	sheet: {
+		backgroundColor: '#2b2d31',
+		borderTopLeftRadius: 24,
+		borderTopRightRadius: 24,
+		paddingHorizontal: 16,
+		paddingTop: 10,
+		paddingBottom: 22,
+		maxHeight: '80%',
+	},
+	handle: {
+		alignSelf: 'center',
+		width: 42,
+		height: 4,
+		borderRadius: 2,
+		backgroundColor: '#5c5f66',
+		marginBottom: 12,
+	},
+	sheetHead: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		marginBottom: 12,
 	},
 }
