@@ -57,18 +57,43 @@ export function stepOf(id: string, cycle: number): number {
 	return hashOf(id) % Math.max(1, cycle)
 }
 
+/** The lightness in use, which brightness sets and every mode shares. */
+export function lightOf(settings: Settings): number {
+	return Math.min(100, Math.max(0, hexToHsl(settings.colour).light))
+}
+
 /** The colour a message's text should take. */
 export function colourFor(settings: Settings, id: string): number | null {
 	if (settings.mode === 'solid') return toInt(settings.colour)
 	const hue = (stepOf(id, settings.cycle) * 360) / Math.max(1, settings.cycle)
-	return toInt(hueHex(hue))
+	return toInt(hueHex(hue, 85, lightOf(settings)))
 }
 
 /** The hex a message's text should take, for the preview and the log. */
 export function hexFor(settings: Settings, id: string): string {
 	if (settings.mode === 'solid') return settings.colour.toUpperCase()
 	const hue = (stepOf(id, settings.cycle) * 360) / Math.max(1, settings.cycle)
-	return hueHex(hue)
+	return hueHex(hue, 85, lightOf(settings))
+}
+
+/** The lightness the wheel picture was drawn at. */
+export const WHEEL_LIGHT = 60
+
+/**
+ * The wash that makes the wheel picture show another brightness: white above 60,
+ * black below it. Mixing the picture with white or black moves the lightness and
+ * leaves every hue and saturation exactly where they were, so the wheel shows
+ * the colour a tap would really give.
+ */
+export function wheelWash(light: number): { colour: string; opacity: number } {
+	const l = Math.min(100, Math.max(0, light))
+	if (l >= WHEEL_LIGHT) {
+		return {
+			colour: '#FFFFFF',
+			opacity: (l - WHEEL_LIGHT) / (100 - WHEEL_LIGHT),
+		}
+	}
+	return { colour: '#000000', opacity: (WHEEL_LIGHT - l) / WHEEL_LIGHT }
 }
 
 /** A #RRGGBB string as hue, saturation and lightness, for the colour wheel. */

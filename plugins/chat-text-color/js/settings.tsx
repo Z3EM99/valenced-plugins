@@ -5,7 +5,6 @@
 import { Stores } from '@valenced/discord/flux'
 import { useEffect, useRef, useState } from 'react'
 import {
-	Animated,
 	Dimensions,
 	Image,
 	Modal,
@@ -17,10 +16,10 @@ import {
 	TextInput,
 	View,
 } from 'react-native'
-import { hexToHsl, hueHex } from './colour'
+import { hexToHsl, hueHex, lightOf, wheelWash } from './colour'
 import { iconName } from './icons'
 import { swatchSize, wheelSize } from './layout'
-import { copyLog } from './log'
+import { copyLog, log } from './log'
 import { MAX_CYCLE, MIN_CYCLE, bind, update, useSettings } from './store'
 import { WHEEL_URI } from './wheel'
 import type { ApplyTo, Chats, Mode, Settings } from './store'
@@ -34,11 +33,6 @@ import type { ReactNode } from 'react'
  */
 const design = () => (valenced as any).discord.design.Design
 
-/**
- * Kept under its own name: the plugin build rewrites every part of a dotted JSX
- * name to the react-native export, which turns `<Animated.View>` into nonsense.
- */
-const AnimatedView = Animated.View
 
 const Page = (props: { children?: ReactNode }) => {
 	const RealPage = (valenced as any).components.Page
@@ -263,6 +257,11 @@ function SolidColour({
 }) {
 	const [rowWidth, setRowWidth] = useState(0)
 	const size = swatchSize(rowWidth, Dimensions.get('window').width)
+	// Brightness is the lightness of the colour in use, and every colour shown here
+	// is drawn at it, so a swatch shows the colour a tap would really give.
+	const light = Math.round(lightOf(settings))
+	const wash = wheelWash(light)
+	const chosen = settings.colour.toUpperCase()
 
 	return (
 		<View style={styles.group}>
@@ -273,23 +272,27 @@ function SolidColour({
 				style={styles.swatchRow}
 				onLayout={event => setRowWidth(event.nativeEvent.layout.width)}
 			>
-				{QUICK.map(([hex, name]) => (
-					<Pressable
-						key={hex}
-						accessibilityLabel={name}
-						onPress={() => update({ colour: hex })}
-						style={[
-							styles.swatch,
-							{
-								width: size,
-								height: size,
-								borderRadius: size / 2,
-								backgroundColor: hex,
-							},
-							settings.colour === hex && styles.swatchOn,
-						]}
-					/>
-				))}
+				{QUICK.map(([hex, name]) => {
+					const hsl = hexToHsl(hex)
+					const shown = hueHex(hsl.hue, hsl.sat, light)
+					return (
+						<Pressable
+							key={hex}
+							accessibilityLabel={name}
+							onPress={() => update({ colour: shown, hue: hsl.hue, sat: hsl.sat })}
+							style={[
+								styles.swatch,
+								{
+									width: size,
+									height: size,
+									borderRadius: size / 2,
+									backgroundColor: shown,
+								},
+								shown === chosen && styles.swatchOn,
+							]}
+						/>
+					)
+				})}
 				{/* Always ringed, so it reads as the control that opens the wheel. */}
 				<Pressable
 					accessibilityLabel="All colours"
@@ -304,8 +307,22 @@ function SolidColour({
 						style={styles.wheelImage}
 						resizeMode="cover"
 					/>
+					{wash.opacity > 0 ? (
+						<View
+							pointerEvents="none"
+							style={[
+								styles.wheelWash,
+								{
+									borderRadius: size / 2,
+									backgroundColor: wash.colour,
+									opacity: wash.opacity,
+								},
+							]}
+						/>
+					) : null}
 				</Pressable>
 			</View>
+			<Brightness settings={settings} />
 			<View style={styles.currentRow}>
 				<Text variant="text-sm/medium" color="text-muted">
 					Current colour
@@ -313,6 +330,51 @@ function SolidColour({
 				<RNText style={styles.hexValue}>{settings.colour}</RNText>
 				<View style={[styles.hexChip, { backgroundColor: settings.colour }]} />
 			</View>
+		</View>
+	)
+}
+
+/** The colour in use, moved to another brightness without losing its hue. */
+function withLight(settings: Settings, light: number): string {
+	return hueHex(settings.hue, settings.sat, light)
+}
+
+/** Brightness, as a slider on the settings screen. One number for every mode. */
+function Brightness({ settings }: { settings: Settings }) {
+	const light = Math.round(lightOf(settings))
+	return (
+		<View style={styles.brightness}>
+			<View style={styles.sliderHeader}>
+				<Text variant="text-sm/semibold" color="text-default">
+					Brightness
+				</Text>
+				<Text variant="text-sm/medium" color="text-muted">
+					{String(light)}
+				</Text>
+			</View>
+			<Slider
+				value={light}
+				step={1}
+				minimumValue={0}
+				maximumValue={100}
+				minValue={0}
+				maxValue={100}
+				onValueChange={(value: number) =>
+					update({
+						colour: withLight(settings, value),
+						hue: settings.hue,
+						sat: settings.sat,
+					})
+				}
+				onChange={(value: number) =>
+					update({
+						colour: withLight(settings, value),
+						hue: settings.hue,
+						sat: settings.sat,
+					})
+				}
+				accessibilityLabel="Brightness"
+			/>
 		</View>
 	)
 }
@@ -344,6 +406,7 @@ function CycleSettings({ settings }: { settings: Settings }) {
 					accessibilityLabel="Cycle"
 				/>
 			</View>
+			<Brightness settings={settings} />
 			<Text variant="text-sm/medium" color="text-muted">
 				Each message takes the next colour, and the wheel starts again after this
 				many messages.
@@ -396,10 +459,9 @@ function ColourSheet({
 
 function Wheel({ settings }: { settings: Settings }) {
 	const start = hexToHsl(settings.colour)
-	// Brightness runs 0 to 100, so 50 is the neutral middle: the sheet opens there
-	// every time, with the hue and the saturation of the colour in use, rather than
-	// on the lightness of the stored colour, which reads high.
-	const opened = 50
+	// The sheet opens on the brightness in use, which is the same number the
+	// settings screen shows: one control, one value, in both places.
+	const opened = Math.round(lightOf(settings))
 	const [hue, setHue] = useState(start.hue)
 	const [sat, setSat] = useState(start.sat)
 	const [light, setLight] = useState(opened)
@@ -414,15 +476,18 @@ function Wheel({ settings }: { settings: Settings }) {
 	const size = wheelSize(sheetWidth, window.width, window.height)
 	const radius = size / 2
 
-	// The ring has to sit under the finger, so where it sits is not part of the
-	// screen state: it is an animated value written straight from the touch, and a
-	// redraw never pulls it back. The number, the hex and the fill catch up on the
-	// same gesture at a steady rate, which is all the eye needs.
-	const marker = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current
+	// React does not draw the ring. Its place and its fill are written straight
+	// onto the view from the touch handler, so no redraw, no state update and no
+	// save can sit between the finger and the ring.
+	const ring = useRef<any>(null)
+	const ringStyle = useRef<any>({
+		transform: [{ translateX: 0 }, { translateY: 0 }],
+	}).current
 	const live = useRef({ hue: start.hue, sat: start.sat, light: opened })
-	const redraw = useRef<any>(null)
 	const saveTimer = useRef<any>(null)
 	const pending = useRef(settings.colour)
+	// Drag timing, so a drag can be checked on the phone itself.
+	const drag = useRef({ moves: 0, last: 0, worst: 0 })
 
 	/** Puts the ring where a hue and a saturation sit on the wheel, right now. */
 	const place = (nextHue: number, nextSat: number) => {
@@ -430,27 +495,17 @@ function Wheel({ settings }: { settings: Settings }) {
 		const radians = (nextHue * Math.PI) / 180
 		// Kept just inside the rim, so the ring stays whole at full saturation.
 		const distance = Math.min(radius - 11, radius * (nextSat / 100))
-		marker.setValue({
-			x: radius + Math.cos(radians) * distance - 11,
-			y: radius + Math.sin(radians) * distance - 11,
+		const x = radius + Math.cos(radians) * distance - 11
+		const y = radius + Math.sin(radians) * distance - 11
+		// The style object keeps the same identity, so a redraw never rewrites it.
+		ringStyle.transform[0].translateX = x
+		ringStyle.transform[1].translateY = y
+		ring.current?.setNativeProps?.({
+			style: {
+				transform: [{ translateX: x }, { translateY: y }],
+				backgroundColor: hueHex(nextHue, nextSat, live.current.light),
+			},
 		})
-	}
-
-	/** Redraws the readouts from the gesture so far, at most every 70ms. */
-	const show = (now = false) => {
-		if (redraw.current) {
-			if (!now) return
-			clearTimeout(redraw.current)
-			redraw.current = null
-		}
-		const draw = () => {
-			redraw.current = null
-			setHue(live.current.hue)
-			setSat(live.current.sat)
-			setLight(live.current.light)
-		}
-		if (now) draw()
-		else redraw.current = setTimeout(draw, 70)
 	}
 
 	/** Saves the colour once the finger has been still for a moment. */
@@ -476,7 +531,9 @@ function Wheel({ settings }: { settings: Settings }) {
 	const pick = (nextHue: number, nextSat: number, nextLight: number) => {
 		live.current = { hue: nextHue, sat: nextSat, light: nextLight }
 		place(nextHue, nextSat)
-		show(true)
+		setHue(nextHue)
+		setSat(nextSat)
+		setLight(nextLight)
 		saveSoon(hueHex(nextHue, nextSat, nextLight))
 	}
 
@@ -512,17 +569,30 @@ function Wheel({ settings }: { settings: Settings }) {
 		const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
 		const nextSat = Math.min(1, Math.hypot(dx, dy) / radius) * 100
 		live.current = { hue: nextHue, sat: nextSat, light: live.current.light }
-		// The ring lands on the touch on the frame it arrives; nothing here waits
-		// for a redraw, and nothing is saved until the finger lifts.
+		// One write to the view and nothing else: no state, no redraw, no save.
+		// The number and the hex catch up when the finger lifts.
 		place(nextHue, nextSat)
-		show()
+		const now = Date.now()
+		if (drag.current.last) {
+			const gap = now - drag.current.last
+			if (gap > drag.current.worst) drag.current.worst = gap
+		}
+		drag.current.last = now
+		drag.current.moves++
 	}
 	const finishRef = useRef<() => void>(() => {})
 	finishRef.current = () => {
 		const next = live.current
 		place(next.hue, next.sat)
-		show(true)
+		setHue(next.hue)
+		setSat(next.sat)
 		saveNow(hueHex(next.hue, next.sat, next.light))
+		if (drag.current.moves > 1) {
+			log(
+				`wheel drag: ${drag.current.moves} moves, worst gap ${drag.current.worst}ms`,
+			)
+		}
+		drag.current = { moves: 0, last: 0, worst: 0 }
 	}
 	const responder = useRef(
 		PanResponder.create({
@@ -539,8 +609,9 @@ function Wheel({ settings }: { settings: Settings }) {
 		}),
 	).current
 
-	// One hex for the ring's fill, the hint and the current colour row.
+	// One hex for the readouts, and the wash that shows this brightness on the wheel.
 	const hex = hueHex(hue, sat, light)
+	const wash = wheelWash(light)
 
 	return (
 		<View onLayout={event => setSheetWidth(event.nativeEvent.layout.width)}>
@@ -557,17 +628,21 @@ function Wheel({ settings }: { settings: Settings }) {
 					style={styles.wheelBigImage}
 					resizeMode="cover"
 				/>
-				{placed ? (
-					<AnimatedView
+				{wash.opacity > 0 ? (
+					<View
 						pointerEvents="none"
 						style={[
-							styles.marker,
+							styles.wheelWash,
 							{
-								backgroundColor: hex,
-								transform: marker.getTranslateTransform(),
+								borderRadius: size / 2,
+								backgroundColor: wash.colour,
+								opacity: wash.opacity,
 							},
 						]}
 					/>
+				) : null}
+				{placed ? (
+					<View ref={ring} pointerEvents="none" style={[styles.marker, ringStyle]} />
 				) : null}
 			</View>
 
@@ -734,6 +809,7 @@ const styles: Record<string, any> = {
 		overflow: 'hidden',
 	},
 	wheelBigImage: { width: '100%', height: '100%' },
+	wheelWash: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
 	marker: {
 		position: 'absolute',
 		left: 0,
