@@ -5,6 +5,7 @@
 import { Stores } from '@valenced/discord/flux'
 import { useState } from 'react'
 import {
+	Dimensions,
 	Image,
 	Modal,
 	Pressable,
@@ -70,7 +71,23 @@ const QUICK: Array<[string, string]> = [
 	['#F0A46B', 'Peach'],
 ]
 
-const SWATCH = 40
+/**
+ * The eight circles in the colour row have to share one line at the phone's
+ * width, so their size comes from the screen rather than from flex, which is
+ * what wrapped the wheel onto a second row.
+ */
+const rowGap = 8
+function swatchSize(): number {
+	const width = Dimensions.get('window').width
+	const usable = width - 64 - rowGap * 7
+	return Math.max(26, Math.min(40, Math.floor(usable / 8)))
+}
+
+/** The picker wheel is a square, sized to the sheet, so it stays a circle. */
+function wheelSize(): number {
+	const width = Dimensions.get('window').width
+	return Math.max(180, Math.min(280, Math.floor(width - 64)))
+}
 const penIcon = iconName(['PaintbrushIcon', 'PencilIcon', 'PaintPaletteIcon'])
 
 export default function SettingsComponent({
@@ -252,6 +269,8 @@ function SolidColour({
 	settings: Settings
 	onOpen: () => void
 }) {
+	const size = swatchSize()
+
 	return (
 		<View style={styles.group}>
 			<Text variant="text-xs/semibold" color="text-muted">
@@ -265,7 +284,12 @@ function SolidColour({
 						onPress={() => update({ colour: hex })}
 						style={[
 							styles.swatch,
-							{ backgroundColor: hex },
+							{
+								width: size,
+								height: size,
+								borderRadius: size / 2,
+								backgroundColor: hex,
+							},
 							settings.colour === hex && styles.swatchOn,
 						]}
 					/>
@@ -274,9 +298,16 @@ function SolidColour({
 				<Pressable
 					accessibilityLabel="All colours"
 					onPress={onOpen}
-					style={styles.wheelButton}
+					style={[
+						styles.wheelButton,
+						{ width: size, height: size, borderRadius: size / 2 },
+					]}
 				>
-					<Image source={{ uri: WHEEL_URI }} style={styles.wheelImage} />
+					<Image
+						source={{ uri: WHEEL_URI }}
+						style={styles.wheelImage}
+						resizeMode="cover"
+					/>
 				</Pressable>
 			</View>
 			<View style={styles.currentRow}>
@@ -372,7 +403,6 @@ function Wheel({ settings }: { settings: Settings }) {
 	const [light, setLight] = useState(
 		Math.min(85, Math.max(20, Math.round(start.light))),
 	)
-	const [size, setSize] = useState(0)
 	const [typing, setTyping] = useState(false)
 	const [draft, setDraft] = useState(settings.colour)
 
@@ -396,40 +426,46 @@ function Wheel({ settings }: { settings: Settings }) {
 		pick(next.hue, next.sat, Math.min(85, Math.max(20, next.light)))
 	}
 
+	const size = wheelSize()
 	const radius = size / 2
 	const radians = (hue * Math.PI) / 180
-	const markerX = radius + Math.cos(radians) * radius * (sat / 100)
-	const markerY = radius + Math.sin(radians) * radius * (sat / 100)
+	// Kept just inside the rim, so the ring stays whole when the colour is fully saturated.
+	const markerRadius = Math.min(radius - 11, radius * (sat / 100))
+	const markerX = radius + Math.cos(radians) * markerRadius
+	const markerY = radius + Math.sin(radians) * markerRadius
 
 	return (
 		<View>
 			<Pressable
-				onLayout={event => setSize(event.nativeEvent.layout.width)}
 				onPress={event => {
 					const { locationX, locationY } = event.nativeEvent
-					if (!size) return
 					const dx = locationX - radius
 					const dy = locationY - radius
 					const distance = Math.min(1, Math.hypot(dx, dy) / radius)
 					const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
 					pick(nextHue, distance * 100, light)
 				}}
-				style={styles.wheelBig}
+				style={[
+					styles.wheelBig,
+					{ width: size, height: size, borderRadius: size / 2 },
+				]}
 			>
-				<Image source={{ uri: WHEEL_URI }} style={styles.wheelBigImage} />
-				{size > 0 ? (
-					<View
-						pointerEvents="none"
-						style={[
-							styles.marker,
-							{
-								left: markerX - 11,
-								top: markerY - 11,
-								backgroundColor: hueHex(hue, sat, light),
-							},
-						]}
-					/>
-				) : null}
+				<Image
+					source={{ uri: WHEEL_URI }}
+					style={styles.wheelBigImage}
+					resizeMode="cover"
+				/>
+				<View
+					pointerEvents="none"
+					style={[
+						styles.marker,
+						{
+							left: markerX - 11,
+							top: markerY - 11,
+							backgroundColor: hueHex(hue, sat, light),
+						},
+					]}
+				/>
 			</Pressable>
 
 			<View style={styles.brightness}>
@@ -583,30 +619,18 @@ const styles: Record<string, any> = {
 		backgroundColor: 'rgba(255, 255, 255, 0.04)',
 	},
 	pillOn: { backgroundColor: 'rgba(255, 255, 255, 0.14)' },
-	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' },
-	swatch: {
-		width: SWATCH,
-		height: SWATCH,
-		borderRadius: SWATCH / 2,
-		borderWidth: 2,
-		borderColor: 'rgba(255, 255, 255, 0.12)',
+	swatchRow: {
+		flexDirection: 'row',
+		justifyContent: 'space-between',
+		alignItems: 'center',
 	},
 	swatchOn: { borderColor: 'rgba(255, 255, 255, 0.95)' },
-	wheelButton: {
-		width: SWATCH,
-		height: SWATCH,
-		borderRadius: SWATCH / 2,
-		overflow: 'hidden',
-		borderWidth: 2,
-		borderColor: '#ffffff',
-	},
+	wheelButton: { overflow: 'hidden', borderWidth: 2, borderColor: '#ffffff' },
 	wheelImage: { width: '100%', height: '100%' },
 	wheelBig: {
-		width: '100%',
-		aspectRatio: 1,
-		maxWidth: 280,
 		alignSelf: 'center',
 		marginTop: 6,
+		overflow: 'hidden',
 	},
 	wheelBigImage: { width: '100%', height: '100%' },
 	marker: {
