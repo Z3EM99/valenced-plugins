@@ -197,30 +197,6 @@
         }
       }
     },
-    "com.z3em99.font-test": {
-      "name": "Font Test",
-      "description": "Every font your installed plugins bring, with the languages each covers and a word you type drawn in the font.",
-      "author": "Z3EM_EGY",
-      "icon": "PaintPaletteIcon",
-      "channels": {
-        "latest": "1.0.5"
-      },
-      "versions": {
-        "1.0.5": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.5.zip",
-          "sha256": "917326a88f5900d9e4b9be32ffff1cb91615a79b16f871b263f0ba3e1abec097",
-          "size": 1134496,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.fonts-emojis": {
       "name": "Fonts & Emojis",
       "description": "Thirty fonts and five emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
@@ -810,82 +786,6 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.12.zip",
           "sha256": "c6f57e66a0d906b05ac4a551d7c21df9763dea4ad1ea231e5a38671a87a9a04a",
           "size": 3715,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
-      }
-    },
-    "com.z3em99.test": {
-      "name": "Test",
-      "description": "Sandbox for trying ways to keep a message's text colour, one per version.",
-      "author": "Z3EM_EGY",
-      "icon": "BeakerIcon",
-      "channels": {
-        "latest": "1.0.6"
-      },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test@1.0.0.zip",
-          "sha256": "f181ad4d4a165369a043059c39e8dc6277c18738ba9a0fbae3834c67e78894dd",
-          "size": 3535,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.3": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test@1.0.3.zip",
-          "sha256": "e963cb142a4a3e598152a1352651b916f4d30c73733fdbd589e6191b0db766fa",
-          "size": 3798,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.4": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test@1.0.4.zip",
-          "sha256": "4a5d07779bec547943b9126121c08e2014707629083179110eaa69d9141a2f12",
-          "size": 4177,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.5": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test@1.0.5.zip",
-          "sha256": "9cbcdb8918d359ce39a8fd105936c9ce5c767303b193eaaf52fa0ad88a4048c6",
-          "size": 4212,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.6": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test@1.0.6.zip",
-          "sha256": "519cd9ca831e618285bf84f7ffd06c1154c48684c5aacbb5ac4cbbf29fbee191",
-          "size": 3714,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
