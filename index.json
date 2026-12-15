@@ -899,19 +899,6 @@
     },
     "com.z3em99.chat-text-color": {
       "versions": {
-        "1.0.8": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.8.zip",
-          "sha256": "d2d5c1e716e0187c1b1100bb038823308d31b382fd97a6477ebe0367450ff132",
-          "size": 59397,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
         "1.0.9": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.9.zip",
           "sha256": "c81ed0077c9290e885510dd4213e4fd12bf19e3e5ee47b322f0d2e70fc93f774",
