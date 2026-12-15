@@ -911,6 +911,19 @@
               "version": "*"
             }
           }
+        },
+        "1.0.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.1.zip",
+          "sha256": "fc1d55f30c4a8cab31e684119d9ad71a690737492d9846ec533f834d3242ccaa",
+          "size": 57926,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
         }
       },
       "name": "Chat Text Color",
@@ -918,7 +931,7 @@
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.0"
+        "latest": "1.0.1"
       }
     }
   }
