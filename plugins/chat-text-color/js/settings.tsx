@@ -3,8 +3,9 @@
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 import { Stores } from '@valenced/discord/flux'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+	Animated,
 	Dimensions,
 	Image,
 	Modal,
@@ -32,6 +33,12 @@ import type { ReactNode } from 'react'
  * resolved when the screen draws, not when the module is evaluated.
  */
 const design = () => (valenced as any).discord.design.Design
+
+/**
+ * Kept under its own name: the plugin build rewrites every part of a dotted JSX
+ * name to the react-native export, which turns `<Animated.View>` into nonsense.
+ */
+const AnimatedView = Animated.View
 
 const Page = (props: { children?: ReactNode }) => {
 	const RealPage = (valenced as any).components.Page
@@ -389,26 +396,88 @@ function ColourSheet({
 
 function Wheel({ settings }: { settings: Settings }) {
 	const start = hexToHsl(settings.colour)
+	// Brightness runs 0 to 100, so 50 is the neutral middle: the sheet opens there
+	// every time, with the hue and the saturation of the colour in use, rather than
+	// on the lightness of the stored colour, which reads high.
+	const opened = 50
 	const [hue, setHue] = useState(start.hue)
 	const [sat, setSat] = useState(start.sat)
-	const [light, setLight] = useState(
-		Math.min(100, Math.max(0, Math.round(start.light))),
-	)
+	const [light, setLight] = useState(opened)
 	const [typing, setTyping] = useState(false)
 	const [draft, setDraft] = useState(settings.colour)
 	const [sheetWidth, setSheetWidth] = useState(0)
+	// The ring is held back until the wheel has been measured, so it never shows
+	// in the corner for a frame.
+	const [placed, setPlaced] = useState(false)
 
-	/** Moves the wheel and the colour. `write` false keeps a drag off the storage until it settles. */
-	const pick = (
-		nextHue: number,
-		nextSat: number,
-		nextLight: number,
-		write = true,
-	) => {
-		setHue(nextHue)
-		setSat(nextSat)
-		setLight(nextLight)
-		if (write) update({ colour: hueHex(nextHue, nextSat, nextLight) })
+	const window = Dimensions.get('window')
+	const size = wheelSize(sheetWidth, window.width, window.height)
+	const radius = size / 2
+
+	// The ring has to sit under the finger, so where it sits is not part of the
+	// screen state: it is an animated value written straight from the touch, and a
+	// redraw never pulls it back. The number, the hex and the fill catch up on the
+	// same gesture at a steady rate, which is all the eye needs.
+	const marker = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current
+	const live = useRef({ hue: start.hue, sat: start.sat, light: opened })
+	const redraw = useRef<any>(null)
+	const saveTimer = useRef<any>(null)
+	const pending = useRef(settings.colour)
+
+	/** Puts the ring where a hue and a saturation sit on the wheel, right now. */
+	const place = (nextHue: number, nextSat: number) => {
+		if (!size) return
+		const radians = (nextHue * Math.PI) / 180
+		// Kept just inside the rim, so the ring stays whole at full saturation.
+		const distance = Math.min(radius - 11, radius * (nextSat / 100))
+		marker.setValue({
+			x: radius + Math.cos(radians) * distance - 11,
+			y: radius + Math.sin(radians) * distance - 11,
+		})
+	}
+
+	/** Redraws the readouts from the gesture so far, at most every 70ms. */
+	const show = (now = false) => {
+		if (redraw.current) {
+			if (!now) return
+			clearTimeout(redraw.current)
+			redraw.current = null
+		}
+		const draw = () => {
+			redraw.current = null
+			setHue(live.current.hue)
+			setSat(live.current.sat)
+			setLight(live.current.light)
+		}
+		if (now) draw()
+		else redraw.current = setTimeout(draw, 70)
+	}
+
+	/** Saves the colour once the finger has been still for a moment. */
+	const saveSoon = (hex: string) => {
+		pending.current = hex
+		if (saveTimer.current) clearTimeout(saveTimer.current)
+		saveTimer.current = setTimeout(() => {
+			saveTimer.current = null
+			update({ colour: pending.current })
+		}, 160)
+	}
+
+	const saveNow = (hex: string) => {
+		if (saveTimer.current) {
+			clearTimeout(saveTimer.current)
+			saveTimer.current = null
+		}
+		pending.current = hex
+		update({ colour: hex })
+	}
+
+	/** A colour from the slider or a typed code: the ring jumps, the readouts follow. */
+	const pick = (nextHue: number, nextSat: number, nextLight: number) => {
+		live.current = { hue: nextHue, sat: nextSat, light: nextLight }
+		place(nextHue, nextSat)
+		show(true)
+		saveSoon(hueHex(nextHue, nextSat, nextLight))
 	}
 
 	/** A typed #RRGGBB becomes the colour, and the wheel moves to it. */
@@ -416,41 +485,44 @@ function Wheel({ settings }: { settings: Settings }) {
 		const code = draft.trim().toUpperCase()
 		const hex = code.startsWith('#') ? code : `#${code}`
 		if (!/^#[0-9a-fA-F]{6}$/.test(hex)) {
-			setDraft(hueHex(hue, sat, light))
+			setDraft(hueHex(live.current.hue, live.current.sat, live.current.light))
 			return
 		}
 		const next = hexToHsl(hex)
 		setDraft(hex)
 		pick(next.hue, next.sat, Math.min(100, Math.max(0, next.light)))
+		saveNow(hex)
 	}
 
-	const window = Dimensions.get('window')
-	const size = wheelSize(sheetWidth, window.width, window.height)
-	const radius = size / 2
+	// The first ring position needs the measured wheel, which only exists once the
+	// sheet has been laid out.
+	useEffect(() => {
+		if (!size) return
+		place(live.current.hue, live.current.sat)
+		setPlaced(true)
+	}, [size])
 
-	// The wheel takes the whole gesture, so the marker follows the finger while
-	// it drags. The handler lives in a ref so it always sees the current state.
-	const lastWrite = useRef(0)
-	// The release handler was created once, so it reads the latest values here.
-	const hueRef = useRef(hue)
-	const satRef = useRef(sat)
-	const lightRef = useRef(light)
-	hueRef.current = hue
-	satRef.current = sat
-	lightRef.current = light
+	// The wheel takes the whole gesture, so the ring follows the finger while it
+	// drags. Both handlers live in refs so they always see the current values.
 	const dragRef = useRef<(x: number, y: number) => void>(() => {})
 	dragRef.current = (x: number, y: number) => {
 		if (!size) return
 		const dx = x - radius
 		const dy = y - radius
-		const distance = Math.min(1, Math.hypot(dx, dy) / radius)
 		const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
-		// The wheel and the readout follow every move; the stored colour is written
-		// a few times a second and once more when the finger lifts.
-		const now = Date.now()
-		const write = now - lastWrite.current > 120
-		if (write) lastWrite.current = now
-		pick(nextHue, distance * 100, light, write)
+		const nextSat = Math.min(1, Math.hypot(dx, dy) / radius) * 100
+		live.current = { hue: nextHue, sat: nextSat, light: live.current.light }
+		// The ring lands on the touch on the frame it arrives; nothing here waits
+		// for a redraw, and nothing is saved until the finger lifts.
+		place(nextHue, nextSat)
+		show()
+	}
+	const finishRef = useRef<() => void>(() => {})
+	finishRef.current = () => {
+		const next = live.current
+		place(next.hue, next.sat)
+		show(true)
+		saveNow(hueHex(next.hue, next.sat, next.light))
 	}
 	const responder = useRef(
 		PanResponder.create({
@@ -462,21 +534,13 @@ function Wheel({ settings }: { settings: Settings }) {
 				dragRef.current(event.nativeEvent.locationX, event.nativeEvent.locationY),
 			onPanResponderMove: event =>
 				dragRef.current(event.nativeEvent.locationX, event.nativeEvent.locationY),
-			onPanResponderRelease: () => {
-				lastWrite.current = 0
-				update({ colour: hueHex(hueRef.current, satRef.current, lightRef.current) })
-			},
-			onPanResponderTerminate: () => {
-				lastWrite.current = 0
-				update({ colour: hueHex(hueRef.current, satRef.current, lightRef.current) })
-			},
+			onPanResponderRelease: () => finishRef.current(),
+			onPanResponderTerminate: () => finishRef.current(),
 		}),
 	).current
-	const radians = (hue * Math.PI) / 180
-	// Kept just inside the rim, so the ring stays whole when the colour is fully saturated.
-	const markerRadius = Math.min(radius - 11, radius * (sat / 100))
-	const markerX = radius + Math.cos(radians) * markerRadius
-	const markerY = radius + Math.sin(radians) * markerRadius
+
+	// One hex for the ring's fill, the hint and the current colour row.
+	const hex = hueHex(hue, sat, light)
 
 	return (
 		<View onLayout={event => setSheetWidth(event.nativeEvent.layout.width)}>
@@ -493,17 +557,18 @@ function Wheel({ settings }: { settings: Settings }) {
 					style={styles.wheelBigImage}
 					resizeMode="cover"
 				/>
-				<View
-					pointerEvents="none"
-					style={[
-						styles.marker,
-						{
-							left: markerX - 11,
-							top: markerY - 11,
-							backgroundColor: hueHex(hue, sat, light),
-						},
-					]}
-				/>
+				{placed ? (
+					<AnimatedView
+						pointerEvents="none"
+						style={[
+							styles.marker,
+							{
+								backgroundColor: hex,
+								transform: marker.getTranslateTransform(),
+							},
+						]}
+					/>
+				) : null}
 			</View>
 
 			<View style={styles.brightness}>
@@ -555,7 +620,7 @@ function Wheel({ settings }: { settings: Settings }) {
 			) : (
 				<Pressable
 					onPress={() => {
-						setDraft(hueHex(hue, sat, light))
+						setDraft(hex)
 						setTyping(true)
 					}}
 					style={styles.codeButton}
@@ -564,7 +629,7 @@ function Wheel({ settings }: { settings: Settings }) {
 					<Text variant="text-sm/medium" color="text-default">
 						Type a colour code
 					</Text>
-					<RNText style={styles.codeHint}>{hueHex(hue, sat, light)}</RNText>
+					<RNText style={styles.codeHint}>{hex}</RNText>
 				</Pressable>
 			)}
 
@@ -572,10 +637,8 @@ function Wheel({ settings }: { settings: Settings }) {
 				<Text variant="text-sm/medium" color="text-muted">
 					Current colour
 				</Text>
-				<RNText style={styles.hexValue}>{hueHex(hue, sat, light)}</RNText>
-				<View
-					style={[styles.hexChip, { backgroundColor: hueHex(hue, sat, light) }]}
-				/>
+				<RNText style={styles.hexValue}>{hex}</RNText>
+				<View style={[styles.hexChip, { backgroundColor: hex }]} />
 			</View>
 		</View>
 	)
@@ -673,6 +736,8 @@ const styles: Record<string, any> = {
 	wheelBigImage: { width: '100%', height: '100%' },
 	marker: {
 		position: 'absolute',
+		left: 0,
+		top: 0,
 		width: 22,
 		height: 22,
 		borderRadius: 11,
