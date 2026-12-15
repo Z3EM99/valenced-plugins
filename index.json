@@ -30,6 +30,30 @@
         }
       }
     },
+    "com.z3em99.chat-text-color": {
+      "name": "Custom Text Color",
+      "description": "Colours the text of messages in every chat, one colour or a rainbow that runs from message to message.",
+      "author": "Z3EM_EGY",
+      "icon": "PaintPaletteIcon",
+      "channels": {
+        "latest": "1.0.9"
+      },
+      "versions": {
+        "1.0.9": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.9.zip",
+          "sha256": "c81ed0077c9290e885510dd4213e4fd12bf19e3e5ee47b322f0d2e70fc93f774",
+          "size": 59711,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.copy-look": {
       "name": "Copy Look",
       "description": "Copies the look of the profile you are viewing - avatar, banner, colour, decoration, effect, nameplate, server tag and frame - after a preview.",
@@ -760,6 +784,30 @@
         }
       }
     },
+    "com.z3em99.seen": {
+      "name": "Seen",
+      "description": "Shows Sent and Seen under your own DM messages. A receipt appears only when the other person's phone reports the message as read, so nothing is guessed.",
+      "author": "Z3EM_EGY",
+      "icon": "EyeIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.seen@1.0.0.zip",
+          "sha256": "ccd7f1c38dc7e5151a560e9e1798f627fb6c4b1059ac1c2e6f31d6f6fefa4abc",
+          "size": 3785,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.settings-layout": {
       "name": "Settings Layout",
       "description": "Move, reorder and hide rows in Discord's Settings, with drag and drop.",
@@ -821,12 +869,19 @@
         }
       }
     },
-    "com.z3em99.chat-text-color": {
+    "com.z3em99.test": {
+      "name": "Test",
+      "description": "Sandbox for trying ways to keep a message's text colour, one per version.",
+      "author": "Z3EM_EGY",
+      "icon": "BeakerIcon",
+      "channels": {
+        "latest": "1.0.6"
+      },
       "versions": {
-        "1.0.9": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.9.zip",
-          "sha256": "c81ed0077c9290e885510dd4213e4fd12bf19e3e5ee47b322f0d2e70fc93f774",
-          "size": 59711,
+        "1.0.6": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test@1.0.6.zip",
+          "sha256": "519cd9ca831e618285bf84f7ffd06c1154c48684c5aacbb5ac4cbbf29fbee191",
+          "size": 3714,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
@@ -836,13 +891,6 @@
             }
           }
         }
-      },
-      "name": "Custom Text Color",
-      "description": "Colours the text of messages in every chat, one colour or a rainbow that runs from message to message.",
-      "author": "Z3EM_EGY",
-      "icon": "PaintPaletteIcon",
-      "channels": {
-        "latest": "1.0.9"
       }
     }
   }
