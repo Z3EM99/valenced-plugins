@@ -197,6 +197,30 @@
         }
       }
     },
+    "com.z3em99.font-test": {
+      "name": "Font Test",
+      "description": "Every font your installed plugins bring, with the languages each covers and a word you type drawn in the font.",
+      "author": "Z3EM_EGY",
+      "icon": "PaintPaletteIcon",
+      "channels": {
+        "latest": "1.0.5"
+      },
+      "versions": {
+        "1.0.5": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.5.zip",
+          "sha256": "917326a88f5900d9e4b9be32ffff1cb91615a79b16f871b263f0ba3e1abec097",
+          "size": 1134496,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.fonts-emojis": {
       "name": "Fonts & Emojis",
       "description": "Thirty fonts and five emoji sets to pick from in Settings > Valenced > Themes, on this phone only.",
