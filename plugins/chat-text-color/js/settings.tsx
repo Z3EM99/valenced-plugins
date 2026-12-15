@@ -19,6 +19,7 @@ import {
 import { hexToHsl, hueHex, lightOf, wheelWash } from './colour'
 import { iconName } from './icons'
 import { swatchSize, wheelSize } from './layout'
+import { onColour, paintColour } from './live'
 import { copyLog, log } from './log'
 import { MAX_CYCLE, MIN_CYCLE, bind, update, useSettings } from './store'
 import { WHEEL_URI } from './wheel'
@@ -209,12 +210,21 @@ function profile(): { name: string; avatar?: string; initial: string } {
 /** The colour a message would take, drawn in the plugin's own colours. */
 function Preview({ settings }: { settings: Settings }) {
 	const me = profile()
-	const lines =
-		settings.mode === 'solid'
-			? [settings.colour]
-			: [0, 1, 2].map(step =>
-					hueHex((step * 360) / Math.max(1, settings.cycle)),
-				)
+	const solid = settings.mode === 'solid'
+	const lines = solid
+		? [settings.colour]
+		: [0, 1, 2].map(step =>
+				hueHex((step * 360) / Math.max(1, settings.cycle)),
+			)
+	// The first line is the one a drag on the wheel repaints, straight onto its
+	// own view, so it changes while the finger is still moving.
+	const firstLine = useRef<any>(null)
+	useEffect(() => {
+		if (!solid) return
+		return onColour(hex => {
+			firstLine.current?.setNativeProps?.({ style: { color: hex } })
+		})
+	}, [solid])
 
 	return (
 		<View style={styles.preview}>
@@ -231,7 +241,10 @@ function Preview({ settings }: { settings: Settings }) {
 						<RNText style={styles.name}>{me.name}</RNText>
 						<RNText style={styles.time}>Today at 2:14 AM</RNText>
 					</View>
-					<RNText style={[styles.previewText, { color: lines[0] }]}>
+					<RNText
+						ref={firstLine}
+						style={[styles.previewText, { color: lines[0] }]}
+					>
 						Good morning! Are we still on for tonight?
 					</RNText>
 					{lines.slice(1).map((colour, index) => (
@@ -457,6 +470,110 @@ function ColourSheet({
 	)
 }
 
+interface Readout {
+	/** Hands the readout a colour: at most one frame is ever pending. */
+	set(hex: string): void
+	/** Drops any pending frame and goes back to following the colour prop. */
+	settle(): void
+}
+
+/**
+ * The hex code and the chip under the wheel, in their own component so a drag can
+ * move them without redrawing the wheel. A drag hands them a colour and they paint
+ * on the next frame, with never more than one frame waiting.
+ */
+function ColourReadout({
+	api,
+	colour,
+	typing,
+	draft,
+	onDraft,
+	onApply,
+	onType,
+}: {
+	api: Readout
+	colour: string
+	typing: boolean
+	draft: string
+	onDraft: (text: string) => void
+	onApply: () => void
+	onType: () => void
+}) {
+	const [live, setLive] = useState<string | null>(null)
+	// 0 means no frame is waiting, so only ever one is in flight.
+	const frame = useRef(0)
+	const next = useRef<string>(colour)
+
+	api.set = (hex: string) => {
+		next.current = hex
+		if (frame.current !== 0) return
+		frame.current = requestAnimationFrame(() => {
+			frame.current = 0
+			const shown = next.current
+			setLive(shown)
+			paintColour(shown)
+		})
+	}
+	api.settle = () => {
+		if (frame.current !== 0) {
+			cancelAnimationFrame(frame.current)
+			frame.current = 0
+		}
+		setLive(null)
+	}
+
+	const shown = live ?? colour
+
+	return (
+		<>
+			{typing ? (
+				<View style={styles.codeField}>
+					<TextInput
+						value={draft}
+						onChangeText={onDraft}
+						onSubmitEditing={onApply}
+						autoFocus
+						autoCapitalize="characters"
+						autoCorrect={false}
+						maxLength={7}
+						placeholder="#RRGGBB"
+						placeholderTextColor="#949ba4"
+						style={styles.codeInput}
+					/>
+					<Pressable
+						onPress={onApply}
+						style={styles.codeApply}
+						accessibilityLabel="Apply colour code"
+					>
+						<Text variant="text-sm/semibold" color="text-default">
+							Apply
+						</Text>
+					</Pressable>
+				</View>
+			) : (
+				<Pressable
+					onPress={onType}
+					style={styles.codeButton}
+					accessibilityLabel="Type a colour code"
+				>
+					<Text variant="text-sm/medium" color="text-default">
+						Type a colour code
+					</Text>
+					<RNText style={styles.codeHint}>{shown}</RNText>
+				</Pressable>
+			)}
+
+			<View style={styles.currentRow}>
+				<Text variant="text-sm/medium" color="text-muted">
+					Current colour
+				</Text>
+				<RNText style={styles.hexValue}>{shown}</RNText>
+				<View style={[styles.hexChip, { backgroundColor: shown }]} />
+			</View>
+		</>
+	)
+}
+
 function Wheel({ settings }: { settings: Settings }) {
 	const start = hexToHsl(settings.colour)
 	// The sheet opens on the brightness in use, which is the same number the
@@ -479,6 +596,7 @@ function Wheel({ settings }: { settings: Settings }) {
 	// React does not draw the ring. Its place and its fill are written straight
 	// onto the view from the touch handler, so no redraw, no state update and no
 	// save can sit between the finger and the ring.
+	const readout = useRef<Readout>({ set: () => {}, settle: () => {} }).current
 	const ring = useRef<any>(null)
 	const ringStyle = useRef<any>({
 		transform: [{ translateX: 0 }, { translateY: 0 }],
@@ -570,8 +688,10 @@ function Wheel({ settings }: { settings: Settings }) {
 		const nextSat = Math.min(1, Math.hypot(dx, dy) / radius) * 100
 		live.current = { hue: nextHue, sat: nextSat, light: live.current.light }
 		// One write to the view and nothing else: no state, no redraw, no save.
-		// The number and the hex catch up when the finger lifts.
 		place(nextHue, nextSat)
+		// The hex and the preview get the same colour on the next frame, with at
+		// most one frame in flight, so they move with the finger too.
+		readout.set(hueHex(nextHue, nextSat, live.current.light))
 		const now = Date.now()
 		if (drag.current.last) {
 			const gap = now - drag.current.last
@@ -584,6 +704,7 @@ function Wheel({ settings }: { settings: Settings }) {
 	finishRef.current = () => {
 		const next = live.current
 		place(next.hue, next.sat)
+		readout.settle()
 		setHue(next.hue)
 		setSat(next.sat)
 		saveNow(hueHex(next.hue, next.sat, next.light))
@@ -668,53 +789,18 @@ function Wheel({ settings }: { settings: Settings }) {
 				/>
 			</View>
 
-			{typing ? (
-				<View style={styles.codeField}>
-					<TextInput
-						value={draft}
-						onChangeText={setDraft}
-						onSubmitEditing={applyDraft}
-						autoFocus
-						autoCapitalize="characters"
-						autoCorrect={false}
-						maxLength={7}
-						placeholder="#RRGGBB"
-						placeholderTextColor="#949ba4"
-						style={styles.codeInput}
-					/>
-					<Pressable
-						onPress={applyDraft}
-						style={styles.codeApply}
-						accessibilityLabel="Apply colour code"
-					>
-						<Text variant="text-sm/semibold" color="text-default">
-							Apply
-						</Text>
-					</Pressable>
-				</View>
-			) : (
-				<Pressable
-					onPress={() => {
-						setDraft(hex)
-						setTyping(true)
-					}}
-					style={styles.codeButton}
-					accessibilityLabel="Type a colour code"
-				>
-					<Text variant="text-sm/medium" color="text-default">
-						Type a colour code
-					</Text>
-					<RNText style={styles.codeHint}>{hex}</RNText>
-				</Pressable>
-			)}
-
-			<View style={styles.currentRow}>
-				<Text variant="text-sm/medium" color="text-muted">
-					Current colour
-				</Text>
-				<RNText style={styles.hexValue}>{hex}</RNText>
-				<View style={[styles.hexChip, { backgroundColor: hex }]} />
-			</View>
+			<ColourReadout
+				api={readout}
+				colour={hex}
+				typing={typing}
+				draft={draft}
+				onDraft={setDraft}
+				onApply={applyDraft}
+				onType={() => {
+					setDraft(hex)
+					setTyping(true)
+				}}
+			/>
 		</View>
 	)
 }
