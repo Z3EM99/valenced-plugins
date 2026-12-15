@@ -784,30 +784,6 @@
         }
       }
     },
-    "com.z3em99.seen": {
-      "name": "Seen",
-      "description": "Shows Sent and Seen under your own DM messages. A receipt appears only when the other person's phone reports the message as read, so nothing is guessed.",
-      "author": "Z3EM_EGY",
-      "icon": "EyeIcon",
-      "channels": {
-        "latest": "1.0.0"
-      },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.seen@1.0.0.zip",
-          "sha256": "ccd7f1c38dc7e5151a560e9e1798f627fb6c4b1059ac1c2e6f31d6f6fefa4abc",
-          "size": 3785,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.settings-layout": {
       "name": "Settings Layout",
       "description": "Move, reorder and hide rows in Discord's Settings, with drag and drop.",
