@@ -976,14 +976,27 @@
               "version": "*"
             }
           }
+        },
+        "1.0.6": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.6.zip",
+          "sha256": "95f0b6ea427e0ac55d0b40c913ca83dbee7d9b4f9b254af9982fbd3b1317d34e",
+          "size": 58713,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
         }
       },
-      "name": "Chat Text Color",
+      "name": "Custom Text Color",
       "description": "Colours the text of messages in every chat, one colour or a rainbow that runs from message to message.",
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.5"
+        "latest": "1.0.6"
       }
     }
   }
