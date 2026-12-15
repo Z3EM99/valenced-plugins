@@ -47,6 +47,19 @@ What can be copied, each with its own switch in the sheet:
 
 Your name, bio and badges are never copied. Nothing changes until you press **Apply to my profile**, and each part reports on its own if Discord refused it.
 
+### Seen
+
+`com.z3em99.seen` - a **Sent / Seen** line under your own DM messages. Discord itself has no read state for DMs, so nothing here is guessed: the line says **Seen** only when the other person's phone has actually reported the message as read, and **Sent** until then.
+
+How it works:
+
+- Both people need the plugin. The phone that draws a message reports it read on the sender's own receipt channel (a free public relay, no account), and the sender's phone turns that into **Seen** with the time.
+- A receipt says "read up to this message", so every message of yours above it in that chat turns **Seen** too, the way a read receipt is meant to work.
+- Nothing about the message is changed or sent to anyone: the line is drawn on this phone only, and no message text ever leaves the phone.
+- **Tell the other side** in the plugin's settings turns your own reporting off, which also stops receipts arriving for you, since it is the same exchange.
+- **Mark the last message Seen** draws the line on your newest message so the look can be checked without a second phone.
+- There is a **Copy log** button for when something does not work.
+
 ### Muted Folder Mentions
 
 `com.z3em99.muted-folder-mentions` - hides the mention count on muted servers that sit inside a folder, on the server icon and on the folder icon.
