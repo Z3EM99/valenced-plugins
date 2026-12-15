@@ -3,11 +3,12 @@
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 import { Stores } from '@valenced/discord/flux'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
 	Dimensions,
 	Image,
 	Modal,
+	PanResponder,
 	Pressable,
 	ScrollView,
 	StyleSheet,
@@ -391,17 +392,23 @@ function Wheel({ settings }: { settings: Settings }) {
 	const [hue, setHue] = useState(start.hue)
 	const [sat, setSat] = useState(start.sat)
 	const [light, setLight] = useState(
-		Math.min(85, Math.max(20, Math.round(start.light))),
+		Math.min(100, Math.max(0, Math.round(start.light))),
 	)
 	const [typing, setTyping] = useState(false)
 	const [draft, setDraft] = useState(settings.colour)
 	const [sheetWidth, setSheetWidth] = useState(0)
 
-	const pick = (nextHue: number, nextSat: number, nextLight: number) => {
+	/** Moves the wheel and the colour. `write` false keeps a drag off the storage until it settles. */
+	const pick = (
+		nextHue: number,
+		nextSat: number,
+		nextLight: number,
+		write = true,
+	) => {
 		setHue(nextHue)
 		setSat(nextSat)
 		setLight(nextLight)
-		update({ colour: hueHex(nextHue, nextSat, nextLight) })
+		if (write) update({ colour: hueHex(nextHue, nextSat, nextLight) })
 	}
 
 	/** A typed #RRGGBB becomes the colour, and the wheel moves to it. */
@@ -414,12 +421,57 @@ function Wheel({ settings }: { settings: Settings }) {
 		}
 		const next = hexToHsl(hex)
 		setDraft(hex)
-		pick(next.hue, next.sat, Math.min(85, Math.max(20, next.light)))
+		pick(next.hue, next.sat, Math.min(100, Math.max(0, next.light)))
 	}
 
 	const window = Dimensions.get('window')
 	const size = wheelSize(sheetWidth, window.width, window.height)
 	const radius = size / 2
+
+	// The wheel takes the whole gesture, so the marker follows the finger while
+	// it drags. The handler lives in a ref so it always sees the current state.
+	const lastWrite = useRef(0)
+	// The release handler was created once, so it reads the latest values here.
+	const hueRef = useRef(hue)
+	const satRef = useRef(sat)
+	const lightRef = useRef(light)
+	hueRef.current = hue
+	satRef.current = sat
+	lightRef.current = light
+	const dragRef = useRef<(x: number, y: number) => void>(() => {})
+	dragRef.current = (x: number, y: number) => {
+		if (!size) return
+		const dx = x - radius
+		const dy = y - radius
+		const distance = Math.min(1, Math.hypot(dx, dy) / radius)
+		const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
+		// The wheel and the readout follow every move; the stored colour is written
+		// a few times a second and once more when the finger lifts.
+		const now = Date.now()
+		const write = now - lastWrite.current > 120
+		if (write) lastWrite.current = now
+		pick(nextHue, distance * 100, light, write)
+	}
+	const responder = useRef(
+		PanResponder.create({
+			onStartShouldSetPanResponder: () => true,
+			onStartShouldSetPanResponderCapture: () => true,
+			onMoveShouldSetPanResponder: () => true,
+			onMoveShouldSetPanResponderCapture: () => true,
+			onPanResponderGrant: event =>
+				dragRef.current(event.nativeEvent.locationX, event.nativeEvent.locationY),
+			onPanResponderMove: event =>
+				dragRef.current(event.nativeEvent.locationX, event.nativeEvent.locationY),
+			onPanResponderRelease: () => {
+				lastWrite.current = 0
+				update({ colour: hueHex(hueRef.current, satRef.current, lightRef.current) })
+			},
+			onPanResponderTerminate: () => {
+				lastWrite.current = 0
+				update({ colour: hueHex(hueRef.current, satRef.current, lightRef.current) })
+			},
+		}),
+	).current
 	const radians = (hue * Math.PI) / 180
 	// Kept just inside the rim, so the ring stays whole when the colour is fully saturated.
 	const markerRadius = Math.min(radius - 11, radius * (sat / 100))
@@ -428,15 +480,9 @@ function Wheel({ settings }: { settings: Settings }) {
 
 	return (
 		<View onLayout={event => setSheetWidth(event.nativeEvent.layout.width)}>
-			<Pressable
-				onPress={event => {
-					const { locationX, locationY } = event.nativeEvent
-					const dx = locationX - radius
-					const dy = locationY - radius
-					const distance = Math.min(1, Math.hypot(dx, dy) / radius)
-					const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
-					pick(nextHue, distance * 100, light)
-				}}
+			<View
+				{...responder.panHandlers}
+				accessibilityLabel="Colour wheel"
 				style={[
 					styles.wheelBig,
 					{ width: size, height: size, borderRadius: size / 2 },
@@ -458,7 +504,7 @@ function Wheel({ settings }: { settings: Settings }) {
 						},
 					]}
 				/>
-			</Pressable>
+			</View>
 
 			<View style={styles.brightness}>
 				<View style={styles.sliderHeader}>
@@ -472,10 +518,10 @@ function Wheel({ settings }: { settings: Settings }) {
 				<Slider
 					value={light}
 					step={1}
-					minimumValue={20}
-					maximumValue={85}
-					minValue={20}
-					maxValue={85}
+					minimumValue={0}
+					maximumValue={100}
+					minValue={0}
+					maxValue={100}
 					onValueChange={(value: number) => pick(hue, sat, value)}
 					onChange={(value: number) => pick(hue, sat, value)}
 					accessibilityLabel="Brightness"

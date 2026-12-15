@@ -5,7 +5,7 @@
 	"description": "Colours the text of messages in every chat, one colour or a rainbow that runs from message to message.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.4",
+	"version": "1.0.5",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
