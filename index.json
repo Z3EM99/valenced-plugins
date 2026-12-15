@@ -206,74 +206,6 @@
         "latest": "1.0.5"
       },
       "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.0.zip",
-          "sha256": "539cb96770241f807578f1c6fdbbcee46edd459432f3e4b5c782e9e14eccbb5e",
-          "size": 1132628,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            },
-            "valenced.api.themes": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.1.zip",
-          "sha256": "cc352b1324906e47c2812108e3827540f5be8969f996b49491f40a6b4840484a",
-          "size": 1134242,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.2.zip",
-          "sha256": "80e2d794430d7789d474fdd1768dac3b1506055856d8e33ffd337ce3767a806c",
-          "size": 1134909,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.3": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.3.zip",
-          "sha256": "62360f3db086bdaa3b9a556482f7d87f025b033c3519511a7c49b57c5eda3e44",
-          "size": 1134512,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.4": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.4.zip",
-          "sha256": "028cd29c4b3dca679830d6d5a8fff290e3c4cdf9bc460041a92f44af14049bcd",
-          "size": 1134677,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
         "1.0.5": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.5.zip",
           "sha256": "917326a88f5900d9e4b9be32ffff1cb91615a79b16f871b263f0ba3e1abec097",
@@ -298,22 +230,6 @@
         "latest": "1.0.3"
       },
       "versions": {
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.fonts-emojis@1.0.2.zip",
-          "sha256": "b4ea7305bbb28a45de211c119262a361d8e3238602060a21dc303422b40e592f",
-          "size": 33602448,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            },
-            "valenced.api.themes": {
-              "version": "*"
-            }
-          }
-        },
         "1.0.3": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.fonts-emojis@1.0.3.zip",
           "sha256": "3e257f0c83375bfca62871ab6203d2fcc8d628f72c0719f1cceb23aa63a4e6b9",
