@@ -5,7 +5,7 @@
 	"description": "Save a phrase under a short code. Type the shortcut in the message bar and a chip offers the full phrase; tap it to insert.",
 	"author": "Z3EM_EGY",
 	"icon": "TextIcon",
-	"version": "1.0.6",
+	"version": "1.0.7",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

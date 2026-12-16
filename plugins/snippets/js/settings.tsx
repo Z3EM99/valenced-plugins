@@ -304,8 +304,6 @@ export default function SettingsComponent({
 									current ? { ...current, code: value } : current,
 								)
 							}
-							placeholder="email"
-							placeholderTextColor="#6d7178"
 							autoCapitalize="none"
 							autoCorrect={false}
 							style={[styles.input, error ? styles.inputBad : null]}
@@ -321,8 +319,6 @@ export default function SettingsComponent({
 									current ? { ...current, text: value } : current,
 								)
 							}
-							placeholder="example@samsung.com"
-							placeholderTextColor="#6d7178"
 							multiline
 							style={[styles.input, styles.multiline]}
 						/>
