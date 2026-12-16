@@ -845,6 +845,30 @@
         }
       }
     },
+    "com.z3em99.snippets": {
+      "name": "Snippets",
+      "description": "Save a full phrase under a short code. Type the code and a space, and the phrase takes its place in the message bar.",
+      "author": "Z3EM_EGY",
+      "icon": "TextIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.snippets@1.0.0.zip",
+          "sha256": "de3e54d90336896d95979504bc975c06fef8e97c22d848b198fa58108d0d4afd",
+          "size": 4422,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.test": {
       "name": "Test",
       "description": "Sandbox for trying ways to keep a message's text colour, one per version.",
