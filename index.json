@@ -296,30 +296,6 @@
         }
       }
     },
-    "com.z3em99.last-seen": {
-      "name": "Last Seen",
-      "description": "Shows when a DM contact was last online, in the DM header, above the message bar, in the DM list and on their profile. Recorded on this phone only.",
-      "author": "Z3EM_EGY",
-      "icon": "EyeIcon",
-      "channels": {
-        "latest": "1.0.0"
-      },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.last-seen@1.0.0.zip",
-          "sha256": "2bf7fb260932def1dbf452bfe647a5e858fca4e40f03005981a3159bbe83e47f",
-          "size": 5054,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.liquid-chat": {
       "name": "Transparent Chat",
       "description": "A transparent, frosted message bar, with strength, colour and fine tuning.",
