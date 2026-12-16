@@ -5,10 +5,8 @@
 import { ActionSheetActionCreators } from '@valenced/discord/actions'
 import { Design } from '@valenced/discord/design'
 import { lookupModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
-import { getModules } from '@valenced/modules/finders'
-import { createFilterGenerator } from '@valenced/modules/finders/filters'
 import { before, instead } from '@valenced/patcher'
-import { createElement, Fragment } from 'react'
+import { cloneElement, createElement } from 'react'
 import {
 	avatarUrl,
 	bannerUrl,
@@ -196,161 +194,173 @@ function ourRows(Row: Any): Any[] {
 	return rows
 }
 
-/** True only for the profile menu's Ignore row, while that menu is open. */
-function isIgnoreRow(props: Any): boolean {
-	if (!current) return false
-	if (props?.__z3em99) return false
-	if (Date.now() - lastOpenAt > 120000) return false
-	const text =
-		typeof props?.label === 'string'
-			? props.label
-			: textOf(props?.children)
-	return text.trim().toLowerCase() === 'ignore'
-}
-
-let installed = false
 let everInserted = false
 /** The row component the menu draws with, kept so the dump can mark rows. */
 let rowType: Any | null = null
-/** Rows written to the log for the current menu, capped so the log stays pasteable. */
-let loggedRows = 0
+/** True once the component that owns the rows has been wrapped. */
+let contentPatched = false
 
-/** Matches the module that exports one exact function. */
-const exportsFunction = createFilterGenerator(
-	([target]: [Any], _scope: unknown, exports: Any) => {
-		if (!target) return false
-		if (exports?.default === target) return true
-		return Object.keys(exports ?? {}).some(key => exports[key] === target)
-	},
-	([target]: [Any]) => `z3em99.exports(${String(target?.name)})`,
-) as unknown as (target: Any) => any
-
-/** One line describing a row as the wrapper sees it. */
-function logRow(props: Any): void {
-	try {
-		const names = Object.keys(props ?? {}).join(',')
-		const label = typeof props?.label === 'string' ? props.label : ''
-		const text = textOf(props?.children).replace(/\s+/g, ' ').trim().slice(0, 40)
-		log(`row: label="${label}" text="${text}" props=[${names}]`)
-	} catch (error) {
-		noteError('row log', error)
+/** The element for memo(UserProfileContent), which is what draws the menu's rows. */
+function findContentElement(node: unknown, depth = 0): Any | null {
+	if (depth > 60) return null
+	if (Array.isArray(node)) {
+		for (const child of node) {
+			const found = findContentElement(child, depth + 1)
+			if (found) return found
+		}
+		return null
 	}
+	if (!isElement(node)) return null
+	const type = (node as Any).type
+	const inner = type && typeof type === 'object' ? (type.type ?? type.render) : type
+	const name = typeof inner === 'function' ? inner.displayName || inner.name : ''
+	if (name === 'UserProfileContent') return node as Any
+	const kids = ((node as Any).props as Any)?.children
+	return kids === undefined ? null : findContentElement(kids, depth + 1)
+}
+
+/** The words a node shows, flattened and case-folded for matching. */
+function rowText(node: unknown): string {
+	return textOf(node).replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function isRowLike(node: unknown): boolean {
+	if (!isElement(node)) return false
+	const props = ((node as Any).props as Any) ?? {}
+	return typeof props.onPress === 'function' || typeof props.label === 'string'
 }
 
 /**
- * Copies every own property of the original onto the wrapper, so its statics are
- * still there for whoever renders them. Leaving them behind is what broke Settings
- * in 1.0.8: TableRow.AssetIcon was undefined once TableRow was wrapped.
+ * Puts the five rows into the array of rows the content returns, immediately above
+ * the Ignore row, or at the top of that array when there is no Ignore row.
  */
-function carryStatics(wrapper: Any, original: Any): void {
-	const skip = new Set(['name', 'length', 'prototype', 'arguments', 'caller', 'callee'])
-	const keys: (string | symbol)[] = [
-		...Object.getOwnPropertyNames(original),
-		...Object.getOwnPropertySymbols(original),
-	]
-	for (const key of keys) {
-		if (typeof key === 'string' && skip.has(key)) continue
-		try {
-			const descriptor = Object.getOwnPropertyDescriptor(original, key)
-			if (descriptor) Object.defineProperty(wrapper, key, descriptor)
-		} catch (error) {
-			noteError(`carry static ${String(key)}`, error)
+function insertInto(
+	node: unknown,
+	rows: Any[],
+	depth = 0,
+): { node: unknown; done: boolean } {
+	if (depth > 60) return { node, done: false }
+
+	if (Array.isArray(node)) {
+		const ignoreAt = node.findIndex(child => rowText(child) === 'ignore')
+		if (ignoreAt >= 0) {
+			const copy = node.slice()
+			copy.splice(ignoreAt, 0, ...rows)
+			return { node: copy, done: true }
 		}
+		if (node.filter(isRowLike).length >= 2) {
+			const firstRow = node.findIndex(isRowLike)
+			const copy = node.slice()
+			copy.splice(firstRow, 0, ...rows)
+			return { node: copy, done: true }
+		}
+		for (let i = 0; i < node.length; i++) {
+			const inner = insertInto(node[i], rows, depth + 1)
+			if (inner.done) {
+				const copy = node.slice()
+				copy[i] = inner.node
+				return { node: copy, done: true }
+			}
+		}
+		return { node, done: false }
+	}
+
+	if (!isElement(node)) return { node, done: false }
+	const props = ((node as Any).props as Any) ?? {}
+	const kids = props.children
+	if (kids === undefined) return { node, done: false }
+
+	// A single Ignore row with no array around it.
+	if (rowText(kids) === 'ignore') {
+		try {
+			return {
+				node: cloneElement(node as any, { ...props, children: [...rows, kids] }),
+				done: true,
+			}
+		} catch (error) {
+			noteError('insert rows', error)
+			return { node, done: false }
+		}
+	}
+
+	const inner = insertInto(kids, rows, depth + 1)
+	if (!inner.done) return { node, done: false }
+	try {
+		return {
+			node: cloneElement(node as any, { ...props, children: inner.node }),
+			done: true,
+		}
+	} catch (error) {
+		noteError('insert rows', error)
+		return { node, done: false }
 	}
 }
 
-function makeWrapper(Original: Any): Any {
-	const wrapped = function (props: Any) {
-		try {
-			if (current && Date.now() - lastOpenAt < 120000 && loggedRows < 40) {
-				loggedRows += 1
-				logRow(props)
-			}
-
-			if (isIgnoreRow(props)) {
-				const rows = ourRows(Original)
+/** Wraps what the content returns, so the rows can go into its own tree. */
+function contentRender(this: unknown, args: Any[], original: Any): Any {
+	const tree = Reflect.apply(original as Function, this, args)
+	try {
+		if (current && Date.now() - lastOpenAt < 120000) {
+			const Row = (Design as Any)?.ActionSheetRow
+			if (typeof Row === 'function') {
+				const rows = ourRows(Row)
 				if (rows.length > 0) {
-					everInserted = true
-					log(`menu rows: ${rows.length} inserted above the Ignore row`)
-					return createElement(
-						Fragment,
-						null,
-						...(rows as any[]),
-						createElement(Original as any, props),
-					)
-				}
-			}
-		} catch (error) {
-			// Nothing this wrapper does may take a screen down with it.
-			noteError('row wrapper', error)
-		}
-		return createElement(Original as any, props)
-	}
-	carryStatics(wrapped as unknown as Any, Original)
-	return wrapped
-}
-
-/**
- * Wraps the row components themselves. The rows of this menu are built inside
- * UserProfileContent, so they never appear in the tree above it; the only place
- * they can be reached is the row component as it renders.
- */
-export function installRowWrapper(
-	cleanup: (fn: () => unknown) => unknown,
-): void {
-	if (installed) return
-
-	const design = Design as Any
-	// Only the action-sheet row is wrapped. TableRow is Discord's settings row and
-	// carries statics (TableRow.Icon, TableRow.AssetIcon, ...) that Settings renders
-	// as components; wrapping it left them undefined and crashed Settings in 1.0.8.
-	// It is never wrapped again.
-	const original: Any = design?.ActionSheetRow
-	if (typeof original !== 'function') {
-		log('row wrapper: no action-sheet row to wrap')
-		return
-	}
-
-	installed = true
-	rowType = original
-	const wrapped = makeWrapper(original)
-
-	try {
-		design.ActionSheetRow = wrapped
-		if (design.ActionSheetRow === wrapped) {
-			log('row wrapper: installed on the design row')
-			return
-		}
-	} catch (error) {
-		noteError('row wrapper design', error)
-	}
-
-	// The design object may be frozen; the module that exports the row may not be.
-	let placed = false
-	try {
-		getModules(
-			exportsFunction(original),
-			(module: Any) => {
-				for (const key of Object.keys(module ?? {})) {
-					if (module[key] !== original) continue
-					try {
-						module[key] = wrapped
-						if (module[key] === wrapped) {
-							log(`row wrapper: installed on module export ${key}`)
-							placed = true
-						}
-					} catch (error) {
-						noteError(`row wrapper ${key}`, error)
+					const result = insertInto(tree, rows)
+					if (result.done) {
+						everInserted = true
+						log(`menu rows: ${rows.length} inserted above the Ignore row`)
+						return result.node
 					}
 				}
-			},
-			{ max: 5 } as never,
-		)
+			}
+		}
 	} catch (error) {
-		noteError('row wrapper module', error)
+		noteError('profile content render', error)
 	}
 
-	if (!placed) log('row wrapper: not installed anywhere')
+	try {
+		if (!dumped) {
+			dumped = true
+			rowType = (Design as Any)?.ActionSheetRow ?? null
+			dumpTree(tree)
+		}
+	} catch (error) {
+		noteError('profile content dump', error)
+	}
+	return tree
+}
+
+/**
+ * Wraps memo(UserProfileContent) itself. The menu's rows are built inside its own
+ * render, so that is the only place they can be reached: not the sheet's tree, and
+ * not the row component (1.0.9 proved the rows never pass through ActionSheetRow).
+ */
+function patchContent(
+	tree: unknown,
+	cleanup: (fn: () => unknown) => unknown,
+): boolean {
+	if (contentPatched) return true
+	const element = findContentElement(tree)
+	if (!element) return false
+	const type = element.type as Any
+	try {
+		if (type && typeof type === 'object' && typeof type.type === 'function') {
+			cleanup(patchInstead(type, 'type', contentRender))
+			contentPatched = true
+			log('profile content: wrapped memo(UserProfileContent)')
+			return true
+		}
+		if (type && typeof type === 'object' && typeof type.render === 'function') {
+			cleanup(patchInstead(type, 'render', contentRender))
+			contentPatched = true
+			log('profile content: wrapped forwardRef(UserProfileContent)')
+			return true
+		}
+	} catch (error) {
+		noteError('profile content patch', error)
+	}
+	log('profile content: no component shape to wrap, dumping its tree instead')
+	return false
 }
 
 /** How much of the menu the log carries when something looks wrong. */
@@ -479,9 +489,10 @@ function patchSheet(module: Any, cleanup: (fn: () => unknown) => unknown): void 
 	const render = function (this: unknown, args: Any[], original: Any) {
 		const tree = Reflect.apply(original as Function, this, args)
 		try {
-			// Only for the log: the rows themselves are inserted by the row wrapper.
-			if (!dumped && !everInserted) {
+			// The rows are not in this tree; this only reaches the component that owns them.
+			if (!patchContent(tree, cleanup) && !dumped) {
 				dumped = true
+				rowType = (Design as Any)?.ActionSheetRow ?? null
 				dumpTree(tree)
 			}
 		} catch (error) {
@@ -519,7 +530,6 @@ export function patchProfileMenu(cleanup: (fn: () => unknown) => unknown): void 
 				current = { userId, key }
 				lastOpenAt = Date.now()
 				dumped = false
-				loggedRows = 0
 				log(`profile menu opened for ${userId}`)
 				;(sheet as Promise<Any>)
 					.then(module => patchSheet(module, cleanup))
