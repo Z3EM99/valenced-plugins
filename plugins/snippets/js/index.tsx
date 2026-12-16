@@ -1,36 +1,25 @@
 /*
- * Part of Snippets, which is free software under the GNU General Public License,
+ * Part of Shortcuts, which is free software under the GNU General Public License,
  * version 3 or later. See the LICENSE file at the repository root.
  */
+import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
+import { Stores } from '@valenced/discord/flux'
 import { getModules } from '@valenced/modules/finders'
-import { withName } from '@valenced/modules/finders/filters'
+import { withName, withProps } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
-import { createElement } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { expandMessage, queueCheck } from './expand'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
-import { bind, DEFAULTS, settings } from './store'
-import { applySuggestion, draftOf, openChannel, suggestionFor } from './suggestion'
-import type { ReactNode } from 'react'
+import { bind, DEFAULTS } from './store'
 import type { Settings } from './store'
 
-/** The chip that offers the phrase above the message bar. */
-function Chip({ text, onPress }: { text: string; onPress: () => void }) {
-	return (
-		<Pressable
-			onPress={onPress}
-			style={({ pressed }: { pressed: boolean }) => [styles.chip, pressed && styles.pressed]}
-			accessibilityRole="button"
-			accessibilityLabel="Insert snippet"
-		>
-			<Text style={styles.label}>SHORTCUT</Text>
-			<Text style={styles.phrase} numberOfLines={2}>
-				{text}
-			</Text>
-			<Text style={styles.hint}>Tap to insert</Text>
-		</Pressable>
-	)
-}
+/** Where Discord keeps the chatbox component. */
+const CHAT_INPUT = 'modules/chat_input/native/ChatInput.tsx'
+
+const stores = () => Stores as unknown as Record<string, any>
+
+/** Only ever one chatbox is patched, whichever route found it first. */
+let patched = false
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {
@@ -39,66 +28,94 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Snippets 1.0.5 started')
+		log('Shortcuts 1.0.9 started')
 
 		cleanup(() => bind(null))
 
 		if (plugin?.startedLate) plugin.requireReload?.()
 
-		// The message bar redraws on every keystroke, which is where the offer sits.
+		// The message bar redraws on every keystroke, which is the moment to look
+		// for a shortcut that has just been finished with a space.
+		const watch = (component: any, source: string) => {
+			if (patched || typeof component?.type !== 'function') return
+			patched = true
+			log(`message bar found: ${source}`)
+			cleanup(
+				instead(component, 'type', function (this: unknown, args: any[], original: any) {
+					const tree = Reflect.apply(original, this, args)
+					try {
+						queueCheck()
+					} catch {
+						// A missed keystroke is picked up by the next one.
+					}
+					return tree
+				}),
+			)
+		}
+
+		// The chatbox is loaded by path, so this catches it however it is named.
+		cleanup(
+			getModuleWithImportedPath(CHAT_INPUT, (module: any) =>
+				watch(module?.default, 'by path'),
+			) as never,
+		)
+
 		cleanup(
 			getModules(
 				withName('ChatInput'),
+				(module: any) => watch(module, 'by name'),
+				{ max: 1 } as never,
+			),
+		)
+
+		// The draft store says the same thing, for builds where the bar does not redraw.
+		try {
+			const draft = stores()?.DraftStore
+			if (typeof draft?.addChangeListener === 'function') {
+				const listener = () => queueCheck()
+				draft.addChangeListener(listener)
+				cleanup(() => {
+					draft.removeChangeListener?.(listener)
+				})
+				log('following the draft')
+			} else {
+				log('the draft store has no listener')
+			}
+		} catch (error) {
+			noteError('draft store', error)
+		}
+
+		// Sending a bare shortcut still works, in case the bar never expanded it.
+		cleanup(
+			getModules(
+				withProps('sendMessage', 'deleteMessage'),
 				(module: any) => {
-					if (typeof module?.type !== 'function') return
+					if (typeof module?.sendMessage !== 'function') return
 					cleanup(
-						instead(module, 'type', function (this: unknown, args: any[], original: any) {
-							const tree = Reflect.apply(original, this, args) as ReactNode
+						instead(module, 'sendMessage', function (this: unknown, args: any[], original: any) {
 							try {
-								if (!settings().enabled) return tree
-								const id = openChannel()
-								if (!id) return tree
-								const suggestion = suggestionFor(draftOf(id))
-								if (!suggestion) return tree
-								return createElement(
-									View,
-									{ style: styles.wrap },
-									createElement(Chip, {
-										key: 'snippet-chip',
-										text: suggestion.snippet.text,
-										onPress: () => applySuggestion(id, suggestion),
-									}),
-									tree,
-								)
+								const [channelId, message] = args
+								const content =
+									typeof message?.content === 'string' ? message.content : ''
+								const expanded = expandMessage(content)
+								if (expanded) {
+									const next = [...args]
+									next[0] = channelId
+									next[1] = { ...message, content: expanded }
+									log('expanded a bare shortcut on send')
+									return Reflect.apply(original, this, next)
+								}
 							} catch (error) {
-								noteError('chip', error)
-								return tree
+								noteError('send', error)
 							}
+							return Reflect.apply(original, this, args)
 						}),
 					)
-					log('watching the message bar')
+					log('watching the send button')
 				},
 				{ max: 1 } as never,
 			),
 		)
 	},
 	SettingsComponent,
-})
-
-const styles = StyleSheet.create({
-	wrap: { flexDirection: 'column' },
-	chip: {
-		backgroundColor: '#1e1f22',
-		borderColor: '#5865f2',
-		borderRadius: 18,
-		borderWidth: 2,
-		marginHorizontal: 12,
-		marginBottom: 6,
-		paddingHorizontal: 14,
-		paddingVertical: 10,
-	},
-	pressed: { opacity: 0.7 },
-	label: { color: '#8a8d93', fontSize: 11, fontWeight: '700', letterSpacing: 1 },
-	phrase: { color: '#f2f3f5', fontSize: 16, marginTop: 4 },
-	hint: { color: '#5865f2', fontSize: 13, marginTop: 6 },
 })

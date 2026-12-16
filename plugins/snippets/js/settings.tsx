@@ -1,9 +1,10 @@
 /*
- * Part of Snippets, which is free software under the GNU General Public License,
+ * Part of Shortcuts, which is free software under the GNU General Public License,
  * version 3 or later. See the LICENSE file at the repository root.
  */
+import { ReactNavigationNative } from '@valenced/externals/react-navigation'
 import { lookupGeneratedIconComponent } from '@valenced/utils/discord'
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import {
 	Modal,
 	Pressable,
@@ -14,7 +15,7 @@ import {
 	TextInput,
 	View,
 } from 'react-native'
-import { toast } from './log'
+import { copyLog, toast } from './log'
 import {
 	bind,
 	isTaken,
@@ -89,6 +90,16 @@ function Circle({ on }: { on: boolean }) {
 	)
 }
 
+/** The screen's own header, when the app gives this page one to draw into. */
+function useScreenNavigation(): any {
+	try {
+		return (ReactNavigationNative as unknown as { useNavigation?: () => any })
+			?.useNavigation?.()
+	} catch {
+		return undefined
+	}
+}
+
 export default function SettingsComponent({
 	api,
 }: {
@@ -96,6 +107,7 @@ export default function SettingsComponent({
 }) {
 	if (api?.jsonStorage) bind(api.jsonStorage)
 	const settings = useSettings()
+	const navigation = useScreenNavigation()
 	const [draft, setDraft] = useState<Draft | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [picking, setPicking] = useState(false)
@@ -137,6 +149,11 @@ export default function SettingsComponent({
 		setError(null)
 	}
 
+	const leaveSelection = () => {
+		setPicking(false)
+		setSelected([])
+	}
+
 	const save = () => {
 		if (!draft) return
 		const code = normalizeCode(draft.code)
@@ -171,67 +188,92 @@ export default function SettingsComponent({
 		setDeleting(false)
 	}
 
+	/** The trash starts the selection; with rows picked it asks before deleting. */
 	const trash = () => {
 		if (!picking) {
+			setSelected([])
 			setPicking(true)
 			return
 		}
-		if (chosen.length === 0) {
-			setPicking(false)
-			return
-		}
+		if (chosen.length === 0) return
 		setDeleting(true)
 	}
+
+	const headerActions = () => (
+		<View style={styles.headerIcons}>
+			{picking ? null : (
+				<Pressable
+					onPress={() => open(-1)}
+					style={styles.headerButton}
+					accessibilityRole="button"
+					accessibilityLabel="Add shortcut"
+				>
+					{PlusIcon ? (
+						<PlusIcon size="sm" />
+					) : (
+						<RNText style={styles.headerGlyph}>＋</RNText>
+					)}
+				</Pressable>
+			)}
+			{picking && chosen.length === 0 ? null : (
+				<Pressable
+					onPress={trash}
+					style={styles.headerButton}
+					accessibilityRole="button"
+					accessibilityLabel="Delete"
+				>
+					{TrashIcon ? (
+						<TrashIcon size="sm" />
+					) : (
+						<RNText style={styles.headerGlyph}>🗑</RNText>
+					)}
+				</Pressable>
+			)}
+			{picking ? (
+				<Pressable
+					onPress={leaveSelection}
+					style={styles.cancelButton}
+					accessibilityRole="button"
+					accessibilityLabel="Cancel"
+				>
+					<RNText style={styles.cancelText}>Cancel</RNText>
+				</Pressable>
+			) : null}
+		</View>
+	)
+
+	// The actions live in the screen's header, next to the title.
+	const canUseHeader = typeof navigation?.setOptions === 'function'
+	useLayoutEffect(() => {
+		if (!canUseHeader) return
+		navigation.setOptions({
+			title: picking
+				? chosen.length > 0
+					? `${chosen.length} selected`
+					: 'Select shortcuts'
+				: 'Shortcuts',
+			headerRight: headerActions,
+		})
+	}, [canUseHeader, navigation, picking, chosen.length, settings.snippets.length])
 
 	return (
 		<View style={styles.page}>
 			<ScrollView contentContainerStyle={styles.content}>
-				<View style={styles.header}>
-					{picking ? (
-						<Pressable
-							onPress={toggleAll}
-							style={styles.allButton}
-							accessibilityRole="button"
-							accessibilityLabel="Select all"
-						>
-							<Circle on={allPicked} />
-							<RNText style={styles.allLabel}>All</RNText>
-						</Pressable>
-					) : null}
+				{canUseHeader ? null : (
+					<View style={styles.header}>{headerActions()}</View>
+				)}
 
-					<RNText style={styles.title}>
-						{picking ? `${chosen.length} selected` : 'Text shortcuts'}
-					</RNText>
-
-					<View style={styles.headerIcons}>
-						{!picking ? (
-							<Pressable
-								onPress={() => open(-1)}
-								style={styles.headerButton}
-								accessibilityRole="button"
-								accessibilityLabel="Add shortcut"
-							>
-								{PlusIcon ? (
-									<PlusIcon size="sm" />
-								) : (
-									<RNText style={styles.headerGlyph}>＋</RNText>
-								)}
-							</Pressable>
-						) : null}
-						<Pressable
-							onPress={trash}
-							style={styles.headerButton}
-							accessibilityRole="button"
-							accessibilityLabel="Delete"
-						>
-							{TrashIcon ? (
-								<TrashIcon size="sm" />
-							) : (
-								<RNText style={styles.headerGlyph}>🗑</RNText>
-							)}
-						</Pressable>
-					</View>
-				</View>
+				{picking ? (
+					<Pressable
+						onPress={toggleAll}
+						style={styles.allRow}
+						accessibilityRole="button"
+						accessibilityLabel="Select all"
+					>
+						<Circle on={allPicked} />
+						<RNText style={styles.allLabel}>All</RNText>
+					</Pressable>
+				) : null}
 
 				{groups.length === 0 ? (
 					<View style={styles.empty}>
@@ -281,6 +323,15 @@ export default function SettingsComponent({
 						</View>
 					))
 				)}
+
+				<Pressable
+					onPress={copyLog}
+					style={styles.logRow}
+					accessibilityRole="button"
+					accessibilityLabel="Copy log"
+				>
+					<RNText style={styles.logText}>Copy log</RNText>
+				</Pressable>
 			</ScrollView>
 
 			{/* add or edit */}
@@ -396,13 +447,11 @@ const styles = StyleSheet.create({
 	header: {
 		flexDirection: 'row',
 		alignItems: 'center',
+		justifyContent: 'flex-end',
 		paddingHorizontal: 18,
 		paddingTop: 14,
-		paddingBottom: 12,
+		paddingBottom: 4,
 	},
-	allButton: { flexDirection: 'row', alignItems: 'center' },
-	allLabel: { color: MUTED, fontSize: 13, marginStart: 8, marginEnd: 10 },
-	title: { flex: 1, color: TEXT, fontSize: 24, fontWeight: '700' },
 	headerIcons: { flexDirection: 'row', alignItems: 'center' },
 	headerButton: {
 		width: 42,
@@ -411,6 +460,21 @@ const styles = StyleSheet.create({
 		justifyContent: 'center',
 	},
 	headerGlyph: { color: TEXT, fontSize: 22 },
+	cancelButton: {
+		height: 42,
+		alignItems: 'center',
+		justifyContent: 'center',
+		paddingHorizontal: 10,
+	},
+	cancelText: { color: TEXT, fontSize: 16 },
+	allRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		paddingHorizontal: 22,
+		paddingTop: 8,
+		paddingBottom: 2,
+	},
+	allLabel: { color: MUTED, fontSize: 13, marginStart: 8 },
 	circle: {
 		width: 26,
 		height: 26,
@@ -444,6 +508,15 @@ const styles = StyleSheet.create({
 	rowText: { flex: 1 },
 	code: { color: MUTED, fontSize: 13, fontWeight: '600' },
 	phrase: { color: TEXT, fontSize: 16, marginTop: 4 },
+	logRow: {
+		alignItems: 'center',
+		marginTop: 28,
+		paddingVertical: 14,
+		marginHorizontal: 14,
+		borderRadius: 16,
+		backgroundColor: '#141518',
+	},
+	logText: { color: MUTED, fontSize: 15, fontWeight: '600' },
 	backdrop: {
 		flex: 1,
 		backgroundColor: 'rgba(0,0,0,0.7)',

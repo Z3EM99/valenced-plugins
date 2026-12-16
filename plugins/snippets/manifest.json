@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "com.z3em99.snippets",
 	"name": "Shortcuts",
-	"description": "Save a phrase under a short code. Type the shortcut in the message bar and a chip offers the full phrase; tap it to insert.",
+	"description": "Save a phrase under a short code. Type the shortcut in the message bar and it turns into the full phrase the moment you hit space.",
 	"author": "Z3EM_EGY",
 	"icon": "TextIcon",
-	"version": "1.0.8",
+	"version": "1.0.9",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

@@ -1,5 +1,5 @@
 /*
- * Part of Snippets, which is free software under the GNU General Public License,
+ * Part of Shortcuts, which is free software under the GNU General Public License,
  * version 3 or later. See the LICENSE file at the repository root.
  */
 import { Stores } from '@valenced/discord/flux'
@@ -17,6 +17,7 @@ const stores = () => Stores as unknown as Record<string, any>
 
 let writing = false
 let queued = false
+let listed = false
 
 function channelId(): string | undefined {
 	try {
@@ -27,35 +28,103 @@ function channelId(): string | undefined {
 	}
 }
 
-/** What is sitting in the message bar right now. */
-export function draftOf(id: string): string {
-	try {
-		return String(stores()?.DraftStore?.getDraft?.(id, CHANNEL_MESSAGE) ?? '')
-	} catch {
-		return ''
-	}
-}
-
-/** Puts new text in the message bar, the same way Discord's own draft save does. */
-function writeDraft(id: string, text: string): void {
-	try {
-		const draft = lookupModule(
-			withProps('saveDraft', 'clearDraft') as never,
-		) as unknown as Record<string, any>
-		draft?.saveDraft?.(id, text, CHANNEL_MESSAGE)
-	} catch (error) {
-		noteError('saveDraft', error)
-	}
+/** The live message bar object, the one Discord's own pickers type into. */
+function inputRef(id: string): any {
 	try {
 		const inputs = lookupModule(
 			withProps('getBestActiveInputForChannelId') as never,
 		) as unknown as Record<string, any>
-		const ref = inputs?.getBestActiveInputForChannelId?.(id)
-		if (typeof ref?.setText === 'function') ref.setText(text)
-		else if (typeof ref?.clearText === 'function') ref.clearText()
+		return inputs?.getBestActiveInputForChannelId?.(id)
 	} catch (error) {
-		noteError('input ref', error)
+		noteError('input lookup', error)
+		return undefined
 	}
+}
+
+/** What is sitting in the message bar right now. */
+export function draftOf(id: string): string {
+	const draftStore = stores()?.DraftStore
+	try {
+		const value = draftStore?.getDraft?.(id, CHANNEL_MESSAGE)
+		if (typeof value === 'string') return value
+	} catch (error) {
+		noteError('getDraft', error)
+	}
+	try {
+		const value = draftStore?.getDraft?.(id)
+		if (typeof value === 'string') return value
+	} catch {
+		// Older signature, nothing there.
+	}
+	return ''
+}
+
+/** Tells Discord's draft store what the bar now holds. */
+function syncDraft(id: string, text: string): boolean {
+	try {
+		const draft = lookupModule(
+			withProps('saveDraft', 'clearDraft') as never,
+		) as unknown as Record<string, any>
+		if (typeof draft?.saveDraft === 'function') {
+			draft.saveDraft(id, text, CHANNEL_MESSAGE)
+			return true
+		}
+	} catch (error) {
+		noteError('saveDraft', error)
+	}
+	try {
+		const draftStore = stores()?.DraftStore
+		if (typeof draftStore?.saveDraft === 'function') {
+			draftStore.saveDraft(id, text, CHANNEL_MESSAGE)
+			return true
+		}
+	} catch (error) {
+		noteError('DraftStore.saveDraft', error)
+	}
+	return false
+}
+
+/**
+ * Puts new text in the message bar. The route that took is logged, so a Copy
+ * log says which one his build accepts.
+ */
+function writeDraft(id: string, text: string): string {
+	const ref = inputRef(id)
+	if (!listed) {
+		listed = true
+		try {
+			const names = ref
+				? Object.keys(ref).filter(name => typeof ref[name] === 'function')
+				: []
+			log(`message bar: ${names.length > 0 ? names.join(',') : 'not reachable'}`)
+		} catch {
+			// Nothing to list.
+		}
+	}
+
+	if (typeof ref?.setText === 'function') {
+		try {
+			ref.setText(text)
+			syncDraft(id, text)
+			return 'setText'
+		} catch (error) {
+			noteError('setText', error)
+		}
+	}
+
+	if (typeof ref?.clearText === 'function' && typeof ref?.insertText === 'function') {
+		try {
+			ref.clearText()
+			ref.insertText(text)
+			syncDraft(id, text)
+			return 'clearText+insertText'
+		} catch (error) {
+			noteError('clear+insert', error)
+		}
+	}
+
+	if (syncDraft(id, text)) return 'draft store'
+	return 'failed'
 }
 
 /** Replaces a shortcut that was just finished with a space. */
@@ -75,8 +144,8 @@ export function checkDraft(): void {
 	const head = draft.slice(0, match.index + match[1].length)
 	const next = `${head}${snippet.text} `
 	writing = true
-	writeDraft(id, next)
-	log(`expanded ${match[2]}`)
+	const route = writeDraft(id, next)
+	log(`expanded ${match[2]} via ${route}`)
 	setTimeout(() => {
 		writing = false
 	}, 80)
