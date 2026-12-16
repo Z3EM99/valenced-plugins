@@ -25,9 +25,6 @@ type Any = Record<string, any>
 const patchBefore = before as unknown as (target: Any, key: string, fn: Any) => any
 const patchInstead = instead as unknown as (target: Any, key: string, fn: Any) => any
 
-/** The rows our five go above. The first one found is the anchor. */
-const ANCHORS = ['Ignore', 'Block', 'Report App']
-
 interface Item {
 	id: keyof Settings
 	label: string
@@ -148,7 +145,7 @@ function close(key: unknown): void {
 }
 
 /** The five rows, built with Discord's own row component so they match. */
-function rowsFor(anchor: Any, userId: string, key: unknown): Any[] {
+function rowsFor(row: Any, userId: string, key: unknown): Any[] {
 	const on = settings()
 	const colours = coloursOf(userId)
 	const rows: Any[] = []
@@ -157,7 +154,7 @@ function rowsFor(anchor: Any, userId: string, key: unknown): Any[] {
 		// A colour the profile does not have keeps its row, dimmed and untappable.
 		const missing = item.colour ? !colours[item.colour] : false
 		rows.push(
-			createElement(anchor.type, {
+			createElement(row.type, {
 				key: `z3em99-profile-${item.id}`,
 				label: item.label,
 				...(missing
@@ -174,17 +171,82 @@ function rowsFor(anchor: Any, userId: string, key: unknown): Any[] {
 	return rows
 }
 
-/** A row is anything the sheet gives a press handler or a label to. */
-function rowish(node: unknown): node is Any {
-	if (!isElement(node)) return false
-	const props = (node as Any).props as Any
-	if (!props) return false
-	return (
-		typeof props.onPress === 'function' ||
-		typeof props.label === 'string' ||
-		typeof props.action === 'function' ||
-		props.disabled !== undefined
-	)
+interface Step {
+	node: Any
+	/** The list this node sits in, when it sits in one. */
+	parent?: Any[]
+	index?: number
+}
+
+/** The row the word sits in: the innermost pressable that is one of a run. */
+function rowAround(stack: Step[]): Step | undefined {
+	const pressable = (step: Step): boolean =>
+		typeof (step.node.props as Any)?.onPress === 'function'
+
+	const inARun = (step: Step): boolean => {
+		const parent = step.parent
+		if (!parent) return false
+		const type = step.node.type
+		const alike = parent.filter(
+			(child: unknown) => isElement(child) && (child as Any).type === type,
+		).length
+		return alike >= 2
+	}
+
+	// A pressable row that sits among other rows of its kind: that is the row.
+	for (let i = stack.length - 1; i >= 0; i -= 1) {
+		if (pressable(stack[i]) && inARun(stack[i])) return stack[i]
+	}
+	// Otherwise anything that sits among its own kind.
+	for (let i = stack.length - 1; i >= 0; i -= 1) {
+		if (inARun(stack[i])) return stack[i]
+	}
+	// Otherwise the outermost pressable, then whatever we have.
+	for (const step of stack) {
+		if (pressable(step)) return step
+	}
+	return stack[0]
+}
+
+/**
+ * Finds the row that shows the word, at any depth, by reading the text itself
+ * rather than any prop name.
+ */
+function rowShowing(tree: unknown, wanted: string): Step | undefined {
+	const stack: Step[] = []
+	let found: Step | undefined
+
+	const walk = (node: unknown): void => {
+		if (found) return
+
+		if (typeof node === 'string' || typeof node === 'number') {
+			if (String(node).trim().toLowerCase() === wanted) found = rowAround(stack)
+			return
+		}
+
+		if (Array.isArray(node)) {
+			node.forEach((child: unknown, index: number) => {
+				if (found) return
+				if (isElement(child)) {
+					stack.push({ node: child, parent: node, index })
+					walk((child.props as Any).children)
+					stack.pop()
+				} else {
+					walk(child)
+				}
+			})
+			return
+		}
+
+		if (isElement(node)) walk((node.props as Any).children)
+	}
+
+	try {
+		walk(tree)
+	} catch (error) {
+		noteError('row search', error)
+	}
+	return found
 }
 
 interface Group {
@@ -193,7 +255,7 @@ interface Group {
 	first: Any
 }
 
-/** Every list in the sheet that is made of rows, in the order it is drawn. */
+/** Fallback: the first list of pressable rows in the menu, for the very top. */
 function rowGroups(tree: unknown): Group[] {
 	const found: Group[] = []
 
@@ -202,7 +264,11 @@ function rowGroups(tree: unknown): Group[] {
 		const children = (node.props as Any).children
 
 		if (Array.isArray(children)) {
-			const rows = children.filter(rowish)
+			const rows = children.filter(
+				(child: unknown) =>
+					isElement(child) &&
+					typeof (child as Any).props?.onPress === 'function',
+			)
 			if (rows.length >= 3) {
 				found.push({ parent: children, rows: rows.length, first: rows[0] })
 			}
@@ -217,106 +283,35 @@ function rowGroups(tree: unknown): Group[] {
 	return found
 }
 
-/** How much of the menu is written to the log: enough to see its shape, not a flood. */
-const DUMP_LINES = 60
-const DUMP_DEPTH = 7
-let dumped = false
-
-function typeName(node: Any): string {
-	const type = node?.type
-	if (typeof type === 'string') return type
-	if (typeof type === 'function') {
-		return type.displayName || type.name || 'anonymous'
-	}
-	if (type && typeof type === 'object') {
-		const inner =
-			(type as Any).displayName ??
-			(type as Any).type?.name ??
-			(type as Any).render?.name ??
-			'wrapped'
-		return `memo(${inner})`
-	}
-	return String(type)
-}
-
-/** One line per node: what it is, what identifies it, how many children it has. */
-function dumpTree(tree: unknown): void {
-	if (dumped) return
-	dumped = true
-	const lines: string[] = []
-
-	const walk = (node: unknown, depth: number): void => {
-		if (lines.length >= DUMP_LINES) return
-		const pad = '  '.repeat(depth)
-
-		if (Array.isArray(node)) {
-			lines.push(`${pad}[${node.length} children]`)
-			if (depth < DUMP_DEPTH) for (const child of node) walk(child, depth + 1)
-			return
-		}
-
-		if (typeof node === 'string' || typeof node === 'number') {
-			const text = String(node).replace(/\s+/g, ' ').slice(0, 40)
-			if (text.trim()) lines.push(`${pad}text "${text}"`)
-			return
-		}
-
-		if (!isElement(node)) return
-		const props = (node.props as Any) ?? {}
-		const bits: string[] = [typeName(node)]
-		if (typeof props.label === 'string') bits.push(`label="${props.label}"`)
-		if (typeof props.onPress === 'function') bits.push('onPress')
-		if (typeof props.action === 'function') bits.push('action')
-		if (props.disabled !== undefined) bits.push(`disabled=${String(props.disabled)}`)
-		if (props.variant !== undefined) bits.push(`variant=${String(props.variant)}`)
-		if (props.header !== undefined) bits.push('header')
-		if (props.title !== undefined) bits.push('title')
-
-		const kids = props.children
-		if (Array.isArray(kids)) bits.push(`children=${kids.length}`)
-		else if (typeof kids === 'function') bits.push('children=fn')
-		else if (isElement(kids)) bits.push('children=1')
-		else if (typeof kids === 'string') {
-			const text = kids.replace(/\s+/g, ' ').slice(0, 30)
-			if (text.trim()) bits.push(`text="${text}"`)
-		}
-
-		lines.push(`${pad}${bits.join(' ')}`)
-		if (depth < DUMP_DEPTH) walk(kids, depth + 1)
-	}
-
-	try {
-		walk(tree, 0)
-		log('menu tree:')
-		for (const line of lines) log(line)
-		if (lines.length >= DUMP_LINES) log('menu tree: cut short')
-	} catch (error) {
-		noteError('menu tree', error)
-	}
-}
-
-/**
- * Puts the rows at the very top of the menu. The list is picked by its shape,
- * never by the words in it, so no row of Discord's has to be found first.
- */
+/** Above Ignore, and at the very top when Ignore is nowhere in the menu. */
 function inject(tree: Any, userId: string, key: unknown): Any {
 	try {
-		dumpTree(tree)
-		const groups = rowGroups(tree)
-		if (groups.length === 0) {
-			log('menu rows: no list of rows found, nothing added')
+		const ignore = rowShowing(tree, 'ignore')
+
+		if (ignore?.parent && typeof ignore.index === 'number') {
+			const built = rowsFor(ignore.node, userId, key)
+			if (built.length === 0) {
+				log('menu rows: every row is switched off in settings')
+				return tree
+			}
+			ignore.parent.splice(ignore.index, 0, ...built)
+			log(`menu rows: ${built.length} added above Ignore`)
 			return tree
 		}
 
-		const group = groups[0]
+		const group = rowGroups(tree)[0]
+		if (!group) {
+			log('menu rows: no Ignore row and no list of rows, nothing added')
+			return tree
+		}
+
 		const built = rowsFor(group.first, userId, key)
 		if (built.length === 0) {
 			log('menu rows: every row is switched off in settings')
 			return tree
 		}
-
 		group.parent.splice(0, 0, ...built)
-		log(`menu rows: ${built.length} added at the top of a list of ${group.rows}`)
+		log(`menu rows: ${built.length} added at the top, Ignore not found`)
 	} catch (error) {
 		noteError('menu rows', error)
 	}
@@ -329,10 +324,7 @@ let current: { userId: string; key: unknown } | null = null
 let wrapped: Any | null = null
 
 /** Wraps the sheet's own render, whichever shape the module came in. */
-function patchSheet(
-	module: Any,
-	cleanup: (fn: () => unknown) => unknown,
-): void {
+function patchSheet(module: Any, cleanup: (fn: () => unknown) => unknown): void {
 	if (!module || wrapped === module) return
 
 	const owner = module?.default
@@ -369,7 +361,6 @@ export function patchProfileMenu(cleanup: (fn: () => unknown) => unknown): void 
 				if (typeof userId !== 'string') return args
 				if (typeof (sheet as Any)?.then !== 'function') return args
 				current = { userId, key }
-				dumped = false
 				log(`profile menu opened for ${userId}`)
 				;(sheet as Promise<Any>)
 					.then(module => patchSheet(module, cleanup))
