@@ -217,12 +217,91 @@ function rowGroups(tree: unknown): Group[] {
 	return found
 }
 
+/** How much of the menu is written to the log: enough to see its shape, not a flood. */
+const DUMP_LINES = 60
+const DUMP_DEPTH = 7
+let dumped = false
+
+function typeName(node: Any): string {
+	const type = node?.type
+	if (typeof type === 'string') return type
+	if (typeof type === 'function') {
+		return type.displayName || type.name || 'anonymous'
+	}
+	if (type && typeof type === 'object') {
+		const inner =
+			(type as Any).displayName ??
+			(type as Any).type?.name ??
+			(type as Any).render?.name ??
+			'wrapped'
+		return `memo(${inner})`
+	}
+	return String(type)
+}
+
+/** One line per node: what it is, what identifies it, how many children it has. */
+function dumpTree(tree: unknown): void {
+	if (dumped) return
+	dumped = true
+	const lines: string[] = []
+
+	const walk = (node: unknown, depth: number): void => {
+		if (lines.length >= DUMP_LINES) return
+		const pad = '  '.repeat(depth)
+
+		if (Array.isArray(node)) {
+			lines.push(`${pad}[${node.length} children]`)
+			if (depth < DUMP_DEPTH) for (const child of node) walk(child, depth + 1)
+			return
+		}
+
+		if (typeof node === 'string' || typeof node === 'number') {
+			const text = String(node).replace(/\s+/g, ' ').slice(0, 40)
+			if (text.trim()) lines.push(`${pad}text "${text}"`)
+			return
+		}
+
+		if (!isElement(node)) return
+		const props = (node.props as Any) ?? {}
+		const bits: string[] = [typeName(node)]
+		if (typeof props.label === 'string') bits.push(`label="${props.label}"`)
+		if (typeof props.onPress === 'function') bits.push('onPress')
+		if (typeof props.action === 'function') bits.push('action')
+		if (props.disabled !== undefined) bits.push(`disabled=${String(props.disabled)}`)
+		if (props.variant !== undefined) bits.push(`variant=${String(props.variant)}`)
+		if (props.header !== undefined) bits.push('header')
+		if (props.title !== undefined) bits.push('title')
+
+		const kids = props.children
+		if (Array.isArray(kids)) bits.push(`children=${kids.length}`)
+		else if (typeof kids === 'function') bits.push('children=fn')
+		else if (isElement(kids)) bits.push('children=1')
+		else if (typeof kids === 'string') {
+			const text = kids.replace(/\s+/g, ' ').slice(0, 30)
+			if (text.trim()) bits.push(`text="${text}"`)
+		}
+
+		lines.push(`${pad}${bits.join(' ')}`)
+		if (depth < DUMP_DEPTH) walk(kids, depth + 1)
+	}
+
+	try {
+		walk(tree, 0)
+		log('menu tree:')
+		for (const line of lines) log(line)
+		if (lines.length >= DUMP_LINES) log('menu tree: cut short')
+	} catch (error) {
+		noteError('menu tree', error)
+	}
+}
+
 /**
  * Puts the rows at the very top of the menu. The list is picked by its shape,
  * never by the words in it, so no row of Discord's has to be found first.
  */
 function inject(tree: Any, userId: string, key: unknown): Any {
 	try {
+		dumpTree(tree)
 		const groups = rowGroups(tree)
 		if (groups.length === 0) {
 			log('menu rows: no list of rows found, nothing added')
@@ -290,6 +369,7 @@ export function patchProfileMenu(cleanup: (fn: () => unknown) => unknown): void 
 				if (typeof userId !== 'string') return args
 				if (typeof (sheet as Any)?.then !== 'function') return args
 				current = { userId, key }
+				dumped = false
 				log(`profile menu opened for ${userId}`)
 				;(sheet as Promise<Any>)
 					.then(module => patchSheet(module, cleanup))
