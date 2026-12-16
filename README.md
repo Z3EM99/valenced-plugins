@@ -49,13 +49,22 @@ Your name, bio and badges are never copied. Nothing changes until you press **Ap
 
 ### Shortcuts
 
-`com.z3em99.snippets` - save a phrase under a short code, and get it offered while you type.
+`com.z3em99.snippets` - save a phrase under a short code, and have it swapped in when you send.
 
-- Type the shortcut in the message bar and a chip appears above it with the full phrase; tap the chip and the phrase takes the shortcut's place. Nothing is sent until you send it, and a shortcut you ignore is sent as typed.
+- Write your message as usual, with one shortcut or several, anywhere in it. When you send, every shortcut in the message becomes its full phrase, in place. Nothing changes in the box while you type.
 - Any shortcut works. Case does not matter, and the Arabic keyboard's `؛` counts as `;`.
+- **Expand inside a message** at the top of the page decides the two modes. On (default): shortcuts expand anywhere in the message. Off: only when the whole message is the shortcut.
 - The settings page is titled Text shortcuts: pairs sit under the first letter or digit of the shortcut, each with its own switch so a single pair can be turned off without deleting it. **+** opens Add shortcut (Shortcut and Expanded phrase), and tapping a row edits it. The editor refuses a shortcut another pair already uses.
 - The trash turns the list into selection mode: a circle on every row, **All** to pick everything, the header counting what is picked, and the trash again deleting the picked rows after asking ("Delete 2 text shortcuts?").
 - A fresh install has no examples at all.
+
+### Profile Actions
+
+`com.z3em99.profile-actions` - five extra rows in the **...** menu on any profile, directly above Ignore, Block and Report App.
+
+- **Save Profile Picture** and **Save Profile Banner** - the full size image, saved to the phone's gallery
+- **Copy Banner Color**, **Copy Primary Profile Theme** and **Copy Accent Profile Theme** - the profile's colours as hex codes. A colour the profile does not have keeps its row, dimmed and untappable, so you can see it exists
+- The settings page has one switch per row, all on by default, so you choose which of the five appear
 
 ### Muted Folder Mentions
 
