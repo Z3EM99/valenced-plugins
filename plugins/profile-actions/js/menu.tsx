@@ -174,41 +174,112 @@ function rowsFor(anchor: Any, userId: string, key: unknown): Any[] {
 	return rows
 }
 
-/** Drops the rows in directly above the first anchor row the menu holds. */
-function inject(tree: Any, userId: string, key: unknown): Any {
-	let done = false
+/** The words a row shows, however the row carries them. */
+function labelOf(node: Any): string | undefined {
+	const props = node?.props
+	if (!props) return undefined
+	if (typeof props.label === 'string') return props.label
+	const first = Array.isArray(props.children) ? props.children[0] : props.children
+	if (typeof first === 'string') return first
+	if (isElement(first) && typeof (first.props as Any)?.children === 'string') {
+		return (first.props as Any).children
+	}
+	return undefined
+}
+
+interface Slot {
+	parent: Any[]
+	index: number
+	label: string
+}
+
+/** Every row in the tree, with the list it sits in. */
+function collectRows(tree: unknown): Slot[] {
+	const found: Slot[] = []
 
 	const visit = (node: unknown, depth: number): void => {
-		if (done || depth > 40 || !isElement(node)) return
+		if (depth > 40 || !isElement(node)) return
 		const children = (node.props as Any).children
 
 		if (Array.isArray(children)) {
-			const at = children.findIndex(
-				(child: unknown) =>
-					isElement(child) &&
-					typeof (child.props as Any)?.label === 'string' &&
-					ANCHORS.includes((child.props as Any).label),
-			)
-			if (at >= 0) {
-				const rows = rowsFor(children[at], userId, key)
-				if (rows.length > 0) children.splice(at, 0, ...rows)
-				done = true
-				log(`menu rows: ${rows.length} added above the actions`)
-				return
-			}
-			for (const child of children) {
-				visit(child, depth + 1)
-				if (done) return
-			}
+			children.forEach((child: unknown, index: number) => {
+				if (!isElement(child)) return
+				const label = labelOf(child)
+				if (label) found.push({ parent: children, index, label })
+			})
+			for (const child of children) visit(child, depth + 1)
 			return
 		}
 
 		visit(children, depth + 1)
 	}
 
+	visit(tree, 0)
+	return found
+}
+
+/** The list that holds the menu's own rows: the one with the most named rows. */
+function mainList(rows: Slot[]): Slot[] {
+	const byParent = new Map<Any[], Slot[]>()
+	for (const row of rows) {
+		const list = byParent.get(row.parent) ?? []
+		list.push(row)
+		byParent.set(row.parent, list)
+	}
+	let best: Slot[] = []
+	for (const list of byParent.values()) {
+		if (list.length > best.length) best = list
+	}
+	return best.sort((a, b) => a.index - b.index)
+}
+
+const same = (label: string, wanted: string): boolean =>
+	label.trim().toLowerCase() === wanted.toLowerCase()
+
+/** Drops the rows into the menu, after Permissions where it can find it. */
+function inject(tree: Any, userId: string, key: unknown): Any {
 	try {
-		visit(tree, 0)
-		if (!done) log('the profile menu had no Ignore row to sit above')
+		const rows = mainList(collectRows(tree))
+		if (rows.length < 3) {
+			const seen = rows.map(row => row.label).slice(0, 12).join(' | ')
+			log(
+				`menu rows: only ${rows.length} named rows found, nothing added${seen ? ` (${seen})` : ''}`,
+			)
+			return tree
+		}
+
+		const permissions = rows.find(row => same(row.label, 'Permissions'))
+		const ignore = rows.find(row => same(row.label, 'Ignore'))
+		const last = rows[rows.length - 1]
+
+		let anchor: Slot
+		let at: number
+		let how: string
+
+		if (permissions) {
+			anchor = permissions
+			at = permissions.index + 1
+			how = 'after Permissions'
+		} else if (ignore) {
+			anchor = ignore
+			at = ignore.index
+			how = 'before Ignore'
+		} else {
+			// Nothing matched: sit just above the last three rows, which are the
+			// ones Discord keeps for Ignore, Block and Report.
+			anchor = last
+			at = Math.max(0, last.parent.length - 3)
+			how = 'above the last three rows'
+		}
+
+		const built = rowsFor(anchor.parent[anchor.index], userId, key)
+		if (built.length === 0) {
+			log('menu rows: every row is switched off in settings')
+			return tree
+		}
+
+		anchor.parent.splice(at, 0, ...built)
+		log(`menu rows: ${built.length} added ${how}`)
 	} catch (error) {
 		noteError('menu rows', error)
 	}
