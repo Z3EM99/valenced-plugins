@@ -267,14 +267,16 @@ export default function SettingsComponent({
 					<View style={styles.topCard}>
 						<View style={styles.row}>
 							<View style={styles.rowText}>
-								<RNText style={styles.toggleTitle}>Whole message only</RNText>
+								<RNText style={styles.toggleTitle}>Expand inside a message</RNText>
 								<RNText style={styles.toggleHint}>
-									A shortcut expands only when it is the entire message.
+									A shortcut expands even when it is part of a longer message.
 								</RNText>
 							</View>
 							<Switch
-								value={settings.wholeOnly === true}
-								onValueChange={(value: boolean) => update({ wholeOnly: value })}
+								value={settings.expandAnywhere !== false}
+								onValueChange={(value: boolean) =>
+									update({ expandAnywhere: value })
+								}
 								trackColor={{ false: '#3f4147', true: BLUE }}
 								thumbColor="#ffffff"
 							/>

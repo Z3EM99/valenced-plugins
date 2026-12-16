@@ -15,14 +15,14 @@ export interface Snippet {
 
 export interface Settings {
 	enabled: boolean
-	/** On: a shortcut only expands when it is the whole message. */
-	wholeOnly?: boolean
+	/** On: a shortcut expands even inside a longer message. Off: whole message only. */
+	expandAnywhere?: boolean
 	snippets: Snippet[]
 }
 
 export const DEFAULTS: Settings = {
 	enabled: true,
-	wholeOnly: false,
+	expandAnywhere: true,
 	snippets: [],
 }
 

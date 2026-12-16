@@ -5,7 +5,7 @@
 	"description": "Save a phrase under a short code. Type the shortcut in the message bar and it turns into the full phrase the moment you hit space.",
 	"author": "Z3EM_EGY",
 	"icon": "TextIcon",
-	"version": "1.0.10",
+	"version": "1.0.11",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
