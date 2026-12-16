@@ -47,19 +47,6 @@ What can be copied, each with its own switch in the sheet:
 
 Your name, bio and badges are never copied. Nothing changes until you press **Apply to my profile**, and each part reports on its own if Discord refused it.
 
-### Last Seen
-
-`com.z3em99.last-seen` - when a contact was last online, in Arabic, in four places: under the name in a DM header, in a thin line above the message bar, under each name in the DM list, and as a row on their profile.
-
-- **متاح دلوقتي** with a green dot while they are available, otherwise **آخر ظهور ٩:٤٠ م**, and **آخر ظهور: ٩:٤٠ م النهاردة** on the profile and above the message bar.
-- Each of the four places has its own switch, plus the green dot, how many days of history to keep, a row that clears the stored history, and **Copy log**.
-- The times are recorded on this phone from Discord's own presence events, so nothing is sent anywhere and no other app is needed.
-
-Two limits, said plainly in the settings page:
-
-- History starts the moment the plugin is installed. There is nothing older to show, so a contact whose status this phone has not seen since then has no line until they next come online.
-- Someone who hides their status (invisible) reads as offline, so their line shows the last time they were visible.
-
 ### Muted Folder Mentions
 
 `com.z3em99.muted-folder-mentions` - hides the mention count on muted servers that sit inside a folder, on the server icon and on the folder icon.
