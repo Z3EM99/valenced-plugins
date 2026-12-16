@@ -3,7 +3,7 @@
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 import { log } from './log'
-import { patchProfileMenu, probe } from './menu'
+import { patchProfileMenu } from './menu'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS } from './store'
 import type { Settings } from './store'
@@ -15,13 +15,12 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Profile Actions 1.0.10 started')
+		log('Profile Actions 1.1.0 started')
 
 		cleanup(() => bind(null))
 
 		if (plugin?.startedLate) plugin.requireReload?.()
 
-		probe()
 		patchProfileMenu(cleanup)
 	},
 	SettingsComponent,
