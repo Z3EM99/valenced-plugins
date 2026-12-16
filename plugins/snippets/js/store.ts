@@ -5,7 +5,7 @@
 import type { JsonStorage } from '@valenced/json-storage'
 
 export interface Snippet {
-	/** The shortcut as saved, always starting with the Latin semicolon. */
+	/** The shortcut as saved, exactly as he typed it. */
 	code: string
 	/** What takes its place. */
 	text: string
@@ -49,16 +49,14 @@ export function update(patch: Partial<Settings>): void {
 }
 
 /**
- * One shortcut, however it was typed: the Arabic keyboard gives «؛» from the
- * semicolon key, so both marks count, and case never matters.
+ * One shortcut, however it was typed: case never matters, and the Arabic
+ * keyboard's «؛» counts as the Latin «;».
  */
 export function normalizeCode(raw: string): string {
-	const trimmed = String(raw ?? '')
+	return String(raw ?? '')
 		.trim()
 		.replace(/؛/g, ';')
-		.replace(/\s+/g, '')
-	const body = trimmed.replace(/^;+/, '')
-	return body ? `;${body}`.toLowerCase() : ''
+		.toLowerCase()
 }
 
 /** The snippet for a shortcut, or nothing. */

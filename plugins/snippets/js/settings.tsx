@@ -45,6 +45,7 @@ export default function SettingsComponent({
 	const settings = useSettings()
 	const [draft, setDraft] = useState<Draft | null>(null)
 	const [error, setError] = useState<string | null>(null)
+	const [removing, setRemoving] = useState<number | null>(null)
 
 	const open = (index: number) => {
 		setError(null)
@@ -55,7 +56,7 @@ export default function SettingsComponent({
 						code: settings.snippets[index]?.code ?? '',
 						text: settings.snippets[index]?.text ?? '',
 					}
-				: { index: -1, code: ';', text: '' },
+				: { index: -1, code: '', text: '' },
 		)
 	}
 
@@ -85,11 +86,11 @@ export default function SettingsComponent({
 		close()
 	}
 
-	const remove = () => {
-		if (!draft || draft.index < 0) return
-		removeSnippet(draft.index)
+	const confirmRemove = () => {
+		if (removing == null) return
+		removeSnippet(removing)
 		toast('الاختصار اتمسح')
-		close()
+		setRemoving(null)
 	}
 
 	return (
@@ -107,13 +108,34 @@ export default function SettingsComponent({
 
 				<TableRowGroup>
 					{settings.snippets.map((snippet, index) => (
-						<TableRow
-							key={`${snippet.code}-${index}`}
-							icon={<TableRowAssetIcon name="TextIcon" />}
-							label={snippet.text}
-							subLabel={`${snippet.code} · اضغط للتعديل`}
-							onPress={() => open(index)}
-						/>
+						<View key={`${snippet.code}-${index}`} style={styles.row}>
+							<Pressable
+								style={styles.rowText}
+								onPress={() => open(index)}
+								accessibilityRole="button"
+							>
+								<RNText style={styles.phrase} numberOfLines={2}>
+									{snippet.text}
+								</RNText>
+								<RNText style={styles.code}>{snippet.code}</RNText>
+							</Pressable>
+							<Pressable
+								style={styles.iconButton}
+								onPress={() => open(index)}
+								accessibilityRole="button"
+								accessibilityLabel="تعديل"
+							>
+								<RNText style={styles.edit}>✎</RNText>
+							</Pressable>
+							<Pressable
+								style={styles.iconButton}
+								onPress={() => setRemoving(index)}
+								accessibilityRole="button"
+								accessibilityLabel="حذف"
+							>
+								<RNText style={styles.cross}>✕</RNText>
+							</Pressable>
+						</View>
 					))}
 					<TableRow
 						icon={<TableRowAssetIcon name="TextIcon" />}
@@ -131,14 +153,6 @@ export default function SettingsComponent({
 						onPress={copyLog}
 					/>
 				</TableRowGroup>
-
-				<TableRowGroup>
-					<TableRow
-						icon={<TableRowAssetIcon name="InfoIcon" />}
-						label="القاعدة"
-						subLabel="الاختصار لازم يبدأ بـ ; عشان يفرق عن الكلام العادي. الحروف الكبيرة والصغيرة واحد، و«؛» العربي بيشتغل برضه."
-					/>
-				</TableRowGroup>
 			</Stack>
 
 			<Modal
@@ -150,12 +164,9 @@ export default function SettingsComponent({
 				<View style={styles.backdrop}>
 					<View style={styles.card}>
 						<View style={styles.title}>
-							<View style={styles.titleText}>
-								{/* Text from Design keeps the theme's colours */}
-								<Design.Text variant="text-md/semibold" color="text-strong">
-									{draft && draft.index >= 0 ? 'تعديل اختصار' : 'اختصار جديد'}
-								</Design.Text>
-							</View>
+							<Design.Text variant="text-md/semibold" color="text-strong">
+								{draft && draft.index >= 0 ? 'تعديل اختصار' : 'اختصار جديد'}
+							</Design.Text>
 						</View>
 
 						<Design.Text variant="text-xs/medium" color="text-muted">
@@ -168,7 +179,7 @@ export default function SettingsComponent({
 									current ? { ...current, code: value } : current,
 								)
 							}
-							placeholder=";slm"
+							placeholder="slm"
 							placeholderTextColor="#8a8f98"
 							autoCapitalize="none"
 							autoCorrect={false}
@@ -211,24 +222,61 @@ export default function SettingsComponent({
 									حفظ
 								</Design.Text>
 							</Pressable>
-
-							{draft && draft.index >= 0 ? (
-								<Pressable
-									onPress={remove}
-									style={({ pressed }: { pressed: boolean }) => [
-										styles.button,
-										styles.danger,
-										pressed && styles.pressed,
-									]}
-								>
-									<Design.Text variant="text-md/semibold" color="text-strong">
-										حذف
-									</Design.Text>
-								</Pressable>
-							) : null}
-
 							<Pressable
 								onPress={close}
+								style={({ pressed }: { pressed: boolean }) => [
+									styles.button,
+									styles.plain,
+									pressed && styles.pressed,
+								]}
+							>
+								<Design.Text variant="text-md/medium" color="text-muted">
+									إلغاء
+								</Design.Text>
+							</Pressable>
+						</View>
+					</View>
+				</View>
+			</Modal>
+
+			<Modal
+				visible={removing != null}
+				transparent
+				animationType="fade"
+				onRequestClose={() => setRemoving(null)}
+			>
+				<View style={styles.backdrop}>
+					<View style={styles.card}>
+						<View style={styles.title}>
+							<Design.Text variant="text-md/semibold" color="text-strong">
+								تحذف الاختصار ده؟
+							</Design.Text>
+						</View>
+						{removing != null ? (
+							<View style={styles.confirmBody}>
+								<RNText style={styles.phrase} numberOfLines={3}>
+									{settings.snippets[removing]?.text ?? ''}
+								</RNText>
+								<RNText style={styles.code}>
+									{settings.snippets[removing]?.code ?? ''}
+								</RNText>
+							</View>
+						) : null}
+						<View style={styles.buttons}>
+							<Pressable
+								onPress={confirmRemove}
+								style={({ pressed }: { pressed: boolean }) => [
+									styles.button,
+									styles.danger,
+									pressed && styles.pressed,
+								]}
+							>
+								<Design.Text variant="text-md/semibold" color="text-strong">
+									حذف
+								</Design.Text>
+							</Pressable>
+							<Pressable
+								onPress={() => setRemoving(null)}
 								style={({ pressed }: { pressed: boolean }) => [
 									styles.button,
 									styles.plain,
@@ -248,19 +296,36 @@ export default function SettingsComponent({
 }
 
 const styles = StyleSheet.create({
+	row: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		backgroundColor: '#2b2d31',
+		borderBottomWidth: StyleSheet.hairlineWidth,
+		borderBottomColor: '#3f4147',
+		paddingVertical: 12,
+		paddingHorizontal: 12,
+	},
+	rowText: { flex: 1, alignItems: 'flex-end', paddingEnd: 8 },
+	phrase: { color: '#f2f3f5', fontSize: 15, textAlign: 'right' },
+	code: { color: '#b5bac1', fontSize: 13, marginTop: 3, textAlign: 'right' },
+	iconButton: {
+		width: 40,
+		height: 40,
+		borderRadius: 20,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	edit: { color: '#b5bac1', fontSize: 20 },
+	cross: { color: '#f23f43', fontSize: 18 },
 	backdrop: {
 		flex: 1,
 		backgroundColor: 'rgba(0,0,0,0.6)',
 		justifyContent: 'center',
 		padding: 20,
 	},
-	card: {
-		backgroundColor: '#2b2d31',
-		borderRadius: 18,
-		padding: 18,
-	},
-	title: { flexDirection: 'row', marginBottom: 14 },
-	titleText: { flex: 1, alignItems: 'flex-end' },
+	card: { backgroundColor: '#2b2d31', borderRadius: 18, padding: 18 },
+	title: { marginBottom: 14, alignItems: 'flex-end' },
+	confirmBody: { alignItems: 'flex-end', marginBottom: 6 },
 	gap: { height: 14 },
 	input: {
 		marginTop: 6,
@@ -279,12 +344,7 @@ const styles = StyleSheet.create({
 	errorRow: { marginTop: 10, alignItems: 'flex-end' },
 	errorText: { color: '#f23f43', fontSize: 13 },
 	buttons: { flexDirection: 'row', gap: 10, marginTop: 16 },
-	button: {
-		flex: 1,
-		borderRadius: 10,
-		paddingVertical: 12,
-		alignItems: 'center',
-	},
+	button: { flex: 1, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
 	primary: { backgroundColor: '#5865f2' },
 	danger: { backgroundColor: '#f23f43' },
 	plain: { backgroundColor: '#3f4147' },

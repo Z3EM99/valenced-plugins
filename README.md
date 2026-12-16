@@ -51,8 +51,8 @@ Your name, bio and badges are never copied. Nothing changes until you press **Ap
 
 `com.z3em99.snippets` - save a full phrase under a short code. Type the code and a space in the message bar and the phrase takes its place, before anything is sent.
 
-- The shortcut always starts with `;`, for example `;slm`. Case does not matter, and the Arabic keyboard's `؛` works too.
-- The settings page holds the pairs: tap one to edit it, **إضافة اختصار** adds a new one, and the editor refuses a shortcut that another pair already uses.
+- Any shortcut he likes works, for example `slm` or `;slm`. Case does not matter, and the Arabic keyboard's `؛` counts as `;`.
+- The settings page holds the pairs: **✎** edits one, **✕** deletes one after asking, and **إضافة اختصار** adds a new one. The editor refuses a shortcut another pair already uses.
 - A message sent with only a bare shortcut is replaced as well, in case the bar never expanded it.
 - One switch turns the whole thing off, and **نسخ السجل** copies the log.
 

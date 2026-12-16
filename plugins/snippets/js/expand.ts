@@ -10,8 +10,8 @@ import { findSnippet, settings } from './store'
 
 /** Discord's own draft type for the message bar. */
 const CHANNEL_MESSAGE = 0
-/** A shortcut at the very end of the draft, followed by a space. */
-const TRAILING = /(^|\s)([;؛])([A-Za-z0-9_\u0600-\u06FF]+)\s$/
+/** The last word of the draft, when it has just been finished with a space. */
+const TRAILING = /(^|\s)(\S+)\s$/
 
 const stores = () => Stores as unknown as Record<string, any>
 
@@ -69,14 +69,14 @@ export function checkDraft(): void {
 	const match = TRAILING.exec(draft)
 	if (!match) return
 
-	const snippet = findSnippet(`;${match[3]}`)
+	const snippet = findSnippet(match[2])
 	if (!snippet) return
 
 	const head = draft.slice(0, match.index + match[1].length)
 	const next = `${head}${snippet.text} `
 	writing = true
 	writeDraft(id, next)
-	log(`expanded ;${match[3]}`)
+	log(`expanded ${match[2]}`)
 	setTimeout(() => {
 		writing = false
 	}, 80)
@@ -100,7 +100,7 @@ export function queueCheck(): void {
 export function expandMessage(content: string): string | undefined {
 	if (!settings().enabled) return undefined
 	const trimmed = content.trim()
-	if (!/^[;؛]/.test(trimmed)) return undefined
+	if (!trimmed || /\s/.test(trimmed)) return undefined
 	const snippet = findSnippet(trimmed)
 	return snippet?.text
 }
