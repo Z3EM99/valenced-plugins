@@ -3,6 +3,8 @@
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 import { ActionSheetActionCreators } from '@valenced/discord/actions'
+import { Design } from '@valenced/discord/design'
+import { lookupModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { before, instead } from '@valenced/patcher'
 import { createElement } from 'react'
 import {
@@ -171,6 +173,117 @@ function rowsFor(row: Any, userId: string, key: unknown): Any[] {
 	return rows
 }
 
+/** How much of the menu the log carries: enough to read, small enough to paste. */
+const DUMP_LINES = 70
+const DUMP_DEPTH = 8
+let dumped = false
+
+function typeName(node: Any): string {
+	const type = node?.type
+	if (typeof type === 'string') return type
+	if (typeof type === 'function') return type.displayName || type.name || 'anonymous'
+	if (type && typeof type === 'object') {
+		const inner =
+			(type as Any).displayName ??
+			(type as Any).type?.name ??
+			(type as Any).render?.name ??
+			'wrapped'
+		return `memo(${inner})`
+	}
+	return String(type)
+}
+
+/** One line per node: what it is, what it carries, how many children it has. */
+function dumpTree(tree: unknown): void {
+	const lines: string[] = []
+
+	const walk = (node: unknown, depth: number): void => {
+		if (lines.length >= DUMP_LINES) return
+		const pad = '  '.repeat(Math.min(depth, DUMP_DEPTH))
+
+		if (Array.isArray(node)) {
+			lines.push(`${pad}[array of ${node.length}]`)
+			if (depth < DUMP_DEPTH) for (const child of node) walk(child, depth + 1)
+			return
+		}
+
+		if (typeof node === 'string' || typeof node === 'number') {
+			const text = String(node).replace(/\s+/g, ' ').trim()
+			if (text) lines.push(`${pad}text "${text.slice(0, 40)}"`)
+			return
+		}
+
+		if (node === null || node === undefined || typeof node === 'boolean') return
+
+		if (!isElement(node)) {
+			lines.push(`${pad}${typeof node}`)
+			return
+		}
+
+		const props = (node.props as Any) ?? {}
+		const bits: string[] = [typeName(node)]
+		if (typeof props.label === 'string') bits.push(`label="${props.label}"`)
+		if (typeof props.onPress === 'function') bits.push('onPress')
+		if (props.disabled !== undefined) bits.push(`disabled=${String(props.disabled)}`)
+		if (props.variant !== undefined) bits.push(`variant=${String(props.variant)}`)
+
+		const kids = props.children
+		if (Array.isArray(kids)) bits.push(`kids=${kids.length}`)
+		else if (typeof kids === 'function') bits.push('kids=fn')
+		else if (isElement(kids)) bits.push('kids=1')
+		else if (typeof kids === 'string') {
+			const text = kids.replace(/\s+/g, ' ').trim()
+			if (text) bits.push(`text="${text.slice(0, 30)}"`)
+		}
+
+		lines.push(`${pad}${bits.join(' ')}`)
+		if (depth < DUMP_DEPTH) walk(kids, depth + 1)
+	}
+
+	try {
+		walk(tree, 0)
+		log('===== MENU DUMP START =====')
+		for (const line of lines) log(line)
+		log(`===== MENU DUMP END (${lines.length} lines) =====`)
+	} catch (error) {
+		noteError('menu dump', error)
+	}
+}
+
+/** The other places rows could be taken from, each answered in one line. */
+export function probe(): void {
+	try {
+		const design = Design as Any
+		const wanted = [
+			'ActionSheet',
+			'ActionSheetRow',
+			'ActionSheetRowGroup',
+			'TableRow',
+			'TableRowGroup',
+			'BottomSheet',
+		]
+		const found = wanted
+			.filter(name => design?.[name] !== undefined)
+			.map(name => `${name}=${typeof design[name]}`)
+		log(`probe design: ${found.length > 0 ? found.join(' ') : 'none of them'}`)
+	} catch (error) {
+		noteError('probe design', error)
+	}
+
+	try {
+		const [module] = lookupModuleWithImportedPath(
+			'modules/user_profile/native/showUserProfileActionSheet.tsx',
+		) as unknown as Any[]
+		log(
+			`probe sheet opener: ${
+				module ? `keys ${Object.keys(module).join(',')}` : 'not loaded'
+			}`,
+		)
+	} catch (error) {
+		noteError('probe opener', error)
+	}
+}
+
 interface Step {
 	node: Any
 	/** The list this node sits in, when it sits in one. */
@@ -286,6 +399,11 @@ function rowGroups(tree: unknown): Group[] {
 /** Above Ignore, and at the very top when Ignore is nowhere in the menu. */
 function inject(tree: Any, userId: string, key: unknown): Any {
 	try {
+		if (!dumped) {
+			dumped = true
+			dumpTree(tree)
+		}
+
 		const ignore = rowShowing(tree, 'ignore')
 
 		if (ignore?.parent && typeof ignore.index === 'number') {
@@ -361,7 +479,22 @@ export function patchProfileMenu(cleanup: (fn: () => unknown) => unknown): void 
 				if (typeof userId !== 'string') return args
 				if (typeof (sheet as Any)?.then !== 'function') return args
 				current = { userId, key }
+				dumped = false
 				log(`profile menu opened for ${userId}`)
+				log(`menu key: ${String(key)}`)
+				log(`menu props: ${Object.keys((props as Any) ?? {}).join(',') || 'none'}`)
+				try {
+					for (const [name, value] of Object.entries((props as Any) ?? {})) {
+						if (!Array.isArray(value)) continue
+						const first = (value[0] ?? {}) as Any
+						log(
+							`menu prop list ${name}: ${value.length} items, first has ${Object.keys(first).join(',') || 'nothing'}`,
+						)
+					}
+				} catch (error) {
+					noteError('menu props', error)
+				}
+				probe()
 				;(sheet as Promise<Any>)
 					.then(module => patchSheet(module, cleanup))
 					.catch((error: unknown) => noteError('menu load', error))
