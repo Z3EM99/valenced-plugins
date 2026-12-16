@@ -5,8 +5,10 @@
 import { ActionSheetActionCreators } from '@valenced/discord/actions'
 import { Design } from '@valenced/discord/design'
 import { lookupModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
+import { getModules } from '@valenced/modules/finders'
+import { createFilterGenerator } from '@valenced/modules/finders/filters'
 import { before, instead } from '@valenced/patcher'
-import { createElement } from 'react'
+import { createElement, Fragment } from 'react'
 import {
 	avatarUrl,
 	bannerUrl,
@@ -140,25 +142,6 @@ function isElement(node: unknown): node is Any {
 	)
 }
 
-/** Discord's own row components, the ones the menu draws its rows with. */
-function rowComponents(): Any[] {
-	const design = Design as Any
-	return [design?.ActionSheetRow, design?.TableRow].filter(Boolean)
-}
-
-function isRowElement(node: unknown): boolean {
-	if (!isElement(node)) return false
-	const type = (node as Any).type
-	for (const candidate of rowComponents()) {
-		if (type === candidate) return true
-		if (type && typeof type === 'object') {
-			if ((type as Any).type === candidate) return true
-			if ((type as Any).render === candidate) return true
-		}
-	}
-	return false
-}
-
 /** The words a row shows, read from however deep they sit inside it. */
 function textOf(node: unknown, budget = { left: 400 }): string {
 	if (budget.left <= 0) return ''
@@ -174,38 +157,6 @@ function textOf(node: unknown, budget = { left: 400 }): string {
 	return parts.join(' ')
 }
 
-interface RowList {
-	parent: Any[]
-	rows: Any[]
-}
-
-/** Every list in the tree that holds Discord rows, at any depth. */
-function rowLists(tree: unknown): RowList[] {
-	const lists: RowList[] = []
-	let budget = NODE_BUDGET
-
-	const visit = (node: unknown): void => {
-		if (budget <= 0) return
-		budget -= 1
-
-		if (Array.isArray(node)) {
-			const rows = node.filter(isRowElement)
-			if (rows.length >= 2) lists.push({ parent: node, rows })
-			for (const child of node) visit(child)
-			return
-		}
-
-		if (isElement(node)) visit((node.props as Any).children)
-	}
-
-	try {
-		visit(tree)
-	} catch (error) {
-		noteError('row search', error)
-	}
-	return lists
-}
-
 function close(key: unknown): void {
 	try {
 		;(ActionSheetActionCreators as Any).hideActionSheet?.(
@@ -216,73 +167,131 @@ function close(key: unknown): void {
 	}
 }
 
-/** The five rows, drawn with Discord's own row component so they match. */
-function rowsFor(anchor: Any, userId: string, key: unknown): Any[] {
+/** The five rows, drawn with the same row component the menu uses. */
+function ourRows(Row: Any): Any[] {
+	if (!current) return []
 	const on = settings()
-	const colours = coloursOf(userId)
-	const Row = (Design as Any)?.ActionSheetRow ?? anchor?.type
+	const colours = coloursOf(current.userId)
 	const rows: Any[] = []
 	for (const item of ITEMS) {
 		if (!on[item.id]) continue
 		// A colour the profile does not have keeps its row, dimmed and untappable.
 		const missing = item.colour ? !colours[item.colour] : false
 		rows.push(
-			createElement(Row, {
+			createElement(Row as any, {
 				key: `z3em99-profile-${item.id}`,
+				__z3em99: true,
 				label: item.label,
 				...(missing
 					? { disabled: true, subLabel: 'Not set on this profile' }
 					: {
 							onPress: () => {
-								close(key)
-								item.run(userId)
+								close(current?.key)
+								item.run(current?.userId ?? '')
 							},
 						}),
-			}),
+			} as any),
 		)
 	}
 	return rows
 }
 
-/** Above Ignore when the menu has it, otherwise at the top of the list. */
-function inject(tree: Any, userId: string, key: unknown): Any {
+/** True only for the profile menu's Ignore row, while that menu is open. */
+function isIgnoreRow(props: Any): boolean {
+	if (!current) return false
+	if (props?.__z3em99) return false
+	if (Date.now() - lastOpenAt > 120000) return false
+	const text =
+		typeof props?.label === 'string'
+			? props.label
+			: textOf(props?.children)
+	return text.trim().toLowerCase() === 'ignore'
+}
+
+let installed = false
+let everInserted = false
+/** The row component the menu draws with, kept so the dump can mark rows. */
+let rowType: Any | null = null
+
+/** Matches the module that exports one exact function. */
+const exportsFunction = createFilterGenerator(
+	([target]: [Any], _scope: unknown, exports: Any) => {
+		if (!target) return false
+		if (exports?.default === target) return true
+		return Object.keys(exports ?? {}).some(key => exports[key] === target)
+	},
+	([target]: [Any]) => `z3em99.exports(${String(target?.name)})`,
+) as unknown as (target: Any) => any
+
+/**
+ * Wraps the row component itself. The rows of this menu are built inside
+ * UserProfileContent, so they never appear in the tree above it; the only place
+ * they can be reached is the row component as it renders.
+ */
+export function installRowWrapper(
+	cleanup: (fn: () => unknown) => unknown,
+): void {
+	if (installed) return
+
+	const design = Design as Any
+	const Original = design?.ActionSheetRow ?? design?.TableRow
+	if (typeof Original !== 'function') {
+		log('row wrapper: no row component to wrap')
+		return
+	}
+
+	const Wrapped = function (props: Any) {
+		if (!isIgnoreRow(props)) return createElement(Original, props)
+		const rows = ourRows(Original)
+		if (rows.length === 0) return createElement(Original, props)
+		everInserted = true
+		log(`menu rows: ${rows.length} inserted above the Ignore row`)
+		return createElement(
+			Fragment,
+			null,
+			...(rows as any[]),
+			createElement(Original, props),
+		)
+	}
+
+	installed = true
+	rowType = Original
+
 	try {
-		const lists = rowLists(tree)
-		if (lists.length === 0) {
-			if (!dumped) {
-				dumped = true
-				dumpTree(tree)
-			}
-			log('menu rows: no list of rows found')
-			return tree
+		design.ActionSheetRow = Wrapped
+		if (design.TableRow === Original) design.TableRow = Wrapped
+		if (design.ActionSheetRow === Wrapped) {
+			log('row wrapper: installed on the design row')
+			return
 		}
+	} catch (error) {
+		noteError('row wrapper design', error)
+	}
 
-		// The menu's own list is the one with the most rows in it.
-		const list = lists.reduce((best, next) =>
-			next.rows.length > best.rows.length ? next : best,
-		)
-
-		const ignore = list.rows.find(row =>
-			textOf(row).trim().toLowerCase().includes('ignore'),
-		)
-
-		const built = rowsFor(ignore ?? list.rows[0], userId, key)
-		if (built.length === 0) {
-			log('menu rows: every row is switched off in settings')
-			return tree
-		}
-
-		const at = ignore ? list.parent.indexOf(ignore) : 0
-		list.parent.splice(at < 0 ? 0 : at, 0, ...built)
-		log(
-			`menu rows: ${built.length} added ${
-				ignore ? 'above Ignore' : 'at the top'
-			} of a list of ${list.rows.length}`,
+	// The design object may be frozen; the module that exports the row may not be.
+	try {
+		getModules(
+			exportsFunction(Original),
+			(module: Any) => {
+				for (const key of Object.keys(module ?? {})) {
+					if (module[key] !== Original) continue
+					try {
+						module[key] = Wrapped
+						if (module[key] === Wrapped) {
+							log(`row wrapper: installed on module export ${key}`)
+						}
+					} catch (error) {
+						noteError(`row wrapper ${key}`, error)
+					}
+				}
+			},
+			{ max: 5 } as never,
 		)
 	} catch (error) {
-		noteError('menu rows', error)
+		noteError('row wrapper module', error)
 	}
-	return tree
+
+	log('row wrapper: not installed anywhere')
 }
 
 /** How much of the menu the log carries when something looks wrong. */
@@ -334,7 +343,7 @@ function dumpTree(tree: unknown): void {
 
 		const props = (node.props as Any) ?? {}
 		const bits: string[] = [typeName(node)]
-		if (isRowElement(node)) bits.push('ROW')
+		if (rowType && (node as Any).type === rowType) bits.push('ROW')
 		if (typeof props.label === 'string') bits.push(`label="${props.label}"`)
 		if (typeof props.onPress === 'function') bits.push('onPress')
 		if (props.disabled !== undefined) bits.push(`disabled=${String(props.disabled)}`)
@@ -398,6 +407,8 @@ export function probe(): void {
 
 /** The profile whose menu is on screen right now. */
 let current: { userId: string; key: unknown } | null = null
+/** When the menu last opened, so the row wrapper only fires inside it. */
+let lastOpenAt = 0
 /** The sheet module already wrapped, so it is only ever patched once. */
 let wrapped: Any | null = null
 
@@ -408,8 +419,16 @@ function patchSheet(module: Any, cleanup: (fn: () => unknown) => unknown): void 
 	const owner = module?.default
 	const render = function (this: unknown, args: Any[], original: Any) {
 		const tree = Reflect.apply(original as Function, this, args)
-		if (!current) return tree
-		return inject(tree, current.userId, current.key)
+		try {
+			// Only for the log: the rows themselves are inserted by the row wrapper.
+			if (!dumped && !everInserted) {
+				dumped = true
+				dumpTree(tree)
+			}
+		} catch (error) {
+			noteError('menu render', error)
+		}
+		return tree
 	}
 
 	if (typeof owner === 'function') {
@@ -439,6 +458,7 @@ export function patchProfileMenu(cleanup: (fn: () => unknown) => unknown): void 
 				if (typeof userId !== 'string') return args
 				if (typeof (sheet as Any)?.then !== 'function') return args
 				current = { userId, key }
+				lastOpenAt = Date.now()
 				dumped = false
 				log(`profile menu opened for ${userId}`)
 				;(sheet as Promise<Any>)
