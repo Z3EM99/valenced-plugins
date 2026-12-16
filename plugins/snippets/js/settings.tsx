@@ -118,32 +118,32 @@ export default function SettingsComponent({
 		const code = normalizeCode(draft.code)
 		const text = draft.text.trim()
 		if (!code) {
-			setError('اكتب الاختصار الأول')
+			setError('Enter the shortcut first')
 			return
 		}
 		if (!text) {
-			setError('اكتب الكلمة كاملة')
+			setError('Enter the full phrase')
 			return
 		}
 		if (isTaken(code, draft.index)) {
-			setError('الاختصار ده مستخدم قبل كده — جرّب اختصار تاني.')
+			setError('That shortcut is already used — try another one.')
 			return
 		}
 		saveSnippet(draft.index, { code, text })
-		toast(draft.index >= 0 ? 'الاختصار اتعدل' : 'الاختصار اتضاف')
+		toast(draft.index >= 0 ? 'Shortcut saved' : 'Shortcut added')
 		close()
 	}
 
 	const confirmRemove = () => {
 		if (removing == null) return
 		removeSnippet(removing)
-		toast('الاختصار اتمسح')
+		toast('Shortcut deleted')
 		setRemoving(null)
 	}
 
 	const confirmClear = () => {
 		update({ snippets: [] })
-		toast('كل الاختصارات اتمسحت')
+		toast('All shortcuts deleted')
 		setClearing(false)
 	}
 
@@ -160,7 +160,7 @@ export default function SettingsComponent({
 							onPress={() => open(-1)}
 							style={styles.headerButton}
 							accessibilityRole="button"
-							accessibilityLabel="إضافة اختصار"
+							accessibilityLabel="Add shortcut"
 						>
 							{PlusIcon ? (
 								<PlusIcon size="sm" />
@@ -172,7 +172,7 @@ export default function SettingsComponent({
 							onPress={() => setClearing(true)}
 							style={styles.headerButton}
 							accessibilityRole="button"
-							accessibilityLabel="مسح الكل"
+							accessibilityLabel="Delete all"
 						>
 							{TrashIcon ? (
 								<TrashIcon size="sm" />
@@ -184,7 +184,7 @@ export default function SettingsComponent({
 				</View>
 
 				<View style={styles.switchRow}>
-					<RNText style={styles.switchLabel}>الاختصارات شغالة</RNText>
+					<RNText style={styles.switchLabel}>Shortcuts on</RNText>
 					<Switch
 						value={Boolean(settings.enabled)}
 						onValueChange={(value: boolean) => update({ enabled: value })}
@@ -195,8 +195,8 @@ export default function SettingsComponent({
 
 				{groups.length === 0 ? (
 					<View style={styles.empty}>
-						<RNText style={styles.emptyTitle}>مفيش اختصارات لسه</RNText>
-						<RNText style={styles.emptyHint}>دوس + فوق وابدأ</RNText>
+						<RNText style={styles.emptyTitle}>No shortcuts yet</RNText>
+						<RNText style={styles.emptyHint}>Tap + above to add one</RNText>
 					</View>
 				) : (
 					groups.map(group => (
@@ -222,7 +222,7 @@ export default function SettingsComponent({
 											style={styles.rowButton}
 											onPress={() => open(index)}
 											accessibilityRole="button"
-											accessibilityLabel="تعديل"
+											accessibilityLabel="Edit"
 										>
 											<RNText style={styles.edit}>✎</RNText>
 										</Pressable>
@@ -230,7 +230,7 @@ export default function SettingsComponent({
 											style={styles.rowButton}
 											onPress={() => setRemoving(index)}
 											accessibilityRole="button"
-											accessibilityLabel="حذف"
+											accessibilityLabel="Delete"
 										>
 											<RNText style={styles.cross}>✕</RNText>
 										</Pressable>
@@ -256,10 +256,10 @@ export default function SettingsComponent({
 				<View style={styles.backdrop}>
 					<View style={styles.dialog}>
 						<RNText style={styles.dialogTitle}>
-							{draft && draft.index >= 0 ? 'تعديل اختصار' : 'اختصار جديد'}
+							{draft && draft.index >= 0 ? 'Edit shortcut' : 'New shortcut'}
 						</RNText>
 
-						<RNText style={styles.fieldLabel}>الاختصار</RNText>
+						<RNText style={styles.fieldLabel}>Shortcut</RNText>
 						<TextInput
 							value={draft?.code ?? ''}
 							onChangeText={(value: string) =>
@@ -275,7 +275,7 @@ export default function SettingsComponent({
 						/>
 
 						<RNText style={[styles.fieldLabel, styles.spaced]}>
-							الكلمة كاملة
+							Full phrase
 						</RNText>
 						<TextInput
 							value={draft?.text ?? ''}
@@ -284,7 +284,7 @@ export default function SettingsComponent({
 									current ? { ...current, text: value } : current,
 								)
 							}
-							placeholder="السلام عليكم ورحمة الله وبركاته"
+							placeholder="On my way, five minutes"
 							placeholderTextColor="#6d7178"
 							multiline
 							style={[styles.input, styles.multiline]}
@@ -301,7 +301,7 @@ export default function SettingsComponent({
 									pressed && styles.pressed,
 								]}
 							>
-								<RNText style={styles.buttonText}>حفظ</RNText>
+								<RNText style={styles.buttonText}>Save</RNText>
 							</Pressable>
 							<Pressable
 								onPress={close}
@@ -311,7 +311,7 @@ export default function SettingsComponent({
 									pressed && styles.pressed,
 								]}
 							>
-								<RNText style={styles.buttonText}>إلغاء</RNText>
+								<RNText style={styles.buttonText}>Cancel</RNText>
 							</Pressable>
 						</View>
 					</View>
@@ -327,7 +327,7 @@ export default function SettingsComponent({
 			>
 				<View style={styles.backdrop}>
 					<View style={styles.dialog}>
-						<RNText style={styles.dialogTitle}>تحذف الاختصار ده؟</RNText>
+						<RNText style={styles.dialogTitle}>Delete this shortcut?</RNText>
 						<RNText style={styles.confirmPhrase} numberOfLines={3}>
 							{removingSnippet?.text ?? ''}
 						</RNText>
@@ -343,7 +343,7 @@ export default function SettingsComponent({
 									pressed && styles.pressed,
 								]}
 							>
-								<RNText style={styles.buttonText}>حذف</RNText>
+								<RNText style={styles.buttonText}>Delete</RNText>
 							</Pressable>
 							<Pressable
 								onPress={() => setRemoving(null)}
@@ -353,7 +353,7 @@ export default function SettingsComponent({
 									pressed && styles.pressed,
 								]}
 							>
-								<RNText style={styles.buttonText}>إلغاء</RNText>
+								<RNText style={styles.buttonText}>Cancel</RNText>
 							</Pressable>
 						</View>
 					</View>
@@ -369,9 +369,9 @@ export default function SettingsComponent({
 			>
 				<View style={styles.backdrop}>
 					<View style={styles.dialog}>
-						<RNText style={styles.dialogTitle}>تمسح كل الاختصارات؟</RNText>
+						<RNText style={styles.dialogTitle}>Delete all shortcuts?</RNText>
 						<RNText style={styles.confirmPhrase}>
-							{`${settings.snippets.length} اختصار هيتشالوا كلهم.`}
+							{`All ${settings.snippets.length} shortcuts will be removed.`}
 						</RNText>
 						<View style={styles.buttons}>
 							<Pressable
@@ -382,7 +382,7 @@ export default function SettingsComponent({
 									pressed && styles.pressed,
 								]}
 							>
-								<RNText style={styles.buttonText}>امسح الكل</RNText>
+								<RNText style={styles.buttonText}>Delete all</RNText>
 							</Pressable>
 							<Pressable
 								onPress={() => setClearing(false)}
@@ -392,7 +392,7 @@ export default function SettingsComponent({
 									pressed && styles.pressed,
 								]}
 							>
-								<RNText style={styles.buttonText}>إلغاء</RNText>
+								<RNText style={styles.buttonText}>Cancel</RNText>
 							</Pressable>
 						</View>
 					</View>
