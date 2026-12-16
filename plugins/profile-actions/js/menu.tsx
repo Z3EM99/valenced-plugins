@@ -237,26 +237,57 @@ function logRow(props: Any): void {
 	}
 }
 
-function makeWrapper(Original: Any): Any {
-	return function (props: Any) {
-		if (current && Date.now() - lastOpenAt < 120000 && loggedRows < 40) {
-			loggedRows += 1
-			logRow(props)
+/**
+ * Copies every own property of the original onto the wrapper, so its statics are
+ * still there for whoever renders them. Leaving them behind is what broke Settings
+ * in 1.0.8: TableRow.AssetIcon was undefined once TableRow was wrapped.
+ */
+function carryStatics(wrapper: Any, original: Any): void {
+	const skip = new Set(['name', 'length', 'prototype', 'arguments', 'caller', 'callee'])
+	const keys: (string | symbol)[] = [
+		...Object.getOwnPropertyNames(original),
+		...Object.getOwnPropertySymbols(original),
+	]
+	for (const key of keys) {
+		if (typeof key === 'string' && skip.has(key)) continue
+		try {
+			const descriptor = Object.getOwnPropertyDescriptor(original, key)
+			if (descriptor) Object.defineProperty(wrapper, key, descriptor)
+		} catch (error) {
+			noteError(`carry static ${String(key)}`, error)
 		}
-
-		if (!isIgnoreRow(props)) return createElement(Original as any, props)
-
-		const rows = ourRows(Original)
-		if (rows.length === 0) return createElement(Original as any, props)
-		everInserted = true
-		log(`menu rows: ${rows.length} inserted above the Ignore row`)
-		return createElement(
-			Fragment,
-			null,
-			...(rows as any[]),
-			createElement(Original as any, props),
-		)
 	}
+}
+
+function makeWrapper(Original: Any): Any {
+	const wrapped = function (props: Any) {
+		try {
+			if (current && Date.now() - lastOpenAt < 120000 && loggedRows < 40) {
+				loggedRows += 1
+				logRow(props)
+			}
+
+			if (isIgnoreRow(props)) {
+				const rows = ourRows(Original)
+				if (rows.length > 0) {
+					everInserted = true
+					log(`menu rows: ${rows.length} inserted above the Ignore row`)
+					return createElement(
+						Fragment,
+						null,
+						...(rows as any[]),
+						createElement(Original as any, props),
+					)
+				}
+			}
+		} catch (error) {
+			// Nothing this wrapper does may take a screen down with it.
+			noteError('row wrapper', error)
+		}
+		return createElement(Original as any, props)
+	}
+	carryStatics(wrapped as unknown as Any, Original)
+	return wrapped
 }
 
 /**
@@ -270,69 +301,56 @@ export function installRowWrapper(
 	if (installed) return
 
 	const design = Design as Any
-	const originals: Any[] = []
-	for (const name of ['ActionSheetRow', 'TableRow']) {
-		const candidate = design?.[name]
-		if (typeof candidate === 'function' && !originals.includes(candidate)) {
-			originals.push(candidate)
-		}
-	}
-
-	if (originals.length === 0) {
-		log('row wrapper: no row component to wrap')
+	// Only the action-sheet row is wrapped. TableRow is Discord's settings row and
+	// carries statics (TableRow.Icon, TableRow.AssetIcon, ...) that Settings renders
+	// as components; wrapping it left them undefined and crashed Settings in 1.0.8.
+	// It is never wrapped again.
+	const original: Any = design?.ActionSheetRow
+	if (typeof original !== 'function') {
+		log('row wrapper: no action-sheet row to wrap')
 		return
 	}
 
 	installed = true
-	rowType = originals[0]
+	rowType = original
+	const wrapped = makeWrapper(original)
 
-	let placed = 0
-	for (const original of originals) {
-		const wrapped = makeWrapper(original)
-		try {
-			if (design.ActionSheetRow === original) design.ActionSheetRow = wrapped
-			if (design.TableRow === original) design.TableRow = wrapped
-			if (design.ActionSheetRow === wrapped || design.TableRow === wrapped) {
-				placed += 1
-			}
-		} catch (error) {
-			noteError('row wrapper design', error)
+	try {
+		design.ActionSheetRow = wrapped
+		if (design.ActionSheetRow === wrapped) {
+			log('row wrapper: installed on the design row')
+			return
 		}
-	}
-
-	if (placed > 0) {
-		log(`row wrapper: installed on ${placed} row component(s)`)
-		return
+	} catch (error) {
+		noteError('row wrapper design', error)
 	}
 
 	// The design object may be frozen; the module that exports the row may not be.
-	for (const original of originals) {
-		const wrapped = makeWrapper(original)
-		try {
-			getModules(
-				exportsFunction(original),
-				(module: Any) => {
-					for (const key of Object.keys(module ?? {})) {
-						if (module[key] !== original) continue
-						try {
-							module[key] = wrapped
-							if (module[key] === wrapped) {
-								log(`row wrapper: installed on module export ${key}`)
-								placed += 1
-							}
-						} catch (error) {
-							noteError(`row wrapper ${key}`, error)
+	let placed = false
+	try {
+		getModules(
+			exportsFunction(original),
+			(module: Any) => {
+				for (const key of Object.keys(module ?? {})) {
+					if (module[key] !== original) continue
+					try {
+						module[key] = wrapped
+						if (module[key] === wrapped) {
+							log(`row wrapper: installed on module export ${key}`)
+							placed = true
 						}
+					} catch (error) {
+						noteError(`row wrapper ${key}`, error)
 					}
-				},
-				{ max: 5 } as never,
-			)
-		} catch (error) {
-			noteError('row wrapper module', error)
-		}
+				}
+			},
+			{ max: 5 } as never,
+		)
+	} catch (error) {
+		noteError('row wrapper module', error)
 	}
 
-	if (placed === 0) log('row wrapper: not installed anywhere')
+	if (!placed) log('row wrapper: not installed anywhere')
 }
 
 /** How much of the menu the log carries when something looks wrong. */
