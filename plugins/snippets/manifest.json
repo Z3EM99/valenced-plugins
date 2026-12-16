@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "com.z3em99.snippets",
 	"name": "Shortcuts",
-	"description": "Save a phrase under a short code. Type the shortcut in the message bar and it turns into the full phrase the moment you hit space.",
+	"description": "Save a phrase under a short code. Type the shortcut anywhere in a message and it is replaced by the full phrase when the message is sent.",
 	"author": "Z3EM_EGY",
 	"icon": "TextIcon",
-	"version": "1.0.11",
+	"version": "1.0.12",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
