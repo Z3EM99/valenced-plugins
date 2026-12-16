@@ -2,17 +2,35 @@
  * Part of Snippets, which is free software under the GNU General Public License,
  * version 3 or later. See the LICENSE file at the repository root.
  */
-import { Stores } from '@valenced/discord/flux'
 import { getModules } from '@valenced/modules/finders'
-import { withName, withProps } from '@valenced/modules/finders/filters'
+import { withName } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
-import { expandMessage, queueCheck } from './expand'
+import { createElement } from 'react'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
-import { bind, DEFAULTS } from './store'
+import { bind, DEFAULTS, settings } from './store'
+import { applySuggestion, draftOf, openChannel, suggestionFor } from './suggestion'
+import type { ReactNode } from 'react'
 import type { Settings } from './store'
 
-const stores = () => Stores as unknown as Record<string, any>
+/** The chip that offers the phrase above the message bar. */
+function Chip({ text, onPress }: { text: string; onPress: () => void }) {
+	return (
+		<Pressable
+			onPress={onPress}
+			style={({ pressed }: { pressed: boolean }) => [styles.chip, pressed && styles.pressed]}
+			accessibilityRole="button"
+			accessibilityLabel="Insert snippet"
+		>
+			<Text style={styles.label}>SNIPPET</Text>
+			<Text style={styles.phrase} numberOfLines={2}>
+				{text}
+			</Text>
+			<Text style={styles.hint}>Tap to insert</Text>
+		</Pressable>
+	)
+}
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {
@@ -21,14 +39,13 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Snippets 1.0.0 started')
+		log('Snippets 1.0.5 started')
 
 		cleanup(() => bind(null))
 
 		if (plugin?.startedLate) plugin.requireReload?.()
 
-		// The message bar redraws on every keystroke, which is the moment to look
-		// for a shortcut that has just been finished with a space.
+		// The message bar redraws on every keystroke, which is where the offer sits.
 		cleanup(
 			getModules(
 				withName('ChatInput'),
@@ -36,13 +53,27 @@ export default plugin<{ jsonStorage: Settings }>({
 					if (typeof module?.type !== 'function') return
 					cleanup(
 						instead(module, 'type', function (this: unknown, args: any[], original: any) {
-							const tree = Reflect.apply(original, this, args)
+							const tree = Reflect.apply(original, this, args) as ReactNode
 							try {
-								queueCheck()
-							} catch {
-								// A missed keystroke is picked up by the next one.
+								if (!settings().enabled) return tree
+								const id = openChannel()
+								if (!id) return tree
+								const suggestion = suggestionFor(draftOf(id))
+								if (!suggestion) return tree
+								return createElement(
+									View,
+									{ style: styles.wrap },
+									createElement(Chip, {
+										key: 'snippet-chip',
+										text: suggestion.snippet.text,
+										onPress: () => applySuggestion(id, suggestion),
+									}),
+									tree,
+								)
+							} catch (error) {
+								noteError('chip', error)
+								return tree
 							}
-							return tree
 						}),
 					)
 					log('watching the message bar')
@@ -50,52 +81,24 @@ export default plugin<{ jsonStorage: Settings }>({
 				{ max: 1 } as never,
 			),
 		)
-
-		// The draft store says the same thing, for builds where the bar does not redraw.
-		try {
-			const draft = stores()?.DraftStore
-			if (typeof draft?.addChangeListener === 'function') {
-				const listener = () => queueCheck()
-				draft.addChangeListener(listener)
-				cleanup(() => {
-					draft.removeChangeListener?.(listener)
-				})
-				log('following the draft')
-			}
-		} catch (error) {
-			noteError('draft store', error)
-		}
-
-		// Sending a bare shortcut still works, in case the bar never expanded it.
-		cleanup(
-			getModules(
-				withProps('sendMessage', 'deleteMessage'),
-				(module: any) => {
-					if (typeof module?.sendMessage !== 'function') return
-					cleanup(
-						instead(module, 'sendMessage', function (this: unknown, args: any[], original: any) {
-							try {
-								const [channelId, message] = args
-								const content =
-									typeof message?.content === 'string' ? message.content : ''
-								const expanded = expandMessage(content)
-								if (expanded) {
-									const next = [...args]
-									next[0] = channelId
-									next[1] = { ...message, content: expanded }
-									return Reflect.apply(original, this, next)
-								}
-							} catch (error) {
-								noteError('send', error)
-							}
-							return Reflect.apply(original, this, args)
-						}),
-					)
-					log('watching the send button')
-				},
-				{ max: 1 } as never,
-			),
-		)
 	},
 	SettingsComponent,
+})
+
+const styles = StyleSheet.create({
+	wrap: { flexDirection: 'column' },
+	chip: {
+		backgroundColor: '#1e1f22',
+		borderColor: '#5865f2',
+		borderRadius: 18,
+		borderWidth: 2,
+		marginHorizontal: 12,
+		marginBottom: 6,
+		paddingHorizontal: 14,
+		paddingVertical: 10,
+	},
+	pressed: { opacity: 0.7 },
+	label: { color: '#8a8d93', fontSize: 11, fontWeight: '700', letterSpacing: 1 },
+	phrase: { color: '#f2f3f5', fontSize: 16, marginTop: 4 },
+	hint: { color: '#5865f2', fontSize: 13, marginTop: 6 },
 })

@@ -49,12 +49,13 @@ Your name, bio and badges are never copied. Nothing changes until you press **Ap
 
 ### Snippets
 
-`com.z3em99.snippets` - save a full phrase under a short code. Type the code and a space in the message bar and the phrase takes its place, before anything is sent.
+`com.z3em99.snippets` - save a phrase under a short code, and get it offered while you type.
 
-- Any shortcut he likes works, for example `slm` or `;slm`. Case does not matter, and the Arabic keyboard's `؛` counts as `;`.
-- The settings page is titled Text shortcuts and works like Samsung's: pairs are grouped under the first letter or digit of the shortcut, a circle on each row picks it, **All** picks every row, and the header says how many are picked. The trash deletes the picked rows after asking ("Delete 2 text shortcuts?"), **+** adds one and **✎** edits one. The editor refuses a shortcut another pair already uses.
-- A message sent with only a bare shortcut is replaced as well, in case the bar never expanded it.
-- One switch turns the whole thing off, and **نسخ السجل** copies the log.
+- Type the shortcut in the message bar and a chip appears above it with the full phrase; tap the chip and the phrase takes the shortcut's place. Nothing is sent until you send it, and a shortcut you ignore is sent as typed.
+- Any shortcut works, for example `email` or `slm`. Case does not matter, and the Arabic keyboard's `؛` counts as `;`.
+- The settings page is titled Text shortcuts: pairs sit under the first letter or digit of the shortcut. **+** opens Add shortcut (Shortcut and Expanded phrase), and tapping a row edits it. The editor refuses a shortcut another pair already uses.
+- The trash turns the list into selection mode: a circle on every row, **All** to pick everything, the header counting what is picked, and the trash again deleting the picked rows after asking ("Delete 2 text shortcuts?").
+- A fresh install has no examples at all.
 
 ### Muted Folder Mentions
 

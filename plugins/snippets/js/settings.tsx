@@ -9,20 +9,12 @@ import {
 	Pressable,
 	ScrollView,
 	StyleSheet,
-	Switch,
 	Text as RNText,
 	TextInput,
 	View,
 } from 'react-native'
-import { copyLog, toast } from './log'
-import {
-	bind,
-	isTaken,
-	normalizeCode,
-	saveSnippet,
-	update,
-	useSettings,
-} from './store'
+import { toast } from './log'
+import { bind, isTaken, normalizeCode, saveSnippet, update, useSettings } from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { Settings, Snippet } from './store'
 
@@ -46,9 +38,6 @@ const TEXT = '#f2f3f5'
 const MUTED = '#8a8d93'
 const RED = '#f23f43'
 const BLUE = '#5865f2'
-
-const HELP =
-	'Create shortcuts for frequently used phrases. Type a shortcut to see it as a text suggestion. For example, you could set "example@samsung.com" to be suggested whenever you type "email."'
 
 function icon(names: string[]): any {
 	try {
@@ -100,6 +89,7 @@ export default function SettingsComponent({
 	const settings = useSettings()
 	const [draft, setDraft] = useState<Draft | null>(null)
 	const [error, setError] = useState<string | null>(null)
+	const [picking, setPicking] = useState(false)
 	const [selected, setSelected] = useState<number[]>([])
 	const [deleting, setDeleting] = useState(false)
 
@@ -163,32 +153,49 @@ export default function SettingsComponent({
 		const list = settings.snippets.filter((_, index) => !chosen.includes(index))
 		update({ snippets: list })
 		toast(
-			chosen.length === 1 ? 'Shortcut deleted' : `${chosen.length} shortcuts deleted`,
+			chosen.length === 1
+				? 'Shortcut deleted'
+				: `${chosen.length} shortcuts deleted`,
 		)
 		setSelected([])
+		setPicking(false)
 		setDeleting(false)
+	}
+
+	const trash = () => {
+		if (!picking) {
+			setPicking(true)
+			return
+		}
+		if (chosen.length === 0) {
+			setPicking(false)
+			return
+		}
+		setDeleting(true)
 	}
 
 	return (
 		<View style={styles.page}>
 			<ScrollView contentContainerStyle={styles.content}>
 				<View style={styles.header}>
-					<Pressable
-						onPress={toggleAll}
-						style={styles.allButton}
-						accessibilityRole="button"
-						accessibilityLabel="Select all"
-					>
-						<Circle on={allPicked} />
-						<RNText style={styles.allLabel}>All</RNText>
-					</Pressable>
+					{picking ? (
+						<Pressable
+							onPress={toggleAll}
+							style={styles.allButton}
+							accessibilityRole="button"
+							accessibilityLabel="Select all"
+						>
+							<Circle on={allPicked} />
+							<RNText style={styles.allLabel}>All</RNText>
+						</Pressable>
+					) : null}
 
 					<RNText style={styles.title}>
-						{chosen.length > 0 ? `${chosen.length} selected` : 'Text shortcuts'}
+						{picking ? `${chosen.length} selected` : 'Text shortcuts'}
 					</RNText>
 
 					<View style={styles.headerIcons}>
-						{chosen.length === 0 ? (
+						{!picking ? (
 							<Pressable
 								onPress={() => open(-1)}
 								style={styles.headerButton}
@@ -203,38 +210,19 @@ export default function SettingsComponent({
 							</Pressable>
 						) : null}
 						<Pressable
-							onPress={() => setDeleting(true)}
+							onPress={trash}
 							style={styles.headerButton}
 							accessibilityRole="button"
-							accessibilityLabel="Delete selected"
+							accessibilityLabel="Delete"
 						>
 							{TrashIcon ? (
 								<TrashIcon size="sm" />
 							) : (
-								<RNText
-									style={[
-										styles.headerGlyph,
-										chosen.length === 0 ? styles.dim : null,
-									]}
-								>
-									🗑
-								</RNText>
+								<RNText style={styles.headerGlyph}>🗑</RNText>
 							)}
 						</Pressable>
 					</View>
 				</View>
-
-				<View style={styles.switchRow}>
-					<RNText style={styles.switchLabel}>Shortcuts on</RNText>
-					<Switch
-						value={Boolean(settings.enabled)}
-						onValueChange={(value: boolean) => update({ enabled: value })}
-						trackColor={{ false: '#3f4147', true: BLUE }}
-						thumbColor="#ffffff"
-					/>
-				</View>
-
-				<RNText style={styles.help}>{HELP}</RNText>
 
 				{groups.length === 0 ? (
 					<View style={styles.empty}>
@@ -247,44 +235,29 @@ export default function SettingsComponent({
 							<RNText style={styles.section}>{group.key}</RNText>
 							<View style={styles.card}>
 								{group.items.map(({ snippet, index }, position) => (
-									<View
+									<Pressable
 										key={`${snippet.code}-${index}`}
 										style={[styles.row, position > 0 && styles.rowDivided]}
+										onPress={() => (picking ? toggle(index) : open(index))}
+										accessibilityRole={picking ? 'checkbox' : 'button'}
 									>
-										<Pressable
-											onPress={() => toggle(index)}
-											accessibilityRole="checkbox"
-											accessibilityLabel={snippet.code}
-										>
-											<Circle on={chosen.includes(index)} />
-										</Pressable>
-										<Pressable
-											style={styles.rowText}
-											onPress={() => toggle(index)}
-										>
+										{picking ? (
+											<View style={styles.circleSlot}>
+												<Circle on={chosen.includes(index)} />
+											</View>
+										) : null}
+										<View style={styles.rowText}>
 											<RNText style={styles.code}>{snippet.code}</RNText>
 											<RNText style={styles.phrase} numberOfLines={2}>
 												{snippet.text}
 											</RNText>
-										</Pressable>
-										<Pressable
-											style={styles.rowButton}
-											onPress={() => open(index)}
-											accessibilityRole="button"
-											accessibilityLabel="Edit"
-										>
-											<RNText style={styles.edit}>✎</RNText>
-										</Pressable>
-									</View>
+										</View>
+									</Pressable>
 								))}
 							</View>
 						</View>
 					))
 				)}
-
-				<Pressable style={styles.logRow} onPress={copyLog}>
-					<RNText style={styles.logText}>Copy log</RNText>
-				</Pressable>
 			</ScrollView>
 
 			{/* add or edit */}
@@ -338,7 +311,6 @@ export default function SettingsComponent({
 								onPress={close}
 								style={({ pressed }: { pressed: boolean }) => [
 									styles.button,
-									styles.plainButton,
 									pressed && styles.pressed,
 								]}
 							>
@@ -348,7 +320,6 @@ export default function SettingsComponent({
 								onPress={save}
 								style={({ pressed }: { pressed: boolean }) => [
 									styles.button,
-									styles.plainButton,
 									pressed && styles.pressed,
 								]}
 							>
@@ -378,7 +349,6 @@ export default function SettingsComponent({
 								onPress={() => setDeleting(false)}
 								style={({ pressed }: { pressed: boolean }) => [
 									styles.button,
-									styles.plainButton,
 									pressed && styles.pressed,
 								]}
 							>
@@ -388,7 +358,6 @@ export default function SettingsComponent({
 								onPress={confirmDelete}
 								style={({ pressed }: { pressed: boolean }) => [
 									styles.button,
-									styles.plainButton,
 									pressed && styles.pressed,
 								]}
 							>
@@ -410,11 +379,11 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		paddingHorizontal: 18,
 		paddingTop: 14,
-		paddingBottom: 10,
+		paddingBottom: 12,
 	},
 	allButton: { flexDirection: 'row', alignItems: 'center' },
 	allLabel: { color: MUTED, fontSize: 13, marginStart: 8, marginEnd: 10 },
-	title: { flex: 1, color: TEXT, fontSize: 22, fontWeight: '700' },
+	title: { flex: 1, color: TEXT, fontSize: 24, fontWeight: '700' },
 	headerIcons: { flexDirection: 'row', alignItems: 'center' },
 	headerButton: {
 		width: 42,
@@ -423,22 +392,6 @@ const styles = StyleSheet.create({
 		justifyContent: 'center',
 	},
 	headerGlyph: { color: TEXT, fontSize: 22 },
-	dim: { color: MUTED },
-	switchRow: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		paddingHorizontal: 20,
-		paddingVertical: 10,
-	},
-	switchLabel: { flex: 1, color: TEXT, fontSize: 16 },
-	help: {
-		color: MUTED,
-		fontSize: 13,
-		lineHeight: 19,
-		paddingHorizontal: 20,
-		paddingTop: 6,
-		paddingBottom: 10,
-	},
 	circle: {
 		width: 26,
 		height: 26,
@@ -449,10 +402,11 @@ const styles = StyleSheet.create({
 	circleOff: { borderWidth: 2, borderColor: '#5a5d63' },
 	circleOn: { backgroundColor: BLUE },
 	tick: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
-	empty: { alignItems: 'center', paddingTop: 90 },
+	circleSlot: { marginEnd: 12 },
+	empty: { alignItems: 'center', paddingTop: 110 },
 	emptyTitle: { color: TEXT, fontSize: 18 },
 	emptyHint: { color: MUTED, fontSize: 15, marginTop: 8 },
-	group: { marginTop: 16 },
+	group: { marginTop: 14 },
 	section: { color: MUTED, fontSize: 14, marginBottom: 6, paddingHorizontal: 22 },
 	card: {
 		backgroundColor: CARD,
@@ -464,21 +418,12 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		paddingVertical: 14,
-		paddingHorizontal: 14,
+		paddingHorizontal: 16,
 	},
 	rowDivided: { borderTopWidth: 1, borderTopColor: DIVIDER },
-	rowText: { flex: 1, paddingHorizontal: 12 },
+	rowText: { flex: 1 },
 	code: { color: MUTED, fontSize: 13, fontWeight: '600' },
 	phrase: { color: TEXT, fontSize: 16, marginTop: 4 },
-	rowButton: {
-		width: 38,
-		height: 38,
-		alignItems: 'center',
-		justifyContent: 'center',
-	},
-	edit: { color: MUTED, fontSize: 19 },
-	logRow: { alignItems: 'center', paddingVertical: 26 },
-	logText: { color: MUTED, fontSize: 15 },
 	backdrop: {
 		flex: 1,
 		backgroundColor: 'rgba(0,0,0,0.7)',
@@ -505,7 +450,6 @@ const styles = StyleSheet.create({
 	error: { color: RED, fontSize: 13, marginTop: 10 },
 	buttons: { flexDirection: 'row', gap: 10, marginTop: 20 },
 	button: { flex: 1, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-	plainButton: { backgroundColor: 'transparent' },
 	plainText: { color: TEXT, fontSize: 16, fontWeight: '600' },
 	primaryText: { color: TEXT, fontSize: 16, fontWeight: '600' },
 	deleteText: { color: RED, fontSize: 16, fontWeight: '600' },
