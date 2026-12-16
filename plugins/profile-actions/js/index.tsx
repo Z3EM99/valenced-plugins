@@ -15,7 +15,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Profile Actions 1.0.5 started')
+		log('Profile Actions 1.0.6 started')
 
 		cleanup(() => bind(null))
 

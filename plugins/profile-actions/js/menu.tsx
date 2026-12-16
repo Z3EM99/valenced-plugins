@@ -27,6 +27,10 @@ type Any = Record<string, any>
 const patchBefore = before as unknown as (target: Any, key: string, fn: Any) => any
 const patchInstead = instead as unknown as (target: Any, key: string, fn: Any) => any
 
+/** How far the search and the dump may walk before they give up on a wild tree. */
+const NODE_BUDGET = 6000
+const DUMP_LINES = 140
+
 interface Item {
 	id: keyof Settings
 	label: string
@@ -136,6 +140,72 @@ function isElement(node: unknown): node is Any {
 	)
 }
 
+/** Discord's own row components, the ones the menu draws its rows with. */
+function rowComponents(): Any[] {
+	const design = Design as Any
+	return [design?.ActionSheetRow, design?.TableRow].filter(Boolean)
+}
+
+function isRowElement(node: unknown): boolean {
+	if (!isElement(node)) return false
+	const type = (node as Any).type
+	for (const candidate of rowComponents()) {
+		if (type === candidate) return true
+		if (type && typeof type === 'object') {
+			if ((type as Any).type === candidate) return true
+			if ((type as Any).render === candidate) return true
+		}
+	}
+	return false
+}
+
+/** The words a row shows, read from however deep they sit inside it. */
+function textOf(node: unknown, budget = { left: 400 }): string {
+	if (budget.left <= 0) return ''
+	budget.left -= 1
+
+	if (typeof node === 'string' || typeof node === 'number') return String(node)
+	if (Array.isArray(node)) return node.map(child => textOf(child, budget)).join(' ')
+	if (!isElement(node)) return ''
+	const props = (node.props as Any) ?? {}
+	const parts = [textOf(props.children, budget)]
+	if (typeof props.label === 'string') parts.push(props.label)
+	if (typeof props.subLabel === 'string') parts.push(props.subLabel)
+	return parts.join(' ')
+}
+
+interface RowList {
+	parent: Any[]
+	rows: Any[]
+}
+
+/** Every list in the tree that holds Discord rows, at any depth. */
+function rowLists(tree: unknown): RowList[] {
+	const lists: RowList[] = []
+	let budget = NODE_BUDGET
+
+	const visit = (node: unknown): void => {
+		if (budget <= 0) return
+		budget -= 1
+
+		if (Array.isArray(node)) {
+			const rows = node.filter(isRowElement)
+			if (rows.length >= 2) lists.push({ parent: node, rows })
+			for (const child of node) visit(child)
+			return
+		}
+
+		if (isElement(node)) visit((node.props as Any).children)
+	}
+
+	try {
+		visit(tree)
+	} catch (error) {
+		noteError('row search', error)
+	}
+	return lists
+}
+
 function close(key: unknown): void {
 	try {
 		;(ActionSheetActionCreators as Any).hideActionSheet?.(
@@ -146,17 +216,18 @@ function close(key: unknown): void {
 	}
 }
 
-/** The five rows, built with Discord's own row component so they match. */
-function rowsFor(row: Any, userId: string, key: unknown): Any[] {
+/** The five rows, drawn with Discord's own row component so they match. */
+function rowsFor(anchor: Any, userId: string, key: unknown): Any[] {
 	const on = settings()
 	const colours = coloursOf(userId)
+	const Row = (Design as Any)?.ActionSheetRow ?? anchor?.type
 	const rows: Any[] = []
 	for (const item of ITEMS) {
 		if (!on[item.id]) continue
 		// A colour the profile does not have keeps its row, dimmed and untappable.
 		const missing = item.colour ? !colours[item.colour] : false
 		rows.push(
-			createElement(row.type, {
+			createElement(Row, {
 				key: `z3em99-profile-${item.id}`,
 				label: item.label,
 				...(missing
@@ -173,9 +244,48 @@ function rowsFor(row: Any, userId: string, key: unknown): Any[] {
 	return rows
 }
 
-/** How much of the menu the log carries: enough to read, small enough to paste. */
-const DUMP_LINES = 70
-const DUMP_DEPTH = 8
+/** Above Ignore when the menu has it, otherwise at the top of the list. */
+function inject(tree: Any, userId: string, key: unknown): Any {
+	try {
+		const lists = rowLists(tree)
+		if (lists.length === 0) {
+			if (!dumped) {
+				dumped = true
+				dumpTree(tree)
+			}
+			log('menu rows: no list of rows found')
+			return tree
+		}
+
+		// The menu's own list is the one with the most rows in it.
+		const list = lists.reduce((best, next) =>
+			next.rows.length > best.rows.length ? next : best,
+		)
+
+		const ignore = list.rows.find(row =>
+			textOf(row).trim().toLowerCase().includes('ignore'),
+		)
+
+		const built = rowsFor(ignore ?? list.rows[0], userId, key)
+		if (built.length === 0) {
+			log('menu rows: every row is switched off in settings')
+			return tree
+		}
+
+		const at = ignore ? list.parent.indexOf(ignore) : 0
+		list.parent.splice(at < 0 ? 0 : at, 0, ...built)
+		log(
+			`menu rows: ${built.length} added ${
+				ignore ? 'above Ignore' : 'at the top'
+			} of a list of ${list.rows.length}`,
+		)
+	} catch (error) {
+		noteError('menu rows', error)
+	}
+	return tree
+}
+
+/** How much of the menu the log carries when something looks wrong. */
 let dumped = false
 
 function typeName(node: Any): string {
@@ -193,17 +303,19 @@ function typeName(node: Any): string {
 	return String(type)
 }
 
-/** One line per node: what it is, what it carries, how many children it has. */
+/** One line per node, as deep as the tree goes, up to a line cap. */
 function dumpTree(tree: unknown): void {
 	const lines: string[] = []
+	let budget = NODE_BUDGET
 
 	const walk = (node: unknown, depth: number): void => {
-		if (lines.length >= DUMP_LINES) return
-		const pad = '  '.repeat(Math.min(depth, DUMP_DEPTH))
+		if (lines.length >= DUMP_LINES || budget <= 0) return
+		budget -= 1
+		const pad = '  '.repeat(Math.min(depth, 24))
 
 		if (Array.isArray(node)) {
 			lines.push(`${pad}[array of ${node.length}]`)
-			if (depth < DUMP_DEPTH) for (const child of node) walk(child, depth + 1)
+			for (const child of node) walk(child, depth + 1)
 			return
 		}
 
@@ -222,10 +334,10 @@ function dumpTree(tree: unknown): void {
 
 		const props = (node.props as Any) ?? {}
 		const bits: string[] = [typeName(node)]
+		if (isRowElement(node)) bits.push('ROW')
 		if (typeof props.label === 'string') bits.push(`label="${props.label}"`)
 		if (typeof props.onPress === 'function') bits.push('onPress')
 		if (props.disabled !== undefined) bits.push(`disabled=${String(props.disabled)}`)
-		if (props.variant !== undefined) bits.push(`variant=${String(props.variant)}`)
 
 		const kids = props.children
 		if (Array.isArray(kids)) bits.push(`kids=${kids.length}`)
@@ -237,7 +349,7 @@ function dumpTree(tree: unknown): void {
 		}
 
 		lines.push(`${pad}${bits.join(' ')}`)
-		if (depth < DUMP_DEPTH) walk(kids, depth + 1)
+		walk(kids, depth + 1)
 	}
 
 	try {
@@ -250,7 +362,7 @@ function dumpTree(tree: unknown): void {
 	}
 }
 
-/** The other places rows could be taken from, each answered in one line. */
+/** What the app exposes that could hold the rows, answered in one line each. */
 export function probe(): void {
 	try {
 		const design = Design as Any
@@ -282,158 +394,6 @@ export function probe(): void {
 	} catch (error) {
 		noteError('probe opener', error)
 	}
-}
-
-interface Step {
-	node: Any
-	/** The list this node sits in, when it sits in one. */
-	parent?: Any[]
-	index?: number
-}
-
-/** The row the word sits in: the innermost pressable that is one of a run. */
-function rowAround(stack: Step[]): Step | undefined {
-	const pressable = (step: Step): boolean =>
-		typeof (step.node.props as Any)?.onPress === 'function'
-
-	const inARun = (step: Step): boolean => {
-		const parent = step.parent
-		if (!parent) return false
-		const type = step.node.type
-		const alike = parent.filter(
-			(child: unknown) => isElement(child) && (child as Any).type === type,
-		).length
-		return alike >= 2
-	}
-
-	// A pressable row that sits among other rows of its kind: that is the row.
-	for (let i = stack.length - 1; i >= 0; i -= 1) {
-		if (pressable(stack[i]) && inARun(stack[i])) return stack[i]
-	}
-	// Otherwise anything that sits among its own kind.
-	for (let i = stack.length - 1; i >= 0; i -= 1) {
-		if (inARun(stack[i])) return stack[i]
-	}
-	// Otherwise the outermost pressable, then whatever we have.
-	for (const step of stack) {
-		if (pressable(step)) return step
-	}
-	return stack[0]
-}
-
-/**
- * Finds the row that shows the word, at any depth, by reading the text itself
- * rather than any prop name.
- */
-function rowShowing(tree: unknown, wanted: string): Step | undefined {
-	const stack: Step[] = []
-	let found: Step | undefined
-
-	const walk = (node: unknown): void => {
-		if (found) return
-
-		if (typeof node === 'string' || typeof node === 'number') {
-			if (String(node).trim().toLowerCase() === wanted) found = rowAround(stack)
-			return
-		}
-
-		if (Array.isArray(node)) {
-			node.forEach((child: unknown, index: number) => {
-				if (found) return
-				if (isElement(child)) {
-					stack.push({ node: child, parent: node, index })
-					walk((child.props as Any).children)
-					stack.pop()
-				} else {
-					walk(child)
-				}
-			})
-			return
-		}
-
-		if (isElement(node)) walk((node.props as Any).children)
-	}
-
-	try {
-		walk(tree)
-	} catch (error) {
-		noteError('row search', error)
-	}
-	return found
-}
-
-interface Group {
-	parent: Any[]
-	rows: number
-	first: Any
-}
-
-/** Fallback: the first list of pressable rows in the menu, for the very top. */
-function rowGroups(tree: unknown): Group[] {
-	const found: Group[] = []
-
-	const visit = (node: unknown, depth: number): void => {
-		if (depth > 40 || !isElement(node)) return
-		const children = (node.props as Any).children
-
-		if (Array.isArray(children)) {
-			const rows = children.filter(
-				(child: unknown) =>
-					isElement(child) &&
-					typeof (child as Any).props?.onPress === 'function',
-			)
-			if (rows.length >= 3) {
-				found.push({ parent: children, rows: rows.length, first: rows[0] })
-			}
-			for (const child of children) visit(child, depth + 1)
-			return
-		}
-
-		visit(children, depth + 1)
-	}
-
-	visit(tree, 0)
-	return found
-}
-
-/** Above Ignore, and at the very top when Ignore is nowhere in the menu. */
-function inject(tree: Any, userId: string, key: unknown): Any {
-	try {
-		if (!dumped) {
-			dumped = true
-			dumpTree(tree)
-		}
-
-		const ignore = rowShowing(tree, 'ignore')
-
-		if (ignore?.parent && typeof ignore.index === 'number') {
-			const built = rowsFor(ignore.node, userId, key)
-			if (built.length === 0) {
-				log('menu rows: every row is switched off in settings')
-				return tree
-			}
-			ignore.parent.splice(ignore.index, 0, ...built)
-			log(`menu rows: ${built.length} added above Ignore`)
-			return tree
-		}
-
-		const group = rowGroups(tree)[0]
-		if (!group) {
-			log('menu rows: no Ignore row and no list of rows, nothing added')
-			return tree
-		}
-
-		const built = rowsFor(group.first, userId, key)
-		if (built.length === 0) {
-			log('menu rows: every row is switched off in settings')
-			return tree
-		}
-		group.parent.splice(0, 0, ...built)
-		log(`menu rows: ${built.length} added at the top, Ignore not found`)
-	} catch (error) {
-		noteError('menu rows', error)
-	}
-	return tree
 }
 
 /** The profile whose menu is on screen right now. */
@@ -481,20 +441,6 @@ export function patchProfileMenu(cleanup: (fn: () => unknown) => unknown): void 
 				current = { userId, key }
 				dumped = false
 				log(`profile menu opened for ${userId}`)
-				log(`menu key: ${String(key)}`)
-				log(`menu props: ${Object.keys((props as Any) ?? {}).join(',') || 'none'}`)
-				try {
-					for (const [name, value] of Object.entries((props as Any) ?? {})) {
-						if (!Array.isArray(value)) continue
-						const first = (value[0] ?? {}) as Any
-						log(
-							`menu prop list ${name}: ${value.length} items, first has ${Object.keys(first).join(',') || 'nothing'}`,
-						)
-					}
-				} catch (error) {
-					noteError('menu props', error)
-				}
-				probe()
 				;(sheet as Promise<Any>)
 					.then(module => patchSheet(module, cleanup))
 					.catch((error: unknown) => noteError('menu load', error))
