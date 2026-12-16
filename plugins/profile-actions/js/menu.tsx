@@ -212,6 +212,8 @@ let installed = false
 let everInserted = false
 /** The row component the menu draws with, kept so the dump can mark rows. */
 let rowType: Any | null = null
+/** Rows written to the log for the current menu, capped so the log stays pasteable. */
+let loggedRows = 0
 
 /** Matches the module that exports one exact function. */
 const exportsFunction = createFilterGenerator(
@@ -223,8 +225,42 @@ const exportsFunction = createFilterGenerator(
 	([target]: [Any]) => `z3em99.exports(${String(target?.name)})`,
 ) as unknown as (target: Any) => any
 
+/** One line describing a row as the wrapper sees it. */
+function logRow(props: Any): void {
+	try {
+		const names = Object.keys(props ?? {}).join(',')
+		const label = typeof props?.label === 'string' ? props.label : ''
+		const text = textOf(props?.children).replace(/\s+/g, ' ').trim().slice(0, 40)
+		log(`row: label="${label}" text="${text}" props=[${names}]`)
+	} catch (error) {
+		noteError('row log', error)
+	}
+}
+
+function makeWrapper(Original: Any): Any {
+	return function (props: Any) {
+		if (current && Date.now() - lastOpenAt < 120000 && loggedRows < 40) {
+			loggedRows += 1
+			logRow(props)
+		}
+
+		if (!isIgnoreRow(props)) return createElement(Original as any, props)
+
+		const rows = ourRows(Original)
+		if (rows.length === 0) return createElement(Original as any, props)
+		everInserted = true
+		log(`menu rows: ${rows.length} inserted above the Ignore row`)
+		return createElement(
+			Fragment,
+			null,
+			...(rows as any[]),
+			createElement(Original as any, props),
+		)
+	}
+}
+
 /**
- * Wraps the row component itself. The rows of this menu are built inside
+ * Wraps the row components themselves. The rows of this menu are built inside
  * UserProfileContent, so they never appear in the tree above it; the only place
  * they can be reached is the row component as it renders.
  */
@@ -234,64 +270,69 @@ export function installRowWrapper(
 	if (installed) return
 
 	const design = Design as Any
-	const Original = design?.ActionSheetRow ?? design?.TableRow
-	if (typeof Original !== 'function') {
+	const originals: Any[] = []
+	for (const name of ['ActionSheetRow', 'TableRow']) {
+		const candidate = design?.[name]
+		if (typeof candidate === 'function' && !originals.includes(candidate)) {
+			originals.push(candidate)
+		}
+	}
+
+	if (originals.length === 0) {
 		log('row wrapper: no row component to wrap')
 		return
 	}
 
-	const Wrapped = function (props: Any) {
-		if (!isIgnoreRow(props)) return createElement(Original, props)
-		const rows = ourRows(Original)
-		if (rows.length === 0) return createElement(Original, props)
-		everInserted = true
-		log(`menu rows: ${rows.length} inserted above the Ignore row`)
-		return createElement(
-			Fragment,
-			null,
-			...(rows as any[]),
-			createElement(Original, props),
-		)
+	installed = true
+	rowType = originals[0]
+
+	let placed = 0
+	for (const original of originals) {
+		const wrapped = makeWrapper(original)
+		try {
+			if (design.ActionSheetRow === original) design.ActionSheetRow = wrapped
+			if (design.TableRow === original) design.TableRow = wrapped
+			if (design.ActionSheetRow === wrapped || design.TableRow === wrapped) {
+				placed += 1
+			}
+		} catch (error) {
+			noteError('row wrapper design', error)
+		}
 	}
 
-	installed = true
-	rowType = Original
-
-	try {
-		design.ActionSheetRow = Wrapped
-		if (design.TableRow === Original) design.TableRow = Wrapped
-		if (design.ActionSheetRow === Wrapped) {
-			log('row wrapper: installed on the design row')
-			return
-		}
-	} catch (error) {
-		noteError('row wrapper design', error)
+	if (placed > 0) {
+		log(`row wrapper: installed on ${placed} row component(s)`)
+		return
 	}
 
 	// The design object may be frozen; the module that exports the row may not be.
-	try {
-		getModules(
-			exportsFunction(Original),
-			(module: Any) => {
-				for (const key of Object.keys(module ?? {})) {
-					if (module[key] !== Original) continue
-					try {
-						module[key] = Wrapped
-						if (module[key] === Wrapped) {
-							log(`row wrapper: installed on module export ${key}`)
+	for (const original of originals) {
+		const wrapped = makeWrapper(original)
+		try {
+			getModules(
+				exportsFunction(original),
+				(module: Any) => {
+					for (const key of Object.keys(module ?? {})) {
+						if (module[key] !== original) continue
+						try {
+							module[key] = wrapped
+							if (module[key] === wrapped) {
+								log(`row wrapper: installed on module export ${key}`)
+								placed += 1
+							}
+						} catch (error) {
+							noteError(`row wrapper ${key}`, error)
 						}
-					} catch (error) {
-						noteError(`row wrapper ${key}`, error)
 					}
-				}
-			},
-			{ max: 5 } as never,
-		)
-	} catch (error) {
-		noteError('row wrapper module', error)
+				},
+				{ max: 5 } as never,
+			)
+		} catch (error) {
+			noteError('row wrapper module', error)
+		}
 	}
 
-	log('row wrapper: not installed anywhere')
+	if (placed === 0) log('row wrapper: not installed anywhere')
 }
 
 /** How much of the menu the log carries when something looks wrong. */
@@ -460,6 +501,7 @@ export function patchProfileMenu(cleanup: (fn: () => unknown) => unknown): void 
 				current = { userId, key }
 				lastOpenAt = Date.now()
 				dumped = false
+				loggedRows = 0
 				log(`profile menu opened for ${userId}`)
 				;(sheet as Promise<Any>)
 					.then(module => patchSheet(module, cleanup))
