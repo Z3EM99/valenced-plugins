@@ -23,7 +23,7 @@ function Chip({ text, onPress }: { text: string; onPress: () => void }) {
 			accessibilityRole="button"
 			accessibilityLabel="Insert snippet"
 		>
-			<Text style={styles.label}>SNIPPET</Text>
+			<Text style={styles.label}>SHORTCUT</Text>
 			<Text style={styles.phrase} numberOfLines={2}>
 				{text}
 			</Text>
