@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.profile-actions",
+	"name": "Profile Actions",
+	"description": "Adds buttons under the name on any profile: open the avatar, open the banner, copy the user id, copy the profile link.",
+	"author": "Z3EM_EGY",
+	"icon": "ImageIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": "*"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

@@ -47,6 +47,15 @@ What can be copied, each with its own switch in the sheet:
 
 Your name, bio and badges are never copied. Nothing changes until you press **Apply to my profile**, and each part reports on its own if Discord refused it.
 
+### Profile Actions
+
+`com.z3em99.profile-actions` - four buttons under the name on any profile.
+
+- **الصورة** opens the full-size avatar, **الغلاف** opens the full-size banner; long-press the picture in the browser to save it.
+- **الآي دي** copies the numeric user id, **اللينك** copies `discord.com/users/...` for that person.
+- Each button has its own switch in the plugin's settings, plus a **Copy log** row.
+- Nothing is changed on the account: the buttons only open or copy.
+
 ### Muted Folder Mentions
 
 `com.z3em99.muted-folder-mentions` - hides the mention count on muted servers that sit inside a folder, on the server icon and on the folder icon.
