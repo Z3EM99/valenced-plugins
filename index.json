@@ -847,11 +847,11 @@
     },
     "com.z3em99.snippets": {
       "name": "Shortcuts",
-      "description": "Save a phrase under a short code. Type the shortcut in the message bar and a chip offers the full phrase; tap it to insert.",
+      "description": "Save a phrase under a short code. Type the shortcut in the message bar and it turns into the full phrase the moment you hit space.",
       "author": "Z3EM_EGY",
       "icon": "TextIcon",
       "channels": {
-        "latest": "1.0.8"
+        "latest": "1.0.9"
       },
       "versions": {
         "1.0.0": {
@@ -962,6 +962,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.snippets@1.0.8.zip",
           "sha256": "f89393be03a26106df7a3e259a48d5fca9f9b3330c06effbaaabefbbdc28acef",
           "size": 4972,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.9": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.snippets@1.0.9.zip",
+          "sha256": "a6bc7d91bf2ffbd715cd986026b8bab4a4edb21bdb1a619182bef86549240b48",
+          "size": 5671,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
