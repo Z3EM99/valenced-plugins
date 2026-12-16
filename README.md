@@ -47,13 +47,13 @@ What can be copied, each with its own switch in the sheet:
 
 Your name, bio and badges are never copied. Nothing changes until you press **Apply to my profile**, and each part reports on its own if Discord refused it.
 
-### Snippets
+### Shortcuts
 
 `com.z3em99.snippets` - save a phrase under a short code, and get it offered while you type.
 
 - Type the shortcut in the message bar and a chip appears above it with the full phrase; tap the chip and the phrase takes the shortcut's place. Nothing is sent until you send it, and a shortcut you ignore is sent as typed.
 - Any shortcut works, for example `email` or `slm`. Case does not matter, and the Arabic keyboard's `؛` counts as `;`.
-- The settings page is titled Text shortcuts: pairs sit under the first letter or digit of the shortcut. **+** opens Add shortcut (Shortcut and Expanded phrase), and tapping a row edits it. The editor refuses a shortcut another pair already uses.
+- The settings page is titled Text shortcuts: pairs sit under the first letter or digit of the shortcut, each with its own switch so a single pair can be turned off without deleting it. **+** opens Add shortcut (Shortcut and Expanded phrase), and tapping a row edits it. The editor refuses a shortcut another pair already uses.
 - The trash turns the list into selection mode: a circle on every row, **All** to pick everything, the header counting what is picked, and the trash again deleting the picked rows after asking ("Delete 2 text shortcuts?").
 - A fresh install has no examples at all.
 

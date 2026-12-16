@@ -9,12 +9,21 @@ import {
 	Pressable,
 	ScrollView,
 	StyleSheet,
+	Switch,
 	Text as RNText,
 	TextInput,
 	View,
 } from 'react-native'
 import { toast } from './log'
-import { bind, isTaken, normalizeCode, saveSnippet, update, useSettings } from './store'
+import {
+	bind,
+	isTaken,
+	normalizeCode,
+	saveSnippet,
+	toggleSnippet,
+	update,
+	useSettings,
+} from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { Settings, Snippet } from './store'
 
@@ -235,24 +244,38 @@ export default function SettingsComponent({
 							<RNText style={styles.section}>{group.key}</RNText>
 							<View style={styles.card}>
 								{group.items.map(({ snippet, index }, position) => (
-									<Pressable
+									<View
 										key={`${snippet.code}-${index}`}
 										style={[styles.row, position > 0 && styles.rowDivided]}
-										onPress={() => (picking ? toggle(index) : open(index))}
-										accessibilityRole={picking ? 'checkbox' : 'button'}
 									>
-										{picking ? (
-											<View style={styles.circleSlot}>
-												<Circle on={chosen.includes(index)} />
+										<Pressable
+											style={styles.rowTap}
+											onPress={() => (picking ? toggle(index) : open(index))}
+											accessibilityRole={picking ? 'checkbox' : 'button'}
+										>
+											{picking ? (
+												<View style={styles.circleSlot}>
+													<Circle on={chosen.includes(index)} />
+												</View>
+											) : null}
+											<View style={styles.rowText}>
+												<RNText style={styles.code}>{snippet.code}</RNText>
+												<RNText style={styles.phrase} numberOfLines={2}>
+													{snippet.text}
+												</RNText>
 											</View>
-										) : null}
-										<View style={styles.rowText}>
-											<RNText style={styles.code}>{snippet.code}</RNText>
-											<RNText style={styles.phrase} numberOfLines={2}>
-												{snippet.text}
-											</RNText>
-										</View>
-									</Pressable>
+										</Pressable>
+										{picking ? null : (
+											<Switch
+												value={snippet.on !== false}
+												onValueChange={(value: boolean) =>
+													toggleSnippet(index, value)
+												}
+												trackColor={{ false: '#3f4147', true: BLUE }}
+												thumbColor="#ffffff"
+											/>
+										)}
+									</View>
 								))}
 							</View>
 						</View>
@@ -421,6 +444,7 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 16,
 	},
 	rowDivided: { borderTopWidth: 1, borderTopColor: DIVIDER },
+	rowTap: { flex: 1, flexDirection: 'row', alignItems: 'center' },
 	rowText: { flex: 1 },
 	code: { color: MUTED, fontSize: 13, fontWeight: '600' },
 	phrase: { color: TEXT, fontSize: 16, marginTop: 4 },

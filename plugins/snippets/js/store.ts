@@ -9,6 +9,8 @@ export interface Snippet {
 	code: string
 	/** What takes its place. */
 	text: string
+	/** Off keeps the pair but stops it being offered. Missing means on. */
+	on?: boolean
 }
 
 export interface Settings {
@@ -59,11 +61,13 @@ export function normalizeCode(raw: string): string {
 		.toLowerCase()
 }
 
-/** The snippet for a shortcut, or nothing. */
+/** The snippet for a shortcut, or nothing. A shortcut switched off is not offered. */
 export function findSnippet(code: string): Snippet | undefined {
 	const wanted = normalizeCode(code)
 	if (!wanted) return undefined
-	return settings().snippets.find(item => normalizeCode(item.code) === wanted)
+	return settings().snippets.find(
+		item => item.on !== false && normalizeCode(item.code) === wanted,
+	)
 }
 
 /** The shortcut is already taken by another snippet (index -1 means a new one). */
@@ -79,6 +83,15 @@ export function saveSnippet(index: number, snippet: Snippet): void {
 	const list = [...settings().snippets]
 	if (index >= 0 && index < list.length) list[index] = snippet
 	else list.push(snippet)
+	update({ snippets: list })
+}
+
+/** Switches one pair on or off without deleting it. */
+export function toggleSnippet(index: number, on: boolean): void {
+	const list = [...settings().snippets]
+	const item = list[index]
+	if (!item) return
+	list[index] = { ...item, on }
 	update({ snippets: list })
 }
 
