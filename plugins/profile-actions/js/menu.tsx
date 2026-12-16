@@ -174,39 +174,38 @@ function rowsFor(anchor: Any, userId: string, key: unknown): Any[] {
 	return rows
 }
 
-/** The words a row shows, however the row carries them. */
-function labelOf(node: Any): string | undefined {
-	const props = node?.props
-	if (!props) return undefined
-	if (typeof props.label === 'string') return props.label
-	const first = Array.isArray(props.children) ? props.children[0] : props.children
-	if (typeof first === 'string') return first
-	if (isElement(first) && typeof (first.props as Any)?.children === 'string') {
-		return (first.props as Any).children
-	}
-	return undefined
+/** A row is anything the sheet gives a press handler or a label to. */
+function rowish(node: unknown): node is Any {
+	if (!isElement(node)) return false
+	const props = (node as Any).props as Any
+	if (!props) return false
+	return (
+		typeof props.onPress === 'function' ||
+		typeof props.label === 'string' ||
+		typeof props.action === 'function' ||
+		props.disabled !== undefined
+	)
 }
 
-interface Slot {
+interface Group {
 	parent: Any[]
-	index: number
-	label: string
+	rows: number
+	first: Any
 }
 
-/** Every row in the tree, with the list it sits in. */
-function collectRows(tree: unknown): Slot[] {
-	const found: Slot[] = []
+/** Every list in the sheet that is made of rows, in the order it is drawn. */
+function rowGroups(tree: unknown): Group[] {
+	const found: Group[] = []
 
 	const visit = (node: unknown, depth: number): void => {
 		if (depth > 40 || !isElement(node)) return
 		const children = (node.props as Any).children
 
 		if (Array.isArray(children)) {
-			children.forEach((child: unknown, index: number) => {
-				if (!isElement(child)) return
-				const label = labelOf(child)
-				if (label) found.push({ parent: children, index, label })
-			})
+			const rows = children.filter(rowish)
+			if (rows.length >= 3) {
+				found.push({ parent: children, rows: rows.length, first: rows[0] })
+			}
 			for (const child of children) visit(child, depth + 1)
 			return
 		}
@@ -218,68 +217,27 @@ function collectRows(tree: unknown): Slot[] {
 	return found
 }
 
-/** The list that holds the menu's own rows: the one with the most named rows. */
-function mainList(rows: Slot[]): Slot[] {
-	const byParent = new Map<Any[], Slot[]>()
-	for (const row of rows) {
-		const list = byParent.get(row.parent) ?? []
-		list.push(row)
-		byParent.set(row.parent, list)
-	}
-	let best: Slot[] = []
-	for (const list of byParent.values()) {
-		if (list.length > best.length) best = list
-	}
-	return best.sort((a, b) => a.index - b.index)
-}
-
-const same = (label: string, wanted: string): boolean =>
-	label.trim().toLowerCase() === wanted.toLowerCase()
-
-/** Drops the rows into the menu, after Permissions where it can find it. */
+/**
+ * Puts the rows at the very top of the menu. The list is picked by its shape,
+ * never by the words in it, so no row of Discord's has to be found first.
+ */
 function inject(tree: Any, userId: string, key: unknown): Any {
 	try {
-		const rows = mainList(collectRows(tree))
-		if (rows.length < 3) {
-			const seen = rows.map(row => row.label).slice(0, 12).join(' | ')
-			log(
-				`menu rows: only ${rows.length} named rows found, nothing added${seen ? ` (${seen})` : ''}`,
-			)
+		const groups = rowGroups(tree)
+		if (groups.length === 0) {
+			log('menu rows: no list of rows found, nothing added')
 			return tree
 		}
 
-		const permissions = rows.find(row => same(row.label, 'Permissions'))
-		const ignore = rows.find(row => same(row.label, 'Ignore'))
-		const last = rows[rows.length - 1]
-
-		let anchor: Slot
-		let at: number
-		let how: string
-
-		if (permissions) {
-			anchor = permissions
-			at = permissions.index + 1
-			how = 'after Permissions'
-		} else if (ignore) {
-			anchor = ignore
-			at = ignore.index
-			how = 'before Ignore'
-		} else {
-			// Nothing matched: sit just above the last three rows, which are the
-			// ones Discord keeps for Ignore, Block and Report.
-			anchor = last
-			at = Math.max(0, last.parent.length - 3)
-			how = 'above the last three rows'
-		}
-
-		const built = rowsFor(anchor.parent[anchor.index], userId, key)
+		const group = groups[0]
+		const built = rowsFor(group.first, userId, key)
 		if (built.length === 0) {
 			log('menu rows: every row is switched off in settings')
 			return tree
 		}
 
-		anchor.parent.splice(at, 0, ...built)
-		log(`menu rows: ${built.length} added ${how}`)
+		group.parent.splice(0, 0, ...built)
+		log(`menu rows: ${built.length} added at the top of a list of ${group.rows}`)
 	} catch (error) {
 		noteError('menu rows', error)
 	}
