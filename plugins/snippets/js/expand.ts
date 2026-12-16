@@ -130,6 +130,8 @@ function writeDraft(id: string, text: string): string {
 /** Replaces a shortcut that was just finished with a space. */
 export function checkDraft(): void {
 	if (writing || !settings().enabled) return
+	// Whole-message mode leaves the typing alone; the send button does the work.
+	if (settings().wholeOnly) return
 	const id = channelId()
 	if (!id) return
 	const draft = draftOf(id)

@@ -263,6 +263,25 @@ export default function SettingsComponent({
 					<View style={styles.header}>{headerActions()}</View>
 				)}
 
+				{picking ? null : (
+					<View style={styles.topCard}>
+						<View style={styles.row}>
+							<View style={styles.rowText}>
+								<RNText style={styles.toggleTitle}>Whole message only</RNText>
+								<RNText style={styles.toggleHint}>
+									A shortcut expands only when it is the entire message.
+								</RNText>
+							</View>
+							<Switch
+								value={settings.wholeOnly === true}
+								onValueChange={(value: boolean) => update({ wholeOnly: value })}
+								trackColor={{ false: '#3f4147', true: BLUE }}
+								thumbColor="#ffffff"
+							/>
+						</View>
+					</View>
+				)}
+
 				{picking ? (
 					<Pressable
 						onPress={toggleAll}
@@ -467,6 +486,15 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 10,
 	},
 	cancelText: { color: TEXT, fontSize: 16 },
+	topCard: {
+		backgroundColor: CARD,
+		borderRadius: 20,
+		marginHorizontal: 14,
+		marginTop: 10,
+		overflow: 'hidden',
+	},
+	toggleTitle: { color: TEXT, fontSize: 16 },
+	toggleHint: { color: MUTED, fontSize: 13, marginTop: 4 },
 	allRow: {
 		flexDirection: 'row',
 		alignItems: 'center',

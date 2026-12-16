@@ -28,7 +28,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Shortcuts 1.0.9 started')
+		log('Shortcuts 1.0.10 started')
 
 		cleanup(() => bind(null))
 
