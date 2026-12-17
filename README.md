@@ -98,14 +98,6 @@ A role with more than one colour (a gradient role) shows its primary colour, bec
 
 There is a switch on the plugin's page, and a **Copy log** button for when something does not work.
 
-### Platform Spoof
-
-`com.z3em99.platform-spoof` - shows others a different client icon on your profile, as if you were on desktop, the web, a Meta Quest or a PlayStation.
-
-A fork of k1ng0p's Platform Spoof with the sign-in fixed: it no longer forces a gateway reconnect before a session exists, which is what was dropping the sign-in and ending in Discord's `40062` rate limit. The licence and the upstream credit stay in the plugin files.
-
-This spoofs the gateway IDENTIFY payload, which is against Discord's Terms of Service, and the account can be actioned for it. The plugin's own page says so too.
-
 ## Themes
 
 Theme plugins show up in **Settings -> Valenced -> Themes**, not in the plugin list. They change what is drawn on this phone only; nothing is written to the account.
