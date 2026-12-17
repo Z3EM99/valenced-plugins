@@ -3,6 +3,7 @@
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 import { useEffect, useState } from 'react'
+import { Text as RNText, View } from 'react-native'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import {
 	DefaultPlatform,
@@ -12,45 +13,17 @@ import {
 	onIdentify,
 } from '.'
 import type { PluginApi } from '@valenced/plugins/types'
-import type { ReactElement, ReactNode } from 'react'
 import type { Platform, Settings } from '.'
 
 /**
  * Valenced evaluates the plugin script at the preInit stage, where `components`
- * and `discord.design` are not up yet and reading them throws, so every design
- * component is resolved when the screen draws.
+ * and `discord.design` are not up yet, so they are read when the screen draws.
+ * The components are used as they come: TableRadioGroup keeps only its own
+ * TableRadioRow children, so a wrapper around a row is dropped and the list
+ * draws empty.
  */
 const design = () => (valenced as any).discord.design.Design
-
-const Page = (props: { children?: ReactNode }): ReactElement => {
-	const Real = (valenced as any).components.Page
-	return <Real {...props} />
-}
-
-const Card = (props: any) => {
-	const Real = design().Card
-	return <Real {...props} />
-}
-
-const Stack = (props: any) => {
-	const Real = design().Stack
-	return <Real {...props} />
-}
-
-const Text = (props: any) => {
-	const Real = design().Text
-	return <Real {...props} />
-}
-
-const TableRadioGroup = (props: any) => {
-	const Real = design().TableRadioGroup
-	return <Real {...props} />
-}
-
-const TableRadioRow = (props: any) => {
-	const Real = design().TableRadioRow
-	return <Real {...props} />
-}
+const pageComponent = () => (valenced as any).components.Page
 
 /** Give up on the status line if the gateway hasn't come back by then. */
 const ReconnectTimeoutMs = 20_000
@@ -128,23 +101,18 @@ export default function SettingsComponent(props: Props) {
 		return <Screen {...props} />
 	} catch (error) {
 		return (
-			<Page>
-				<Card>
-					<Stack spacing={4}>
-						<Text variant="text-md/semibold" color="text-default">
-							Platform Spoof
-						</Text>
-						<Text variant="text-sm/medium" color="text-muted">
-							The settings screen could not be drawn: {String(error)}
-						</Text>
-					</Stack>
-				</Card>
-			</Page>
+			<View style={{ padding: 16 }}>
+				<RNText>Platform Spoof</RNText>
+				<RNText>The settings screen could not be drawn: {String(error)}</RNText>
+			</View>
 		)
 	}
 }
 
 function Screen({ api }: Props) {
+	const Page = pageComponent()
+	const { Card, Stack, Text, TableRadioGroup, TableRadioRow } = design()
+
 	const { platform = DefaultPlatform } = api.jsonStorage.use() ?? {}
 	const status = useReconnectStatus()
 
