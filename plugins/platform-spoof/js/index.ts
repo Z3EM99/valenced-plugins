@@ -2,9 +2,9 @@
  * Part of Platform Spoof, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * Forked from k1ng0p's Platform Spoof (GPL-3.0), changed 2026-12-18: the forced
- * re-identify now waits for a real session and stays clear of Discord's IDENTIFY
- * window, so it can no longer drop the sign-in handshake.
+ * Forked from k1ng0p's Platform Spoof (GPL-3.0), changed 2026-12-18: the plugin
+ * no longer reconnects the gateway at all. It only rewrites the IDENTIFY the
+ * client sends by itself, so signing in and the session are left alone.
  */
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
@@ -34,27 +34,17 @@ const SpoofedProperties: Record<
 }
 
 const IdentifyOp = 2
-const WebSocketConnecting = 0
-const WebSocketOpen = 1
-const WebSocketClosing = 2
-const WebSocketClosed = 3
-/** Discord allows one IDENTIFY per 5 s window, so forced reconnects stay well clear of it. */
-const MinReconnectIntervalMs = 10_000
 
 interface Transport {
 	readyState: number
 	send(data: unknown): void
-	close(): void
 }
 
 interface GatewaySocket {
 	webSocket?: Transport
 	sessionId: string | null
-	seq: number
 	send(op: number, data: unknown, flag?: unknown): void
 	handleIdentify(...args: unknown[]): unknown
-	connect(): void
-	close(): void
 }
 
 interface SocketModule {
@@ -73,32 +63,12 @@ let reportError: (error: unknown) => void
 let socketModule: SocketModule | undefined
 let patchedSocket: GatewaySocket | undefined
 let unpatchSocket: (() => void) | undefined
-let retryPending = false
-let lastIdentifyAt = 0
-let lastSpoofAt = 0
 let transportErrorReported = false
 const transportPatches = new Map<Transport, () => void>()
 const timers = new Set<Timer>()
-const identifyListeners = new Set<() => void>()
 
 const getSocket = () => socketModule?.getSocket() ?? null
 const getPlatform = (): Platform => storage?.cache?.platform ?? DefaultPlatform
-
-/** True once the gateway has a live session again after a forced reconnect. */
-export function isSessionReady() {
-	const socket = getSocket()
-	return socket?.webSocket?.readyState === WebSocketOpen && !!socket.sessionId
-}
-
-export const hasIdentified = () => lastIdentifyAt !== 0
-
-/** Calls `listener` whenever a reconnect is forced. */
-export function onIdentify(listener: () => void) {
-	identifyListeners.add(listener)
-	return () => {
-		identifyListeners.delete(listener)
-	}
-}
 
 function later(fn: () => void, ms: number) {
 	const timer = setTimeout(() => {
@@ -124,10 +94,13 @@ function applySpoof(payload: IdentifyPayload | undefined) {
 	const platform = getPlatform()
 	if (platform === 'off' || !payload?.properties) return false
 	Object.assign(payload.properties, SpoofedProperties[platform])
-	lastSpoofAt = Date.now()
 	return true
 }
 
+/**
+ * The transport carries every gateway frame. Everything that is not the client's
+ * own IDENTIFY is handed back exactly as it arrived, so no other frame changes.
+ */
 function patchTransport(socket: GatewaySocket) {
 	const transport = socket.webSocket
 	if (!transport || typeof transport.send !== 'function') return
@@ -190,91 +163,7 @@ function retargetToLiveSocket(stale: GatewaySocket) {
 
 	if (DEBUG) console.log('[PlatformSpoof] socket instance changed, retargeting')
 	patchSocket(live)
-	if (!live.webSocket) watchForNewTransport(live)
 	return true
-}
-
-function watchForNewTransport(socket: GatewaySocket, previous?: Transport) {
-	poll(200, 40, () => {
-		if (retargetToLiveSocket(socket)) return true
-		const current = socket.webSocket
-		if (!current) return false
-		patchTransport(socket)
-		return current !== previous
-	})
-}
-
-/** Waits for the old transport to go away, then reconnects if Discord doesn't. */
-function awaitReconnect(socket: GatewaySocket, previous?: Transport) {
-	const attempt = (delayMs: number, tries: number): void => {
-		later(() => {
-			if (retargetToLiveSocket(socket)) return
-
-			const fresh = socket.webSocket
-			if (
-				fresh &&
-				fresh !== previous &&
-				(fresh.readyState === WebSocketConnecting ||
-					fresh.readyState === WebSocketOpen)
-			) {
-				watchForNewTransport(socket, previous)
-				return
-			}
-			if (tries < 5) return attempt(100, tries + 1)
-
-			// Discord reconnects on its own after a close; calling connect() here
-			// races its own reconnect and can send a second IDENTIFY.
-			watchForNewTransport(socket, previous)
-		}, delayMs)
-	}
-
-	if (!previous) {
-		socket.close()
-		attempt(500, 0)
-		return
-	}
-	if (
-		previous.readyState !== WebSocketClosed &&
-		previous.readyState !== WebSocketClosing
-	)
-		previous.close()
-	attempt(300, 0)
-}
-
-/** Drops the current session so the gateway sends a fresh IDENTIFY. */
-export function forceIdentify() {
-	const socket = getSocket()
-	if (!socket) return
-	// sessionId is only set after a successful login and READY. Closing the
-	// socket before that (sign-in screen, or mid-handshake) is what dropped the
-	// session and sent the client back to the login screen.
-	if (!socket.sessionId) return
-
-	const waitMs = lastIdentifyAt + MinReconnectIntervalMs - Date.now()
-	if (waitMs > 0) {
-		if (!retryPending) {
-			retryPending = true
-			later(() => {
-				retryPending = false
-				forceIdentify()
-			}, waitMs + 50)
-		}
-		return
-	}
-
-	try {
-		if (socket !== patchedSocket) patchSocket(socket)
-		else patchTransport(socket)
-
-		lastIdentifyAt = Date.now()
-		for (const listener of identifyListeners) listener()
-
-		socket.sessionId = null
-		socket.seq = 0
-		awaitReconnect(socket, socket.webSocket)
-	} catch (e) {
-		reportError(e)
-	}
 }
 
 function attachToGateway() {
@@ -286,31 +175,19 @@ function attachToGateway() {
 	}
 	if (!attach()) poll(50, 150, attach)
 
-	// Discord can swap the socket again while it is still booting: re-patch only.
-	// A forced identify happens once, after a real session exists, and only if the
-	// client's own IDENTIFY never carried the spoof.
+	// Discord can swap the socket while it boots: follow it, never touch it.
 	let lastSeen: GatewaySocket | null = null
-	poll(500, 30, () => {
+	poll(500, 120, () => {
 		const live = getSocket()
 		if (!live || live === lastSeen) return
 		lastSeen = live
-		if (live !== patchedSocket) patchSocket(live)
-	})
-
-	poll(1000, 60, () => {
-		const live = getSocket()
-		if (!live?.sessionId) return false
-		if (getPlatform() !== 'off' && !lastSpoofAt) forceIdentify()
-		return true
+		if (live !== patchedSocket) retargetToLiveSocket(patchedSocket ?? live)
 	})
 }
 
 function teardown() {
 	for (const timer of timers) clearTimeout(timer)
 	timers.clear()
-	retryPending = false
-	lastIdentifyAt = 0
-	lastSpoofAt = 0
 	unpatchSocket?.()
 	unpatchTransports()
 	unpatchSocket = patchedSocket = socketModule = storage = undefined

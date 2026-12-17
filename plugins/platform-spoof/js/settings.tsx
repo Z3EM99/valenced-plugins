@@ -2,16 +2,9 @@
  * Part of Platform Spoof, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
-import { useEffect, useState } from 'react'
 import { Text as RNText, View } from 'react-native'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
-import {
-	DefaultPlatform,
-	forceIdentify,
-	hasIdentified,
-	isSessionReady,
-	onIdentify,
-} from '.'
+import { DefaultPlatform } from '.'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { Platform, Settings } from '.'
 
@@ -24,9 +17,6 @@ import type { Platform, Settings } from '.'
  */
 const design = () => (valenced as any).discord.design.Design
 const pageComponent = () => (valenced as any).components.Page
-
-/** Give up on the status line if the gateway hasn't come back by then. */
-const ReconnectTimeoutMs = 20_000
 
 const PlatformRows: Record<
 	Platform,
@@ -61,39 +51,6 @@ const PlatformRows: Record<
 
 type Props = { api: PluginApi<{ jsonStorage: Settings }> }
 
-function useReconnectStatus() {
-	const [status, setStatus] = useState('')
-
-	useEffect(() => {
-		let interval: ReturnType<typeof setInterval> | undefined
-
-		const track = () => {
-			clearInterval(interval)
-			setStatus('Updating...')
-			const start = Date.now()
-			interval = setInterval(() => {
-				const elapsed = Date.now() - start
-				if (isSessionReady()) {
-					setStatus(`Updated in ${(elapsed / 1000).toFixed(1)}s`)
-				} else if (elapsed > ReconnectTimeoutMs) {
-					setStatus('Still reconnecting...')
-				} else return
-				clearInterval(interval)
-			}, 300)
-		}
-
-		const unsubscribe = onIdentify(track)
-		if (hasIdentified()) track()
-
-		return () => {
-			unsubscribe()
-			clearInterval(interval)
-		}
-	}, [])
-
-	return status
-}
-
 export default function SettingsComponent(props: Props) {
 	// A settings screen that throws takes the whole plugin row down with it, so
 	// the screen draws a plain message instead of letting the error escape.
@@ -114,12 +71,10 @@ function Screen({ api }: Props) {
 	const { Card, Stack, Text, TableRadioGroup, TableRadioRow } = design()
 
 	const { platform = DefaultPlatform } = api.jsonStorage.use() ?? {}
-	const status = useReconnectStatus()
 
 	function select(value: Platform) {
 		if (value === platform) return
 		api.jsonStorage.set({ platform: value })
-		forceIdentify()
 	}
 
 	return (
@@ -151,11 +106,10 @@ function Screen({ api }: Props) {
 					/>
 				))}
 			</TableRadioGroup>
-			{status ? (
-				<Text variant="text-sm/medium" color="text-muted">
-					{status}
-				</Text>
-			) : null}
+			<Text variant="text-sm/medium" color="text-muted">
+				Takes effect the next time the app connects to Discord, so restart it
+				after picking a platform. The plugin never reconnects on its own.
+			</Text>
 		</Page>
 	)
 }
