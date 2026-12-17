@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.platform-spoof",
+	"name": "Platform Spoof",
+	"description": "Shows others a different client icon on your profile; fork of k1ng0p's Platform Spoof with the sign-in fix.",
+	"author": "Z3EM_EGY",
+	"icon": "LaptopPhoneIcon",
+	"version": "1.0.1",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1 <2"
+		},
+		"discord": {
+			"version": "*"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
