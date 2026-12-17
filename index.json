@@ -701,7 +701,7 @@
       "author": "Z3EM_EGY",
       "icon": "LaptopPhoneIcon",
       "channels": {
-        "latest": "1.0.2"
+        "latest": "1.0.3"
       },
       "versions": {
         "1.0.1": {
@@ -721,6 +721,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.platform-spoof@1.0.2.zip",
           "sha256": "854fa7186a9c44c5f142ef2bd0a2f9f4049eef660678638cf84cf38b14707079",
           "size": 3382,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.3": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.platform-spoof@1.0.3.zip",
+          "sha256": "dd876a405611e5d3d7b070e57fccf5b76164aae05e234f9252ce9c3274581d9e",
+          "size": 2756,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
