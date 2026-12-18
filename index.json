@@ -1643,29 +1643,6 @@
         }
       }
     },
-    "com.z3em99.spotify-tools": {
-      "name": "Spotify Tools",
-      "description": "A Listen Along button on Spotify activities, and send what you are playing as a listen along invite, a song link or an album link from the + menu.",
-      "author": "Z3EM_EGY",
-      "channels": {
-        "latest": "1.0.1"
-      },
-      "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.spotify-tools@1.0.1.zip",
-          "sha256": "773f7f0cf8bbb76e9b033f66c852b4603637c9482c973a3bb766dadb1b188d16",
-          "size": 6461,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.status-presets": {
       "name": "Status Presets",
       "description": "Save your online status and custom status (text, emoji and an end time) as presets and switch with one tap, from the plugin settings, your account sheet or the Set your status screen. Includes Undo and a self-check.",
