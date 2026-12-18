@@ -1106,29 +1106,6 @@
         }
       }
     },
-    "com.z3em99.quiet-hours": {
-      "name": "Quiet Hours",
-      "description": "Switches your status to Do Not Disturb (or Idle, or Invisible) on a schedule you set, such as weeknights from 11 PM to 7 AM, and puts your old status back afterwards. One tap skips tonight. Works whenever Discord is open.",
-      "author": "Z3EM_EGY",
-      "channels": {
-        "latest": "1.0.2"
-      },
-      "versions": {
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.quiet-hours@1.0.2.zip",
-          "sha256": "33e0c0c67f8df1e170328ff6fd4565f28e08fe72cec6e2e6968a9ea3c122789f",
-          "size": 10201,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.repo-post": {
       "name": "Repo Post",
       "description": "Keeps the plugin list in your own repository thread post up to date. When you publish a plugin, the post gets the new list with version numbers the next time Discord is open. Includes a preview, Update now and Restore.",
