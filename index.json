@@ -30,6 +30,197 @@
         }
       }
     },
+    "com.z3em99.auto-show-all-channels": {
+      "name": "Auto Show All Channels",
+      "description": "Turns on \"Show All Channels\" by itself in every server you join, so community servers never hide channels from you. Has a button to do the same for the servers you are already in.",
+      "author": "Z3EM_EGY",
+      "icon": "EyeIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.auto-show-all-channels@1.0.0.zip",
+          "sha256": "55ff24ac92960ed1158d94842ae2059d3d65ed97c20f409f6be8a2ea14b594b9",
+          "size": 7492,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.better-calls": {
+      "name": "Better Calls",
+      "description": "Adds more options to calling, such as silent calls, remembering your audio output device, and more.",
+      "author": "Z3EM_EGY",
+      "icon": "PhoneCallIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-calls@1.0.0.zip",
+          "sha256": "cc0c09e749b6e5eb8c88ab005ba6c233e321071d3f252e74adc17b12b21dc229",
+          "size": 9128,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.better-command-popout": {
+      "name": "Better Command Popout",
+      "description": "Adds options to copy command mention and ID in the command popout.",
+      "author": "Z3EM_EGY",
+      "icon": "CopyIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-command-popout@1.0.0.zip",
+          "sha256": "0b12b1ac2ecbaa92590c4b2be33eb7464d6252158ed704701928962ef518b5b0",
+          "size": 7546,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.better-devices": {
+      "name": "Better Devices",
+      "description": "Better session control: multi-select logout, new-device alerts, and clearer device details.",
+      "author": "Z3EM_EGY",
+      "icon": "LaptopPhoneIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-devices@1.0.0.zip",
+          "sha256": "05723c516caaa675e9a7a5c05361291c499b838b469204fc98bc5fd85c893078",
+          "size": 12300,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.better-folders": {
+      "name": "Better Folders",
+      "description": "Hide the server icons inside collapsed folders, and collapse folders automatically as you open different ones.",
+      "author": "Z3EM_EGY",
+      "icon": "FolderIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-folders@1.0.0.zip",
+          "sha256": "4fc4d5365c78a8bf59685d9ed0408b3af6d74f1ad65f7b93e8ad82214048db52",
+          "size": 9684,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.bypass-status": {
+      "name": "Bypass Status",
+      "description": "Get Discord's normal notification, banner and sound from chosen people (paste their IDs) or from everyone while your status is Do Not Disturb. Hold a DM, channel or server and choose Bypass Do Not Disturb, or manage the list in the plugin settings.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.bypass-status@1.0.0.zip",
+          "sha256": "68a5338b3ae1f0112f9c07cfdc46f2077398bb47be66fca9e3666df32b785998",
+          "size": 5792,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.call-battery-saver": {
+      "name": "Call Battery Saver",
+      "description": "Uses less battery in voice calls while you are muted or deafened: skips noise cancellation (Krisp) while muted, can pause the rest of the mic processing, pauses other people's cameras while deafened, and can remind you or leave the call after a while.",
+      "author": "Z3EM_EGY",
+      "icon": "MicrophoneSlashIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.call-battery-saver@1.0.0.zip",
+          "sha256": "1df601d6243e34603f164fcc757e6d577313c2e8b4cdf777a29cd5aa77485c33",
+          "size": 8198,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.channel-tabs": {
+      "name": "Channel Tabs",
+      "description": "Keep channels, DMs and threads open as tabs, like a browser. Switch between them, close one or all of them, and split the screen to read two at once.",
+      "author": "Z3EM_EGY",
+      "icon": "ChatIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.channel-tabs@1.0.0.zip",
+          "sha256": "c2631e47ed6068f14bd988783d8eef678090b0b3d0e226f0a1ee6f5e16d22598",
+          "size": 9640,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.chat-text-color": {
       "name": "Custom Text Color",
       "description": "Colours the text of messages in every chat, one colour or a rainbow that runs from message to message.",
@@ -43,6 +234,53 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.10.zip",
           "sha256": "1d98c97ab75b737a4b2faacdcda3a79b3946dcdbec04400ea3997cb4d0ad8566",
           "size": 58633,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.chatbox-avatar": {
+      "name": "Chatbox Avatar",
+      "description": "Quickly view your profile from the chatbox.",
+      "author": "Z3EM_EGY",
+      "icon": "UserSquareIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chatbox-avatar@1.0.0.zip",
+          "sha256": "a6328b45b58d2e41879ca46b9876a7012eecef40bc0cc96cca6f6bd3a8954633",
+          "size": 9246,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.colorful-channels": {
+      "name": "Colorful Channels",
+      "description": "Gives channel icons with symbols colors (locked yellow, NSFW red) and adds a red NSFW tag next to channel names.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.colorful-channels@1.0.0.zip",
+          "sha256": "6d60b72cb784cfa21a1345a90e388b9c1a0f415732286e65536b74e9c7f6e277",
+          "size": 17361,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
@@ -221,6 +459,76 @@
         }
       }
     },
+    "com.z3em99.crop-plus": {
+      "name": "Crop Plus",
+      "description": "Crop pictures much smaller than Discord allows: after each crop a sheet offers to crop the result again, so the passes add up. Also sets the cropper's starting shape, grid, rotation and can shrink the result. With a self-check.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.crop-plus@1.0.0.zip",
+          "sha256": "aa3018be3948aa1d229f00708247e180da9d7e9c9229c39781a2b08311e5c453",
+          "size": 7286,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.custom-sounds": {
+      "name": "Custom Sounds",
+      "description": "Beta: replace any Discord sound with your own link, switch between seasonal packs, browse server soundboards and share packs.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.custom-sounds@1.0.0.zip",
+          "sha256": "93bdde85f31f619785276d70e4412eb2723f5caaf127a8441a23768e7f78cca3",
+          "size": 17482,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.flame-text": {
+      "name": "Flame Text",
+      "description": "Turns the text you send into a burning, animated GIF of your words on fire. Switch it with the Flame Typing row in the + menu, or turn on the /flame command. The GIF is drawn on your phone.",
+      "author": "Z3EM_EGY",
+      "icon": "ActivityIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.flame-text@1.0.0.zip",
+          "sha256": "218c07547eac5f6c1f1913acd61e2e630a546c2786eb3a512f32ceb16b996ee6",
+          "size": 20472,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.font-test": {
       "name": "Font Test",
       "description": "Every font your installed plugins bring, with the languages each covers and a word you type drawn in the font.",
@@ -272,6 +580,30 @@
         }
       }
     },
+    "com.z3em99.force-timestamp-locale": {
+      "name": "Force Timestamp Locale",
+      "description": "Forces timestamps to be in a specific language.",
+      "author": "Z3EM_EGY",
+      "icon": "TimerIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.force-timestamp-locale@1.0.0.zip",
+          "sha256": "5656abf6b64520a27e34a43ae7c95ba851323e84f5c7b8b95ac71e5f53b6998c",
+          "size": 6220,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.free-appearance": {
       "name": "Free Appearance Themes",
       "description": "Unlocks Discord's Nitro colour themes in Appearance, on this phone only.",
@@ -296,6 +628,100 @@
         }
       }
     },
+    "com.z3em99.haptics": {
+      "name": "Haptics",
+      "description": "Turn Discord's buzzing on or off: the buzz when a long-press menu opens, other haptic feedback and vibrations. Includes a log of what buzzed.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.haptics@1.0.0.zip",
+          "sha256": "0b57337846229a02a6c71603c533b9d4a0a0ba3c3b07e0859774de80f47856c6",
+          "size": 3151,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.hide-slash-apps": {
+      "name": "Hide Slash Apps",
+      "description": "Long press an app or a command in the / menu to hide it everywhere or only in one server, and switch off Discord's own commands. For bots like MEE6 that sit in lots of servers and cannot be removed.",
+      "author": "Z3EM_EGY",
+      "icon": "EyeIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.hide-slash-apps@1.0.0.zip",
+          "sha256": "108682ba7b6d5a9061aab42e896b2a7a866a720e540837f8871004b85f176619",
+          "size": 12273,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.hypesquad": {
+      "name": "HypeSquad Switcher",
+      "description": "Switch your HypeSquad house (Bravery, Brilliance or Balance) or leave it with one tap from the plugin settings.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.hypesquad@1.0.0.zip",
+          "sha256": "ebb6eae689206bce8e5d36a3c9cb140faadb60d92e62e88888c50d829c1c97f5",
+          "size": 2290,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.i-remember-you": {
+      "name": "I Remember You",
+      "description": "Locally saves everyone you've been communicating with (including servers), in case of loss: your friends, DMs and group DMs, people you mention or reply to, the owners of your servers and the members of servers you own.",
+      "author": "Z3EM_EGY",
+      "icon": "EyeIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.i-remember-you@1.0.0.zip",
+          "sha256": "f6e84705224c4fdc412e185e1b93ba9c955e268128e87baf4b38f01d1c6e66fe",
+          "size": 9944,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.liquid-chat": {
       "name": "Transparent Chat",
       "description": "A transparent, frosted message bar, with strength, colour and fine tuning.",
@@ -309,6 +735,123 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.22.zip",
           "sha256": "e2d597ca669abecf30fd426caaf0dd053381af72ce3e3ea67b81f1006ef028bd",
           "size": 8753,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.liquid-glass": {
+      "name": "Liquid Glass",
+      "description": "Gives Discord a frosted glass look: see-through buttons, cards, text fields and sheets, in a colour and strength you pick. Also a library with the API of callstack/liquid-glass for other plugins.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-glass@1.0.0.zip",
+          "sha256": "d86cdfd28e82ec9cea0083cef61dbc8a6df8b56b160be31361f6844b84a92316",
+          "size": 8316,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.markdown-toolbar": {
+      "name": "Markdown Toolbar",
+      "description": "Floating markdown formatting bar under chat input.",
+      "author": "Z3EM_EGY",
+      "icon": "LettersIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.markdown-toolbar@1.0.0.zip",
+          "sha256": "753efc7a4c90c713f5bbc63a5368f2957fdb2fb769cf3e158ce6253aff0dc4e6",
+          "size": 9480,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.message-preview": {
+      "name": "Message Preview",
+      "description": "Adds a way to preview your message before sending it: a floating button over the message box, or hold the send button.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.message-preview@1.0.0.zip",
+          "sha256": "0767d4e4cbfe6407b987212bbfe0599bb3dcaebd7a8cee0f610322888749d0be",
+          "size": 3504,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.message-reminders": {
+      "name": "Message Reminders",
+      "description": "Hold a message, tap Remind Me and pick a time. When it comes, a sheet shows the message with Jump, Snooze and Done. Missed reminders show up when you next open Discord.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.message-reminders@1.0.0.zip",
+          "sha256": "d21c63ddc8a4f3bf60648adadcadafe571def975a2b7235712b6253afb83e50d",
+          "size": 9612,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.minecraft-servers": {
+      "name": "Minecraft Servers",
+      "description": "Save your Minecraft servers and see if they are online, how many players are on, who is playing, the ping, the software and the address. A Minecraft servers row appears in the + menu next to the message box.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.minecraft-servers@1.0.0.zip",
+          "sha256": "08a0f9b6b6aa76e5939703043853bc0df61fb59d94dac2b1332dd7ef245989fc",
+          "size": 18277,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
@@ -396,6 +939,123 @@
         }
       }
     },
+    "com.z3em99.nef-viewer": {
+      "name": "Raw Viewer",
+      "description": "Shows RAW photos (Nikon, Canon, Sony, Fujifilm, Olympus, Panasonic, DNG and more) in chat, and adds an info button and swipe-up metadata sheet with a Google Maps link to every picture.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.nef-viewer@1.0.0.zip",
+          "sha256": "118c23e022fc779c1509786eb38a9c92a4545e77d91e72d4b7a4ae893dfbf95b",
+          "size": 11553,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.no-suggestions": {
+      "name": "No Suggestions",
+      "description": "Removes annoying channel suggestions that reappear even if you already removed them.",
+      "author": "Z3EM_EGY",
+      "icon": "CircleXIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.no-suggestions@1.0.0.zip",
+          "sha256": "ab92546b76fa6d48232adcdfdb8757c346e3aa1ed3c542dce13748d3758fc4dd",
+          "size": 7329,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.pastelize": {
+      "name": "Pastelize",
+      "description": "Gives every name in chat its own pastel colour, worked out from the person's ID, so people without a role colour are easy to tell apart.",
+      "author": "Z3EM_EGY",
+      "icon": "PaintPaletteIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.pastelize@1.0.0.zip",
+          "sha256": "0918d3133cb0d638f240c3345833524b7456f769f4bf0757862907a255e3234c",
+          "size": 6363,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.pin-dms": {
+      "name": "Pin DMs",
+      "description": "Pin DMs and group chats to the top of your DM list, in coloured sections you can fold. Hold a DM and choose Pin DM, or use the plugin settings.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.pin-dms@1.0.0.zip",
+          "sha256": "71cf2f60a7f21134831cbda7fbac26e444e149d23715eb907c94afe0b01b2a39",
+          "size": 17820,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.plugin-auditor": {
+      "name": "Plugin Auditor",
+      "description": "Scans your installed plugins for sensitive access (your token, changes to your account or servers, running downloaded code), lists every link in their code, finds duplicate plugins and can check them on VirusTotal.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-auditor@1.0.0.zip",
+          "sha256": "c4c28ef641b0242349f518b3f80b640f23d53ba12aa7f986d5c3ba5925290680",
+          "size": 31025,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.plugin-information": {
       "name": "Plugins Information",
       "description": "The plugins and themes you have installed, newest release first, with the date each version was published.",
@@ -441,6 +1101,122 @@
             },
             "discord": {
               "version": "*"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.quiet-hours": {
+      "name": "Quiet Hours",
+      "description": "Switches your status to Do Not Disturb (or Idle, or Invisible) on a schedule you set, such as weeknights from 11 PM to 7 AM, and puts your old status back afterwards. One tap skips tonight. Works whenever Discord is open.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.quiet-hours@1.0.0.zip",
+          "sha256": "4426638390526ab6a2174bc0736751e2d3472c8b613982bb09d34773d8400be0",
+          "size": 9567,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.repo-post": {
+      "name": "Repo Post",
+      "description": "Keeps the plugin list in your own repository thread post up to date. When you publish a plugin, the post gets the new list with version numbers the next time Discord is open. Includes a preview, Update now and Restore.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.repo-post@1.0.0.zip",
+          "sha256": "f8c746364b9891d83430108f18f39109b2c389b30c7d2cd7b7b4c846152de94a",
+          "size": 8473,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.reverse-image-search": {
+      "name": "Reverse Image Search",
+      "description": "Adds ImageSearch to image context menus: hold a picture, or open its menu in the viewer, then Search Image with Google, Yandex, SauceNAO, IQDB, Bing, TinEye, ImgOps or all of them.",
+      "author": "Z3EM_EGY",
+      "icon": "MagnifyingGlassIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.reverse-image-search@1.0.0.zip",
+          "sha256": "fcecef9f69b3abe8b118d2be388e7e21fa64af0e17e839da3a35022cbcea3848",
+          "size": 6286,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.rich-presence": {
+      "name": "Rich Presence",
+      "description": "Show up to three presences at once, with an easy grouped editor, many timers (dates, countdowns, daily ranges), schedules and SoundCloud built in.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.rich-presence@1.0.0.zip",
+          "sha256": "c723a77aa939dbc32e6a2e25382aa52cf018d0e07e97bea600fdc541dd793ea5",
+          "size": 34371,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.role-options": {
+      "name": "Role Options",
+      "description": "Adds Copy Role Name, Copy Role Color and Copy Role Icon to the role menu, and copies the color when you hold a role on a profile.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-options@1.0.0.zip",
+          "sha256": "d9fbf6363a29900494ad0e977cb51ba0f75b5a254640098e8576a99b3641cfaf",
+          "size": 2739,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
             }
           }
         }
@@ -509,6 +1285,53 @@
         }
       }
     },
+    "com.z3em99.server-drawer": {
+      "name": "Server Drawer",
+      "description": "Manage your Discord servers from a drawer above the YouBar.",
+      "author": "Z3EM_EGY",
+      "icon": "FolderIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.server-drawer@1.0.0.zip",
+          "sha256": "924b7537cf5c70893730a4692df374fafc94cfe3390072bd1bb69f78a27a52e1",
+          "size": 19381,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.server-info": {
+      "name": "Server Info",
+      "description": "Hold down a server icon and tap Server Info to see its members, roles, channels, boosts, owner, friends in it and more.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.server-info@1.0.0.zip",
+          "sha256": "a65233a46e3bbde2e3f92639cc3dac862f308bf5d84a13a0af759404b4e2cac6",
+          "size": 10901,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.settings-layout": {
       "name": "Settings Layout",
       "description": "Move, reorder and hide rows in Discord's Settings, with drag and drop.",
@@ -546,6 +1369,30 @@
         }
       }
     },
+    "com.z3em99.silence-users": {
+      "name": "Silence Users",
+      "description": "Silence @mention pings, server badge counts and in-app notifications from specific people, or from everyone, without muting the chat. Add people in the settings or with /silence.",
+      "author": "Z3EM_EGY",
+      "icon": "BellSlashIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silence-users@1.0.0.zip",
+          "sha256": "ff1a8dc96bffb267b673762d2a1a3d349d07392ef84506d7364e0b2169dcfa1a",
+          "size": 10786,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.silent": {
       "name": "Silent",
       "description": "Edit, leave, type, mention, send and call without anyone being told.",
@@ -565,6 +1412,29 @@
             },
             "discord": {
               "version": "*"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.slowmode-extended": {
+      "name": "Slowmode Extended",
+      "description": "Adds every second up to a minute, every minute up to an hour, and every hour up to 6 hours to the slowmode picker.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.slowmode-extended@1.0.0.zip",
+          "sha256": "97a1604e87e1087063d25115db46cc602b2177c83b2859d2f4fad7ff090e8a8b",
+          "size": 1581,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
             }
           }
         }
@@ -750,6 +1620,75 @@
         }
       }
     },
+    "com.z3em99.split-large-messages": {
+      "name": "Split Large Messages",
+      "description": "Automatically splits messages longer than 2000 (4000 with Nitro) characters into several messages.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.split-large-messages@1.0.0.zip",
+          "sha256": "0ce7fd2db7c2131412efe9298850da5181a917551fa6967b47c9afd2fec34e04",
+          "size": 1143,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.spotify-tools": {
+      "name": "Spotify Tools",
+      "description": "A Listen Along button on Spotify activities, and send what you are playing as a listen along invite, a song link or an album link from the + menu.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.spotify-tools@1.0.0.zip",
+          "sha256": "4882bcdfb12337965fdd928457868276e612486917738a27086b4cefc31de376",
+          "size": 5805,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.status-presets": {
+      "name": "Status Presets",
+      "description": "Save your online status and custom status (text, emoji and an end time) as presets and switch with one tap, from the plugin settings, your account sheet or the Set your status screen. Includes Undo and a self-check.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.status-presets@1.0.0.zip",
+          "sha256": "b6c3c5ceb3ff890b22274146f4d6b2f9f0a25bf755d910819c44407e9959729c",
+          "size": 8647,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.test": {
       "name": "Test",
       "description": "Sandbox for trying ways to keep a message's text colour, one per version.",
@@ -769,6 +1708,100 @@
             },
             "discord": {
               "version": "*"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.text-react": {
+      "name": "Text React",
+      "description": "Hold a message, tap Text React, type some text and it is added to the message as reactions: letters become emoji letters, digits become keycaps, and words like ok, cool and 100 have an emoji of their own.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.text-react@1.0.0.zip",
+          "sha256": "328a75a533e0a7380c8a19d0a096896d00284e7a70a508426848ec941b16378b",
+          "size": 10716,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.timestamp-maker": {
+      "name": "Timestamp Maker",
+      "description": "A /timestamp command with a popup to build a Discord timestamp: pick the date and time, choose from all 7 styles, add text, then send, insert or copy it. Type @time in a message for a quick one.",
+      "author": "Z3EM_EGY",
+      "icon": "TimerIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.timestamp-maker@1.0.0.zip",
+          "sha256": "8fc8424f6c3944a7238c8c7ab77a1d92bcc4feb2f99783bd1361c5d297d87c50",
+          "size": 18121,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.valid-user": {
+      "name": "Valid User",
+      "description": "Resolves @unknown-user mentions in messages and embeds automatically, no tap needed.",
+      "author": "Z3EM_EGY",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.valid-user@1.0.0.zip",
+          "sha256": "ee7e04387fe731beb9a092a3091dde9f2c096ab0a73c90e88b4fb99b1e99547b",
+          "size": 1568,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.webhook-builder": {
+      "name": "Webhook Builder",
+      "description": "Discohook inside Discord: make messages with embeds, link buttons and polls and send them with your webhooks. Save, schedule, edit and delete them, find or make webhooks, and hold any message to copy, resend or change it.",
+      "author": "Z3EM_EGY",
+      "icon": "WebhookIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.webhook-builder@1.0.0.zip",
+          "sha256": "ef91c27d6063c70c9b97738fd0c669d6b7e4661c9c97091e518d1bcd48abfdef",
+          "size": 26878,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
             }
           }
         }
