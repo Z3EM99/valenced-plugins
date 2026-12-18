@@ -1,6 +1,7 @@
 /*!
  * Pastelize for Valenced.
  * Forked from marklong.pastelize 1.0.0 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
+ * Built on kmmiio99o's plugin base (git.gay/kmmiio99o/revenge-next-plugins, GPL-3.0); his credits are also inside the code below.
  * Upstream credits kept from its manifest:
  *   - Cynosphere (https://github.com/Cynosphere "Original Pastelize for Vendetta")
  * Changes in this fork: plugin id com.z3em99.pastelize, author Z3EM_EGY, text-* text styles
