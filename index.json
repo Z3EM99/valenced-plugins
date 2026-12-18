@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "name": "Plugin Repository",
-  "description": "",
+  "name": "Z3EM_EGY",
+  "description": "Plugins made by Z3EM_EGY for Valenced.",
   "plugins": {
     "com.z3em99.apple-emojis": {
       "name": "Apple Emojis",
@@ -712,6 +712,30 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.22.zip",
           "sha256": "e2d597ca669abecf30fd426caaf0dd053381af72ce3e3ea67b81f1006ef028bd",
           "size": 8753,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.liquid-glass": {
+      "name": "Frosted Glass",
+      "description": "Gives Discord a frosted glass look: see-through buttons, cards, text fields and sheets, in a colour and strength you pick. Also a library with the API of callstack/liquid-glass for other plugins.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.3"
+      },
+      "versions": {
+        "1.0.3": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-glass@1.0.3.zip",
+          "sha256": "7f137754e99262f81daf0c02642a3cbae0b994e26e5efe62c409054573056d50",
+          "size": 8955,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
