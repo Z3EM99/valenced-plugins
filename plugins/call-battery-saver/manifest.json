@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.call-battery-saver",
+	"name": "Call Battery Saver",
+	"description": "Uses less battery in voice calls while you are muted or deafened: skips noise cancellation (Krisp) while muted, can pause the rest of the mic processing, pauses other people's cameras while deafened, and can remind you or leave the call after a while.",
+	"author": "Z3EM_EGY",
+	"icon": "MicrophoneSlashIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

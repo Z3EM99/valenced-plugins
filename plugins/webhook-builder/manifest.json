@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.webhook-builder",
+	"name": "Webhook Builder",
+	"description": "Discohook inside Discord: make messages with embeds, link buttons and polls and send them with your webhooks. Save, schedule, edit and delete them, find or make webhooks, and hold any message to copy, resend or change it.",
+	"author": "Z3EM_EGY",
+	"icon": "WebhookIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

@@ -1,0 +1,19 @@
+{
+	"format": 1,
+	"id": "com.z3em99.quiet-hours",
+	"name": "Quiet Hours",
+	"description": "Switches your status to Do Not Disturb (or Idle, or Invisible) on a schedule you set, such as weeknights from 11 PM to 7 AM, and puts your old status back afterwards. One tap skips tonight. Works whenever Discord is open.",
+	"author": "Z3EM_EGY",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

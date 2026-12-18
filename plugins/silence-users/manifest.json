@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.silence-users",
+	"name": "Silence Users",
+	"description": "Silence @mention pings, server badge counts and in-app notifications from specific people, or from everyone, without muting the chat. Add people in the settings or with /silence.",
+	"author": "Z3EM_EGY",
+	"icon": "BellSlashIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

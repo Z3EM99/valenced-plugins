@@ -1,0 +1,19 @@
+{
+	"format": 1,
+	"id": "com.z3em99.split-large-messages",
+	"name": "Split Large Messages",
+	"description": "Automatically splits messages longer than 2000 (4000 with Nitro) characters into several messages.",
+	"author": "Z3EM_EGY",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

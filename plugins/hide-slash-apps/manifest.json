@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.hide-slash-apps",
+	"name": "Hide Slash Apps",
+	"description": "Long press an app or a command in the / menu to hide it everywhere or only in one server, and switch off Discord's own commands. For bots like MEE6 that sit in lots of servers and cannot be removed.",
+	"author": "Z3EM_EGY",
+	"icon": "EyeIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

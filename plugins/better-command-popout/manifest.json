@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.better-command-popout",
+	"name": "Better Command Popout",
+	"description": "Adds options to copy command mention and ID in the command popout.",
+	"author": "Z3EM_EGY",
+	"icon": "CopyIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

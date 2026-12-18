@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.force-timestamp-locale",
+	"name": "Force Timestamp Locale",
+	"description": "Forces timestamps to be in a specific language.",
+	"author": "Z3EM_EGY",
+	"icon": "TimerIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

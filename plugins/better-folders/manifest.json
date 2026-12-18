@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.better-folders",
+	"name": "Better Folders",
+	"description": "Hide the server icons inside collapsed folders, and collapse folders automatically as you open different ones.",
+	"author": "Z3EM_EGY",
+	"icon": "FolderIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

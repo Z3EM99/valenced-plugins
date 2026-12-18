@@ -1,0 +1,19 @@
+{
+	"format": 1,
+	"id": "com.z3em99.pin-dms",
+	"name": "Pin DMs",
+	"description": "Pin DMs and group chats to the top of your DM list, in coloured sections you can fold. Hold a DM and choose Pin DM, or use the plugin settings.",
+	"author": "Z3EM_EGY",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

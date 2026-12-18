@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.i-remember-you",
+	"name": "I Remember You",
+	"description": "Locally saves everyone you've been communicating with (including servers), in case of loss: your friends, DMs and group DMs, people you mention or reply to, the owners of your servers and the members of servers you own.",
+	"author": "Z3EM_EGY",
+	"icon": "EyeIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

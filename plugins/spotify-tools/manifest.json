@@ -1,0 +1,19 @@
+{
+	"format": 1,
+	"id": "com.z3em99.spotify-tools",
+	"name": "Spotify Tools",
+	"description": "A Listen Along button on Spotify activities, and send what you are playing as a listen along invite, a song link or an album link from the + menu.",
+	"author": "Z3EM_EGY",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

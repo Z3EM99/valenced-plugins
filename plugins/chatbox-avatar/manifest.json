@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.chatbox-avatar",
+	"name": "Chatbox Avatar",
+	"description": "Quickly view your profile from the chatbox.",
+	"author": "Z3EM_EGY",
+	"icon": "UserSquareIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
