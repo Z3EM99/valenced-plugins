@@ -1,6 +1,7 @@
 /*!
  * Better Command Popout for Valenced.
  * Forked from marklong.better-command-popout 1.0.0 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
+ * Built on kmmiio99o's plugin base (git.gay/kmmiio99o/revenge-next-plugins, GPL-3.0); his credits are also inside the code below.
  * Upstream credits kept from its manifest:
  *   - aliernfrog <459370047652102154> (https://github.com/aliernfrog "Original author") (https://github.com/aliernfrog/vd-plugins "Source")
  * Changes in this fork: plugin id com.z3em99.better-command-popout, author Z3EM_EGY, text-* text styles

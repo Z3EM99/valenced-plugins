@@ -1,6 +1,7 @@
 /*!
  * Message Reminders for Valenced.
  * Forked from marklong.message-reminders 1.0.0 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
+ * Built on kmmiio99o's plugin base (git.gay/kmmiio99o/revenge-next-plugins, GPL-3.0); his credits are also inside the code below.
  * Changes in this fork: plugin id com.z3em99.message-reminders, author Z3EM_EGY, text-* text styles
  * updated to body-* for Discord 358.15. The code below is otherwise the upstream code.
  *

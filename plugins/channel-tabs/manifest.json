@@ -5,7 +5,7 @@
 	"description": "Keep channels, DMs and threads open as tabs, like a browser. Switch between them, close one or all of them, and split the screen to read two at once.",
 	"author": "Z3EM_EGY",
 	"icon": "ChatIcon",
-	"version": "1.0.1",
+	"version": "1.0.2",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

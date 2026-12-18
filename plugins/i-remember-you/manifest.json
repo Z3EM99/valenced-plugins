@@ -5,7 +5,7 @@
 	"description": "Locally saves everyone you've been communicating with (including servers), in case of loss: your friends, DMs and group DMs, people you mention or reply to, the owners of your servers and the members of servers you own.",
 	"author": "Z3EM_EGY",
 	"icon": "EyeIcon",
-	"version": "1.0.1",
+	"version": "1.0.2",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

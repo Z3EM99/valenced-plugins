@@ -1,6 +1,7 @@
 /*!
  * I Remember You for Valenced.
  * Forked from marklong.i-remember-you 1.2.1 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
+ * Built on kmmiio99o's plugin base (git.gay/kmmiio99o/revenge-next-plugins, GPL-3.0); his credits are also inside the code below.
  * Upstream credits kept from its manifest:
  *   - zoodogood, keircn and tt (IRememberYou for Equicord, https://equicord.org/plugins/IRememberYou)
  * Changes in this fork: plugin id com.z3em99.i-remember-you, author Z3EM_EGY, text-* text styles

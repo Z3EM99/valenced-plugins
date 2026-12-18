@@ -5,7 +5,7 @@
 	"description": "Long press an app or a command in the / menu to hide it everywhere or only in one server, and switch off Discord's own commands. For bots like MEE6 that sit in lots of servers and cannot be removed.",
 	"author": "Z3EM_EGY",
 	"icon": "EyeIcon",
-	"version": "1.0.1",
+	"version": "1.0.2",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

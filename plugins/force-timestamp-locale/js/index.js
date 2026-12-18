@@ -1,6 +1,7 @@
 /*!
  * Force Timestamp Locale for Valenced.
  * Forked from marklong.force-timestamp-locale 1.0.3 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
+ * Built on kmmiio99o's plugin base (git.gay/kmmiio99o/revenge-next-plugins, GPL-3.0); his credits are also inside the code below.
  * Upstream credits kept from its manifest:
  *   - PalmDevs <629368283354628116> (https://github.com/PalmDevs "Original author") (https://github.com/PalmDevs/revenge-plugins "Source")
  * Changes in this fork: plugin id com.z3em99.force-timestamp-locale, author Z3EM_EGY, text-* text styles

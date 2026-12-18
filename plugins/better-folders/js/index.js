@@ -1,6 +1,7 @@
 /*!
  * Better Folders for Valenced.
  * Forked from marklong.better-folders 1.2.1 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
+ * Built on kmmiio99o's plugin base (git.gay/kmmiio99o/revenge-next-plugins, GPL-3.0); his credits are also inside the code below.
  * Upstream credits kept from its manifest:
  *   - fres <843448897737064448> (https://github.com/fres621 "Original author")
  * Changes in this fork: plugin id com.z3em99.better-folders, author Z3EM_EGY, text-* text styles

@@ -1,6 +1,7 @@
 /*!
  * Call Battery Saver for Valenced.
  * Forked from marklong.call-battery-saver 0.1.0 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
+ * Built on kmmiio99o's plugin base (git.gay/kmmiio99o/revenge-next-plugins, GPL-3.0); his credits are also inside the code below.
  * Upstream credits kept from its manifest:
  *   - Found with the decompiled Discord app by Wumpus-Central (discord-mobile-datamining)
  * Changes in this fork: plugin id com.z3em99.call-battery-saver, author Z3EM_EGY, text-* text styles

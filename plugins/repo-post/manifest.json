@@ -4,7 +4,7 @@
 	"name": "Repo Post",
 	"description": "Keeps the plugin list in your own repository thread post up to date. When you publish a plugin, the post gets the new list with version numbers the next time Discord is open. Includes a preview, Update now and Restore.",
 	"author": "Z3EM_EGY",
-	"version": "1.0.1",
+	"version": "1.0.2",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
