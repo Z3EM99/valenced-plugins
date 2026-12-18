@@ -675,29 +675,6 @@
         }
       }
     },
-    "com.z3em99.hypesquad": {
-      "name": "HypeSquad Switcher",
-      "description": "Switch your HypeSquad house (Bravery, Brilliance or Balance) or leave it with one tap from the plugin settings.",
-      "author": "Z3EM_EGY",
-      "channels": {
-        "latest": "1.0.1"
-      },
-      "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.hypesquad@1.0.1.zip",
-          "sha256": "0a197882546e52e38f89479bd0f8c0a00afab19b2864859e2f08e09be65ade0f",
-          "size": 2834,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.i-remember-you": {
       "name": "I Remember You",
       "description": "Locally saves everyone you've been communicating with (including servers), in case of loss: your friends, DMs and group DMs, people you mention or reply to, the owners of your servers and the members of servers you own.",
@@ -1680,29 +1657,6 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.timestamp-maker@1.0.2.zip",
           "sha256": "08d80219db0449027ef8fd26823d4e55ed29d0548613009b371911ad57123361",
           "size": 18703,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
-    "com.z3em99.valid-user": {
-      "name": "Valid User",
-      "description": "Resolves @unknown-user mentions in messages and embeds automatically, no tap needed.",
-      "author": "Z3EM_EGY",
-      "channels": {
-        "latest": "1.0.1"
-      },
-      "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.valid-user@1.0.1.zip",
-          "sha256": "f4e3c6c560f2909b7c683895a3e0d938cc78a19f6009e0f81f0e9c741457a99e",
-          "size": 2126,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
