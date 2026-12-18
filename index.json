@@ -729,7 +729,7 @@
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.3"
+        "latest": "1.0.4"
       },
       "versions": {
         "1.0.3": {
@@ -742,6 +742,19 @@
             },
             "discord": {
               "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.4": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-glass@1.0.4.zip",
+          "sha256": "e61d217de6e4c2bf816b8e38a592f0cde5100ddb8d479cf8be47850e9266c0bf",
+          "size": 8952,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=352"
             }
           }
         }
