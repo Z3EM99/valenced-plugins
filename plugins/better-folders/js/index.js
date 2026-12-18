@@ -1,4 +1,4 @@
-/*
+/*!
  * Better Folders for Valenced.
  * Forked from marklong.better-folders 1.2.1 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Upstream credits kept from its manifest:

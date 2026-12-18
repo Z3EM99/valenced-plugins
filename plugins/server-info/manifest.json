@@ -4,7 +4,7 @@
 	"name": "Server Info",
 	"description": "Hold down a server icon and tap Server Info to see its members, roles, channels, boosts, owner, friends in it and more.",
 	"author": "Z3EM_EGY",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

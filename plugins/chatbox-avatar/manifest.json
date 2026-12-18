@@ -5,7 +5,7 @@
 	"description": "Quickly view your profile from the chatbox.",
 	"author": "Z3EM_EGY",
 	"icon": "UserSquareIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

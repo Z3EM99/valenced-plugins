@@ -1,4 +1,4 @@
-/*
+/*!
  * Haptics for Valenced.
  * Forked from marklong.haptics 0.1.3 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Changes in this fork: plugin id com.z3em99.haptics, author Z3EM_EGY, text-* text styles

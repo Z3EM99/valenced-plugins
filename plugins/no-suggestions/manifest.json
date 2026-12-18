@@ -5,7 +5,7 @@
 	"description": "Removes annoying channel suggestions that reappear even if you already removed them.",
 	"author": "Z3EM_EGY",
 	"icon": "CircleXIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

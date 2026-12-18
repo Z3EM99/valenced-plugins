@@ -1,4 +1,4 @@
-/*
+/*!
  * Rich Presence for Valenced.
  * Forked from marklong.rich-presence 2.2.0 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Changes in this fork: plugin id com.z3em99.rich-presence, author Z3EM_EGY, text-* text styles

@@ -1,4 +1,4 @@
-/*
+/*!
  * Slowmode Extended for Valenced.
  * Forked from marklong.slowmode-extended 1.0.1 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Upstream credits kept from its manifest:

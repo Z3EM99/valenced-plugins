@@ -1,4 +1,4 @@
-/*
+/*!
  * Silence Users for Valenced.
  * Forked from marklong.silence-users 1.0.0 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Upstream credits kept from its manifest:

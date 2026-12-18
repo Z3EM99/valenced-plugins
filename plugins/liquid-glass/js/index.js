@@ -1,4 +1,4 @@
-/*
+/*!
  * Liquid Glass for Valenced.
  * Forked from marklong.liquid-glass 1.5.1 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Upstream credits kept from its manifest:

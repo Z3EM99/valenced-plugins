@@ -1,4 +1,4 @@
-/*
+/*!
  * Raw Viewer for Valenced.
  * Forked from marklong.nef-viewer 1.1.2 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Changes in this fork: plugin id com.z3em99.nef-viewer, author Z3EM_EGY, text-* text styles

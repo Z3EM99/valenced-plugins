@@ -1,4 +1,4 @@
-/*
+/*!
  * Repo Post for Valenced.
  * Forked from marklong.repo-post 1.0.1 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Changes in this fork: plugin id com.z3em99.repo-post, author Z3EM_EGY, text-* text styles

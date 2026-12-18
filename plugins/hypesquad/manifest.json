@@ -4,7 +4,7 @@
 	"name": "HypeSquad Switcher",
 	"description": "Switch your HypeSquad house (Bravery, Brilliance or Balance) or leave it with one tap from the plugin settings.",
 	"author": "Z3EM_EGY",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

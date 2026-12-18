@@ -5,7 +5,7 @@
 	"description": "Adds ImageSearch to image context menus: hold a picture, or open its menu in the viewer, then Search Image with Google, Yandex, SauceNAO, IQDB, Bing, TinEye, ImgOps or all of them.",
 	"author": "Z3EM_EGY",
 	"icon": "MagnifyingGlassIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

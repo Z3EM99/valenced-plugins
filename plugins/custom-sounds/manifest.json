@@ -4,7 +4,7 @@
 	"name": "Custom Sounds",
 	"description": "Beta: replace any Discord sound with your own link, switch between seasonal packs, browse server soundboards and share packs.",
 	"author": "Z3EM_EGY",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

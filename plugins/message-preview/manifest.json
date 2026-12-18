@@ -4,7 +4,7 @@
 	"name": "Message Preview",
 	"description": "Adds a way to preview your message before sending it: a floating button over the message box, or hold the send button.",
 	"author": "Z3EM_EGY",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

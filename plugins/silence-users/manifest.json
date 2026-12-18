@@ -5,7 +5,7 @@
 	"description": "Silence @mention pings, server badge counts and in-app notifications from specific people, or from everyone, without muting the chat. Add people in the settings or with /silence.",
 	"author": "Z3EM_EGY",
 	"icon": "BellSlashIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

@@ -1,4 +1,4 @@
-/*
+/*!
  * Text React for Valenced.
  * Forked from marklong.text-react 1.3.3 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Upstream credits kept from its manifest:

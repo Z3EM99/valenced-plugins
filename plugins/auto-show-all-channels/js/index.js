@@ -1,4 +1,4 @@
-/*
+/*!
  * Auto Show All Channels for Valenced.
  * Forked from marklong.auto-show-all-channels 1.0.2 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Upstream credits kept from its manifest:

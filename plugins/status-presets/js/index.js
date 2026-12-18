@@ -1,4 +1,4 @@
-/*
+/*!
  * Status Presets for Valenced.
  * Forked from marklong.status-presets 1.1.1 by MarkLong0467 (https://github.com/MarkLong0467/EskimoPlugins), taken 18 Dec 2026.
  * Upstream credits kept from its manifest:

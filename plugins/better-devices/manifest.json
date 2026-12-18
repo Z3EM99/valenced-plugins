@@ -5,7 +5,7 @@
 	"description": "Better session control: multi-select logout, new-device alerts, and clearer device details.",
 	"author": "Z3EM_EGY",
 	"icon": "LaptopPhoneIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

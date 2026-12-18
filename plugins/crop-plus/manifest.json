@@ -4,7 +4,7 @@
 	"name": "Crop Plus",
 	"description": "Crop pictures much smaller than Discord allows: after each crop a sheet offers to crop the result again, so the passes add up. Also sets the cropper's starting shape, grid, rotation and can shrink the result. With a self-check.",
 	"author": "Z3EM_EGY",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

@@ -5,7 +5,7 @@
 	"description": "Forces timestamps to be in a specific language.",
 	"author": "Z3EM_EGY",
 	"icon": "TimerIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
