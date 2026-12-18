@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "name": "Z3EM_EGY",
-  "description": "Plugins made by Z3EM_EGY for Valenced.",
+  "name": "Plugin Repository",
+  "description": "",
   "plugins": {
     "com.z3em99.apple-emojis": {
       "name": "Apple Emojis",
@@ -39,19 +39,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.auto-show-all-channels@1.0.1.zip",
-          "sha256": "b65113d697c6f6c8aeb2ec04f8b281203a972946996b5ff878320b210c02a3a1",
-          "size": 8075,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.auto-show-all-channels@1.0.2.zip",
           "sha256": "2500b20542a449977494de246a66e6be64fce7c53fdb4fc4d2be03657440701f",
@@ -76,19 +63,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-calls@1.0.1.zip",
-          "sha256": "3c6a57597e6fde3d70344119a7583c3c158531d8a7674385d9fef7e7612bd389",
-          "size": 9722,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-calls@1.0.2.zip",
           "sha256": "89fb7ee6361c7e308754dc92e6bc609615c82748cbc9d177d15176978775e046",
@@ -113,19 +87,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-command-popout@1.0.1.zip",
-          "sha256": "21256f33a4e7f02341f1b06a32ee9bd1526ff0f5ba5b1ac5c07c11cad18e52c5",
-          "size": 8142,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-command-popout@1.0.2.zip",
           "sha256": "60013f457c17bd43a3b632c65260678ad615e4852579d476c7ccf183dd31d2d4",
@@ -174,19 +135,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-folders@1.0.1.zip",
-          "sha256": "6645481c2e3a1fffb5b9fbec4f4d5b72b3d8ad047b9077e0892197b5d3750179",
-          "size": 10279,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.better-folders@1.0.2.zip",
           "sha256": "6d39ac9da16541bf771408f880d977030de5c189b6368d18a2459e6f0f48ea76",
@@ -234,19 +182,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.call-battery-saver@1.0.1.zip",
-          "sha256": "b26efed0ce01ab0856b766df7a1c0a22be99788bee8bf12aa786fd81563f6757",
-          "size": 8809,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.call-battery-saver@1.0.2.zip",
           "sha256": "af4508c2c1901a7dd10cf35e7767a0fb2f147609be6f69054a64f0c25a271dee",
@@ -271,19 +206,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.channel-tabs@1.0.1.zip",
-          "sha256": "f3f50b2332935c987ed6a59c43119ea379b854f0ba747ea9a097a8bfe5fae262",
-          "size": 10162,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.channel-tabs@1.0.2.zip",
           "sha256": "121228fa16b60176c4c54813f805b2dc2cc1dc0c8fec8e44a940e6ef7ede9695",
@@ -592,19 +514,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.flame-text@1.0.1.zip",
-          "sha256": "53eceefbc0f9ce794e4c2a026dc318e3a5058d7b37e6c5ba12fe84e228c3235f",
-          "size": 21013,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.flame-text@1.0.2.zip",
           "sha256": "baf529e80f7efb937ce7266a0bd0186945fa0dc9ad86d02c37d5f14be3f22838",
@@ -680,19 +589,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.force-timestamp-locale@1.0.1.zip",
-          "sha256": "a77efbf5484a0d3f8a7aff3ff765005d0fe57e44c8a2c8ae647f8fcdc1110c71",
-          "size": 6821,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.force-timestamp-locale@1.0.2.zip",
           "sha256": "1ca0bb2ff83c038605c586f3aa51a36ec4665760946c42b3d6b21ada66c5f835",
@@ -764,19 +660,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.hide-slash-apps@1.0.1.zip",
-          "sha256": "366c64f88c1c515d52879dd4fe474dbce4ef57a15c1e8a849cf306ecb59c5759",
-          "size": 12799,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.hide-slash-apps@1.0.2.zip",
           "sha256": "7576a5ea2834c63b423351910b3fd68e9ecef0d4a5247d032da98d4ce9d47c1d",
@@ -824,19 +707,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.i-remember-you@1.0.1.zip",
-          "sha256": "12959617cb9c0d687c50adc6b53c5b78971a56c9498b3b2271df96ac29fd98c6",
-          "size": 10495,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.i-remember-you@1.0.2.zip",
           "sha256": "f97f23bb3860ff97bf7f490302ab7a496f54415ebc7b7bc967c98c2fd009dcfd",
@@ -885,19 +755,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-glass@1.0.1.zip",
-          "sha256": "af79586cf0e354bfe3ada232bf67a63cb4ae1767a227cb3c522038fd1aee3cd2",
-          "size": 8909,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-glass@1.0.2.zip",
           "sha256": "2ac2bd48e4d454230e5569dc67ef8a99366c36bc50b200179b5a056a0bb20ca2",
@@ -968,19 +825,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.message-reminders@1.0.1.zip",
-          "sha256": "d00fad1fe7501141b6c12a9d5ab6ba810c7210fbd79b9f2088a27e23a869593f",
-          "size": 10137,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.message-reminders@1.0.2.zip",
           "sha256": "f73212d3901a039285a6436b91686ca40f580416a7d00883668cf24ed082d52f",
@@ -1127,19 +971,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.no-suggestions@1.0.1.zip",
-          "sha256": "e77354b747c369b1fc0d5e79e06fe8e8d1b98b6c69b41603157c314b2d2de45c",
-          "size": 7926,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.no-suggestions@1.0.2.zip",
           "sha256": "f857130f2c5af472c10d0b4812ce6d8c375b720a95c0b71ebf2d91ba0ef3eefe",
@@ -1164,19 +995,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.pastelize@1.0.1.zip",
-          "sha256": "a61f9dddadbfb985c97e11e1af89583584fdd3436c8d3d13b8e9ee8ca98d9110",
-          "size": 6919,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.pastelize@1.0.2.zip",
           "sha256": "3ee1a4dc54b208b04c6c523d7bdc99cbd75633f677f66a276584944e7bc075f4",
@@ -1223,19 +1041,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-auditor@1.0.1.zip",
-          "sha256": "5b3876392260f332b7283cc6a113f408f9e5cba63f08e202f49172eac3317dda",
-          "size": 31527,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-auditor@1.0.2.zip",
           "sha256": "74836ec8fd56f432da8ec2506231f495ea339c7c55326571c1d60325f623d983",
@@ -1309,19 +1114,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.quiet-hours@1.0.1.zip",
-          "sha256": "46b76aa4e6b41ae5a3258456031c9f2e12f5906b5c80ca1f5bc333b7db0bd17b",
-          "size": 10156,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.quiet-hours@1.0.2.zip",
           "sha256": "33e0c0c67f8df1e170328ff6fd4565f28e08fe72cec6e2e6968a9ea3c122789f",
@@ -1345,19 +1137,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.repo-post@1.0.1.zip",
-          "sha256": "66a6b4db74debdcb418c937b8a6f488240e8f7c05404b4fbd1af2c7ea405fd6b",
-          "size": 8999,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.repo-post@1.0.2.zip",
           "sha256": "499faa512c943b8130f596a1dc5c6db4ea4ca7d22c58ab4aba7d158bce4be3a1",
@@ -1382,19 +1161,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.reverse-image-search@1.0.1.zip",
-          "sha256": "42abfacfea402ce8fb660bfeb199955bd33be40f7889ff38bedc7306ea91b1a6",
-          "size": 6847,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.reverse-image-search@1.0.2.zip",
           "sha256": "7ea1ac4e42452ac6de6440c3f7a7065520b7ce45cd636d0628353d6ec69274a5",
@@ -1418,19 +1184,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.rich-presence@1.0.1.zip",
-          "sha256": "ecdaab1d6e1e62f8cc2c57adc1a703d641bd2193dfef27685a7587dafd2a26bf",
-          "size": 34821,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.rich-presence@1.0.2.zip",
           "sha256": "622cbe28ecce2872435ed5dcd83ba18d085b94a0c4121394775e670ccb355e3e",
@@ -1625,19 +1378,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silence-users@1.0.1.zip",
-          "sha256": "5d228534e595719367f59f9a2eb95e8b59fd940f94256fcacf572d0ff99ba44c",
-          "size": 11364,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silence-users@1.0.2.zip",
           "sha256": "075e6b5c84d8af8be640b715e5d1c531ca43806486ea8f16f605c15eb6aad1d7",
@@ -1973,29 +1713,6 @@
         }
       }
     },
-    "com.z3em99.text-react": {
-      "name": "Text React",
-      "description": "Hold a message, tap Text React, type some text and it is added to the message as reactions: letters become emoji letters, digits become keycaps, and words like ok, cool and 100 have an emoji of their own.",
-      "author": "Z3EM_EGY",
-      "channels": {
-        "latest": "1.0.1"
-      },
-      "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.text-react@1.0.1.zip",
-          "sha256": "9dd069eebd41f99e960a374b1ae8c7f74dd0d47e67b9d1efda0ef62c6cac6b1e",
-          "size": 11351,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.timestamp-maker": {
       "name": "Timestamp Maker",
       "description": "A /timestamp command with a popup to build a Discord timestamp: pick the date and time, choose from all 7 styles, add text, then send, insert or copy it. Type @time in a message for a quick one.",
@@ -2005,19 +1722,6 @@
         "latest": "1.0.2"
       },
       "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.timestamp-maker@1.0.1.zip",
-          "sha256": "e224e224fd0374d3cec88ac3d7b94865e0d30b1e5ce12afcf6436b06106dacb9",
-          "size": 18657,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.timestamp-maker@1.0.2.zip",
           "sha256": "08d80219db0449027ef8fd26823d4e55ed29d0548613009b371911ad57123361",
@@ -2045,30 +1749,6 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.valid-user@1.0.1.zip",
           "sha256": "f4e3c6c560f2909b7c683895a3e0d938cc78a19f6009e0f81f0e9c741457a99e",
           "size": 2126,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
-    "com.z3em99.webhook-builder": {
-      "name": "Webhook Builder",
-      "description": "Discohook inside Discord: make messages with embeds, link buttons and polls and send them with your webhooks. Save, schedule, edit and delete them, find or make webhooks, and hold any message to copy, resend or change it.",
-      "author": "Z3EM_EGY",
-      "icon": "WebhookIcon",
-      "channels": {
-        "latest": "1.0.1"
-      },
-      "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.webhook-builder@1.0.1.zip",
-          "sha256": "12620b7e79c111a68cb9382cac93b1e3d1abefee57c5837bd4cbed09fbd0d9a7",
-          "size": 27490,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
