@@ -5,10 +5,10 @@
     "description": "A transparent, frosted message bar, with strength, colour and fine tuning.",
     "author": "Z3EM_EGY",
     "icon": "SparklesIcon",
-    "version": "1.0.21",
+    "version": "1.0.22",
     "dependencies": {
         "valenced.api": { "version": ">=1" },
-        "discord": { "version": "*" }
+        "discord": { "version": ">=358.15" }
     },
     "dist": {
         "script": "index.js"

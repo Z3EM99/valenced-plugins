@@ -111,7 +111,7 @@ function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) 
 					<Preview settings={settings} />
 
 					<View style={styles.group}>
-						<Text variant="text-xs/semibold" color="text-muted">
+						<Text variant="body-xs/semibold" color="text-muted">
 							STYLE
 						</Text>
 						<View style={styles.pills}>
@@ -122,7 +122,7 @@ function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) 
 									style={[styles.pill, settings.mode === mode && styles.pillOn]}
 								>
 									<Text
-										variant="text-sm/semibold"
+										variant="body-sm/semibold"
 										color={settings.mode === mode ? 'text-default' : 'text-muted'}
 									>
 										{mode === 'solid' ? 'Solid' : 'Per message'}
@@ -160,7 +160,7 @@ function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) 
 					/>
 
 					<View style={styles.note}>
-						<Text variant="text-sm/medium" color="text-muted">
+						<Text variant="body-sm/medium" color="text-muted">
 							Discord draws a message in one colour, so Per message runs from
 							message to message. If Speech Bubbles is on, it sets the text colour
 							itself and this plugin will not show until its text colour is off.
@@ -278,7 +278,7 @@ function SolidColour({
 
 	return (
 		<View style={styles.group}>
-			<Text variant="text-xs/semibold" color="text-muted">
+			<Text variant="body-xs/semibold" color="text-muted">
 				COLOUR
 			</Text>
 			<View
@@ -337,7 +337,7 @@ function SolidColour({
 			</View>
 			<Brightness settings={settings} />
 			<View style={styles.currentRow}>
-				<Text variant="text-sm/medium" color="text-muted">
+				<Text variant="body-sm/medium" color="text-muted">
 					Current colour
 				</Text>
 				<RNText style={styles.hexValue}>{settings.colour}</RNText>
@@ -358,10 +358,10 @@ function Brightness({ settings }: { settings: Settings }) {
 	return (
 		<View style={styles.brightness}>
 			<View style={styles.sliderHeader}>
-				<Text variant="text-sm/semibold" color="text-default">
+				<Text variant="body-sm/semibold" color="text-default">
 					Brightness
 				</Text>
-				<Text variant="text-sm/medium" color="text-muted">
+				<Text variant="body-sm/medium" color="text-muted">
 					{String(light)}
 				</Text>
 			</View>
@@ -395,15 +395,15 @@ function Brightness({ settings }: { settings: Settings }) {
 function CycleSettings({ settings }: { settings: Settings }) {
 	return (
 		<View style={styles.group}>
-			<Text variant="text-xs/semibold" color="text-muted">
+			<Text variant="body-xs/semibold" color="text-muted">
 				PER MESSAGE
 			</Text>
 			<View style={styles.card}>
 				<View style={styles.sliderHeader}>
-					<Text variant="text-sm/semibold" color="text-default">
+					<Text variant="body-sm/semibold" color="text-default">
 						Cycle
 					</Text>
-					<Text variant="text-sm/medium" color="text-muted">
+					<Text variant="body-sm/medium" color="text-muted">
 						{String(settings.cycle)}
 					</Text>
 				</View>
@@ -420,7 +420,7 @@ function CycleSettings({ settings }: { settings: Settings }) {
 				/>
 			</View>
 			<Brightness settings={settings} />
-			<Text variant="text-sm/medium" color="text-muted">
+			<Text variant="body-sm/medium" color="text-muted">
 				Each message takes the next colour, and the wheel starts again after this
 				many messages.
 			</Text>
@@ -451,11 +451,11 @@ function ColourSheet({
 				<View style={styles.sheet}>
 					<View style={styles.handle} />
 					<View style={styles.sheetHead}>
-						<Text variant="text-lg/semibold" color="text-default">
+						<Text variant="body-lg/semibold" color="text-default">
 							Colour
 						</Text>
 						<Pressable onPress={onClose} accessibilityLabel="Done">
-							<Text variant="text-md/medium" color="text-muted">
+							<Text variant="body-md/medium" color="text-muted">
 								Done
 							</Text>
 						</Pressable>
@@ -545,7 +545,7 @@ function ColourReadout({
 						style={styles.codeApply}
 						accessibilityLabel="Apply colour code"
 					>
-						<Text variant="text-sm/semibold" color="text-default">
+						<Text variant="body-sm/semibold" color="text-default">
 							Apply
 						</Text>
 					</Pressable>
@@ -556,7 +556,7 @@ function ColourReadout({
 					style={styles.codeButton}
 					accessibilityLabel="Type a colour code"
 				>
-					<Text variant="text-sm/medium" color="text-default">
+					<Text variant="body-sm/medium" color="text-default">
 						Type a colour code
 					</Text>
 					<RNText style={styles.codeHint}>{shown}</RNText>
@@ -564,7 +564,7 @@ function ColourReadout({
 			)}
 
 			<View style={styles.currentRow}>
-				<Text variant="text-sm/medium" color="text-muted">
+				<Text variant="body-sm/medium" color="text-muted">
 					Current colour
 				</Text>
 				<RNText style={styles.hexValue}>{shown}</RNText>
@@ -769,10 +769,10 @@ function Wheel({ settings }: { settings: Settings }) {
 
 			<View style={styles.brightness}>
 				<View style={styles.sliderHeader}>
-					<Text variant="text-sm/semibold" color="text-default">
+					<Text variant="body-sm/semibold" color="text-default">
 						Brightness
 					</Text>
-					<Text variant="text-sm/medium" color="text-muted">
+					<Text variant="body-sm/medium" color="text-muted">
 						{String(light)}
 					</Text>
 				</View>
@@ -818,17 +818,17 @@ function Choice({
 }) {
 	return (
 		<View style={styles.group}>
-			<Text variant="text-xs/semibold" color="text-muted">
+			<Text variant="body-xs/semibold" color="text-muted">
 				{title}
 			</Text>
 			<View style={styles.card}>
 				{options.map(([key, label, sub]) => (
 					<Pressable key={key} onPress={() => onPick(key)} style={styles.choiceRow}>
 						<View style={styles.choiceText}>
-							<Text variant="text-md/medium" color="text-default">
+							<Text variant="body-md/medium" color="text-default">
 								{label}
 							</Text>
-							<Text variant="text-sm/medium" color="text-muted">
+							<Text variant="body-sm/medium" color="text-muted">
 								{sub}
 							</Text>
 						</View>

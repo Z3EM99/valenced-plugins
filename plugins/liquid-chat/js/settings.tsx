@@ -67,10 +67,10 @@ export default function SettingsComponent(props: Props) {
 		return (
 			<Page>
 				<View style={styles.page}>
-					<Text variant="text-md/semibold" color="text-default">
+					<Text variant="body-md/semibold" color="text-default">
 						Transparent Chat
 					</Text>
-					<Text variant="text-sm/medium" color="text-muted">
+					<Text variant="body-sm/medium" color="text-muted">
 						The settings screen could not be drawn: {String(error)}
 					</Text>
 				</View>
@@ -118,10 +118,10 @@ function SettingsScreen({ api }: Props) {
 					/>
 
 					<View style={styles.note}>
-						<Text variant="text-md/semibold" color="text-default">
+						<Text variant="body-md/semibold" color="text-default">
 							This phone
 						</Text>
-						<Text variant="text-sm/medium" color="text-muted">
+						<Text variant="body-sm/medium" color="text-muted">
 							Strength sets how thick the glass reads, Opacity how strong its colour
 							is, and Brightness and Darkness lift or deepen it. Blur only blurs the
 							photos you set behind the bar and the reply banner, which is heavy work
@@ -130,7 +130,7 @@ function SettingsScreen({ api }: Props) {
 					</View>
 
 					<View style={styles.card}>
-						<Text variant="text-md/semibold" color="text-default">
+						<Text variant="body-md/semibold" color="text-default">
 							Fine tuning
 						</Text>
 						<SliderRow
@@ -197,15 +197,15 @@ function SettingsScreen({ api }: Props) {
 
 					<Pressable style={styles.card} onPress={() => setScreen('reply')}>
 						<View style={styles.rowHeader}>
-							<Text variant="text-md/semibold" color="text-default">
+							<Text variant="body-md/semibold" color="text-default">
 								Reply Settings
 							</Text>
 							<View style={styles.spacer} />
-							<Text variant="text-md/semibold" color="text-muted">
+							<Text variant="body-md/semibold" color="text-muted">
 								›
 							</Text>
 						</View>
-						<Text variant="text-xs/medium" color="text-muted">
+						<Text variant="body-xs/medium" color="text-muted">
 							The banner that shows while you are replying. It has its own screen,
 							with its own strength, colour, blur and photo.
 						</Text>
@@ -238,16 +238,16 @@ function ReplyScreen({
 			<ScrollView>
 				<View style={styles.page}>
 					<Pressable style={styles.button} onPress={onBack}>
-						<Text variant="text-sm/semibold" color="text-default">
+						<Text variant="body-sm/semibold" color="text-default">
 							‹ Transparent Chat
 						</Text>
 					</Pressable>
 
 					<View style={styles.note}>
-						<Text variant="text-md/semibold" color="text-default">
+						<Text variant="body-md/semibold" color="text-default">
 							Reply
 						</Text>
-						<Text variant="text-sm/medium" color="text-muted">
+						<Text variant="body-sm/medium" color="text-muted">
 							Everything here changes the banner that shows while you are replying,
 							and nothing else. The bar under it keeps the settings on the main
 							screen.
@@ -265,7 +265,7 @@ function ReplyScreen({
 					</View>
 
 					<View style={styles.card}>
-						<Text variant="text-md/semibold" color="text-default">
+						<Text variant="body-md/semibold" color="text-default">
 							Fine tuning
 						</Text>
 						<SliderRow
@@ -330,7 +330,7 @@ function ReplyScreen({
 					</View>
 
 					<View style={styles.card}>
-						<Text variant="text-md/semibold" color="text-default">
+						<Text variant="body-md/semibold" color="text-default">
 							Photo
 						</Text>
 						<PhotoRow
@@ -356,7 +356,7 @@ function ReplyScreen({
 					</View>
 
 					<Pressable style={styles.button} onPress={onBack}>
-						<Text variant="text-sm/semibold" color="text-default">
+						<Text variant="body-sm/semibold" color="text-default">
 							Back to chat settings
 						</Text>
 					</Pressable>
@@ -380,7 +380,7 @@ function PillRow({
 }) {
 	return (
 		<View style={styles.pillWrap}>
-			<Text variant="text-sm/semibold" color="text-default">
+			<Text variant="body-sm/semibold" color="text-default">
 				{label}
 			</Text>
 			<View style={styles.buttonRow}>
@@ -393,7 +393,7 @@ function PillRow({
 							onPick(optionValue)
 						}}
 					>
-						<Text variant="text-sm/medium" color="text-default">
+						<Text variant="body-sm/medium" color="text-default">
 							{optionLabel}
 						</Text>
 					</Pressable>
@@ -467,10 +467,10 @@ function ColourPicker({
 
 	return (
 		<View style={styles.pillWrap}>
-			<Text variant="text-sm/semibold" color="text-default">
+			<Text variant="body-sm/semibold" color="text-default">
 				{label}
 			</Text>
-			<Text variant="text-xs/medium" color="text-muted">
+			<Text variant="body-xs/medium" color="text-muted">
 				{chosen
 					? `Using ${chosen}. Tap a swatch, open the wheel, or type a colour.`
 					: 'Following the colour preset. Tap a swatch or open the wheel.'}
@@ -512,7 +512,7 @@ function ColourPicker({
 						setTyped('')
 					}}
 				>
-					<Text variant="text-sm/semibold" color="text-default">
+					<Text variant="body-sm/semibold" color="text-default">
 						Set
 					</Text>
 				</Pressable>
@@ -525,7 +525,7 @@ function ColourPicker({
 						onPick('auto')
 					}}
 				>
-					<Text variant="text-sm/medium" color="text-muted">
+					<Text variant="body-sm/medium" color="text-muted">
 						Follow preset
 					</Text>
 				</Pressable>
@@ -581,7 +581,7 @@ function SpectrumPanel({ onPick }: { onPick: (colour: string) => void }) {
 			>
 				{cells}
 			</View>
-			<Text variant="text-xs/medium" color="text-muted">
+			<Text variant="body-xs/medium" color="text-muted">
 				Tap a shade: the width is the hue, and the panel runs from the deepest
 				shade at the top to the full colour at the bottom.
 			</Text>
@@ -617,7 +617,7 @@ function PhotoCard({
 
 	return (
 		<View style={styles.card}>
-			<Text variant="text-md/semibold" color="text-default">
+			<Text variant="body-md/semibold" color="text-default">
 				Photos
 			</Text>
 			<PhotoRow
@@ -641,7 +641,7 @@ function PhotoCard({
 				onSetLink={link => setLink('chatImage', link)}
 			/>
 			{note ? (
-				<Text variant="text-sm/medium" color="text-muted">
+				<Text variant="body-sm/medium" color="text-muted">
 					{note}
 				</Text>
 			) : null}
@@ -666,10 +666,10 @@ function PhotoRow({
 
 	return (
 		<View style={styles.photoBlock}>
-			<Text variant="text-sm/semibold" color="text-default">
+			<Text variant="body-sm/semibold" color="text-default">
 				{title}
 			</Text>
-			<Text variant="text-xs/medium" color="text-muted">
+			<Text variant="body-xs/medium" color="text-muted">
 				{value ? detail : `${detail} Nothing chosen yet.`}
 			</Text>
 			<View style={styles.urlRow}>
@@ -684,20 +684,20 @@ function PhotoRow({
 					keyboardType="url"
 				/>
 				<Pressable style={styles.button} onPress={() => onSetLink(link)}>
-					<Text variant="text-sm/semibold" color="text-default">
+					<Text variant="body-sm/semibold" color="text-default">
 						Set
 					</Text>
 				</Pressable>
 				{value ? (
 					<Pressable style={styles.button} onPress={onClear}>
-						<Text variant="text-sm/medium" color="text-muted">
+						<Text variant="body-sm/medium" color="text-muted">
 							Clear
 						</Text>
 					</Pressable>
 				) : null}
 			</View>
 			{value ? (
-				<Text variant="text-xs/medium" color="text-muted">
+				<Text variant="body-xs/medium" color="text-muted">
 					Using {value.length > 60 ? `${value.slice(0, 60)}...` : value}
 				</Text>
 			) : null}
@@ -715,10 +715,10 @@ function ReloadCard() {
 
 	return (
 		<View style={styles.card}>
-			<Text variant="text-md/semibold" color="text-default">
+			<Text variant="body-md/semibold" color="text-default">
 				Reload Discord
 			</Text>
-			<Text variant="text-xs/medium" color="text-muted">
+			<Text variant="body-xs/medium" color="text-muted">
 				Use this after changing a setting that needs a restart, or after turning
 				the plugin on.
 			</Text>
@@ -731,13 +731,13 @@ function ReloadCard() {
 						setNote(problem ? problem : 'Asked Discord to reload.')
 					}}
 				>
-					<Text variant="text-sm/semibold" color="text-default">
+					<Text variant="body-sm/semibold" color="text-default">
 						Reload now
 					</Text>
 				</Pressable>
 			</View>
 			{note ? (
-				<Text variant="text-xs/medium" color="text-muted">
+				<Text variant="body-xs/medium" color="text-muted">
 					{note}
 				</Text>
 			) : null}
@@ -772,10 +772,10 @@ function LogCard() {
 
 	return (
 		<View style={styles.card}>
-			<Text variant="text-md/semibold" color="text-default">
+			<Text variant="body-md/semibold" color="text-default">
 				Log
 			</Text>
-			<Text variant="text-xs/medium" color="text-muted">
+			<Text variant="body-xs/medium" color="text-muted">
 				Transparent Chat keeps the last {recent.length} lines it logged in memory.
 			</Text>
 			<View style={styles.buttonRow}>
@@ -786,18 +786,18 @@ function LogCard() {
 						setNote(problem ? problem : 'Copied to the clipboard.')
 					}}
 				>
-					<Text variant="text-sm/semibold" color="text-default">
+					<Text variant="body-sm/semibold" color="text-default">
 						Copy log
 					</Text>
 				</Pressable>
 			</View>
 			{note ? (
-				<Text variant="text-xs/medium" color="text-muted">
+				<Text variant="body-xs/medium" color="text-muted">
 					{note}
 				</Text>
 			) : null}
 			{recent.slice(-6).map((line, index) => (
-				<Text key={index} variant="text-xs/medium" color="text-muted">
+				<Text key={index} variant="body-xs/medium" color="text-muted">
 					{line}
 				</Text>
 			))}
@@ -821,7 +821,7 @@ function labelFor(settings: Settings) {
 function Preview({ settings, reply }: { settings: Settings; reply?: boolean }) {
 	return (
 		<View style={styles.preview}>
-			<Text variant="text-md/semibold" color="text-default">
+			<Text variant="body-md/semibold" color="text-default">
 				Preview
 			</Text>
 			{reply ? (
@@ -858,7 +858,7 @@ function Sample({
 
 	return (
 		<View style={styles.sampleWrap}>
-			<Text variant="text-xs/medium" color="text-muted">
+			<Text variant="body-xs/medium" color="text-muted">
 				{label}
 			</Text>
 			<View style={styles.sample}>
@@ -909,11 +909,11 @@ function Sample({
 								/>
 							) : null}
 							<View style={styles.replySampleRow}>
-								<Text variant="text-xs/medium" color="text-muted">
+								<Text variant="body-xs/medium" color="text-muted">
 									Replying to Someone
 								</Text>
 								<View style={styles.spacer} />
-								<Text variant="text-xs/medium" color="text-muted">
+								<Text variant="body-xs/medium" color="text-muted">
 									@ ON
 								</Text>
 							</View>
@@ -947,7 +947,7 @@ function Sample({
 						) : null}
 						<View style={styles.sampleRow}>
 							<View style={styles.plus} />
-							<Text variant="text-sm/medium" color="text-muted">
+							<Text variant="body-sm/medium" color="text-muted">
 								Message #chat
 							</Text>
 							<View style={styles.spacer} />
@@ -1010,10 +1010,10 @@ function SliderRow({
 	return (
 		<View style={styles.sliderRow}>
 			<View style={styles.sliderHeader}>
-				<Text variant="text-sm/semibold" color="text-default">
+				<Text variant="body-sm/semibold" color="text-default">
 					{label}
 				</Text>
-				<Text variant="text-sm/medium" color="text-muted">
+				<Text variant="body-sm/medium" color="text-muted">
 					{String(clamp(value, 0, max))}
 				</Text>
 			</View>
