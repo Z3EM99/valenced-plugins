@@ -1620,30 +1620,6 @@
         }
       }
     },
-    "com.z3em99.test": {
-      "name": "Test",
-      "description": "Sandbox for trying ways to keep a message's text colour, one per version.",
-      "author": "Z3EM_EGY",
-      "icon": "BeakerIcon",
-      "channels": {
-        "latest": "1.0.6"
-      },
-      "versions": {
-        "1.0.6": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test@1.0.6.zip",
-          "sha256": "519cd9ca831e618285bf84f7ffd06c1154c48684c5aacbb5ac4cbbf29fbee191",
-          "size": 3714,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.timestamp-maker": {
       "name": "Timestamp Maker",
       "description": "A /timestamp command with a popup to build a Discord timestamp: pick the date and time, choose from all 7 styles, add text, then send, insert or copy it. Type @time in a message for a quick one.",
