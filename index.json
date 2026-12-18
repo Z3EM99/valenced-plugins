@@ -36,9 +36,22 @@
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.9"
+        "latest": "1.0.10"
       },
       "versions": {
+        "1.0.10": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.10.zip",
+          "sha256": "1d98c97ab75b737a4b2faacdcda3a79b3946dcdbec04400ea3997cb4d0ad8566",
+          "size": 58633,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
         "1.0.9": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.9.zip",
           "sha256": "c81ed0077c9290e885510dd4213e4fd12bf19e3e5ee47b322f0d2e70fc93f774",
@@ -302,7 +315,7 @@
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.21"
+        "latest": "1.0.22"
       },
       "versions": {
         "0.1.0": {
@@ -523,6 +536,19 @@
             },
             "discord": {
               "version": "*"
+            }
+          }
+        },
+        "1.0.22": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.22.zip",
+          "sha256": "e2d597ca669abecf30fd426caaf0dd053381af72ce3e3ea67b81f1006ef028bd",
+          "size": 8753,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
             }
           }
         },
