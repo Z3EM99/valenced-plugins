@@ -723,30 +723,6 @@
         }
       }
     },
-    "com.z3em99.liquid-glass": {
-      "name": "Liquid Glass",
-      "description": "Gives Discord a frosted glass look: see-through buttons, cards, text fields and sheets, in a colour and strength you pick. Also a library with the API of callstack/liquid-glass for other plugins.",
-      "author": "Z3EM_EGY",
-      "icon": "SparklesIcon",
-      "channels": {
-        "latest": "1.0.2"
-      },
-      "versions": {
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-glass@1.0.2.zip",
-          "sha256": "2ac2bd48e4d454230e5569dc67ef8a99366c36bc50b200179b5a056a0bb20ca2",
-          "size": 8955,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.markdown-toolbar": {
       "name": "Markdown Toolbar",
       "description": "Floating markdown formatting bar under chat input.",
