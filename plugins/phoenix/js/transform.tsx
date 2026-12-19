@@ -24,6 +24,7 @@ const OPEN_LABEL = 'Open Phoenix'
 const NITRO = /get nitro|nitro/i
 
 let logged = false
+let loggedProps = false
 
 interface El {
 	type: any
@@ -47,11 +48,17 @@ function clone(el: El, props: any, key?: string): El {
 	return next
 }
 
-/** True when the rendered text anywhere under this element mentions Nitro. */
+/** True when the label anywhere under this element mentions Nitro. */
 function mentionsNitro(node: any): boolean {
 	if (typeof node === 'string') return NITRO.test(node)
 	if (Array.isArray(node)) return node.some(mentionsNitro)
-	if (isElement(node)) return mentionsNitro(node.props?.children)
+	if (isElement(node)) {
+		if (mentionsNitro(node.props?.children)) return true
+		// A button can carry its label as a prop instead of a child.
+		for (const value of Object.values(node.props ?? {})) {
+			if (typeof value === 'string' && NITRO.test(value)) return true
+		}
+	}
 	return false
 }
 
@@ -92,9 +99,16 @@ function relabel(node: any, label: string): [any, boolean] {
 		return [out, done]
 	}
 	if (isElement(node)) {
-		const [children, hit] = relabel(node.props?.children, label)
-		if (!hit) return [node, false]
-		return [clone(node, { children }), true]
+		const [children, hitChildren] = relabel(node.props?.children, label)
+		if (hitChildren) return [clone(node, { children }), true]
+
+		for (const [key, value] of Object.entries(node.props ?? {})) {
+			if (key === 'children') continue
+			if (typeof value === 'string' && NITRO.test(value)) {
+				return [clone(node, { [key]: label }), true]
+			}
+		}
+		return [node, false]
 	}
 	return [node, false]
 }
@@ -125,7 +139,7 @@ const download = async () => {
 }
 
 /** The same button as Discord's, holding the warning before it opens Phoenix. */
-function OpenButton({ template, children }: { template: El; children: any }) {
+function OpenButton({ template }: { template: El }) {
 	const [confirming, setConfirming] = useState(false)
 
 	const openPhoenix = async () => {
@@ -137,7 +151,7 @@ function OpenButton({ template, children }: { template: El; children: any }) {
 
 	return (
 		<>
-			{clone(template, { onPress: () => setConfirming(true), children })}
+			{clone(template, { onPress: () => setConfirming(true) })}
 			<Modal
 				animationType="fade"
 				onRequestClose={() => setConfirming(false)}
@@ -251,26 +265,38 @@ export function patchTree(tree: any): any {
 	try {
 		const state = { done: false, used: 'none' }
 
-		const replace = (el: El, label: string, how: string): any[] => {
-			const [downloadLabel, downloadHit] = relabel(
-				el.props?.children,
-				DOWNLOAD_LABEL,
-			)
-			const [openLabel, openHit] = relabel(el.props?.children, OPEN_LABEL)
-			const downloadChildren = downloadHit
-				? withoutIcons(downloadLabel)
-				: createElement(Text, null, DOWNLOAD_LABEL)
-			const openChildren = openHit
-				? withoutIcons(openLabel)
-				: createElement(Text, null, OPEN_LABEL)
+		const stripIcons = (node: any): any => {
+			if (!isElement(node)) return node
+			const children = node.props?.children
+			if (!Array.isArray(children)) return node
+			return clone(node, { children: withoutIcons(children) })
+		}
+
+		const replace = (el: El, how: string): any[] => {
+			const [downloadLabeled, downloadHit] = relabel(el, DOWNLOAD_LABEL)
+			const [openLabeled, openHit] = relabel(el, OPEN_LABEL)
+
+			const downloadBase = downloadHit
+				? stripIcons(downloadLabeled)
+				: clone(el, { children: createElement(Text, null, DOWNLOAD_LABEL) })
+			const openBase = openHit
+				? stripIcons(openLabeled)
+				: clone(el, { children: createElement(Text, null, OPEN_LABEL) })
+
+			if (!downloadHit && !openHit && !loggedProps) {
+				loggedProps = true
+				const name =
+					typeof el.type === 'function'
+						? (el.type.__name ?? el.type.displayName ?? el.type.name ?? 'anonymous')
+						: String(el.type)
+				const keys = Object.keys(el.props ?? {}).slice(0, 12).join(', ')
+				log(`no label on the button (${name}); props: ${keys}`)
+			}
+
 			state.used = how
 			return [
-				clone(el, { onPress: download, children: downloadChildren }, 'phoenix-download'),
-				<OpenButton
-					children={openChildren}
-					key="phoenix-open"
-					template={el}
-				/>,
+				clone(downloadBase, { onPress: download }, 'phoenix-download'),
+				<OpenButton key="phoenix-open" template={openBase} />,
 			]
 		}
 
@@ -280,7 +306,7 @@ export function patchTree(tree: any): any {
 				const out: any[] = []
 				for (const child of node) {
 					if (!state.done && isElement(child) && takesPress(child) && mentionsNitro(child)) {
-						out.push(...replace(child, DOWNLOAD_LABEL, 'button'))
+						out.push(...replace(child, 'button'))
 						state.done = true
 						continue
 					}
@@ -291,7 +317,7 @@ export function patchTree(tree: any): any {
 			if (isElement(node)) {
 				if (takesPress(node) && mentionsNitro(node)) {
 					state.done = true
-					return replace(node, DOWNLOAD_LABEL, 'button')
+					return replace(node, 'button')
 				}
 				const children = walk(node.props?.children)
 				if (children !== node.props?.children) return clone(node, { children })
@@ -318,7 +344,7 @@ export function patchTree(tree: any): any {
 			const hit = last as { parent: any[]; index: number } | null
 			if (hit) {
 				const el = hit.parent[hit.index] as El
-				hit.parent.splice(hit.index, 1, ...replace(el, DOWNLOAD_LABEL, 'pressable'))
+				hit.parent.splice(hit.index, 1, ...replace(el, 'pressable'))
 			}
 		}
 
