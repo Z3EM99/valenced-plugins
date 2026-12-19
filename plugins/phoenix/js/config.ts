@@ -17,4 +17,4 @@ export const APK_URL =
  */
 export const OPEN_LINK = 'phoenixlaunch://open'
 
-export const VERSION = '1.0.4'
+export const VERSION = '1.0.5'
