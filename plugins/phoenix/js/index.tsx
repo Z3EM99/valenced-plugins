@@ -4,15 +4,15 @@ import { Design } from '@valenced/discord/design'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { insteadJSX } from '@valenced/react/jsx-runtime'
 import { copyLog, log, noteError } from './log'
-import PhoenixPage from './page'
+import { patchTree } from './transform'
 
 /**
- * Discord's own Settings > Phoenix page, replaced where it renders.
+ * Discord's own Settings > Phoenix page, kept as Discord draws it.
  *
  * The page is found by its module path rather than by guessing at exports, so
- * the plugin never touches another settings screen. The call to action on that
- * page - Get Early Access, Get Nitro - is gone with it: the page now offers the
- * APK and the way into it.
+ * the plugin never touches another settings screen. It is wrapped - not
+ * replaced - and only the call to action inside it changes: Get Nitro becomes
+ * Download Phoenix, with Open Phoenix underneath.
  *
  * The plugin's own settings page holds one thing: Copy log.
  */
@@ -55,17 +55,27 @@ export default plugin({
 					return
 				}
 
+				if ((Screen as any).prototype?.isReactComponent) {
+					log('the Phoenix page is a class component; left alone')
+					return
+				}
+
 				if (typeof insteadJSX !== 'function') {
 					log('this build has no JSX patcher, so the page is left alone')
 					return
 				}
 
-				const unpatch = insteadJSX(
-					Screen,
-					([, props, key]: any[], jsx: any) => jsx(PhoenixPage, props ?? {}, key),
+				// The screen itself, rendered as Discord renders it, with its tree
+				// adjusted on the way out. Calling it directly keeps the hooks where
+				// they were - the wrapper is the component React sees.
+				const Wrapped = (props: any) => patchTree(Screen(props))
+
+				const unpatch = insteadJSX(Screen, ([, props, key]: any[], jsx: any) =>
+					jsx(Wrapped, props ?? {}, key),
 				)
+
 				cleanup(() => unpatch?.())
-				log('replaced the Phoenix page')
+				log('watching the Phoenix page')
 			} catch (error) {
 				noteError('patch', error)
 			}
