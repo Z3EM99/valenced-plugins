@@ -8,7 +8,7 @@
  * the universal build: armeabi-v7a and arm64-v8a in one file.
  */
 export const APK_URL =
-	'https://github.com/Z3EM99/phoenix/releases/download/phoenix-360.7-com-phoenix/phoenix-com-universal.apk'
+	'https://github.com/Z3EM99/phoenix/releases/download/phoenix-360.7-com-phoenix-abi/phoenix-com-armv7.apk'
 
 /**
  * What Android is asked to open for Phoenix. The patched build carries this
@@ -17,4 +17,4 @@ export const APK_URL =
  */
 export const OPEN_LINK = 'phoenixlaunch://open'
 
-export const VERSION = '1.0.7'
+export const VERSION = '1.0.8'
