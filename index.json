@@ -1647,6 +1647,30 @@
           }
         }
       }
+    },
+    "com.z3em99.vr-status": {
+      "name": "VR Status",
+      "description": "Shows the VR headset on your presence, as if you were online from a Meta Quest.",
+      "author": "Z3EM_EGY",
+      "icon": "StatusIdle",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.vr-status@1.0.0.zip",
+          "sha256": "8b18375fc1b60cf2984b3e2ec6ed86122d99b5b9c6eb2b261b81793c27cf6cd2",
+          "size": 2643,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
     }
   }
 }
