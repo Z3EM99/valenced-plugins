@@ -1654,13 +1654,13 @@
       "author": "Z3EM_EGY",
       "icon": "StatusIdle",
       "channels": {
-        "latest": "1.0.4"
+        "latest": "1.0.5"
       },
       "versions": {
-        "1.0.4": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.vr-status@1.0.4.zip",
-          "sha256": "8878fa309ae46f73aa69a0cd82636a33e58000e0b1e583dab046679d8b5295c9",
-          "size": 3708,
+        "1.0.5": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.vr-status@1.0.5.zip",
+          "sha256": "ac59a132e207d236abfe6e8bd1ddc5b8fcdd8802a984a29fe53df2c73ea46188",
+          "size": 2986,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
