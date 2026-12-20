@@ -4,11 +4,13 @@ import { Design } from '@valenced/discord/design'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import type { PluginSettingsComponent } from '@valenced/plugins/types'
 
-const Defaults = { enabled: false }
-const MaxLogLines = 300
+const Defaults = { enabled: true, confirmed: false, logTail: '' }
+const MaxLogLines = 400
 
 interface Settings {
 	enabled: boolean
+	confirmed: boolean
+	logTail: string
 }
 
 const { Stack, TableRow, TableRowGroup, TableSwitchRow } = Design
@@ -16,22 +18,43 @@ const { Stack, TableRow, TableRowGroup, TableSwitchRow } = Design
 const lines: string[] = []
 
 let enabled = Defaults.enabled
+let confirmed = Defaults.confirmed
 let hasSpoofed = false
 let patchedSend: any = null
 let originalSend: any = null
 let gateway: any = null
 let gatewayPatched = false
 let storageRef: any = null
+let asked = false
 
-function log(message: string) {
-	lines.push(`${new Date().toISOString().slice(11, 23)}  ${message}`)
+function stamp() {
+	return new Date().toISOString().slice(11, 23)
+}
+
+function persist() {
+	if (!storageRef || typeof storageRef.set !== 'function') return
+	try {
+		storageRef.set({
+			enabled,
+			confirmed,
+			logTail: lines.slice(-40).join('\n'),
+		})
+	} catch (err) {
+		lines.push(`${stamp()}  persist failed: ${err}`)
+	}
+}
+
+function log(message: string, keep?: boolean) {
+	lines.push(`${stamp()}  ${message}`)
 	if (lines.length > MaxLogLines) lines.splice(0, lines.length - MaxLogLines)
+	if (keep) persist()
 }
 
 function buildLog() {
 	return [
-		'VR Status 1.0.5',
+		'VR Status 1.0.6',
 		`enabled: ${enabled}`,
+		`confirmed: ${confirmed}`,
 		`spoofed an IDENTIFY: ${hasSpoofed}`,
 		`gateway object: ${gateway ? 'found' : 'not found'}`,
 		`gateway patched: ${gatewayPatched}`,
@@ -42,6 +65,20 @@ function buildLog() {
 	].join('\n')
 }
 
+function describe(value: any) {
+	try {
+		if (!value) return String(value)
+		if (typeof value === 'function') return 'function'
+		if (typeof value === 'object') {
+			const keys = Object.keys(value)
+			return `{${keys.slice(0, 10).join(',')}${keys.length > 10 ? ',...' : ''}}`
+		}
+		return typeof value
+	} catch {
+		return 'unreadable'
+	}
+}
+
 function spoofProps(props: any) {
 	if (!props) return
 	log(`IDENTIFY before: ${JSON.stringify(props)}`)
@@ -50,6 +87,7 @@ function spoofProps(props: any) {
 	props.device = 'Meta Quest 3'
 	log(`IDENTIFY after: ${JSON.stringify(props)}`)
 	hasSpoofed = true
+	persist()
 }
 
 function patchWebSocketSend() {
@@ -79,33 +117,104 @@ function patchWebSocketSend() {
 	}
 
 	patchedSend = Ctor
-	log('patched WebSocket.prototype.send')
+	log('patched WebSocket.prototype.send', true)
 	return true
 }
 
+function pick(mod: any) {
+	if (!mod) return null
+
+	let target: any = null
+	if (typeof mod.getSocket === 'function') target = mod
+	else if (mod.default && typeof mod.default.getSocket === 'function') target = mod.default
+
+	if (!target) {
+		log(`match has no getSocket: ${describe(mod)}`)
+		return null
+	}
+
+	try {
+		const socket = target.getSocket()
+		if (socket) return socket
+		log('getSocket returned nothing')
+	} catch (err) {
+		log(`getSocket threw: ${err}`)
+	}
+
+	return null
+}
+
 function findGateway() {
-	const attempts = [['getSocket'], ['getSocket', 'isConnected']]
+	const V: any = (globalThis as any).valenced
+	let api: any = null
+	try {
+		api = V.modules.finders
+	} catch (err) {
+		log(`modules.finders missing: ${err}`)
+		return null
+	}
 
-	for (const props of attempts) {
+	let filters: any = null
+	try {
+		filters = V.modules.finders.filters
+	} catch (err) {
+		log(`filters missing: ${err}`)
+		return null
+	}
+
+	const attempts: [string, () => any][] = [
+		['withProps(getSocket)', () => filters.withProps('getSocket')],
+		['withProps(getSocket,isConnected)', () => filters.withProps('getSocket', 'isConnected')],
+		['withSingleProp(getSocket)', () => (filters.withSingleProp ? filters.withSingleProp('getSocket') : null)],
+		['withSingleProp(sessionId)', () => (filters.withSingleProp ? filters.withSingleProp('sessionId') : null)],
+	]
+
+	for (const [label, build] of attempts) {
+		let filter: any = null
 		try {
-			const finders = (globalThis as any).valenced.modules.finders
-			const filters = finders.filters
-			const found = finders.lookupModule(filters.withProps(...props))
-			const mod = found?.[0]
+			filter = build()
+		} catch (err) {
+			log(`${label}: filter failed - ${err}`)
+			continue
+		}
+		if (!filter) {
+			log(`${label}: filter not available`)
+			continue
+		}
 
-			if (mod && typeof mod.getSocket === 'function') {
-				const socket = mod.getSocket()
-				if (socket) {
-					log(`gateway object found with withProps(${props.join(', ')})`)
-					return socket
-				}
-				log(`getSocket returned nothing (${props.join(', ')})`)
-			} else {
-				log(`no module for withProps(${props.join(', ')})`)
+		try {
+			const found = api.lookupModule(filter)
+			const mod = found?.[0]
+			const id = found?.[1]
+			if (!mod) {
+				log(`${label}: no match`)
+				continue
+			}
+			log(`${label}: match id ${id} ${describe(mod)}`)
+			const picked = pick(mod)
+			if (picked) {
+				log(`${label}: gateway object found`, true)
+				return picked
 			}
 		} catch (err) {
-			log(`finder failed (${props.join(', ')}): ${err}`)
+			log(`${label}: lookup failed - ${err}`)
 		}
+	}
+
+	try {
+		let count = 0
+		const seen: string[] = []
+		const filter = filters.withSingleProp
+			? filters.withSingleProp('getSocket')
+			: filters.withProps('getSocket')
+		for (const [exports] of api.lookupModules(filter)) {
+			count++
+			seen.push(describe(exports))
+			if (count >= 4) break
+		}
+		log(`scan of getSocket modules: ${count} ${seen.join(' | ')}`, true)
+	} catch (err) {
+		log(`scan failed: ${err}`)
 	}
 
 	return null
@@ -128,7 +237,7 @@ function patchGateway(socket: any) {
 				return original.apply(this, arguments as any)
 			}
 			proto.__vrStatusSendPatched = true
-			log('patched the gateway send(op, data)')
+			log('patched the gateway send(op, data)', true)
 		}
 	} catch (err) {
 		log(`could not patch the gateway send: ${err}`)
@@ -147,7 +256,7 @@ function patchGateway(socket: any) {
 				return originalIdentify.apply(this, arguments as any)
 			}
 			socket.__vrStatusIdentifyPatched = true
-			log('patched _doIdentify')
+			log('patched _doIdentify', true)
 		}
 	} catch (err) {
 		log(`could not patch _doIdentify: ${err}`)
@@ -160,39 +269,37 @@ function patchGateway(socket: any) {
 function reconnect() {
 	const socket = gateway ?? findGateway()
 	if (!socket) {
-		log('no gateway object to reconnect')
+		log('no gateway object to reconnect', true)
 		return false
 	}
 
 	try {
 		if (typeof socket.close === 'function') {
-			log('closing the gateway connection once')
+			log('closing the gateway connection once', true)
 			socket.close()
 			return true
 		}
 		if (socket.ws && typeof socket.ws.close === 'function') {
-			log('closing the gateway websocket once')
+			log('closing the gateway websocket once', true)
 			socket.ws.close()
 			return true
 		}
 	} catch (err) {
-		log(`close failed: ${err}`)
+		log(`close failed: ${err}`, true)
 	}
 
-	log('nothing to close')
+	log('nothing to close', true)
 	return false
 }
 
-function applyWithConfirm(reason: string) {
+function showConfirm(reason: string) {
 	const Alert: any = (globalThis as any).valenced?.react?.ReactNative?.Alert
 	if (!Alert || typeof Alert.alert !== 'function') {
-		log(`no Alert available, not reconnecting (${reason})`)
+		log(`no Alert available (${reason})`, true)
 		return
 	}
 
-	patchWebSocketSend()
-	patchGateway(gateway ?? findGateway())
-
+	log(`showing the warning (${reason})`, true)
 	Alert.alert(
 		'Apply VR status',
 		'Discord will sign you out to apply this. You can log back in normally right after.\n\nCancel turns the plugin off and changes nothing.',
@@ -201,23 +308,20 @@ function applyWithConfirm(reason: string) {
 				text: 'Cancel',
 				style: 'cancel',
 				onPress() {
-					log('cancelled, turning the plugin off')
+					log('warning cancelled, plugin off', true)
 					enabled = false
-					hasSpoofed = false
-					try {
-						storageRef?.set({ enabled: false })
-					} catch {}
+					confirmed = true
+					persist()
 				},
 			},
 			{
 				text: 'Continue',
 				style: 'destructive',
 				onPress() {
-					log(`confirmed, applying (${reason})`)
+					log('warning accepted, applying', true)
 					enabled = true
-					try {
-						storageRef?.set({ enabled: true })
-					} catch {}
+					confirmed = true
+					persist()
 					patchWebSocketSend()
 					patchGateway(gateway ?? findGateway())
 					reconnect()
@@ -233,13 +337,22 @@ function boot(stage: string, ctx: any) {
 		storageRef = storage
 		const cache = storage.cache ?? {}
 		if ('enabled' in cache) enabled = !!cache.enabled
+		if ('confirmed' in cache) confirmed = !!cache.confirmed
+		if (cache.logTail) {
+			for (const line of String(cache.logTail).split('\n')) if (line) lines.push(line)
+		}
 	}
 
-	log(`${stage} stage, enabled=${enabled}`)
+	log(`${stage} stage, enabled=${enabled}, confirmed=${confirmed}`, true)
 	if (!enabled) return
 
 	patchWebSocketSend()
 	patchGateway(findGateway())
+
+	if (stage === 'start' && !confirmed && !asked) {
+		asked = true
+		showConfirm('first run')
+	}
 }
 
 const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
@@ -257,13 +370,13 @@ const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
 						subLabel="Shows the Meta Quest headset instead of the phone. Discord signs you out once to apply it."
 						value={values.enabled}
 						onValueChange={next => {
+							log(`switch turned ${next ? 'on' : 'off'}`, true)
 							if (!next) {
 								enabled = false
 								jsonStorage.set({ enabled: false })
-								log('switch off')
 								return
 							}
-							applyWithConfirm('switch on')
+							showConfirm('switch on')
 						}}
 					/>
 				</TableRowGroup>
@@ -289,7 +402,7 @@ const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
 
 try {
 	patchWebSocketSend()
-	log('bundle evaluated')
+	log('bundle evaluated', true)
 } catch {}
 
 export default plugin<{ jsonStorage: Settings }>({
