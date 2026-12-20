@@ -2,13 +2,11 @@ import Page from '@valenced/components/Page'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
-import { lookupModule } from '@valenced/modules/finders'
-import { withProps } from '@valenced/modules/finders/filters'
 import type { PluginSettingsComponent } from '@valenced/plugins/types'
 
 const Spoof = 'Discord VR'
 const Defaults = { enabled: true }
-const MaxLogLines = 200
+const MaxLogLines = 300
 
 interface Settings {
 	enabled: boolean
@@ -16,24 +14,37 @@ interface Settings {
 
 const { Stack, TableRow, TableRowGroup, TableSwitchRow } = Design
 
+const lines: string[] = []
+const opCounts: Record<string, number> = {}
+const wsInstances: { socket: any; url: string }[] = []
+
+let enabled = Defaults.enabled
+let hasSpoofed = false
+let frameCount = 0
 let patchedCtor: any = null
 let originalSend: any = null
 let lastSocket: any = null
-let enabled = Defaults.enabled
-const lines: string[] = []
+let booted = false
 
 function log(message: string) {
 	lines.push(`${new Date().toISOString().slice(11, 23)}  ${message}`)
 	if (lines.length > MaxLogLines) lines.splice(0, lines.length - MaxLogLines)
 }
 
+function opSummary() {
+	const parts = Object.keys(opCounts).map(key => `${key} x${opCounts[key]}`)
+	return parts.length ? parts.join(', ') : 'none'
+}
+
 function buildLog() {
 	return [
-		'VR Status 1.0.0',
+		'VR Status 1.0.1',
 		`enabled: ${enabled}`,
+		`spoofed an IDENTIFY: ${hasSpoofed}`,
 		`websocket patched: ${!!patchedCtor}`,
-		`socket send patched: ${!!(lastSocket && lastSocket.__vrStatusSocketPatched)}`,
-		`socket handle: ${lastSocket ? 'yes' : 'no'}`,
+		`outbound frames seen: ${frameCount} (${opSummary()})`,
+		`sockets opened: ${wsInstances.length}`,
+		`gateway socket handle: ${lastSocket ? 'yes' : 'no'}`,
 		`spoof: browser and device set to ${Spoof}, os left untouched`,
 		'---',
 		...lines,
@@ -42,16 +53,14 @@ function buildLog() {
 
 function spoofPayload(data: any) {
 	const props = data.properties
-	log(`IDENTIFY properties before: ${JSON.stringify(props)}`)
+	log(`IDENTIFY before: ${JSON.stringify(props)}`)
 	props.browser = Spoof
 	props.device = Spoof
-	log(`IDENTIFY properties after: ${JSON.stringify(props)}`)
+	log(`IDENTIFY after: ${JSON.stringify(props)}`)
+	hasSpoofed = true
 }
 
-function rewriteString(data: any) {
-	if (typeof data !== 'string') return data
-	if (!data.includes('"properties"')) return data
-
+function rewriteString(data: string) {
 	let payload: any
 	try {
 		payload = JSON.parse(data)
@@ -66,22 +75,51 @@ function rewriteString(data: any) {
 	return JSON.stringify(payload)
 }
 
-function patchWebSocket() {
+function peekOp(data: string) {
+	const match = /"op"\s*:\s*(\d+)/.exec(data)
+	return match ? match[1] : null
+}
+
+function noteFrame(label: string) {
+	frameCount++
+	opCounts[label] = (opCounts[label] ?? 0) + 1
+	if (frameCount <= 6) log(`outbound frame ${frameCount}: ${label}`)
+}
+
+function patchSend() {
 	if (patchedCtor) return true
 
 	const Ctor: any = (globalThis as any).WebSocket
 	if (!Ctor?.prototype || typeof Ctor.prototype.send !== 'function') {
-		log('no global WebSocket found to patch')
+		log('no global WebSocket to patch')
 		return false
 	}
 
 	originalSend = Ctor.prototype.send
 	Ctor.prototype.send = function (this: any, data: any) {
-		if (!enabled) return originalSend.call(this, data)
+		try {
+			if (typeof data === 'string') {
+				if (data.includes('"properties"')) {
+					const rewritten = rewriteString(data)
+					if (rewritten !== data) {
+						lastSocket = this
+						return originalSend.call(this, rewritten)
+					}
+				}
 
-		const rewritten = rewriteString(data)
-		if (rewritten !== data) lastSocket = this
-		return originalSend.call(this, rewritten)
+				const op = peekOp(data)
+				if (op !== null) {
+					noteFrame(`op${op}`)
+					if (op === '1') lastSocket = this
+				}
+			} else {
+				noteFrame(typeof data)
+			}
+		} catch (err) {
+			log(`send hook error: ${err}`)
+		}
+
+		return originalSend.call(this, data)
 	}
 
 	patchedCtor = Ctor
@@ -89,82 +127,160 @@ function patchWebSocket() {
 	return true
 }
 
-function unpatchWebSocket() {
-	if (!patchedCtor || !originalSend) return
+function patchCtor() {
+	const Ctor: any = (globalThis as any).WebSocket
+	if (!Ctor || Ctor.__vrStatusTracked) return
+
+	const Wrapped = function (this: any, url: any, protocols?: any) {
+		const socket = new Ctor(url, protocols)
+		try {
+			const text = String(url)
+			wsInstances.push({ socket, url: text })
+			if (/gateway/i.test(text)) {
+				lastSocket = socket
+				log(`gateway socket opened: ${text.split('?')[0]}`)
+			}
+		} catch (err) {
+			log(`socket tracking error: ${err}`)
+		}
+		return socket
+	} as any
+
+	Wrapped.prototype = Ctor.prototype
+	Wrapped.__vrStatusTracked = true
 
 	try {
-		patchedCtor.prototype.send = originalSend
-		log('unpatched WebSocket.prototype.send')
+		;(globalThis as any).WebSocket = Wrapped
+		log('wrapped the WebSocket constructor')
 	} catch (err) {
-		log(`unpatch failed: ${err}`)
+		log(`could not wrap the WebSocket constructor: ${err}`)
+	}
+}
+
+function unpatch() {
+	if (patchedCtor && originalSend) {
+		try {
+			patchedCtor.prototype.send = originalSend
+			log('unpatched WebSocket.prototype.send')
+		} catch (err) {
+			log(`unpatch failed: ${err}`)
+		}
 	}
 
 	patchedCtor = null
 	originalSend = null
 }
 
-function patchSocketSend(socket: any) {
-	if (!socket || socket.__vrStatusSocketPatched) return false
-	if (typeof socket.send !== 'function') return false
-
-	const original = socket.send
-	socket.send = function (this: any, op: number, data: any) {
-		if (enabled && op === 2 && data?.properties) spoofPayload(data)
-		return original.call(this, op, data)
-	}
-
-	socket.__vrStatusSocketPatched = true
-	lastSocket = socket
-	log('patched gateway socket.send')
-	return true
-}
-
 function findGatewaySocket() {
+	const namespaces: [string, any][] = []
+
 	try {
-		const [mod] = lookupModule(withProps('getSocket', 'isConnected') as any)
-		if (mod && typeof (mod as any).getSocket === 'function') {
-			const socket = (mod as any).getSocket()
-			if (socket) {
-				log('found the gateway socket through its module')
-				return socket
-			}
+		namespaces.push(['modules.finders', (globalThis as any).valenced.modules.finders])
+	} catch {}
+	try {
+		namespaces.push([
+			'discord.finders',
+			(globalThis as any).valenced.discord.utils.modules.finders,
+		])
+	} catch {}
+
+	for (const [name, api] of namespaces) {
+		if (!api) {
+			log(`${name}: missing`)
+			continue
 		}
-		log('gateway socket module did not answer')
-	} catch (err) {
-		log(`gateway socket lookup failed: ${err}`)
+		if (typeof api.lookupModule !== 'function') {
+			log(`${name}: no lookupModule`)
+			continue
+		}
+
+		let withProps: any = null
+		try {
+			withProps = (globalThis as any).valenced.modules.finders.filters.withProps
+		} catch {}
+		if (typeof withProps !== 'function') {
+			log(`${name}: no withProps`)
+			continue
+		}
+
+		try {
+			const [mod] = api.lookupModule(withProps('getSocket', 'isConnected'))
+			if (mod && typeof mod.getSocket === 'function') {
+				const socket = mod.getSocket()
+				if (socket) {
+					log(`${name}: gateway socket found`)
+					return socket
+				}
+			}
+			log(`${name}: module did not answer`)
+		} catch (err) {
+			log(`${name}: lookup failed - ${err}`)
+		}
 	}
 
 	return null
 }
 
-function apply() {
-	if (!enabled) return
+function patchIdentify(socket: any) {
+	if (!socket || socket.__vrStatusIdentifyPatched) return false
+	if (typeof socket._doIdentify !== 'function') return false
 
-	patchWebSocket()
+	const original = socket._doIdentify
+	socket._doIdentify = function (this: any) {
+		try {
+			log('identify method called, spoofing its properties')
+			if (this?.identifyProperties)
+				spoofPayload({ properties: this.identifyProperties })
+		} catch (err) {
+			log(`identify patch error: ${err}`)
+		}
+		return original.apply(this, arguments as any)
+	}
 
-	const socket = lastSocket ?? findGatewaySocket()
-	if (socket) patchSocketSend(socket)
+	socket.__vrStatusIdentifyPatched = true
+	log('patched the gateway identify method')
+	return true
 }
 
 function reconnect(reason: string) {
+	if (hasSpoofed) {
+		log(`already spoofed this session (${reason}), no reconnect needed`)
+		return true
+	}
+
 	const socket = lastSocket ?? findGatewaySocket()
 	if (!socket) {
-		log(`no socket to reconnect for (${reason})`)
+		log(`no socket handle to reconnect (${reason})`)
 		return false
 	}
 
-	patchSocketSend(socket)
+	patchIdentify(socket)
 
-	for (const target of [
+	if ('sessionId' in socket) {
+		try {
+			socket.sessionId = null
+			socket.seq = 0
+			log('cleared the session id so the next connect identifies fresh')
+		} catch (err) {
+			log(`could not clear the session id: ${err}`)
+		}
+	}
+
+	const handles = [
 		socket.ws,
 		socket.webSocket,
 		socket.socket,
 		socket.connection,
-	]) {
-		if (target && typeof target.close === 'function') {
+	]
+
+	if (!handles.some(Boolean) && typeof socket.close === 'function')
+		handles.push(socket)
+
+	for (const handle of handles) {
+		if (handle && typeof handle.close === 'function') {
 			try {
 				log(`reconnecting to apply (${reason})`)
-				target.close()
+				handle.close()
 				return true
 			} catch (err) {
 				log(`close failed: ${err}`)
@@ -172,8 +288,27 @@ function reconnect(reason: string) {
 		}
 	}
 
-	log(`no websocket handle to close (${reason}); restart Discord to apply`)
+	log(`nothing to close (${reason})`)
 	return false
+}
+
+function boot(stage: string, ctx: any) {
+	const storage = ctx?.jsonStorage
+	if (storage?.cache && 'enabled' in storage.cache) enabled = !!storage.cache.enabled
+	log(`${stage} stage, enabled=${enabled}`)
+
+	if (typeof ctx?.cleanup === 'function') ctx.cleanup(unpatch)
+	if (!enabled) return
+
+	patchSend()
+	patchCtor()
+
+	if (stage === 'start' && !booted) {
+		booted = true
+		setTimeout(() => {
+			if (!hasSpoofed) reconnect('start')
+		}, 2500)
+	}
 }
 
 const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
@@ -196,10 +331,8 @@ const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
 							log(`switch turned ${next ? 'on' : 'off'}`)
 
 							if (next) {
-								apply()
+								patchSend()
 								reconnect('switch on')
-							} else {
-								reconnect('switch off')
 							}
 						}}
 					/>
@@ -224,24 +357,21 @@ const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
 	)
 }
 
+try {
+	patchSend()
+	log(`bundle evaluated, websocket patched: ${!!patchedCtor}`)
+} catch {}
+
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {
 		load: true,
 		default: Defaults,
 	},
-	start({ cleanup, jsonStorage }) {
-		enabled = jsonStorage.cache?.enabled ?? Defaults.enabled
-		log(`started, enabled=${enabled}`)
-
-		cleanup(() => {
-			log('stopped')
-			unpatchWebSocket()
-		})
-
-		if (enabled) {
-			apply()
-			setTimeout(apply, 1500)
-		}
+	init(ctx) {
+		boot('init', ctx)
+	},
+	start(ctx) {
+		boot('start', ctx)
 	},
 	SettingsComponent,
 })
