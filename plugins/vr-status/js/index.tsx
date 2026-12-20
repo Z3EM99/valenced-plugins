@@ -6,83 +6,154 @@ import { reloadApp } from '@valenced/modules/native/app'
 import type { PluginSettingsComponent } from '@valenced/plugins/types'
 
 const Spoof = 'Discord VR'
-const Defaults = { enabled: true }
-const MaxLogLines = 300
+const Defaults = { enabled: true, askedReload: false }
+const MaxLogLines = 400
 
 interface Settings {
 	enabled: boolean
+	askedReload: boolean
 }
 
 const { Stack, TableRow, TableRowGroup, TableSwitchRow } = Design
 
 const lines: string[] = []
-const opCounts: Record<string, number> = {}
+const capturedSockets: string[] = []
 
 let enabled = Defaults.enabled
+let askedReload = false
 let hasSpoofed = false
 let frameCount = 0
+let logged = 0
 let patchedCtor: any = null
 let originalSend: any = null
 let booted = false
 let pluginApi: any = null
+let storageRef: any = null
 
 function log(message: string) {
 	lines.push(`${new Date().toISOString().slice(11, 23)}  ${message}`)
 	if (lines.length > MaxLogLines) lines.splice(0, lines.length - MaxLogLines)
 }
 
-function opSummary() {
-	const parts = Object.keys(opCounts).map(key => `${key} x${opCounts[key]}`)
-	return parts.length ? parts.join(', ') : 'none'
-}
-
 function buildLog() {
 	return [
-		'VR Status 1.0.3',
+		'VR Status 1.0.4',
 		`enabled: ${enabled}`,
 		`spoofed an IDENTIFY: ${hasSpoofed}`,
 		`websocket patched: ${!!patchedCtor}`,
-		`outbound frames seen: ${frameCount} (${opSummary()})`,
+		`outbound frames seen: ${frameCount}`,
+		`gateway sockets captured: ${capturedSockets.length}`,
+		`asked for a reload: ${askedReload}`,
 		`spoof: browser and device set to ${Spoof}, os left untouched`,
-		'no forced reconnect: the spoof applies on the next gateway connect',
 		'---',
 		...lines,
 	].join('\n')
 }
 
-function spoofPayload(data: any) {
-	const props = data.properties
+function hostOf(self: any) {
+	try {
+		const url = String(self?.url ?? '')
+		const match = /^wss?:\/\/([^/?#]+)/.exec(url)
+		return match ? match[1] : 'no-url'
+	} catch {
+		return 'no-url'
+	}
+}
+
+function preview(text: string) {
+	return String(text)
+		.slice(0, 70)
+		.replace(/[A-Za-z0-9_\-. ]{24,}/g, '<redacted>')
+}
+
+function noteFrame(self: any, kind: string, size: number, sample?: string) {
+	frameCount++
+	if (logged < 30) {
+		logged++
+		log(`#${frameCount} ${kind} ${size}B ${hostOf(self)} ${sample ?? ''}`)
+	}
+}
+
+function bytesOf(data: any): Uint8Array | null {
+	if (data instanceof ArrayBuffer) return new Uint8Array(data)
+	if (ArrayBuffer.isView(data))
+		return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+	return null
+}
+
+function decodeText(bytes: Uint8Array) {
+	try {
+		return new TextDecoder('utf-8').decode(bytes)
+	} catch {
+		return null
+	}
+}
+
+function spoofPayload(props: any) {
 	log(`IDENTIFY before: ${JSON.stringify(props)}`)
 	props.browser = Spoof
 	props.device = Spoof
 	log(`IDENTIFY after: ${JSON.stringify(props)}`)
 	hasSpoofed = true
+	if (askedReload && storageRef && typeof storageRef.set === 'function') {
+		try {
+			storageRef.set({ askedReload: false })
+		} catch {}
+		askedReload = false
+	}
 }
 
-function rewriteString(data: string) {
+function rewriteJsonText(text: string) {
 	let payload: any
 	try {
-		payload = JSON.parse(data)
+		payload = JSON.parse(text)
 	} catch {
-		return data
+		return null
 	}
-
-	if (!payload || payload.op !== 2 || !payload.d || !payload.d.properties)
-		return data
-
-	spoofPayload(payload.d)
+	if (!payload || payload.op !== 2 || !payload.d || !payload.d.properties) return null
+	spoofPayload(payload.d.properties)
 	return JSON.stringify(payload)
 }
 
-function peekOp(data: string) {
-	const match = /"op"\s*:\s*(\d+)/.exec(data)
-	return match ? match[1] : null
-}
+function handle(self: any, original: any, data: any) {
+	try {
+		if (typeof data === 'string') {
+			if (data.includes('"properties"')) {
+				const rewritten = rewriteJsonText(data)
+				if (rewritten !== null) return original.call(self, rewritten)
+			}
+			noteFrame(self, 'string', data.length, preview(data))
+			return original.call(self, data)
+		}
 
-function noteFrame(label: string) {
-	frameCount++
-	opCounts[label] = (opCounts[label] ?? 0) + 1
-	if (frameCount <= 6) log(`outbound frame ${frameCount}: ${label}`)
+		const bytes = bytesOf(data)
+		if (bytes) {
+			const text = decodeText(bytes)
+			if (text && text.includes('"properties"')) {
+				const newText = rewriteJsonText(text)
+				if (newText !== null) {
+					const encoded = new TextEncoder().encode(newText)
+					const out = data instanceof ArrayBuffer ? encoded.buffer : encoded
+					return original.call(self, out)
+				}
+			}
+			const head: string[] = []
+			for (let i = 0; i < Math.min(6, bytes.length); i++)
+				head.push(`0${bytes[i].toString(16)}`.slice(-2))
+			noteFrame(self, data.constructor?.name ?? 'binary', bytes.length, head.join(' '))
+			return original.call(self, data)
+		}
+
+		noteFrame(self, typeof data, 0, String(data?.constructor?.name ?? ''))
+		return original.call(self, data)
+	} catch (err) {
+		log(`send hook error: ${err}`)
+		try {
+			return original.call(self, data)
+		} catch {
+			return undefined
+		}
+	}
 }
 
 function patchSend() {
@@ -96,28 +167,79 @@ function patchSend() {
 
 	originalSend = Ctor.prototype.send
 	Ctor.prototype.send = function (this: any, data: any) {
-		try {
-			if (typeof data === 'string') {
-				if (data.includes('"properties"')) {
-					const rewritten = rewriteString(data)
-					if (rewritten !== data) return originalSend.call(this, rewritten)
-				}
-
-				const op = peekOp(data)
-				if (op !== null) noteFrame(`op${op}`)
-			} else {
-				noteFrame(typeof data)
-			}
-		} catch (err) {
-			log(`send hook error: ${err}`)
-		}
-
-		return originalSend.call(this, data)
+		return handle(this, originalSend, data)
 	}
 
 	patchedCtor = Ctor
 	log('patched WebSocket.prototype.send')
 	return true
+}
+
+function captureSocket(socket: any) {
+	if (!socket || socket.__vrStatusSeen) return
+	const host = hostOf(socket)
+	if (!host.includes('gateway')) return
+
+	socket.__vrStatusSeen = true
+	capturedSockets.push(host)
+	log(`gateway socket seen: ${host}`)
+
+	const own = Object.prototype.hasOwnProperty.call(socket, 'send')
+	if (own && typeof socket.send === 'function' && socket.send !== originalSend) {
+		const original = socket.send
+		socket.send = function (this: any, data: any) {
+			return handle(this, original, data)
+		}
+		log("patched the gateway socket's own send")
+	}
+}
+
+function patchSocketEvents() {
+	const Ctor: any = (globalThis as any).WebSocket
+	if (!Ctor?.prototype) return
+	const proto = Ctor.prototype
+	if (proto.__vrStatusEventsHooked) return
+	proto.__vrStatusEventsHooked = true
+
+	try {
+		const originalAdd = proto.addEventListener
+		if (typeof originalAdd === 'function') {
+			proto.addEventListener = function (this: any, type: any, listener: any, options: any) {
+				try {
+					captureSocket(this)
+				} catch {}
+				return originalAdd.call(this, type, listener, options)
+			}
+		}
+	} catch (err) {
+		log(`could not hook addEventListener: ${err}`)
+	}
+
+	for (const name of ['onopen', 'onmessage', 'onclose', 'onerror']) {
+		try {
+			const desc = Object.getOwnPropertyDescriptor(proto, name)
+			if (!desc || typeof desc.set !== 'function' || typeof desc.get !== 'function')
+				continue
+
+			Object.defineProperty(proto, name, {
+				configurable: true,
+				enumerable: desc.enumerable,
+				get() {
+					return desc.get!.call(this)
+				},
+				set(fn: any) {
+					try {
+						captureSocket(this)
+					} catch {}
+					return desc.set!.call(this, fn)
+				},
+			})
+		} catch (err) {
+			log(`could not hook ${name}: ${err}`)
+		}
+	}
+
+	log('hooked socket event setters')
 }
 
 function unpatch() {
@@ -135,6 +257,10 @@ function unpatch() {
 }
 
 function askForReload(reason: string) {
+	if (askedReload) {
+		log(`reload already asked once, not asking again (${reason})`)
+		return false
+	}
 	if (!pluginApi || typeof pluginApi.requireReload !== 'function') {
 		log(`no plugin handle to request a reload (${reason})`)
 		return false
@@ -142,6 +268,12 @@ function askForReload(reason: string) {
 
 	try {
 		pluginApi.requireReload()
+		askedReload = true
+		if (storageRef && typeof storageRef.set === 'function') {
+			try {
+				storageRef.set({ askedReload: true })
+			} catch {}
+		}
 		log(`asked for a reload (${reason})`)
 		return true
 	} catch (err) {
@@ -160,23 +292,30 @@ function reloadDiscord() {
 }
 
 function boot(stage: string, ctx: any) {
-	const storage = ctx?.jsonStorage
 	if (ctx?.plugin) pluginApi = ctx.plugin
-	if (storage?.cache && 'enabled' in storage.cache) enabled = !!storage.cache.enabled
-	log(`${stage} stage, enabled=${enabled}`)
 
+	const storage = ctx?.jsonStorage
+	if (storage) {
+		storageRef = storage
+		const cache = storage.cache ?? {}
+		if ('enabled' in cache) enabled = !!cache.enabled
+		if ('askedReload' in cache) askedReload = !!cache.askedReload
+	}
+
+	log(`${stage} stage, enabled=${enabled}, askedReload=${askedReload}`)
 	if (typeof ctx?.cleanup === 'function') ctx.cleanup(unpatch)
 	if (!enabled) return
 
 	patchSend()
+	patchSocketEvents()
 
 	if (stage === 'start' && !booted) {
 		booted = true
 		setTimeout(() => {
 			if (hasSpoofed) return
-			const W: any = (globalThis as any).WebSocket
+			const Ctor: any = (globalThis as any).WebSocket
 			log(
-				`no IDENTIFY seen yet; frames seen: ${frameCount}; websocket class: ${W ? W.name || 'anonymous' : 'missing'}; still patched: ${!!(W && patchedCtor && W.prototype === patchedCtor.prototype)}`,
+				`no IDENTIFY yet; frames: ${frameCount}; sockets captured: ${capturedSockets.length}; class: ${Ctor ? Ctor.name || 'anonymous' : 'missing'}; still patched: ${!!(Ctor && patchedCtor && Ctor.prototype === patchedCtor.prototype)}`,
 			)
 			askForReload('start')
 		}, 2500)
@@ -202,6 +341,7 @@ const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
 							enabled = next
 							log(`switch turned ${next ? 'on' : 'off'}`)
 							patchSend()
+							askedReload = false
 							askForReload(next ? 'switch on' : 'switch off')
 						}}
 					/>
