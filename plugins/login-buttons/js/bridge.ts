@@ -41,6 +41,8 @@ export interface PluginRow {
 	author: string
 	internal: boolean
 	essential: boolean
+	/** On until the user turns it off, when it has no saved state of its own. */
+	defaultOn: boolean
 	enabled: boolean
 }
 
@@ -56,21 +58,31 @@ export function readPlugins(): PluginRow[] {
 	const slots = callSync('valenced.plugins.states.getSlots') ?? {}
 	const states = callSync('valenced.plugins.states.read') ?? {}
 
-	const bootSlot = slots?.oneShot ?? slots?.active
-	const slot = (bootSlot && states?.[bootSlot]) || {}
+	// The user's chosen slot, which is the one Valenced's own page reads and writes.
+	const slotId = slots?.active ?? slots?.oneShot
+	const slot = (slotId && states?.[slotId]) || {}
 
 	const rows: PluginRow[] = []
 	for (const entry of Array.isArray(list) ? list : []) {
 		const manifest = entry?.manifest ?? {}
 		if (!manifest.id) continue
+
+		// Only plugins the user has touched have a saved entry. The rest follow the
+		// loader's own rule: essential is always on, and a default-on plugin stays on
+		// until the user says otherwise. Reading the entry alone undercounts them.
+		const saved = slot?.[manifest.id]
+		const essential = Boolean(entry.essential)
+		const defaultOn = Boolean(entry.enabledByDefault) || essential
+
 		rows.push({
 			id: manifest.id,
 			name: manifest.name ?? manifest.id,
 			version: String(manifest.version ?? ''),
 			author: authorOf(manifest.author),
 			internal: Boolean(entry.internal),
-			essential: Boolean(entry.essential),
-			enabled: Boolean(slot?.[manifest.id]?.enabled),
+			essential,
+			defaultOn,
+			enabled: saved ? Boolean(saved.enabled) : defaultOn,
 		})
 	}
 

@@ -179,7 +179,10 @@ function PluginRowView({
 	onToggle: () => void
 	onRemove: () => void
 }) {
-	const locked = row.internal || row.essential
+	// Valenced lets a built-in plugin be switched off unless it is essential, and
+	// never lets one be uninstalled.
+	const canToggle = !row.essential
+	const canRemove = !row.internal && !row.essential
 	return (
 		<View style={last ? { ...S.row, ...S.rowLast } : S.row}>
 			<View style={S.tile}>
@@ -194,11 +197,11 @@ function PluginRowView({
 				</Text>
 			</View>
 			<Pressable
-				onPress={locked || busy ? undefined : onToggle}
+				onPress={!canToggle || busy ? undefined : onToggle}
 				style={[
 					S.track,
 					{ backgroundColor: row.enabled ? Colours.blurple : Colours.off },
-					locked ? { opacity: 0.5 } : null,
+					!canToggle ? { opacity: 0.5 } : null,
 				]}
 			>
 				<View
@@ -214,7 +217,7 @@ function PluginRowView({
 			<Pressable onPress={() => openSettings(row.id)} style={S.actionBtn}>
 				<Image source={{ uri: ICONS.sliders }} style={S.glyph} />
 			</Pressable>
-			{locked ? (
+			{!canRemove ? (
 				<View style={S.actionBtn}>
 					<Image source={{ uri: ICONS.lock }} style={S.glyph} />
 				</View>
