@@ -2,6 +2,7 @@ import Page from '@valenced/components/Page'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
+import { reloadApp } from '@valenced/modules/native/app'
 import type { PluginSettingsComponent } from '@valenced/plugins/types'
 
 const Spoof = 'Discord VR'
@@ -25,6 +26,7 @@ let patchedCtor: any = null
 let originalSend: any = null
 let lastSocket: any = null
 let booted = false
+let pluginApi: any = null
 
 function log(message: string) {
 	lines.push(`${new Date().toISOString().slice(11, 23)}  ${message}`)
@@ -38,7 +40,7 @@ function opSummary() {
 
 function buildLog() {
 	return [
-		'VR Status 1.0.1',
+		'VR Status 1.0.2',
 		`enabled: ${enabled}`,
 		`spoofed an IDENTIFY: ${hasSpoofed}`,
 		`websocket patched: ${!!patchedCtor}`,
@@ -292,8 +294,34 @@ function reconnect(reason: string) {
 	return false
 }
 
+function askForReload(reason: string) {
+	if (!pluginApi || typeof pluginApi.requireReload !== 'function') {
+		log(`no plugin handle to request a reload (${reason})`)
+		return false
+	}
+
+	try {
+		pluginApi.requireReload()
+		log(`asked for a reload (${reason})`)
+		return true
+	} catch (err) {
+		log(`reload request failed: ${err}`)
+		return false
+	}
+}
+
+function reloadDiscord() {
+	try {
+		log('reloading Discord')
+		reloadApp()
+	} catch (err) {
+		log(`reload failed: ${err}`)
+	}
+}
+
 function boot(stage: string, ctx: any) {
 	const storage = ctx?.jsonStorage
+	if (ctx?.plugin) pluginApi = ctx.plugin
 	if (storage?.cache && 'enabled' in storage.cache) enabled = !!storage.cache.enabled
 	log(`${stage} stage, enabled=${enabled}`)
 
@@ -306,7 +334,15 @@ function boot(stage: string, ctx: any) {
 	if (stage === 'start' && !booted) {
 		booted = true
 		setTimeout(() => {
-			if (!hasSpoofed) reconnect('start')
+			if (hasSpoofed) return
+			reconnect('start')
+			setTimeout(() => {
+				if (hasSpoofed) return
+				log(
+					`still not spoofed; frames seen: ${frameCount}, socket: ${lastSocket ? 'yes' : 'no'}`,
+				)
+				askForReload('start')
+			}, 1500)
 		}, 2500)
 	}
 }
@@ -335,6 +371,14 @@ const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
 								reconnect('switch on')
 							}
 						}}
+					/>
+				</TableRowGroup>
+				<TableRowGroup>
+					<TableRow
+						icon={<TableRowAssetIcon name="ClockWarningIcon" />}
+						label="Reload Discord"
+						subLabel="Needed once after installing or turning the headset on."
+						onPress={reloadDiscord}
 					/>
 				</TableRowGroup>
 				<TableRowGroup>
