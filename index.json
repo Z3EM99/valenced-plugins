@@ -1130,29 +1130,6 @@
         }
       }
     },
-    "com.z3em99.rich-presence": {
-      "name": "Rich Presence",
-      "description": "Show up to three presences at once, with an easy grouped editor, many timers (dates, countdowns, daily ranges), schedules and SoundCloud built in.",
-      "author": "Z3EM_EGY",
-      "channels": {
-        "latest": "1.0.2"
-      },
-      "versions": {
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.rich-presence@1.0.2.zip",
-          "sha256": "622cbe28ecce2872435ed5dcd83ba18d085b94a0c4121394775e670ccb355e3e",
-          "size": 34863,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.role-options": {
       "name": "Role Options",
       "description": "Adds Copy Role Name, Copy Role Color and Copy Role Icon to the role menu, and copies the color when you hold a role on a profile.",
