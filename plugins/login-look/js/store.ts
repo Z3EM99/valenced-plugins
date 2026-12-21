@@ -95,6 +95,8 @@ export interface ScreenLook {
 	/** A wash over the backdrop, so the form sits on the colour he wants. */
 	tint: string
 	tintOpacity: number
+	/** Pieces of his own on this screen. Discord's own lines are not in here. */
+	layout: Layout
 }
 
 /** The lines and buttons of each of Discord's two screens, as it draws them. */
@@ -110,14 +112,29 @@ export const LOGIN_LINES = [
 	'Log in with Passkey',
 ]
 
-export const REGISTER_LINES = [
+/**
+ * Discord's register screen, in its two shapes. The wording is what Discord
+ * draws; a line he can see that is not listed can still be edited by typing its
+ * words in the editor, because a line is found by the words on it.
+ */
+export const REGISTER_EMAIL_LINES = [
 	'Create an account',
 	'Enter phone or email',
 	'Phone',
 	'Email',
+	'Next',
+]
+
+export const REGISTER_PHONE_LINES = [
+	'Create an account',
+	'Enter phone or email',
+	'Phone',
 	'Phone Number',
 	'Next',
 ]
+
+/** Kept for a screen that predates the two register shapes. */
+export const REGISTER_LINES = REGISTER_PHONE_LINES
 
 export const DefaultScreenLook: ScreenLook = {
 	theme: '',
@@ -128,6 +145,7 @@ export const DefaultScreenLook: ScreenLook = {
 	photoBlur: 0,
 	tint: '',
 	tintOpacity: 0,
+	layout: {},
 }
 
 export interface Settings {
@@ -152,8 +170,8 @@ export interface Settings {
 	/** Blur radius for the photo, 0 to 40. */
 	photoBlur: number
 	layout: Layout
-	/** The two screens after the welcome screen, each with its own backdrop. */
-	screens: { login: ScreenLook; register: ScreenLook }
+	/** Discord's own screens, each with its own backdrop and its own pieces. */
+	screens: { login: ScreenLook; registerEmail: ScreenLook; registerPhone: ScreenLook }
 }
 
 const item = (kind: Kind, x: number, y: number, w: number, size: number, extra: Partial<Item> = {}): Item => ({
@@ -200,7 +218,7 @@ export const DefaultSettings: Settings = {
 	photoOpacity: 55,
 	photoBlur: 0,
 	layout: DefaultLayout,
-	screens: { login: { ...DefaultScreenLook }, register: { ...DefaultScreenLook } },
+	screens: { login: { ...DefaultScreenLook }, registerEmail: { ...DefaultScreenLook }, registerPhone: { ...DefaultScreenLook } },
 }
 
 /** Every piece in the order it is drawn and listed. */
@@ -278,9 +296,34 @@ export function readSettings(saved: any): Settings {
 	}
 	merged.layout = layout
 	const screens = (saved?.screens ?? {}) as any
+	// A screen's own pieces are read the same way the main page's are, so a piece
+	// saved before kinds existed still knows what it is.
+	const screenLayout = (raw: any): Layout => {
+		const out: Layout = {}
+		for (const key of Object.keys(raw ?? {})) {
+			if (!raw[key] || typeof raw[key] !== 'object') continue
+			const kind = kindOf(key, raw[key])
+			out[key] = { ...widget(kind), ...raw[key], kind }
+		}
+		return out
+	}
+	// A screen saved before the register split is the one both shapes start from,
+	// so a backdrop he set on it is not lost.
+	const older = screens.register ?? {}
 	merged.screens = {
-		login: { ...DefaultScreenLook, ...(screens.login ?? {}) },
-		register: { ...DefaultScreenLook, ...(screens.register ?? {}) },
+		login: { ...DefaultScreenLook, ...(screens.login ?? {}), layout: screenLayout(screens.login?.layout) },
+		registerEmail: {
+			...DefaultScreenLook,
+			...older,
+			...(screens.registerEmail ?? {}),
+			layout: screenLayout((screens.registerEmail ?? older).layout),
+		},
+		registerPhone: {
+			...DefaultScreenLook,
+			...older,
+			...(screens.registerPhone ?? {}),
+			layout: screenLayout((screens.registerPhone ?? older).layout),
+		},
 	}
 	return merged
 }

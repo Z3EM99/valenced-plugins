@@ -327,13 +327,13 @@ function ColourSheet({ open, value, fallback, onClose, onChange }: { open: boole
 }
 
 /** A round swatch showing the colour in use, which opens the sheet. */
-export function ColourButton({ label, value, fallback, onChange }: { label: string; value: string; fallback: string; onChange: (hex: string) => void }) {
+export function ColourButton({ label, value, fallback, onChange, a11y }: { label: string; value: string; fallback: string; onChange: (hex: string) => void; a11y?: string }) {
 	const [open, setOpen] = React.useState(false)
 	const shown = value || fallback || '#3E7BFA'
 	return (
 		<View>
 			<Pressable
-				accessibilityLabel={label}
+				accessibilityLabel={a11y ?? label}
 				onPress={() => setOpen(true)}
 				style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 }}
 			>

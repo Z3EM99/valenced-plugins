@@ -91,7 +91,7 @@ let pastWelcome = false
 
 /** Which of Discord's screens he last asked for, so a form with no words of its
  *  own can still take the look he set for it. */
-let lastWanted: 'login' | 'register' = 'login'
+let lastWanted: 'login' | 'registerEmail' | 'registerPhone' = 'login'
 
 /** Where the sign-in stack is right now, so a tap can tell whether it moved. */
 function snapshot(nav: any): string {
@@ -261,9 +261,10 @@ export default plugin<{ jsonStorage: Settings }>({
 											if (after === before) attempt(kind, list, at + 1)
 										}, 800)
 									}
-									const press = (kind: 'login' | 'register', target: string | undefined) => {
+									const press = (kind: 'login' | 'registerEmail' | 'registerPhone', target: string | undefined) => {
 										lastWanted = kind
-										const wanted = kind === 'login' ? /log\s*in|login|sign\s*in/i : /register|sign\s*up|create\s*account/i
+										const wantedFor = kind === 'login' ? /log\s*in|login|sign\s*in/i : /register|sign\s*up|create\s*account/i
+										const wanted = wantedFor
 										const own = findPress(tree, wanted)
 										say(`tapping ${kind}: ${own ? "found a button of Discord's to press" : "no button of Discord's in the tree"}`)
 										if (own) {
@@ -298,10 +299,15 @@ export default plugin<{ jsonStorage: Settings }>({
 									 */
 									// Which of his two screens this is, and the look he set for it.
 									const words = textOf(tree)
-									const which: 'login' | 'register' = /welcome back|forgot|passkey|password/i.test(words)
+									// Discord's register screen comes in two shapes. Which one is on
+									// screen is decided by the words it draws: the phone shape asks
+									// for a phone number, the email shape for an email.
+									const which: 'login' | 'registerEmail' | 'registerPhone' = /welcome back|forgot|passkey/i.test(words)
 										? 'login'
 										: /create an account|register|sign up|date of birth/i.test(words)
-											? 'register'
+											? /phone/i.test(words)
+												? 'registerPhone'
+												: 'registerEmail'
 											: lastWanted
 									const look = (settings.screens as any)?.[which] ?? DefaultScreenLook
 									// What the screen actually draws, once, so the log can name every
@@ -345,6 +351,21 @@ export default plugin<{ jsonStorage: Settings }>({
 											dressed,
 										),
 										pluginScreen ? React.createElement(ReactNative.View, { style: StyleSheet.absoluteFillObject, testID: 'login-look-plugin' }, pluginScreen) : null,
+										// His own pieces on this screen, over Discord's form: the same
+										// drawing the preview shows, so what he placed is where he left it.
+										form && Object.keys(look.layout ?? {}).length
+											? React.createElement(
+													ReactNative.View,
+													{ style: StyleSheet.absoluteFillObject, pointerEvents: 'none', testID: 'login-look-pieces' },
+													React.createElement(LookScreen, {
+														theme: themeById(look.theme || settings.theme),
+														settings: { ...settings, layout: look.layout },
+														onLogin: () => {},
+														onRegister: () => {},
+														bare: true,
+													}),
+												)
+											: null,
 									)
 								} catch (error) {
 									// Our screen failing must never cost him Discord's own screen.

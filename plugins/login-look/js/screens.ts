@@ -68,13 +68,36 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 
 	const props = node.props
 	const children = props.children
+	const presses = typeof props.onPress === 'function' || typeof props.onPressIn === 'function' || props.role === 'button' || props.accessibilityRole === 'button'
+
+	// A button first, because its offset belongs to the button and not to the
+	// words inside it: dragging the Log In button must move the button, and its
+	// label must ride along inside it.
+	if (presses) {
+		const label = wordsUnder(children).trim()
+		const entry = Object.entries(look.words ?? {}).find(([words]) => words && (label === words || label.includes(words)))
+		const button = Object.entries(look.buttons ?? {}).find(([words]) => words && (label === words || label.includes(words)))?.[1]
+		// The label is dressed with the offset taken out, so it cannot slide out of
+		// the button that is carrying it.
+		const moved = entry && ((entry[1] as any).x || (entry[1] as any).y)
+		const forChildren: ScreenLook = moved ? { ...look, words: { ...look.words, [entry[0]]: { ...entry[1], x: 0, y: 0 } } } : look
+		const dressedChildren = children ? dressTree(children, forChildren, depth + 1) : children
+		const style: any = button ? buttonStyle(button) : {}
+		if (moved) {
+			const offset: any = entry[1]
+			style.transform = [{ translateX: offset.x ?? 0 }, { translateY: offset.y ?? 0 }]
+		}
+		const nextProps: any = { ...props, children: dressedChildren }
+		if (Object.keys(style).length) nextProps.style = [props.style, style]
+		return React.cloneElement(node, nextProps)
+	}
+
 	const dressedChildren = children ? dressTree(children, look, depth + 1) : children
 
 	// A line of words.
 	const text = onlyText(node)
 	if (text && look.words?.[text]) {
-		const copy = dressText({ ...node, props: { ...props, children: dressedChildren } }, look.words[text])
-		return copy
+		return dressText({ ...node, props: { ...props, children: dressedChildren } }, look.words[text])
 	}
 
 	// A field: its placeholder is its words, and its box is its shape.
@@ -88,6 +111,9 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 			if (entry.box.radius !== undefined) style.borderRadius = entry.box.radius
 		}
 		if (entry.colour) style.color = entry.colour
+		if (entry.size) style.fontSize = entry.size
+		if (entry.opacity !== undefined && entry.opacity !== 1) style.opacity = Math.max(0, Math.min(1, entry.opacity))
+		if (entry.x || entry.y) style.transform = [{ translateX: entry.x ?? 0 }, { translateY: entry.y ?? 0 }]
 		const next: any = { ...props, children: dressedChildren }
 		if (entry.text) next.placeholder = entry.text
 		if (entry.placeholderColour) next.placeholderTextColor = entry.placeholderColour
@@ -95,15 +121,7 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 		return React.cloneElement(node, next)
 	}
 
-	// A button: the thing that presses, found by the words it draws. Only a node
-	// that takes a press can be a button - otherwise every container holding the
-	// label would be painted too.
-	const presses = typeof props.onPress === 'function' || typeof props.onPressIn === 'function' || props.role === 'button' || props.accessibilityRole === 'button'
-	const label = wordsUnder(dressedChildren).trim()
-	const button = presses ? Object.entries(look.buttons ?? {}).find(([words]) => words && (label === words || label.includes(words)))?.[1] : undefined
-	const nextProps: any = { ...props, children: dressedChildren }
-	if (button) Object.assign(nextProps, { style: [props.style, buttonStyle(button)] })
-	return React.cloneElement(node, nextProps)
+	return React.cloneElement(node, { ...props, children: dressedChildren })
 }
 
 function buttonStyle(button: any): any {

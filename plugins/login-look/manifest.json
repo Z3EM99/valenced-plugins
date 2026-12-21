@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "com.z3em99.login-look",
 	"name": "Login Look",
-	"description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words - and the Log In and Register screens each on a page of their own, with their own backdrop and theme and every line yours to word, colour, size, move and fade.",
+	"description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words - and Discord's Log In and both Register screens each on a page of their own, where every line can be grabbed and moved by hand, sized, recoloured and faded, and pieces of your own added.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.22",
+	"version": "1.0.24",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
