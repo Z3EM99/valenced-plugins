@@ -335,9 +335,12 @@ function standIn(which: string, grab?: any) {
 			// is the line he drags, and the field is only what is drawn inside.
 			return line(
 				text,
-				<View key={text} accessibilityLabel={text} style={{ marginTop: 14 }}>
+				// The box is the line: it carries the words, the handlers and the place
+				// he moves, and the field inside it is only what is drawn. The offset
+				// used to land on the field inside, so the box stayed behind and the
+				// touch went on being taken where the field used to be.
+				<View key={text} placeholder={text} accessibilityLabel={text} style={{ marginTop: 14 }}>
 					<TextInput
-						placeholder={text}
 						placeholderTextColor="#8b8b92"
 						editable={false}
 						pointerEvents="none"

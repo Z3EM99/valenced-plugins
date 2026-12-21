@@ -166,9 +166,9 @@ function dressText(node: any, entry: any): any {
 /**
  * The whole tree, dressed. `look` holds his entries keyed by Discord's own words.
  */
-export function dressTree(node: any, look: ScreenLook, depth = 0): any {
+export function dressTree(node: any, look: ScreenLook, depth = 0, seen: Record<string, number> = {}): any {
 	if (node == null || depth > 24) return node
-	if (Array.isArray(node)) return node.map(child => dressTree(child, look, depth + 1))
+	if (Array.isArray(node)) return node.map(child => dressTree(child, look, depth + 1, seen))
 	if (typeof node !== 'object' || !node.props) return node
 
 	const props = node.props
@@ -189,7 +189,7 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 		const own: any = entry?.[1] ?? {}
 		const carries = Boolean(own.x || own.y || own.scale || own.w || own.hidden)
 		const forChildren: ScreenLook = carries ? { ...look, words: { ...look.words, [entry[0]]: { ...own, x: 0, y: 0, scale: 1, w: undefined, hidden: false } } } : look
-		const dressedChildren = children ? dressTree(children, forChildren, depth + 1) : children
+		const dressedChildren = children ? dressTree(children, forChildren, depth + 1, seen) : children
 		const style: any = button ? buttonStyle(button, flatStyle(props.style)) : {}
 		if (own.w) style.width = `${Math.max(10, Math.min(100, own.w))}%`
 		if (own.h) style.height = own.h
@@ -215,7 +215,7 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 		})
 	}
 
-	const dressedChildren = children ? dressTree(children, look, depth + 1) : children
+	const dressedChildren = children ? dressTree(children, look, depth + 1, seen) : children
 
 	// The Phone / Email switch: the box he picks with, drawn by Discord as a row
 	// of two words. It is found by those two words and shaped as one thing.
@@ -232,7 +232,7 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 			if (entry.box.border) style.borderColor = entry.box.border
 			if (entry.box.radius !== undefined) style.borderRadius = entry.box.radius
 		}
-		const next: any = { ...props, children: dressTree(children, { ...look, words: { ...look.words, [switchKey]: { ...entry, hidden: false } } }, depth + 1) }
+		const next: any = { ...props, children: dressTree(children, { ...look, words: { ...look.words, [switchKey]: { ...entry, hidden: false } } }, depth + 1, seen) }
 		if (Object.keys(style).length) next.style = [props.style, style]
 		return React.cloneElement(node, next)
 	}
@@ -266,8 +266,18 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 
 	// A field: its placeholder is its words, and its box is its shape.
 	const placeholder = typeof props.placeholder === 'string' ? props.placeholder : null
-	if (placeholder && look.words?.[placeholder]) {
-		const entry: any = look.words[placeholder]
+	// Two fields on one screen can carry the same words - the register screen
+	// draws the same line for the email and the number. Each is its own line: the
+	// first keeps the plain name, the next ones are numbered, so one can be moved
+	// and coloured without the other moving with it.
+	let fieldKey: string | null = null
+	if (placeholder) {
+		const seenSoFar = seen[placeholder] ?? 0
+		seen[placeholder] = seenSoFar + 1
+		fieldKey = seenSoFar === 0 ? placeholder : `${placeholder} #${seenSoFar + 1}`
+	}
+	if (placeholder && fieldKey && (look.words?.[fieldKey] ?? look.words?.[placeholder])) {
+		const entry: any = look.words?.[fieldKey] ?? look.words?.[placeholder]
 		const style: any = {}
 		if (entry.box) {
 			if (entry.box.fill) style.backgroundColor = entry.box.opacity !== undefined && entry.box.opacity !== 1 ? fadeColour(entry.box.fill, Math.max(0, Math.min(1, entry.box.opacity))) ?? entry.box.fill : entry.box.fill
@@ -282,7 +292,7 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 		// The box he sees may be painted by the input or by a wrapper around it:
 		// his colour goes on every surface inside the field, and the mark below
 		// tells the wrapper around it to take the same paint.
-		const marked: any = { ...next, __lookFill: entry.box?.fill, __lookRadius: entry.box?.radius, __lookColour: entry.colour }
+		const marked: any = { ...next, __lookFill: entry.box?.fill, __lookRadius: entry.box?.radius, __lookColour: entry.colour, __lookKey: fieldKey }
 		return paintField(React.cloneElement(node, marked), entry)
 	}
 

@@ -5,7 +5,7 @@
 	"description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words - and Discord's Log In and both Register screens each on a page of their own, where every line can be grabbed and moved by hand, sized, recoloured and faded, and pieces of your own added.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.31",
+	"version": "1.0.32",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
