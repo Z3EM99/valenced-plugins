@@ -392,7 +392,7 @@ export function LookScreen({
 							opacity: Math.max(0, Math.min(1, settings.photoOpacity / 100)),
 						},
 					]}
-					blurRadius={settings.photoBlur}
+
 					resizeMode="cover"
 				/>
 			) : null}

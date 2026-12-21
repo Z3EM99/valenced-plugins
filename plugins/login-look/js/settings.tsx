@@ -1,4 +1,4 @@
-import { LOGIN_LINES, REGISTER_EMAIL_LINES, REGISTER_PHONE_LINES } from './store'
+import { LOGIN_LINES, REGISTER_EMAIL_LINES, REGISTER_PHONE_LINES, SEGMENTS } from './store'
 import { Design } from '@valenced/discord/design'
 import { reloadApp } from '@valenced/modules/native/app'
 import { React, ReactNative } from '@valenced/react'
@@ -320,12 +320,15 @@ function standIn(which: string, grab?: any) {
 		if (kind === 'link') return line(text, <Text key={text} style={{ color: '#00a8fc', fontSize: 13, marginTop: 10 }}>{text}</Text>)
 		if (kind === 'divider') return line(text, <Text key={text} style={{ color: '#8b8b92', fontSize: 12, marginTop: 12 }}>{text}</Text>)
 		if (kind === 'segments')
-			return (
+			// The switch itself is a line he can pick up and shape, and each word in
+			// it is still its own line: the box is one thing, the words another.
+			return line(
+				text,
 				<View key={text} style={{ flexDirection: 'row', marginTop: 16, backgroundColor: '#1e1f22', borderRadius: 8, padding: 4 }}>
 					{text.split('|').map((word) =>
 						line(word, <Text key={word} style={{ flex: 1, textAlign: 'center', paddingVertical: 8, fontSize: 13, color: '#b5bac1' }}>{word}</Text>),
 					)}
-				</View>
+				</View>,
 			)
 		if (kind === 'button') {
 			// A drawn button, not a pressable one: on this page the finger is for
@@ -424,7 +427,6 @@ function ScreenCustom({ which, look, dress, settings }: any) {
 			<View style={S.card}>
 				<PhotoLink value={look.photo} onSet={(link: string) => dress({ photo: link })} onClear={() => dress({ photo: '' })} />
 				<SliderRow label="Picture strength" value={look.photoOpacity} read={`screens.${which}.photoOpacity`} onChange={(photoOpacity: number) => dress({ photoOpacity }).screens[which].photoOpacity} />
-				<SliderRow label="Picture blur" value={look.photoBlur} max={40} read={`screens.${which}.photoBlur`} onChange={(photoBlur: number) => dress({ photoBlur }).screens[which].photoBlur} />
 			</View>
 			<Text style={S.sect}>Tint</Text>
 			<View style={S.cardPad}>
@@ -440,14 +442,17 @@ function ScreenCustom({ which, look, dress, settings }: any) {
 function ScreenLines({ which, look, dress, line, setLine }: any) {
 	const known: string[] = which === 'login' ? LOGIN_LINES : which === 'registerEmail' ? REGISTER_EMAIL_LINES : REGISTER_PHONE_LINES
 	// Anything he typed in himself stays on the row, after Discord's own words.
-	const extra = Object.keys(look.words ?? {}).filter((word) => !known.includes(word))
-	const lines: string[] = [...known, ...extra]
-	const [typed, setTyped] = React.useState('')
+	const extra = Object.keys(look.words ?? {}).filter((word) => !known.includes(word) && word !== SEGMENTS)
+	// The Phone / Email selector is a line of its own: the switch he picks with,
+	// not the two words inside it.
+	const lines: string[] = [...known, ...(known.includes(SEGMENTS) ? [] : []), ...extra]
+
 	const fields = (FORM[which] ?? FORM.login).filter(([kind]) => kind === 'field').map(([, words]) => words)
 	const entry: any = look.words?.[line] ?? {}
 	const button: any = look.buttons?.[line] ?? {}
 	const isButton = /^(Log In|Next|Register)$/.test(line)
 	const isField = fields.includes(line)
+	const isSegments = line === SEGMENTS
 	const put = (patch: any) => dress({ words: { ...(look.words ?? {}), [line]: { ...entry, ...patch } } })
 	const shape = (patch: any) => dress({ buttons: { ...(look.buttons ?? {}), [line]: { ...button, ...patch } } })
 	// Reset puts the line back to exactly what Discord draws: his entry for it goes,
@@ -466,31 +471,10 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 			<View style={S.cardPad}>
 				<View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
 					{lines.map((word) => (
-						<Chip key={word} label={word} on={line === word} onPress={() => setLine(word)} />
+						<Chip key={word} label={word === SEGMENTS ? 'Phone / Email switch' : word} on={line === word} onPress={() => setLine(word)} />
 					))}
 				</View>
-				<Text style={S.label}>Tap a line, then set it. The field below holds your words for it.</Text>
-				<View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
-					<TextInput
-						style={[S.field, { flex: 1 }]}
-						placeholder="A line not listed: type its words"
-						placeholderTextColor="#6f6f76"
-						value={typed}
-						onChangeText={setTyped}
-					/>
-					<Pressable
-						style={{ backgroundColor: C.accent, borderRadius: 14, paddingHorizontal: 16, justifyContent: 'center', height: 46 }}
-						onPress={() => {
-							const word = typed.trim()
-							if (!word) return
-							dress({ words: { ...(look.words ?? {}), [word]: look.words?.[word] ?? {} } })
-							setLine(word)
-							setTyped('')
-						}}
-					>
-						<Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '600' }}>Use it</Text>
-					</Pressable>
-				</View>
+				<Text style={S.label}>Tap a line on the phone, or a name here, then set it. The field below holds your words for it.</Text>
 				<TextInput
 					style={[S.field, { marginTop: 4 }]}
 					value={entry.text ?? ''}
@@ -504,8 +488,6 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 					<View>
 						<Text style={[S.label, { marginTop: 6 }]}>Placeholder colour</Text>
 						<Swatches label="Placeholder colour" colours={TEXT_COLOURS} value={entry.placeholderColour ?? ''} onPick={(placeholderColour: string) => put({ placeholderColour })} />
-						<Text style={[S.label, { marginTop: 6 }]}>Box fill</Text>
-						<Swatches label="Box fill" colours={FILL_COLOURS} value={entry.box?.fill ?? ''} onPick={(fill: string) => box({ fill })} />
 					</View>
 				) : null}
 			</View>
@@ -536,8 +518,10 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 					read={`screens.${which}.words.${line}.opacity`}
 					onChange={(value: number) => Math.round((put({ opacity: value / 100 }).screens[which].words[line].opacity ?? 1) * 100)}
 				/>
-				{isField ? (
+				{isField || isSegments ? (
 					<>
+						<Text style={[S.label, { marginTop: 6 }]}>Box fill</Text>
+						<Swatches label="Box fill" colours={FILL_COLOURS} value={entry.box?.fill ?? ''} onPick={(fill: string) => box({ fill })} />
 						<SliderRow label="Box radius" value={entry.box?.radius ?? 6} max={24} read={`screens.${which}.words.${line}.box.radius`} onChange={(radius: number) => box({ radius }).screens[which].words[line].box.radius} />
 						<SliderRow label="Height" value={Math.round(entry.h ?? 44)} min={16} max={400} read={`screens.${which}.words.${line}.h`} onChange={(h: number) => put({ h }).screens[which].words[line].h} />
 					</>
@@ -675,6 +659,10 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 	const boxes = React.useRef<Record<string, any>>({})
 	const drag = React.useRef<any>(null)
 	const [moving, setMoving] = React.useState('')
+	// A tap picks a line; a drag moves it. A tap also brings that line's controls
+	// up the page, so what he just pressed is what he is now editing.
+	const controls = React.useRef<any>(null)
+	const tapped = React.useRef(false)
 	const editing = screen === 'edit'
 	const name = which === 'login' ? 'Log In screen' : which === 'registerEmail' ? 'Register with email' : 'Register with phone number'
 
@@ -736,8 +724,10 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 					const entry: any = liveLines.current.look?.words?.[word] ?? {}
 					drag.current = { x: entry.x ?? 0, y: entry.y ?? 0 }
 					setMoving(word)
+					tapped.current = true
 				},
 				onPanResponderMove: (_: any, gesture: any) => {
+					if (Math.abs(gesture.dx) > 2 || Math.abs(gesture.dy) > 2) tapped.current = false
 					const start = drag.current
 					const { size, scale } = liveLines.current
 					if (!start || !size) return
@@ -760,7 +750,17 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 						y: Math.round(between(top, bottom, start.y + dy)),
 					})
 				},
-				onPanResponderRelease: () => setMoving(''),
+				onPanResponderRelease: () => {
+					setMoving('')
+					if (tapped.current) {
+						tapped.current = false
+						try {
+							controls.current?.scrollTo?.({ y: 0, animated: true })
+						} catch {
+							// A scroll view that is not laid out yet: nothing to bring up.
+						}
+					}
+				},
 				onPanResponderTerminate: () => setMoving(''),
 			}).panHandlers
 		const map: Record<string, any> = {}
@@ -868,7 +868,13 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 					This is {name} with your look on it. The form is drawn here in Discord's own order so every change shows at once; on the phone your look goes onto Discord's real form.
 				</Text>
 			) : (
-				<ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ paddingBottom: 28 }}>
+				<ScrollView
+					ref={(node: any) => {
+						controls.current = node
+					}}
+					style={{ maxHeight: 300 }}
+					contentContainerStyle={{ paddingBottom: 28 }}
+				>
 					{screen === 'themes' ? <ScreenThemes which={which} look={look} dress={dress} /> : null}
 					{screen === 'custom' ? <ScreenCustom which={which} look={look} dress={dress} settings={settings} /> : null}
 					{screen === 'edit' ? <ScreenPieces which={which} look={look} dress={dress} piece={piece} setPiece={setPiece} onRemove={dropPiece} /> : null}

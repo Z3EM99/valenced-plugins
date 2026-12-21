@@ -123,9 +123,13 @@ export const LOGIN_LINES = [
  * draws; a line he can see that is not listed can still be edited by typing its
  * words in the editor, because a line is found by the words on it.
  */
+/** The Phone / Email switch on both register shapes, as one line of its own. */
+export const SEGMENTS = 'Phone|Email'
+
 export const REGISTER_EMAIL_LINES = [
 	'Create an account',
 	'Enter phone or email',
+	SEGMENTS,
 	'Phone',
 	'Email',
 	'Next',
@@ -134,6 +138,7 @@ export const REGISTER_EMAIL_LINES = [
 export const REGISTER_PHONE_LINES = [
 	'Create an account',
 	'Enter phone or email',
+	SEGMENTS,
 	'Phone',
 	'Phone Number',
 	'Next',

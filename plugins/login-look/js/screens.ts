@@ -121,6 +121,47 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 
 	const dressedChildren = children ? dressTree(children, look, depth + 1) : children
 
+	// The Phone / Email switch: the box he picks with, drawn by Discord as a row
+	// of two words. It is found by those two words and shaped as one thing.
+	const rowWords = wordsUnder(children).replace(/\s+/g, ' ').trim()
+	const switchKey = Object.keys(look.words ?? {}).find((key) => {
+		if (!key.includes('|')) return false
+		return key.split('|').join('').toLowerCase() === rowWords.split(' ').join('').toLowerCase()
+	})
+	if (switchKey && typeof children !== 'string') {
+		const entry: any = look.words?.[switchKey] ?? {}
+		const style: any = lookStyle(entry)
+		if (entry.box) {
+			if (entry.box.fill) style.backgroundColor = entry.box.fill
+			if (entry.box.border) style.borderColor = entry.box.border
+			if (entry.box.radius !== undefined) style.borderRadius = entry.box.radius
+		}
+		const next: any = { ...props, children: dressTree(children, { ...look, words: { ...look.words, [switchKey]: { ...entry, hidden: false } } }, depth + 1) }
+		if (Object.keys(style).length) next.style = [props.style, style]
+		return React.cloneElement(node, next)
+	}
+
+	// A button Discord draws without a press handler this plugin can see: the
+	// words are the key, and the outermost node that draws exactly them carries
+	// the shape he set.
+	const buttonKey = Object.keys(look.buttons ?? {}).find((words) => words && rowWords === words)
+	if (buttonKey && typeof children !== 'string') {
+		const button: any = look.buttons?.[buttonKey] ?? {}
+		const entry: any = look.words?.[buttonKey] ?? {}
+		const style: any = buttonStyle(button)
+		if (entry.w) style.width = `${Math.max(10, Math.min(100, entry.w))}%`
+		if (entry.h) style.height = entry.h
+		if (entry.opacity !== undefined && entry.opacity !== 1) style.opacity = Math.max(0, Math.min(1, entry.opacity))
+		if (entry.hidden) style.display = 'none'
+		const moves: any[] = []
+		if (entry.x || entry.y) moves.push({ translateX: entry.x ?? 0 }, { translateY: entry.y ?? 0 })
+		if (entry.scale && entry.scale !== 1) moves.push({ scale: entry.scale })
+		if (moves.length) style.transform = moves
+		const next: any = { ...props, children: dressedChildren }
+		if (Object.keys(style).length) next.style = [props.style, style]
+		return React.cloneElement(node, next)
+	}
+
 	// A line of words.
 	const text = onlyText(node)
 	if (text && look.words?.[text]) {
