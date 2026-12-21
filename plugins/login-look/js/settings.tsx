@@ -330,15 +330,20 @@ function standIn(which: string, grab?: any) {
 		if (kind === 'heading') return line(text, <Text key={text} style={{ color: '#f2f3f5', fontSize: 24, fontWeight: '700' }}>{text}</Text>)
 		if (kind === 'sub') return line(text, <Text key={text} style={{ color: '#b5bac1', fontSize: 14, marginTop: 6 }}>{text}</Text>)
 		if (kind === 'field')
+			// The field itself never takes the finger: on a phone a text field keeps
+			// the touch for its keyboard, and the line never moved. The box around it
+			// is the line he drags, and the field is only what is drawn inside.
 			return line(
 				text,
-				<TextInput
-					key={text}
-					placeholder={text}
-					placeholderTextColor="#8b8b92"
-					editable={false}
-					style={{ marginTop: 14, height: 44, paddingHorizontal: 12, borderRadius: 6, backgroundColor: '#1e1f22', color: '#dbdee1', fontSize: 15 }}
-				/>,
+				<View key={text} accessibilityLabel={text} style={{ marginTop: 14 }}>
+					<TextInput
+						placeholder={text}
+						placeholderTextColor="#8b8b92"
+						editable={false}
+						pointerEvents="none"
+						style={{ height: 44, paddingHorizontal: 12, borderRadius: 6, backgroundColor: '#1e1f22', color: '#dbdee1', fontSize: 15 }}
+					/>
+				</View>,
 			)
 		if (kind === 'link') return line(text, <Text key={text} style={{ color: '#00a8fc', fontSize: 13, marginTop: 10 }}>{text}</Text>)
 		if (kind === 'divider') return line(text, <Text key={text} style={{ color: '#8b8b92', fontSize: 12, marginTop: 12 }}>{text}</Text>)
@@ -574,6 +579,14 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 					<View style={S.card}>
 						<SliderRow label="Button radius" value={button.radius ?? 6} max={30} read={`screens.${which}.buttons.${line}.radius`} onChange={(radius: number) => shape({ radius }).screens[which].buttons[line].radius} />
 						<SliderRow label="Button height" value={button.height ?? 44} min={28} max={70} read={`screens.${which}.buttons.${line}.height`} onChange={(height: number) => shape({ height }).screens[which].buttons[line].height} />
+						{/* Every other piece has a fade; the button had none, and the fill is
+						    the one thing on this screen he cannot make see-through. */}
+						<SliderRow
+							label="Button opacity"
+							value={Math.round((button.opacity ?? 1) * 100)}
+							read={`screens.${which}.buttons.${line}.opacity`}
+							onChange={(value: number) => Math.round((shape({ opacity: value / 100 }).screens[which].buttons[line].opacity ?? 1) * 100)}
+						/>
 					</View>
 				</View>
 			) : null}

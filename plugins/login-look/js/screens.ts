@@ -69,6 +69,55 @@ function lookStyle(entry: any): any {
 	return style
 }
 
+/** The same colour, see-through: only the fill fades, never what sits on it. */
+function fadeColour(colour: string, alpha: number): string | null {
+	const text = String(colour).trim()
+	const hex = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(text)
+	if (hex) {
+		const body = hex[1].length === 3 ? hex[1].split('').map(c => c + c).join('') : hex[1]
+		const r = parseInt(body.slice(0, 2), 16)
+		const g = parseInt(body.slice(2, 4), 16)
+		const b = parseInt(body.slice(4, 6), 16)
+		return `rgba(${r}, ${g}, ${b}, ${alpha})`
+	}
+	// A gradient fill fades by its first colour: the button keeps its shape and
+	// only the paint goes thin.
+	const first = /#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)/.exec(text)
+	if (first && first[0] !== text) return fadeColour(first[0], alpha)
+	const rgba = /^rgba?\(([^)]+)\)$/.exec(text)
+	if (rgba) {
+		const parts = rgba[1].split(',').map(one => one.trim())
+		if (parts.length >= 3) return `rgba(${parts[0]}, ${parts[1]}, ${parts[2]}, ${alpha})`
+	}
+	return null
+}
+
+/**
+ * A style prop can be a function of the pressed state - Discord's buttons use
+ * one. Buried inside an array it is not a style at all, and the button keeps
+ * whatever it drew itself, so it is read here and handed over flat.
+ */
+function readStyle(style: any, pressed: boolean): any {
+	if (typeof style !== 'function') return style
+	try {
+		return readStyle(style({ pressed, hovered: false, focused: false }), pressed)
+	} catch {
+		return null
+	}
+}
+
+/** Held, nothing inside the button keeps a fill: not the button, not its plate. */
+function clearFill(node: any): any {
+	if (node == null) return node
+	if (Array.isArray(node)) return node.map(clearFill)
+	if (typeof node !== 'object' || !node.props) return node
+	const children = node.props.children
+	return React.cloneElement(node, {
+		style: [readStyle(node.props.style, true), { backgroundColor: 'transparent' }],
+		children: children ? clearFill(children) : children,
+	})
+}
+
 /**
  * A button, held: its background goes clear while the finger is on it and comes
  * back the moment it lifts. The element itself is never swapped for another, so
@@ -78,7 +127,7 @@ function PressedButton({ node, style, children, onPressIn, onPressOut }: any) {
 	const [held, setHeld] = React.useState(false)
 	return React.cloneElement(node, {
 		...node.props,
-		children,
+		children: held ? clearFill(children) : children,
 		onPressIn: (event: any) => {
 			setHeld(true)
 			onPressIn?.(event)
@@ -87,7 +136,21 @@ function PressedButton({ node, style, children, onPressIn, onPressOut }: any) {
 			setHeld(false)
 			onPressOut?.(event)
 		},
-		style: [node.props?.style, style, held ? { backgroundColor: 'transparent' } : null],
+		// Discord's own button may never hand us onPressIn; the touch itself is
+		// what a finger on his phone produces, so the touch is what we watch.
+		onTouchStart: (event: any) => {
+			setHeld(true)
+			node.props?.onTouchStart?.(event)
+		},
+		onTouchEnd: (event: any) => {
+			setHeld(false)
+			node.props?.onTouchEnd?.(event)
+		},
+		onTouchCancel: (event: any) => {
+			setHeld(false)
+			node.props?.onTouchCancel?.(event)
+		},
+		style: [readStyle(node.props?.style, held), style, held ? { backgroundColor: 'transparent' } : null],
 	})
 }
 
@@ -216,10 +279,61 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 		if (entry.text) next.placeholder = entry.text
 		if (entry.placeholderColour) next.placeholderTextColor = entry.placeholderColour
 		if (Object.keys(style).length) next.style = [props.style, style]
-		return React.cloneElement(node, next)
+		// The box he sees may be painted by the input or by a wrapper around it:
+		// his colour goes on every surface inside the field, and the mark below
+		// tells the wrapper around it to take the same paint.
+		const marked: any = { ...next, __lookFill: entry.box?.fill, __lookRadius: entry.box?.radius, __lookColour: entry.colour }
+		return paintField(React.cloneElement(node, marked), entry)
 	}
 
+	// A box drawn around a field is the surface he is looking at: it takes the
+	// field's fill and radius, so changing the colour changes what he sees.
+	const around = markedFill(dressedChildren)
+	if (around) {
+		const own = readStyle(props.style, false)
+		if (own && own.backgroundColor) {
+			const paint: any = {}
+			if (around.fill) paint.backgroundColor = around.fill
+			if (around.radius !== undefined) paint.borderRadius = around.radius
+			if (Object.keys(paint).length) return React.cloneElement(node, { ...props, children: dressedChildren, style: [props.style, paint] })
+		}
+	}
 	return React.cloneElement(node, { ...props, children: dressedChildren })
+}
+
+/** A box drawn around a field takes the field's own paint. */
+function markedFill(node: any, depth = 0): any {
+	if (node == null || depth > 8) return null
+	if (Array.isArray(node)) {
+		for (const child of node) {
+			const found = markedFill(child, depth + 1)
+			if (found) return found
+		}
+		return null
+	}
+	if (typeof node !== 'object' || !node.props) return null
+	if (node.props.__lookFill || node.props.__lookRadius !== undefined) {
+		return { fill: node.props.__lookFill, radius: node.props.__lookRadius }
+	}
+	return markedFill(node.props.children, depth + 1)
+}
+
+/** His colour on the field's real surface, wherever Discord paints it. */
+function paintField(node: any, entry: any, depth = 0): any {
+	if (node == null || depth > 6) return node
+	if (Array.isArray(node)) return node.map(child => paintField(child, entry, depth + 1))
+	if (typeof node !== 'object' || !node.props) return node
+	const paint: any = {}
+	if (entry.box?.fill) paint.backgroundColor = entry.box.fill
+	if (entry.box?.radius !== undefined) paint.borderRadius = entry.box.radius
+	if (entry.box?.border) paint.borderColor = entry.box.border
+	if (entry.colour) paint.color = entry.colour
+	const props: any = { ...node.props }
+	if (Object.keys(paint).length) props.style = [readStyle(node.props.style, false), paint]
+	if (entry.placeholderColour && (node.props.placeholder !== undefined || node.props.onChangeText !== undefined)) props.placeholderTextColor = entry.placeholderColour
+	const children = node.props.children
+	if (children) props.children = paintField(children, entry, depth + 1)
+	return React.cloneElement(node, props)
 }
 
 function buttonStyle(button: any): any {
@@ -227,6 +341,12 @@ function buttonStyle(button: any): any {
 	if (button.fill) style.backgroundColor = button.fill
 	if (button.radius !== undefined) style.borderRadius = button.radius
 	if (button.height) style.height = button.height
+	// The button's own fade is the fill's, not the button's: an opacity on the
+	// button would take the words down with it, and his words stay solid.
+	if (button.opacity !== undefined && button.opacity !== 1 && button.fill) {
+		const faded = fadeColour(button.fill, Math.max(0, Math.min(1, button.opacity)))
+		if (faded) style.backgroundColor = faded
+	}
 	return style
 }
 
