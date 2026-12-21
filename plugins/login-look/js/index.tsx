@@ -93,6 +93,7 @@ let pastWelcome = false
 /** Which of Discord's screens he last asked for, so a form with no words of its
  *  own can still take the look he set for it. */
 let lastWanted: 'login' | 'registerEmail' | 'registerPhone' = 'login'
+let lastWordsSaid = ''
 
 /** Where the sign-in stack is right now, so a tap can tell whether it moved. */
 function snapshot(nav: any): string {
@@ -307,17 +308,27 @@ export default plugin<{ jsonStorage: Settings }>({
 									// Discord's register screen comes in two shapes. Which one is on
 									// screen is decided by the words it draws: the phone shape asks
 									// for a phone number, the email shape for an email.
-									const which: 'login' | 'registerEmail' | 'registerPhone' = /welcome back|forgot|passkey/i.test(words)
-										? 'login'
-										: /create an account|register|sign up|date of birth/i.test(words)
-											? /phone/i.test(words)
-												? 'registerPhone'
-												: 'registerEmail'
-											: 'login'
+									// The log-in words come first: Discord's own log-in screen carries a
+									// "Create an account" link, and a register screen never carries
+									// "forgot", "passkey" or "log in".
+									const isLogin = /welcome back|forgot|passkey|log\s*in|password/i.test(words)
+									const isRegister = !isLogin && /create an account|register|sign up|date of birth/i.test(words)
+									const which: 'login' | 'registerEmail' | 'registerPhone' = isLogin ? 'login' : 'registerEmail'
+									// What the plugin reads on the screen it is standing on, once, so a
+									// plain screen can be explained from his own log.
+									// Only when the screen is not his to dress: then the log says what
+									// the plugin actually read, which is what we need to explain it.
+									if (isRegister) {
+										const seen = words.replace(/\s+/g, ' ').trim().slice(0, 160) || '(none)'
+										if (seen !== lastWordsSaid) {
+											lastWordsSaid = seen
+											say(`words on this screen: ${seen}`)
+										}
+									}
 									// He asked for the Log In screen and the main page only. Discord's
 									// register screen is left exactly as Discord draws it: not stood
 									// in, not dressed, nothing of his put on it.
-									if (which !== 'login') return tree
+									if (isRegister) return tree
 									const look = (settings.screens as any)?.[which] ?? DefaultScreenLook
 									// What the screen actually draws, once, so the log can name every
 									// line there is to edit on his build.
