@@ -12,4 +12,4 @@ export const PICKER_PATHS = [
 ]
 
 export const ID = 'com.z3em99.login-look'
-export const VERSION = '1.0.0'
+export const VERSION = '1.0.1'

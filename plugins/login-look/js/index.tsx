@@ -1,115 +1,154 @@
-import Page from '@valenced/components/Page'
-import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
-import { Design } from '@valenced/discord/design'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { React, ReactNative } from '@valenced/react'
 import { insteadJSX } from '@valenced/react/jsx-runtime'
 import { WELCOME_PATH } from './config'
-import { copyLog, log, noteError } from './log'
-import { Probe } from './probe'
+import { log, noteError } from './log'
+import { findTargets, go } from './nav'
+import { LookScreen } from './screen'
+import SettingsComponent from './settings'
+import { DefaultSettings, readSettings } from './store'
+import { themeById } from './themes'
+import type { Settings } from './store'
 
 /**
- * Login Look, test build.
+ * Login Look: the sign-in screen, drawn by this plugin.
  *
- * It changes nothing about how the sign-in screen looks. It stands in front of
- * Discord's sign-in screen and reports what it can reach from there: the
- * screen's own navigation, so our own Register and Log In could open the real
- * sign-in screens, and the phone's photo picker, for a picture from the
- * gallery. The panel on the screen copies the lines.
+ * Discord's screen is wrapped, never replaced blindly. The plugin takes over
+ * only when it has found Discord's own Log In and Register screens in the
+ * navigator; without them it steps aside and lets Discord draw its screen
+ * exactly as it always did, so a missing name can never leave someone stuck.
  */
 
-const { Stack, TableRow, TableRowGroup } = Design
+let storage: any = null
 
-function TestPage() {
-	return (
-		<Page>
-			<Stack spacing={24}>
-				<TableRowGroup>
-					<TableRow
-						icon={<TableRowAssetIcon name="CopyIcon" />}
-						label="Copy log"
-						onPress={copyLog}
-						subLabel="Puts the test lines on the clipboard"
-					/>
-				</TableRowGroup>
-				<TableRowGroup>
-					<TableRow
-						icon={<TableRowAssetIcon name="InformationIcon" />}
-						label="Test build"
-						subLabel="This version only reports what it can reach on the sign-in screen. Nothing is drawn over it yet."
-					/>
-				</TableRowGroup>
-			</Stack>
-		</Page>
-	)
+/** Where the sign-in stack is right now, so a tap can tell whether it moved. */
+function snapshot(nav: any): string {
+	try {
+		const state = nav?.getState?.()
+		const current = state?.routes?.[state?.index ?? 0]?.name ?? ''
+		return `${state?.index ?? 0}:${current}:${state?.routes?.length ?? 0}`
+	} catch {
+		return ''
+	}
 }
 
-export default plugin({
-	start(api: any) {
-		const { cleanup } = api
-		let patched = false
-		log('Login Look test build started')
+function currentSettings(): Settings {
+	try {
+		return readSettings(storage?.cache)
+	} catch {
+		return readSettings(undefined)
+	}
+}
 
-		const stopLooking = getModuleWithImportedPath(WELCOME_PATH, (found: any) => {
-			if (patched) return
+export default plugin<{ jsonStorage: Settings }>({
+	jsonStorage: { load: true, default: DefaultSettings },
+
+	start({ cleanup, jsonStorage, logger }) {
+		storage = jsonStorage
+		const say = (message: string) => {
 			try {
-				const Screen =
-					typeof found === 'function'
-						? found
-						: (found?.default ?? found?.Welcome)
-
-				if (typeof Screen !== 'function') {
-					log('the welcome module loaded but held no component')
-					return
-				}
-
-				if ((Screen as any).prototype?.isReactComponent) {
-					log('the welcome screen is a class component; left alone')
-					return
-				}
-
-				if (typeof insteadJSX !== 'function') {
-					log('this build has no JSX patcher')
-					return
-				}
-
-				log(
-					`welcome screen found; module keys: ${Object.keys(found ?? {}).join(',') || '(none)'}`,
-				)
-
-				// Discord's screen renders exactly as it draws itself. The probe rides
-				// beside it in a sibling view, so a failure costs the panel and nothing
-				// else.
-				const Wrapped = (props: any) => {
-					const tree = Screen(props)
-					if (!tree) return tree
-					return React.createElement(
-						ReactNative.View,
-						{ style: { flex: 1 } },
-						tree,
-						React.createElement(Probe, {
-							key: 'login-look-probe',
-							nav: props?.navigation,
-						}),
-					)
-				}
-
-				const unpatch = insteadJSX(Screen, ([, props, key]: any[], jsx: any) =>
-					jsx(Wrapped, props ?? {}, key),
-				)
-
-				patched = true
-				cleanup(() => unpatch?.())
-				log('watching the sign-in screen')
-			} catch (error) {
-				noteError('patch', error)
+				logger.log(message)
+			} catch {
+				// The loader's logger is a convenience, never a requirement.
 			}
-		})
+			log(message)
+		}
 
-		cleanup(() => stopLooking?.())
+		say('Login Look start called')
+		let patched = false
+		let saidWhy = false
+
+		try {
+			cleanup(
+				getModuleWithImportedPath(WELCOME_PATH, (found: any) => {
+					if (patched) return
+					try {
+						const Screen =
+							typeof found === 'function' ? found : (found?.default ?? found?.Welcome)
+
+						if (typeof Screen !== 'function') {
+							say('the welcome module held no component')
+							return
+						}
+						if ((Screen as any).prototype?.isReactComponent) {
+							say('the welcome screen is a class component; left alone')
+							return
+						}
+						if (typeof insteadJSX !== 'function') {
+							say('this build has no JSX patcher')
+							return
+						}
+
+						const Wrapped = (props: any) => {
+							let tree: any = null
+							try {
+								tree = Screen(props)
+							} catch (error) {
+								noteError('drawing Discord screen', error)
+							}
+
+							const [handedBack, setHandedBack] = React.useState(false)
+							const settings = currentSettings()
+							const { targets, names } = findTargets(props?.navigation)
+							const ready = Boolean(targets.login && targets.register)
+
+							if (!settings.standIn || !ready || handedBack) {
+								if (!saidWhy) {
+									saidWhy = true
+									say(
+										handedBack
+											? 'handed the screen back to Discord'
+											: settings.standIn
+												? `standing aside: sign-in screens not found in [${names.join(',')}]`
+												: 'standing aside: the plugin screen is switched off',
+									)
+								}
+								return tree
+							}
+
+							/**
+							 * A tap that opens nothing would leave the sign-in screen with two
+							 * dead buttons, so every tap arms a check: if the screen has not
+							 * moved on shortly after, Discord's own screen comes back, pills and
+							 * all. That is the way out that does not need a working button.
+							 */
+							const press = (name: string | undefined) => {
+								const opened = go(props.navigation, name)
+								if (!opened) {
+									setHandedBack(true)
+									return
+								}
+								const before = snapshot(props.navigation)
+								setTimeout(() => {
+									const after = snapshot(props.navigation)
+									if (after === before) setHandedBack(true)
+								}, 1500)
+							}
+
+							return React.createElement(LookScreen, {
+								theme: themeById(settings.theme),
+								settings,
+								onLogin: () => press(targets.login),
+								onRegister: () => press(targets.register),
+							})
+						}
+
+						const unpatch = insteadJSX(Screen, ([, props, key]: any[], jsx: any) =>
+							jsx(Wrapped, props ?? {}, key),
+						)
+
+						patched = true
+						cleanup(() => unpatch?.())
+						say('watching the sign-in screen')
+					} catch (error) {
+						noteError('patch', error)
+					}
+				}),
+			)
+		} catch (error) {
+			noteError('start', error)
+		}
 	},
 
-	SettingsComponent() {
-		return <TestPage />
-	},
+	SettingsComponent,
 })
