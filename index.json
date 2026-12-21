@@ -916,13 +916,29 @@
     },
     "com.z3em99.login-look": {
       "name": "Login Look",
-      "description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words.",
+      "description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words - and the Log In and Register screens each with their own backdrop, theme and every line yours to word, colour, size, move and fade.",
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.19"
+        "latest": "1.0.20"
       },
       "versions": {
+        "1.0.20": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.login-look@1.0.20.zip",
+          "sha256": "a0ad4806a5fb2fa4e2eac5d3269e7c9142188753a809e42d67af6f2f013d745e",
+          "size": 89728,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.api.hidden": {
+              "optional": true
+            }
+          }
+        },
         "1.0.19": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.login-look@1.0.19.zip",
           "sha256": "aa5282e9bf4b94b9c7055b81f76d2f504240db56d7dfd901e8820709021eaa55",
