@@ -83,14 +83,20 @@ export function LookScreen({
 	onLogin,
 	onRegister,
 	editing,
+	frame,
 }: {
 	theme: Theme
 	settings: Settings
 	onLogin: () => void
 	onRegister: () => void
 	editing?: Editing
+	/** The box the screen is drawn in. The editor measures its own, so a frame
+	 *  drawn over a piece uses exactly the numbers the piece was placed with. */
+	frame?: { width: number; height: number }
 }) {
-	const { width, height } = useWindowDimensions()
+	const window = useWindowDimensions()
+	const width = frame?.width ?? window.width
+	const height = frame?.height ?? window.height
 	const layout = settings.layout
 	const grain = Math.max(0, Math.min(1, settings.grain / 100)) * theme.grain * 3
 
