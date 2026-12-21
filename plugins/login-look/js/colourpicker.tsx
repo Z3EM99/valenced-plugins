@@ -20,6 +20,11 @@ const Slider = (props: any) => {
 	return Real ? <Real {...props} /> : null
 }
 
+/** The wheel picture, made once: a source object rebuilt on every render makes the
+ *  app re-read a large data URI, which is exactly the kind of work a drag must not
+ *  do. */
+const WHEEL_SOURCE = { uri: WHEEL_URI }
+
 const C = {
 	sheet: '#2b2d31',
 	text: '#ffffff',
@@ -45,27 +50,59 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 
 	const size = wheelSize(sheetWidth, window.width, window.height)
 	const radius = size / 2
+	// The handlers are built once, so they must not close over the first render's
+	// size: they read the wheel's measurements from here instead.
+	const geom = React.useRef({ size: 0, radius: 0 })
+	geom.current = { size, radius }
 
-	// The ring is moved through two animated values, the way Custom Text Color
-	// moves its own: a drag writes a position and nothing else. No redraw of the
-	// wheel, no settings write, no render queued per touch event, so a slow phone
-	// keeps up and the finger and the ring stay together. State follows once, when
-	// the finger lifts.
-	const ringX = React.useRef(new Animated.Value(0)).current
-	const ringY = React.useRef(new Animated.Value(0)).current
+	/**
+	 * The ring follows the finger on the phone's own thread.
+	 *
+	 * The drag writes two offsets through a native-driven animation, and the ring's
+	 * position is the last settled point plus those offsets. Nothing crosses to
+	 * JavaScript while the finger is down: no render, no settings write, no maths
+	 * per move. The colour is worked out once, when the finger lifts, from the
+	 * point the ring ended on. That is the shape that cannot stutter, whatever the
+	 * phone is doing behind the sheet.
+	 */
+	const baseX = React.useRef(new Animated.Value(0)).current
+	const baseY = React.useRef(new Animated.Value(0)).current
+	const dragX = React.useRef(new Animated.Value(0)).current
+	const dragY = React.useRef(new Animated.Value(0)).current
+	// Where the ring is now, in the wheel's own coordinates, for the maths that
+	// happens on the way down and on the way up.
+	const spot = React.useRef({ x: 0, y: 0 })
 
-	const place = (nextHue: number, nextSat: number) => {
-		if (!size || !Number.isFinite(nextHue) || !Number.isFinite(nextSat)) return
+	const put = (x: number, y: number) => {
+		spot.current = { x, y }
+		baseX.setValue(x)
+		baseY.setValue(y)
+		dragX.setValue(0)
+		dragY.setValue(0)
+	}
+
+	/** A point in the wheel, from a hue and a saturation. */
+	const pointFor = (nextHue: number, nextSat: number) => {
+		const { radius } = geom.current
 		const radians = (nextHue * Math.PI) / 180
 		// Kept just inside the rim, so the ring stays whole at full saturation and
 		// a finger that runs past the edge leaves it sitting on the edge.
 		const distance = Math.max(0, Math.min(radius - 11, radius * (Math.max(0, Math.min(100, nextSat)) / 100)))
-		const x = radius + Math.cos(radians) * distance - 11
-		const y = radius + Math.sin(radians) * distance - 11
-		ringX.setValue(x)
-		ringY.setValue(y)
+		return { x: radius + Math.cos(radians) * distance - 11, y: radius + Math.sin(radians) * distance - 11 }
 	}
 
+	/** The colour of a point in the wheel: hue from the angle, saturation from the
+	 *  distance. Past the rim is still a colour, at full saturation. */
+	const colourAt = (x: number, y: number) => {
+		const { radius } = geom.current
+		const dx = x + 11 - radius
+		const dy = y + 11 - radius
+		const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
+		const nextSat = Math.min(100, (Math.hypot(dx, dy) / radius) * 100)
+		return { hue: nextHue, sat: nextSat }
+	}
+
+	/** The brightness slider: the colour is the hue and saturation already chosen. */
 	const pick = (nextHue: number, nextSat: number, nextLight: number) => {
 		setHue(nextHue)
 		setSat(nextSat)
@@ -74,29 +111,34 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 		onChange(hueHex(nextHue, nextSat, nextLight))
 	}
 
-	const dragTo = (x: number, y: number) => {
-		if (!size || !Number.isFinite(x) || !Number.isFinite(y)) return
-		const dx = x - radius
-		const dy = y - radius
-		const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
-		// Past the rim is still a colour: saturation stops at 100, it never grows
-		// without bound and never turns into a value the ring cannot draw.
-		const nextSat = Math.min(100, (Math.hypot(dx, dy) / radius) * 100)
-		latest.current = { hue: nextHue, sat: nextSat, light: latest.current.light }
-		place(nextHue, nextSat)
+	const settleAt = (x: number, y: number) => {
+		const colour = colourAt(x, y)
+		const point = pointFor(colour.hue, colour.sat)
+		put(point.x, point.y)
+		setHue(colour.hue)
+		setSat(colour.sat)
+		latest.current = { hue: colour.hue, sat: colour.sat, light: latest.current.light }
+		onChange(hueHex(colour.hue, colour.sat, latest.current.light))
 	}
 
-	const settle = () => {
-		const now = latest.current
-		setHue(now.hue)
-		setSat(now.sat)
-		place(now.hue, now.sat)
-		onChange(hueHex(now.hue, now.sat, now.light))
-	}
+	// The native driver when this build has one, the same handlers in JavaScript
+	// when it does not. Either way nothing here runs per move except the offsets.
+	const follow = React.useRef(
+		(() => {
+			try {
+				return Animated.event([null, { dx: dragX, dy: dragY }], { useNativeDriver: true })
+			} catch {
+				return (_event: any, gesture: any) => {
+					dragX.setValue(gesture?.dx ?? 0)
+					dragY.setValue(gesture?.dy ?? 0)
+				}
+			}
+		})(),
+	).current
 
-	// Claimed at the first touch and never given up: the sheet's scroll view must
-	// not take the drag away when the finger runs past the wheel's own edge, which
-	// is exactly where a wheel like this used to stop following the finger.
+	// Built once. Rebuilding the responder on every render is how a drag ends up
+	// with a handler from the render before the wheel had a size.
+	const handlers = React.useRef({ start: { x: 0, y: 0 } })
 	const responder = React.useRef(
 		PanResponder.create({
 			onStartShouldSetPanResponder: () => true,
@@ -104,16 +146,31 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 			onMoveShouldSetPanResponder: () => true,
 			onMoveShouldSetPanResponderCapture: () => true,
 			onPanResponderTerminationRequest: () => false,
-			onPanResponderGrant: (event: any) => dragTo(event.nativeEvent.locationX, event.nativeEvent.locationY),
-			onPanResponderMove: (event: any) => dragTo(event.nativeEvent.locationX, event.nativeEvent.locationY),
-			onPanResponderRelease: settle,
-			onPanResponderTerminate: settle,
+			onPanResponderGrant: (event: any) => {
+				const x = event?.nativeEvent?.locationX
+				const y = event?.nativeEvent?.locationY
+				if (!Number.isFinite(x) || !Number.isFinite(y)) return
+				// The ring jumps to the finger, and the drag is measured from there.
+				const colour = colourAt(x - 11, y - 11)
+				const point = pointFor(colour.hue, colour.sat)
+				handlers.current.start = { x: point.x, y: point.y }
+				put(point.x, point.y)
+			},
+			onPanResponderMove: follow,
+			onPanResponderRelease: (_event: any, gesture: any) => {
+				settleAt(handlers.current.start.x + (gesture?.dx ?? 0), handlers.current.start.y + (gesture?.dy ?? 0))
+			},
+			onPanResponderTerminate: (_event: any, gesture: any) => {
+				settleAt(handlers.current.start.x + (gesture?.dx ?? 0), handlers.current.start.y + (gesture?.dy ?? 0))
+			},
 		}),
 	).current
 
 	// Where the ring starts: on the colour in use, once the wheel has a size.
 	React.useEffect(() => {
-		place(latest.current.hue, latest.current.sat)
+		if (!size) return
+		const point = pointFor(latest.current.hue, latest.current.sat)
+		put(point.x, point.y)
 	}, [size])
 
 	const wash = wheelWash(light)
@@ -125,7 +182,7 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 				accessibilityLabel="Colour wheel"
 				style={{ alignSelf: 'center', marginTop: 6, width: size, height: size, borderRadius: radius, overflow: 'hidden' }}
 			>
-				<Image source={{ uri: WHEEL_URI }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+				<Image source={WHEEL_SOURCE} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
 				{wash.opacity > 0 ? (
 					<View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { borderRadius: radius, backgroundColor: wash.colour, opacity: wash.opacity }]} />
 				) : null}
@@ -141,7 +198,9 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 							borderRadius: 11,
 							borderWidth: 3,
 							borderColor: '#ffffff',
-							transform: [{ translateX: ringX }, { translateY: ringY }],
+							// The settled point plus the finger's own movement: the sum is
+							// worked out on the phone, not here.
+							transform: [{ translateX: Animated.add(baseX, dragX) }, { translateY: Animated.add(baseY, dragY) }],
 						}}
 					/>
 				) : null}
