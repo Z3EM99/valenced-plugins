@@ -313,7 +313,7 @@ export default plugin<{ jsonStorage: Settings }>({
 											? /phone/i.test(words)
 												? 'registerPhone'
 												: 'registerEmail'
-											: lastWanted
+											: 'login'
 									// He asked for the Log In screen and the main page only. Discord's
 									// register screen is left exactly as Discord draws it: not stood
 									// in, not dressed, nothing of his put on it.

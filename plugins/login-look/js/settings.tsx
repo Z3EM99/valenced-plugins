@@ -789,8 +789,13 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 					const entry: any = liveLines.current.look?.words?.[word] ?? {}
 					const shown = entry.w ? Math.max(20, Math.round((size.width * Math.min(100, Math.max(10, entry.w))) / 100)) : null
 					const room = box && box.width < size.width ? box : null
-					const left = shown && room ? -(room.x + (room.width - shown) / 2 - edge) : room ? -(room.x - edge) : -(size.width - 80) / 2
-					const right = shown && room ? size.width - edge - (room.x + (room.width - shown) / 2) - shown : room ? size.width - edge - room.x - room.width : (size.width - 80) / 2
+					// The offset is measured from the box the phone laid out, so the room is
+					// worked out from that box and the width he set, centred in it: flush to
+					// the screen's own edge on both sides, never short of it.
+					const wide = shown ?? room?.width ?? null
+					const leftEdge = room && wide !== null ? room.x + (room.width - wide) / 2 : 0
+					const left = room && wide !== null ? -(leftEdge - edge) : -(size.width - 80) / 2
+					const right = room && wide !== null ? size.width - edge - leftEdge - wide : (size.width - 80) / 2
 					const top = room ? -(room.y - edge) : -(size.height - 80) / 2
 					const bottom = room ? size.height - edge - room.y - room.height : (size.height - 80) / 2
 					const between = (low: number, high: number, value: number) => Math.max(Math.min(low, high), Math.min(Math.max(low, high), value))
