@@ -2,6 +2,7 @@ import { Design } from '@valenced/discord/design'
 import { reloadApp } from '@valenced/modules/native/app'
 import { React, ReactNative } from '@valenced/react'
 import { copyLog, log } from './log'
+import { ColourButton } from './colourpicker'
 import { placeAt } from './layout'
 import { LookScreen } from './screen'
 import { DefaultLayout, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece } from './store'
@@ -276,6 +277,13 @@ const NAMES: Record<string, string> = {
 }
 
 /** What to call a piece in the editor's row of chips. */
+/** The first plain colour inside a value that may be a gradient, for a swatch. */
+export function plainColour(value: string | null | undefined): string {
+	const text = String(value ?? '')
+	const found = /#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)/.exec(text)
+	return found ? found[0] : 'transparent'
+}
+
 function nameOf(key: Piece, item: Item): string {
 	if (NAMES[key]) return NAMES[key]
 	if (item.kind === 'image') return 'Image'
@@ -347,6 +355,31 @@ export default function SettingsScreen(props: { api: any }) {
 				<Header title="Custom theme" onBack={() => setScreen('preview')} action="Done" onAction={() => setScreen('preview')} />
 				<PhoneFrame>{preview}</PhoneFrame>
 				<ScrollView style={{ maxHeight: 330 }} contentContainerStyle={S.body}>
+					<Text style={S.sect}>Background picture</Text>
+					<View style={S.cardPad}>
+						<Text style={S.label}>Picture for the whole screen</Text>
+						<TextInput
+							style={S.field}
+							value={settings.photo ?? ''}
+							placeholder="Paste an image link"
+							placeholderTextColor="#6f6f76"
+							autoCapitalize="none"
+							onChangeText={(photo: string) => set({ photo: photo.trim() })}
+						/>
+						<Text style={{ color: C.muted, fontSize: 12, paddingTop: 6 }}>
+							Behind everything, under the logo and the words. A GIF plays. Clear the field and the theme's own colour shows again.
+						</Text>
+						{/* Its own block: the label, then the track, clear of the note above
+						    however many lines the note takes on a narrow phone. */}
+						<View style={{ marginTop: 12 }}>
+							<SliderRow
+								label="Picture strength"
+								value={settings.photoOpacity}
+								read="photoOpacity"
+								onChange={(photoOpacity: number) => set({ photoOpacity }).photoOpacity}
+							/>
+						</View>
+					</View>
 					<Text style={S.sect}>Logo background</Text>
 					<View style={S.cardPad}>
 						<Text style={S.label}>Picture behind the logo</Text>
@@ -590,19 +623,19 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 				onPanResponderRelease: () => {},
 				onPanResponderTerminate: () => {},
 			}).panHandlers
-		return {
-			logo: make('logo'),
-			heading: make('heading'),
-			subtitle: make('subtitle'),
-			register: make('register'),
-			login: make('login'),
-		}
-	}, [])
+		// Every piece, not the five by name: a piece he adds must drag exactly the
+		// way the built-ins do, and a new one only exists once it is in the layout.
+		const map: Record<string, any> = {}
+		for (const key of Object.keys(live.current.settings.layout)) map[key] = make(key)
+		return map
+	}, [Object.keys(settings.layout).join(',')])
 
+	const theme = themeById(settings.theme)
+	const mine = piece === 'login' ? 'login' : 'register'
 	const item: Item = settings.layout[piece] ?? settings.layout.heading
 	const isText = isTextKind(item.kind)
 	const isButton = item.kind === 'button'
-	const hasPicture = item.kind === 'image' || item.kind === 'logo'
+	const hasPicture = item.kind === 'image' || item.kind === 'logo' || isWidget(piece)
 
 	return (
 		<View style={S.page}>
@@ -698,17 +731,12 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 					{/* Every piece can be recoloured, the logo included. */}
 					<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
 						{isButton || isWidget(piece) ? (
-							<>
-								<Text style={S.label}>{isButton ? 'Background colour' : 'Fill colour'}</Text>
-								<TextInput
-									style={S.field}
-									value={item.bg ?? ''}
-									placeholder={isButton ? "Empty for the theme's own" : 'Empty for none'}
-									placeholderTextColor="#6f6f76"
-									autoCapitalize="none"
-									onChangeText={(bg: string) => setItem(piece, { bg: bg.trim() })}
-								/>
-							</>
+							<ColourButton
+								label={isButton ? 'Background colour' : 'Fill colour'}
+								value={item.bg ?? ''}
+								fallback={isButton ? plainColour(mine === 'login' ? theme.loginBackground : theme.registerBackground) : 'transparent'}
+								onChange={(bg: string) => setItem(piece, { bg })}
+							/>
 						) : null}
 						{isWidget(piece) ? (
 							<>
@@ -719,25 +747,31 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 									read={`layout.${piece}.borderWidth`}
 									onChange={(borderWidth: number) => setItem(piece, { borderWidth }).layout[piece].borderWidth}
 								/>
-								<Text style={S.label}>Border colour</Text>
-								<TextInput
-									style={S.field}
+								<ColourButton
+									label="Border colour"
 									value={item.border ?? ''}
-									placeholder="Empty for no border"
-									placeholderTextColor="#6f6f76"
-									autoCapitalize="none"
-									onChangeText={(border: string) => setItem(piece, { border: border.trim() })}
+									fallback="transparent"
+									onChange={(border: string) => setItem(piece, { border })}
 								/>
 							</>
 						) : null}
-						<Text style={[S.label, isButton ? { marginTop: 12 } : null]}>{item.kind === 'logo' ? 'Logo colour' : isText ? 'Text colour' : 'Colour'}</Text>
-						<TextInput
-							style={S.field}
+						<ColourButton
+							label={item.kind === 'logo' ? 'Logo colour' : isText ? 'Text colour' : 'Colour'}
 							value={item.colour ?? ''}
-							placeholder={item.kind === 'logo' ? 'Empty for white' : "Empty for the theme's own"}
-							placeholderTextColor="#6f6f76"
-							autoCapitalize="none"
-							onChangeText={(colour: string) => setItem(piece, { colour: colour.trim() })}
+							fallback={plainColour(
+								item.kind === 'logo'
+									? '#ffffff'
+									: isButton
+										? mine === 'login'
+											? theme.loginColour
+											: theme.registerColour
+										: item.kind === 'text'
+											? '#ffffff'
+											: item.kind === 'heading'
+												? theme.headingColour
+												: theme.subColour,
+							)}
+							onChange={(colour: string) => setItem(piece, { colour })}
 						/>
 						{hasPicture ? (
 							<>
@@ -748,7 +782,12 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 									placeholder="Paste an image link"
 									placeholderTextColor="#6f6f76"
 									autoCapitalize="none"
-									onChangeText={(image: string) => setItem(piece, { image: image.trim() })}
+									onChangeText={(image: string) => {
+										const link = image.trim()
+										// A link on a widget is its content: the piece becomes a picture
+										// the moment one is pasted, rather than needing the switch first.
+										setItem(piece, isWidget(piece) && link ? { image: link, kind: 'image' } : { image: link })
+									}}
 								/>
 								<Text style={{ color: C.muted, fontSize: 12, paddingTop: 6 }}>
 									{item.kind === 'logo'

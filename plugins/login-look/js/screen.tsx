@@ -242,13 +242,25 @@ export function LookScreen({
 
 		if (item.kind === 'button') {
 			const mine = item.action === 'login'
+			const fill = item.bg && item.bg !== 'none' ? item.bg : mine ? theme.loginBackground : theme.registerBackground
+			// A gradient is not a colour: `backgroundColor` drops it silently, which
+			// leaves a dark label sitting on nothing at all. The sky already shows
+			// how this build takes one, so the fill goes the same way.
+			const gradient = /gradient\(/i.test(String(fill))
+			// Under the gradient, the first colour it names: if a phone ever ignores
+			// the gradient, the button is still a solid champagne (or platinum)
+			// instead of nothing, and the label keeps its contrast.
+			const flat = (() => {
+				const found = /#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)/.exec(String(fill))
+				return found ? found[0] : 'transparent'
+			})()
 			return (
 				<Pressable
 					onPress={editing ? undefined : mine ? onLogin : onRegister}
 					style={{
 						height: item.size * 3.4,
 						borderRadius: item.radius ?? 14,
-						backgroundColor: item.bg && item.bg !== 'none' ? item.bg : mine ? theme.loginBackground : theme.registerBackground,
+						...(gradient ? { experimental_backgroundImage: fill, backgroundColor: flat } : { backgroundColor: fill }),
 						borderWidth: 1,
 						borderColor: mine ? theme.loginBorder : theme.registerBorder,
 						alignItems: 'center',
