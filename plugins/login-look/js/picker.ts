@@ -1,4 +1,5 @@
 import { FileModule } from '@valenced/discord/native'
+import { NativeModules } from 'react-native'
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { ReactNative } from '@valenced/react'
@@ -16,6 +17,42 @@ import { log } from './log'
  * them, and every route that was tried is written to the log, so a build that
  * cannot pick says exactly where it looked.
  */
+
+/**
+ * Discord's own photo picker, called exactly the way dxckie-cell's plugins call
+ * it (shared/pickImage.ts in dxckie-cell/valenced-plugins, used by
+ * override-user-banners, override-user-nameplates, discord-editor and
+ * clyde-editor): the native module is `NativeModules.ImagePickerManager`, the
+ * method is `launchImageLibrary(options, callback)`, it answers through a
+ * callback rather than a promise, and the native side needs the full options
+ * object Discord itself passes or it throws.
+ */
+const PICKER_OPTIONS = {
+	mediaType: 'photo',
+	videoQuality: 'high',
+	quality: 1,
+	maxWidth: 0,
+	maxHeight: 0,
+	includeBase64: false,
+	cameraType: 'back',
+	selectionLimit: 1,
+	saveToPhotos: false,
+	durationLimit: 0,
+	includeExtra: false,
+	presentationStyle: 'pageSheet',
+	selection: [],
+	useNewIOSPicker: true,
+	forceGetContent: false,
+	enableAndroidPhotoPicker: false,
+}
+
+function imagePicker(): any {
+	try {
+		return (NativeModules as any)?.ImagePickerManager
+	} catch {
+		return undefined
+	}
+}
 
 export interface Picked {
 	uri?: string
@@ -120,8 +157,65 @@ export function diagnose(): string[] {
 	return lines
 }
 
+/** Whether this build really has a picker. The gallery row only shows when it
+ *  does, so the plugin never offers a button that cannot work. */
+export function pickerFound(): boolean {
+	if (typeof imagePicker()?.launchImageLibrary === 'function') return true
+	try {
+		for (const prop of PICKER_PROPS) {
+			const found = lookupModule(anyProps(prop)) as Any[]
+			const module = found?.[0]
+			if (module && findFunction(module)) return true
+		}
+	} catch {
+		// Nothing there.
+	}
+	try {
+		const modules = (ReactNative as any)?.NativeModules ?? {}
+		for (const name of Object.keys(modules)) {
+			if (!/picker/i.test(name)) continue
+			const module = modules[name]
+			const pick =
+				module?.launchImageLibrary ??
+				module?.launchImageLibraryAsync ??
+				module?.openImagePicker ??
+				module?.showImagePicker
+			if (typeof pick === 'function') return true
+		}
+	} catch {
+		// Nothing there.
+	}
+	return false
+}
+
 export async function pickPhoto(): Promise<Picked> {
-	// 1. A module that carries the picker's own function name.
+	// 1. Discord's own picker, the one that is proven to work on his phone.
+	const manager = imagePicker()
+	if (typeof manager?.launchImageLibrary === 'function') {
+		try {
+			const result: any = await new Promise((done) =>
+				manager.launchImageLibrary(PICKER_OPTIONS, done),
+			)
+			if (result?.errorCode || result?.errorMessage) {
+				log(`picker said: ${result.errorMessage ?? result.errorCode}`)
+			} else {
+				const asset = result?.assets?.[0] ?? result
+				const uri: string | undefined = asset?.uri ?? asset?.path
+				if (uri && !result?.didCancel && !result?.cancelled) {
+					log('picker: a picture was chosen')
+					return { uri, note: 'Chosen from the gallery' }
+				}
+				log('picker: closed without a picture')
+				return { note: 'No picture chosen' }
+			}
+		} catch (error) {
+			log(`picker threw: ${(error as any)?.message ?? String(error)}`)
+		}
+	} else {
+		log('picker: this build has no ImagePickerManager')
+	}
+
+	// 2. A module that carries the picker's own function name.
 	for (const prop of PICKER_PROPS) {
 		try {
 			const found = lookupModule(anyProps(prop)) as Any[]

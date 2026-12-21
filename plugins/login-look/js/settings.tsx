@@ -2,7 +2,7 @@ import { Design } from '@valenced/discord/design'
 import { reloadApp } from '@valenced/modules/native/app'
 import { React, ReactNative } from '@valenced/react'
 import { copyLog, log } from './log'
-import { pickPhoto } from './picker'
+import { pickPhoto, pickerFound } from './picker'
 import { probePicker } from './probe'
 import { placeAt } from './layout'
 import { LookScreen } from './screen'
@@ -19,7 +19,17 @@ import type { Item, Piece, Settings } from './store'
  */
 
 const { ScrollView, View, Text, Pressable, TextInput, useWindowDimensions } = ReactNative as any
-const { Slider } = Design as any
+
+/**
+ * The design system is read when a control is drawn, not when this module is
+ * evaluated. Transparent Chat and chat-text-color both do it this way, and
+ * liquid-chat carries the reason: Valenced evaluates a plugin at the preInit
+ * stage, where the design system is not up yet and reading it throws.
+ */
+const Slider = (props: any) => {
+	const Real = (Design as any)?.Slider
+	return Real ? <Real {...props} /> : null
+}
 
 const C = {
 	bg: '#000000',
@@ -97,14 +107,83 @@ function Row({ title, sub, value, onPress, last }: any) {
 	)
 }
 
-function SliderRow({ label, value, min = 0, max = 100, step = 1, onChange }: any) {
+/**
+ * Discord's slider has shipped under two prop spellings, so it is given both
+ * and reads whichever it wants. Transparent Chat does the same, and its
+ * sliders are the ones confirmed working on his phone.
+ *
+ * Every change is written to the log: what the control emitted, and the value
+ * the preview then read back, so a dead slider says where it died.
+ */
+function readPath(source: any, path?: string): any {
+	if (!path || !source) return undefined
+	return path.split('.').reduce((at: any, key: string) => (at == null ? at : at[key]), source)
+}
+
+function SliderRow({ label, value, min = 0, max = 100, step = 1, onChange, read }: any) {
+	const update = (next: any) => {
+		const number = Number(next)
+		const fixed = Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : value
+		const seen = onChange(fixed)
+		log(`slider ${label}: control gave ${fixed}, preview read ${String(seen === undefined ? readPath(lastSettings.current, read) : seen)}`)
+	}
 	return (
 		<View style={S.sliderWrap}>
 			<View style={S.sliderLabel}>
 				<Text style={S.rowTitle}>{label}</Text>
 				<Text style={S.value}>{Math.round(value)}</Text>
 			</View>
-			<Slider value={value} minimumValue={min} maximumValue={max} step={step} onValueChange={onChange} />
+			<Slider
+				value={value}
+				step={step}
+				minimumValue={min}
+				maximumValue={max}
+				minValue={min}
+				maxValue={max}
+				onValueChange={update}
+				onChange={update}
+				accessibilityLabel={label}
+			/>
+		</View>
+	)
+}
+
+/** The settings the last write produced, so a slider can say what the preview saw. */
+const lastSettings: { current: any } = { current: null }
+
+/** A photo set by link, the way Transparent Chat takes its background: a link
+ *  field with a Set button, because no picker has been found in this build. */
+function PhotoLink({ value, onSet, onClear }: any) {
+	const [link, setLink] = React.useState('')
+	return (
+		<View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 4 }}>
+			<Text style={S.label}>Image link</Text>
+			<View style={{ flexDirection: 'row', gap: 8 }}>
+				<TextInput
+					style={[S.field, { flex: 1 }]}
+					placeholder="Paste an image link"
+					placeholderTextColor="#6f6f76"
+					value={link}
+					onChangeText={setLink}
+					autoCapitalize="none"
+					autoCorrect={false}
+					keyboardType="url"
+				/>
+				<Pressable
+					style={{ backgroundColor: C.accent, borderRadius: 14, paddingHorizontal: 20, justifyContent: 'center', height: 46 }}
+					onPress={() => onSet(link.trim())}
+				>
+					<Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '600' }}>Set</Text>
+				</Pressable>
+			</View>
+			{value ? (
+				<Text style={[S.label, { marginTop: 8 }]}>Using {value.length > 60 ? `${value.slice(0, 60)}...` : value}</Text>
+			) : null}
+			{value ? (
+				<Pressable onPress={onClear} hitSlop={10}>
+					<Text style={[S.action, { paddingTop: 10 }]}>Clear the photo</Text>
+				</Pressable>
+			) : null}
 		</View>
 	)
 }
@@ -210,6 +289,8 @@ export default function SettingsScreen(props: { api: any }) {
 		const next = { ...settings, ...patch }
 		setLocal(next)
 		api?.jsonStorage?.set?.(next)
+		lastSettings.current = next
+		return next
 	}
 	const setItem = (key: Piece, patch: Partial<Item>) =>
 		set({ layout: { ...settings.layout, [key]: { ...settings.layout[key], ...patch } } })
@@ -338,27 +419,40 @@ export default function SettingsScreen(props: { api: any }) {
 				<ScrollView contentContainerStyle={S.body}>
 					<Text style={S.sect}>Look</Text>
 					<View style={S.card}>
-						<SliderRow label="Strength" value={settings.strength} onChange={(strength: number) => set({ strength })} />
-						<SliderRow label="Brightness" value={settings.brightness} onChange={(brightness: number) => set({ brightness })} />
-						<SliderRow label="Darkness" value={settings.darkness} onChange={(darkness: number) => set({ darkness })} />
-						<SliderRow label="Grain" value={settings.grain} onChange={(grain: number) => set({ grain })} />
-						<SliderRow label="Vignette" value={settings.vignette} onChange={(vignette: number) => set({ vignette })} />
+						<SliderRow label="Strength" value={settings.strength} read="strength" onChange={(strength: number) => set({ strength }).strength} />
+						<SliderRow label="Brightness" value={settings.brightness} read="brightness" onChange={(brightness: number) => set({ brightness }).brightness} />
+						<SliderRow label="Darkness" value={settings.darkness} read="darkness" onChange={(darkness: number) => set({ darkness }).darkness} />
+						<SliderRow label="Grain" value={settings.grain} read="grain" onChange={(grain: number) => set({ grain }).grain} />
+						<SliderRow label="Vignette" value={settings.vignette} read="vignette" onChange={(vignette: number) => set({ vignette }).vignette} />
 					</View>
 
 					<Text style={S.sect}>Photo</Text>
 					<View style={S.card}>
-						<Row
-							title="Choose from gallery"
-							sub={settings.photo ? 'A photo is set' : 'Pick a photo from your phone'}
-							onPress={async () => {
-								const picked = await pickPhoto()
-								if (picked.uri) set({ photo: picked.uri })
-								else log(picked.note)
+						<PhotoLink
+							value={settings.photo}
+							onSet={(link: string) => {
+								if (link) {
+									set({ photo: link })
+									log(`photo set by link: ${link.slice(0, 60)}`)
+								} else {
+									log('photo link: nothing pasted')
+								}
 							}}
+							onClear={() => set({ photo: '' })}
 						/>
-						<Row title="Clear the photo" sub="Back to the plain sky" onPress={() => set({ photo: '' })} />
-						<SliderRow label="Photo strength" value={settings.photoOpacity} onChange={(photoOpacity: number) => set({ photoOpacity })} />
-						<SliderRow label="Photo blur" value={settings.photoBlur} max={40} onChange={(photoBlur: number) => set({ photoBlur })} />
+						{pickerFound() ? (
+							<Row
+								title="Choose from gallery"
+								sub={settings.photo ? 'A photo is set' : 'Pick a photo from your phone'}
+								onPress={async () => {
+									const picked = await pickPhoto()
+									if (picked.uri) set({ photo: picked.uri })
+									else log(picked.note)
+								}}
+							/>
+						) : null}
+						<SliderRow label="Photo strength" value={settings.photoOpacity} read="photoOpacity" onChange={(photoOpacity: number) => set({ photoOpacity }).photoOpacity} />
+						<SliderRow label="Photo blur" value={settings.photoBlur} max={40} read="photoBlur" onChange={(photoBlur: number) => set({ photoBlur }).photoBlur} />
 					</View>
 
 					<Text style={S.sect}>This phone</Text>
@@ -533,25 +627,28 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 				) : null}
 
 				<ScrollView style={{ maxHeight: 220 }} contentContainerStyle={{ paddingBottom: 18 }}>
-					<SliderRow label="Size" value={item.size} min={8} max={140} onChange={(size: number) => setItem(piece, { size })} />
+					<SliderRow label="Size" value={item.size} min={8} max={140} read={`layout.${piece}.size`} onChange={(size: number) => setItem(piece, { size }).layout[piece].size} />
 					<SliderRow
 						label="Opacity"
 						value={Math.round((item.opacity ?? 1) * 100)}
-						onChange={(value: number) => setItem(piece, { opacity: value / 100 })}
+						read={`layout.${piece}.opacity`}
+						onChange={(value: number) => Math.round((setItem(piece, { opacity: value / 100 }).layout[piece].opacity ?? 1) * 100)}
 					/>
 					<SliderRow
 						label="Width"
 						value={Math.round(item.w * 100)}
 						min={10}
 						max={100}
-						onChange={(value: number) => setItem(piece, { w: value / 100 })}
+						read={`layout.${piece}.w`}
+						onChange={(value: number) => Math.round(setItem(piece, { w: value / 100 }).layout[piece].w * 100)}
 					/>
 					{isButton ? (
 						<SliderRow
 							label="Corner radius"
 							value={item.radius ?? 14}
 							max={40}
-							onChange={(radius: number) => setItem(piece, { radius })}
+							read={`layout.${piece}.radius`}
+							onChange={(radius: number) => setItem(piece, { radius }).layout[piece].radius}
 						/>
 					) : null}
 

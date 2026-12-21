@@ -65,7 +65,7 @@ export default plugin<{ jsonStorage: Settings }>({
 		setTimeout(() => {
 			if (patched) return
 			say(
-				'the sign-in screen module has not loaded after 8s: it loads when the sign-in screen is shown, so sign out once to test it',
+				'the sign-in screen module has not loaded after 8s. That module only loads while the sign-in screen is showing, so this is expected while you are signed in and is not a fault',
 			)
 		}, 8000)
 
