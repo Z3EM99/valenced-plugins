@@ -337,11 +337,6 @@ export default plugin<{ jsonStorage: Settings }>({
 														onRegister: () => {},
 													}),
 													look.tint ? React.createElement(ReactNative.View, { style: [StyleSheet.absoluteFillObject, { backgroundColor: look.tint, opacity: Math.max(0, Math.min(1, look.tintOpacity / 100)) }] }) : null,
-													look.frame && look.frameWidth > 0
-														? React.createElement(ReactNative.View, {
-																style: { position: 'absolute', left: 14, right: 14, top: 14, bottom: 14, borderWidth: look.frameWidth, borderColor: look.frame, borderRadius: 22 },
-															})
-														: null,
 												)
 											: null,
 										React.createElement(

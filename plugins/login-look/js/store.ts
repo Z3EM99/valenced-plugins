@@ -95,9 +95,6 @@ export interface ScreenLook {
 	/** A wash over the backdrop, so the form sits on the colour he wants. */
 	tint: string
 	tintOpacity: number
-	/** A hairline frame drawn over the backdrop. */
-	frame: string
-	frameWidth: number
 }
 
 /** The lines and buttons of each of Discord's two screens, as it draws them. */
@@ -131,8 +128,6 @@ export const DefaultScreenLook: ScreenLook = {
 	photoBlur: 0,
 	tint: '',
 	tintOpacity: 0,
-	frame: '',
-	frameWidth: 1,
 }
 
 export interface Settings {
