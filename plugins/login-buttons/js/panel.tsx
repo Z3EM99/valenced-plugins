@@ -11,6 +11,7 @@ import {
 	uninstallPlugin,
 } from './bridge'
 import { ICONS } from './icons'
+import { useInsets } from './insets'
 import { log, noteError, toast } from './log'
 
 /**
@@ -392,6 +393,7 @@ export function PluginsPanel({
 	const [pendingRemove, setPendingRemove] = React.useState<PluginRow | null>(null)
 	const [settings, setSettings] = React.useState<SettingsView | null>(null)
 	const [pageBroken, setPageBroken] = React.useState(false)
+	const insets = useInsets()
 
 	const showPage = typeof pluginsPage === 'function' && !pageBroken
 
@@ -572,7 +574,16 @@ export function PluginsPanel({
 
 	return (
 		<View style={S.overlay}>
-			<View style={S.screen}>
+			<View
+				style={[
+					S.screen,
+					{
+						paddingTop: insets.top,
+						paddingLeft: insets.left,
+						paddingRight: insets.right,
+					},
+				]}
+			>
 				{settings ? (
 					<View style={S.body}>
 						<View style={S.header}>
@@ -586,7 +597,9 @@ export function PluginsPanel({
 							</Text>
 							<View style={S.headerSlot} />
 						</View>
-						<ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+						<ScrollView
+							contentContainerStyle={{ paddingBottom: 24 }}
+						>
 							<Guarded
 								key={settings.id}
 								onFail={error => {
@@ -650,7 +663,9 @@ export function PluginsPanel({
 
 						{noticeLine}
 
-						<ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+						<ScrollView
+							contentContainerStyle={{ paddingBottom: 24 }}
+						>
 							{shown.length === 0 ? (
 								<Text style={S.empty}>
 									{rows === null ? 'Reading the plugin list' : 'No plugins match'}

@@ -1,10 +1,10 @@
 import { AlertActionCreators } from '@valenced/discord/actions'
 import { Design } from '@valenced/discord/design'
-import { ReactNativeSafeAreaContext } from '@valenced/externals/react-native-safe-area-context'
 import { reloadApp } from '@valenced/modules/native/app'
 import { React, ReactNative } from '@valenced/react'
 import { requestRecovery } from './bridge'
 import { ICONS } from './icons'
+import { useInsets } from './insets'
 import { log, noteError, toast } from './log'
 import { PluginsPanel } from './panel'
 
@@ -34,23 +34,6 @@ const S = {
 	},
 	glyph: { width: 15, height: 15, marginRight: 6 },
 	label: { color: '#f2f3f5', fontSize: 13, fontWeight: '500' },
-}
-
-/** Screen insets, with a sane guess when the provider is not reachable. */
-function useInsets(): { top: number; right: number } {
-	try {
-		const namespace = ReactNativeSafeAreaContext as any
-		const hook =
-			namespace?.useSafeAreaInsets ??
-			namespace?.ReactNativeSafeAreaContext?.useSafeAreaInsets
-		if (typeof hook === 'function') {
-			const insets = hook()
-			return { top: insets?.top ?? 0, right: insets?.right ?? 0 }
-		}
-	} catch {
-		// Fall through to the guess below.
-	}
-	return { top: 24, right: 0 }
 }
 
 function Pill({
