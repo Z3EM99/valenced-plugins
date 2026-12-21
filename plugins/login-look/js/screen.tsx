@@ -156,6 +156,7 @@ export function LookScreen({
 			<Piece item={layout.heading} width={width} height={height} name="heading" editing={editing}>
 				<Text
 					style={{
+						width: '100%',
 						textAlign: 'center',
 						color: layout.heading.colour ?? theme.headingColour,
 						fontSize: layout.heading.size,
@@ -171,6 +172,7 @@ export function LookScreen({
 			<Piece item={layout.subtitle} width={width} height={height} name="subtitle" editing={editing}>
 				<Text
 					style={{
+						width: '100%',
 						textAlign: 'center',
 						color: layout.subtitle.colour ?? theme.subColour,
 						fontSize: layout.subtitle.size,

@@ -31,7 +31,7 @@ const C = {
 }
 
 const S = {
-	page: { flex: 1, backgroundColor: C.bg },
+	page: { flex: 1, minHeight: 0, backgroundColor: C.bg, overflow: 'hidden', userSelect: 'none' },
 	body: { paddingHorizontal: 16, paddingBottom: 40 },
 	sect: { color: C.muted, fontSize: 12.5, fontWeight: '600', marginTop: 16, marginBottom: 7, marginLeft: 12 },
 	card: { backgroundColor: C.card, borderRadius: 26, paddingVertical: 4, marginBottom: 4, overflow: 'hidden' },
@@ -132,7 +132,15 @@ function PhoneFrame({ children }: { children: (scale: number, size: { width: num
 
 	return (
 		<View
-			style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 8 }}
+			style={{
+				flex: 1,
+				minHeight: 0,
+				minWidth: 0,
+				alignItems: 'center',
+				justifyContent: 'center',
+				paddingHorizontal: 12,
+				paddingVertical: 8,
+			}}
 			onLayout={(event: any) => {
 				const { width: w, height: h } = event.nativeEvent.layout
 				if (Math.abs(w - box.width) > 1 || Math.abs(h - box.height) > 1) setBox({ width: w, height: h })
@@ -191,11 +199,17 @@ const PIECES: Array<[Piece, string]> = [
 export default function SettingsScreen(props: { api: any }) {
 	const api = props.api
 	const saved = api?.jsonStorage?.use?.() ?? {}
-	const settings = readSettings(saved)
+	// A copy in this screen's own state: the preview redraws the moment a control
+	// moves, whatever the storage layer does with the write.
+	const [settings, setLocal] = React.useState<Settings>(() => readSettings(saved))
 	const [screen, setScreen] = React.useState<'preview' | 'general' | 'themes' | 'custom' | 'edit'>('preview')
 	const [piece, setPiece] = React.useState<Piece>('heading')
 
-	const set = (patch: Partial<Settings>) => api?.jsonStorage?.set?.({ ...settings, ...patch })
+	const set = (patch: Partial<Settings>) => {
+		const next = { ...settings, ...patch }
+		setLocal(next)
+		api?.jsonStorage?.set?.(next)
+	}
 	const setItem = (key: Piece, patch: Partial<Item>) =>
 		set({ layout: { ...settings.layout, [key]: { ...settings.layout[key], ...patch } } })
 
@@ -434,24 +448,11 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 					axis.current = null
 				},
 				onPanResponderMove: (_: any, gesture: any) => {
-					const { settings: now, setItem: move, win: window } = live.current
+					const { setItem: move, win: window } = live.current
 					const scale = scaleRef.current || 1
-					const dx = gesture.dx / scale
-					const dy = gesture.dy / scale
-					if (!axis.current && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
-						const sideways = Math.abs(dx)
-						const upright = Math.abs(dy)
-						axis.current = sideways > upright * 1.4 ? 'x' : upright > sideways * 1.4 ? 'y' : 'both'
-					}
-					let nx = origin.current.x
-					let ny = origin.current.y
-					if (axis.current !== 'y') nx = origin.current.x + dx / window.width
-					if (axis.current !== 'x') ny = origin.current.y + dy / window.height
-
-					const others = Object.keys(now.layout).filter((k: string) => k !== key)
-					nx = snapTo(nx, [0.5, 0.06, 0.94, ...others.map((k: string) => now.layout[k].x)])
-					ny = snapTo(ny, [0.5, 0.06, 0.94, ...others.map((k: string) => now.layout[k].y)])
-
+					// Both axes, always: the finger goes where it goes.
+					const nx = origin.current.x + gesture.dx / scale / window.width
+					const ny = origin.current.y + gesture.dy / scale / window.height
 					move(key, {
 						x: Math.max(0.02, Math.min(0.98, nx)),
 						y: Math.max(0.02, Math.min(0.98, ny)),
