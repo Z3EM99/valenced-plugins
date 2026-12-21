@@ -34,8 +34,23 @@ export function findTargets(nav: any): Found {
 		}
 	}
 
+	const remember = (list: any) => {
+		for (const name of Array.isArray(list) ? list : []) {
+			if (typeof name === 'string' && !names.includes(name)) names.push(name)
+		}
+	}
+
 	try {
 		collect(nav?.getState?.(), 0)
+		// A navigator does not always answer getState with route names: some expose
+		// them directly, some only through the root or the focused route. Ask all of
+		// them, because the names are the only way to know what to open.
+		collect(nav?.getRootState?.(), 0)
+		collect(nav?.getParent?.()?.getState?.(), 0)
+		remember(nav?.routeNames)
+		remember(nav?.getRouteNames?.())
+		const focused = nav?.getFocusedRoute?.() ?? nav?.getCurrentRoute?.()
+		if (typeof focused?.name === 'string' && !names.includes(focused.name)) names.push(focused.name)
 	} catch {
 		// A navigator that will not say leaves the names empty.
 	}

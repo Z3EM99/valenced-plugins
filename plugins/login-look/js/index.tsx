@@ -55,15 +55,6 @@ export default plugin<{ jsonStorage: Settings }>({
 		}
 
 		say(`Login Look ${VERSION} start called`)
-		// Whether his own settings came back is the first thing to know: the plugin
-		// stands aside unless he switched it on, so an empty save looks exactly like
-		// a broken plugin from the outside.
-		try {
-			const stored = currentSettings()
-			say(`stored settings: stand in ${stored.standIn ? 'on' : 'off'}, theme ${stored.theme}`)
-		} catch (error) {
-			noteError('reading the saved settings', error)
-		}
 		say('waiting for the sign-in screen module; it only loads once that screen is shown')
 		let patched = false
 		let saidWhy = false
@@ -132,7 +123,11 @@ export default plugin<{ jsonStorage: Settings }>({
 								try {
 									const settings = currentSettings()
 									const { targets, names } = findTargets(props?.navigation)
-									const ready = Boolean(targets.login && targets.register)
+									// No screen has to be named for the plugin to stand in. His
+									// build names nothing at all, and requiring the two names was
+									// silently handing his screen back to Discord. The names are
+									// only needed for what a tap opens.
+									const named = Boolean(targets.login || targets.register)
 
 									if (!saidOnce.current) {
 										saidOnce.current = true
@@ -140,10 +135,10 @@ export default plugin<{ jsonStorage: Settings }>({
 										say(`screens it names: ${names.length ? names.join(', ') : '(none)'}`)
 										say(`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}`)
 										say(`standing in: ${settings.standIn ? 'on' : 'off'}, theme ${settings.theme}`)
-										say(ready ? 'standing in with the plugin screen' : 'standing aside; Discord draws its own screen')
+										say(`standing in with the plugin screen${named ? '' : '; no sign-in screens are named, so a tap falls back to the Discord screen'}`)
 									}
 
-									if (!settings.standIn || !ready || handedBack) {
+									if (!settings.standIn || handedBack) {
 										if (!saidWhy) {
 											saidWhy = true
 											say(
@@ -162,24 +157,42 @@ export default plugin<{ jsonStorage: Settings }>({
 									 * dead buttons, so every tap arms a check: if the screen has not
 									 * moved on shortly after, Discord's own screen comes back.
 									 */
-									const press = (target: string | undefined) => {
-										const opened = go(props.navigation, target)
-										if (!opened) {
+									/**
+									 * A tap has to open something. The name Discord uses for the
+									 * screen is tried first; when the navigator names nothing, the
+									 * usual names are tried one by one, each checked by whether the
+									 * stack actually moved. If none of them moves, Discord's own
+									 * screen comes back rather than leaving a dead button.
+									 */
+									const guesses: Record<string, string[]> = {
+										login: ['Login', 'LogIn', 'Log In', 'SignIn', 'Sign In'],
+										register: ['Register', 'SignUp', 'Sign Up', 'CreateAccount'],
+									}
+									const attempt = (kind: 'login' | 'register', list: string[], at: number) => {
+										if (at >= list.length) {
 											setHandedBack(true)
 											return
 										}
 										const before = snapshot(props.navigation)
+										if (!go(props.navigation, list[at])) {
+											attempt(kind, list, at + 1)
+											return
+										}
 										setTimeout(() => {
 											const after = snapshot(props.navigation)
-											if (after === before) setHandedBack(true)
-										}, 1500)
+											if (after === before) attempt(kind, list, at + 1)
+										}, 800)
+									}
+									const press = (kind: 'login' | 'register', target: string | undefined) => {
+										const list = [target, ...guesses[kind]].filter((name): name is string => Boolean(name))
+										attempt(kind, list, 0)
 									}
 
 									return React.createElement(LookScreen, {
 										theme: themeById(settings.theme),
 										settings,
-										onLogin: () => press(targets.login),
-										onRegister: () => press(targets.register),
+										onLogin: () => press('login', targets.login),
+										onRegister: () => press('register', targets.register),
 									})
 								} catch (error) {
 									// Our screen failing must never cost him Discord's own screen.
