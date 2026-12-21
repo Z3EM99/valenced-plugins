@@ -10,6 +10,8 @@ import { DefaultSettings, readSettings } from './store'
 import { themeById } from './themes'
 import type { Settings } from './store'
 
+const { StyleSheet } = ReactNative as any
+
 /**
  * Login Look: the sign-in screen, drawn by this plugin.
  *
@@ -18,6 +20,49 @@ import type { Settings } from './store'
  * navigator; without them it steps aside and lets Discord draw its screen
  * exactly as it always did, so a missing name can never leave someone stuck.
  */
+
+
+/** Every string inside an element tree, so a button can be told by its words. */
+function textOf(node: any, depth = 0): string {
+	if (node == null || depth > 12) return ''
+	if (typeof node === 'string' || typeof node === 'number') return String(node)
+	if (Array.isArray(node)) return node.map(child => textOf(child, depth + 1)).join(' ')
+	const props = node?.props
+	if (!props) return ''
+	return textOf(props.children, depth + 1)
+}
+
+/** The first press handler in a tree whose own words match, or nothing. */
+function findPress(node: any, pattern: RegExp, depth = 0): (() => void) | null {
+	if (node == null || depth > 16) return null
+	if (Array.isArray(node)) {
+		for (const child of node) {
+			const found = findPress(child, pattern, depth + 1)
+			if (found) return found
+		}
+		return null
+	}
+	const props = node?.props
+	if (!props) return null
+	if (typeof props.onPress === 'function' && pattern.test(textOf(props.children))) return props.onPress
+	return findPress(props.children, pattern, depth + 1)
+}
+
+/** Does this tree hold a text field? A sign-in form does, the welcome screen does not. */
+function holdsInput(node: any, field: any, depth = 0): boolean {
+	if (node == null || depth > 16) return false
+	if (Array.isArray(node)) return node.some(child => holdsInput(child, field, depth + 1))
+	if (node?.type === field) return true
+	return holdsInput(node?.props?.children, field, depth + 1)
+}
+
+/** His settings with every piece hidden: the look without the furniture, for
+ *  drawing behind a form that has to stay usable. */
+function backdropOnly(settings: Settings): Settings {
+	const layout: any = {}
+	for (const key of Object.keys(settings.layout)) layout[key] = { ...(settings.layout as any)[key], visible: false }
+	return { ...settings, layout }
+}
 
 let storage: any = null
 
@@ -110,6 +155,7 @@ export default plugin<{ jsonStorage: Settings }>({
 								// Our own hooks first: Discord's screen is called by hand below, and
 								// its hooks must not come before ours or the order shifts under us.
 								const saidOnce = React.useRef(false)
+								const saidForm = React.useRef(false)
 								const [handedBack, setHandedBack] = React.useState(false)
 								drawn += 1
 
@@ -136,6 +182,30 @@ export default plugin<{ jsonStorage: Settings }>({
 										say(`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}`)
 										say(`standing in: ${settings.standIn ? 'on' : 'off'}, theme ${settings.theme}`)
 										say(`standing in with the plugin screen${named ? '' : '; no sign-in screens are named, so a tap falls back to the Discord screen'}`)
+									}
+
+									// A sign-in form has to stay usable, and it is Discord's. His look goes
+									// behind it and stays there, so the theme follows him in.
+									if (settings.standIn && !handedBack && holdsInput(tree, (ReactNative as any).TextInput)) {
+										if (!saidForm.current) {
+											saidForm.current = true
+											say('the sign-in form is on screen; his look is drawn behind it')
+										}
+										return React.createElement(
+											ReactNative.View,
+											{ style: { flex: 1 } },
+											React.createElement(
+												ReactNative.View,
+												{ style: StyleSheet.absoluteFillObject, pointerEvents: 'none', testID: 'login-look-backdrop' },
+												React.createElement(LookScreen, {
+													theme: themeById(settings.theme),
+													settings: backdropOnly(settings),
+													onLogin: () => {},
+													onRegister: () => {},
+												}),
+											),
+											React.createElement(ReactNative.View, { style: { flex: 1 }, testID: 'login-look-form' }, tree),
+										)
 									}
 
 									if (!settings.standIn || handedBack) {
@@ -184,6 +254,19 @@ export default plugin<{ jsonStorage: Settings }>({
 										}, 800)
 									}
 									const press = (kind: 'login' | 'register', target: string | undefined) => {
+										// Discord's own button is the surest way through: its handler
+										// is in the tree we were given, and it needs no navigator and
+										// no screen name from us.
+										const own = findPress(tree, kind === 'login' ? /log\s*in|login|sign\s*in/i : /register|sign\s*up|create\s*account/i)
+										if (own) {
+											say(`tapping Discord's own ${kind} button`)
+											try {
+												own()
+												return
+											} catch (error) {
+												noteError(`pressing Discord's ${kind} button`, error)
+											}
+										}
 										const list = [target, ...guesses[kind]].filter((name): name is string => Boolean(name))
 										attempt(kind, list, 0)
 									}

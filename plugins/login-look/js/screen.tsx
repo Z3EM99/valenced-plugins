@@ -26,6 +26,9 @@ const { View, Text, Pressable, Image, StyleSheet, useWindowDimensions } = ReactN
 
 const MARK_RATIO = 0.765625
 
+/** How far the whole-screen layers reach past their box, to cover a seam. */
+const BLEED = 64
+
 export interface Editing {
 	selected: PieceName | null
 	handlers: Record<string, any>
@@ -41,6 +44,9 @@ function skyStyles(theme: Theme, settings: Settings): any[] {
 	const wash = dim > 0.5 ? '#000000' : '#ffffff'
 	return [
 		StyleSheet.absoluteFill,
+		// A bleed: the sky reaches past the box it is drawn in, so a parent's
+		// padding or a safe-area inset cannot leave a seam at the screen edge.
+		{ left: -BLEED, right: -BLEED, top: -BLEED, bottom: -BLEED },
 		{ backgroundColor: theme.base, experimental_backgroundImage: theme.sky },
 		{
 			...StyleSheet.absoluteFillObject,
@@ -364,11 +370,23 @@ export function LookScreen({
 			<View style={skyStyles(theme, settings)} />
 
 			{settings.photo ? (
+				// Edge to edge and behind everything: no inset, no border, no radius of
+				// its own, and a bleed so a padded parent cannot show its seam. Cover
+				// fills the screen instead of leaving bars at two of the edges.
 				<Image
 					source={{ uri: settings.photo }}
 					style={[
 						StyleSheet.absoluteFillObject,
-						{ opacity: Math.max(0, Math.min(1, settings.photoOpacity / 100)) },
+						{
+							left: -BLEED,
+							top: -BLEED,
+							// Explicit size as well as the insets: an Image given only insets
+							// is sized from the picture on some renderers, which is how a
+							// whole-screen picture ends up as a strip.
+							width: width + BLEED * 2,
+							height: height + BLEED * 2,
+							opacity: Math.max(0, Math.min(1, settings.photoOpacity / 100)),
+						},
 					]}
 					blurRadius={settings.photoBlur}
 					resizeMode="cover"
@@ -383,14 +401,14 @@ export function LookScreen({
 				/>
 			) : null}
 
-			{theme.frame ? (
+			{theme.frame && !settings.photo ? (
 				<View
 					pointerEvents="none"
 					style={{ position: 'absolute', left: 14, right: 14, top: 14, bottom: 14, borderRadius: 22, borderWidth: 1, borderColor: theme.frame }}
 				/>
 			) : null}
 
-			{theme.innerFrame ? (
+			{theme.innerFrame && !settings.photo ? (
 				<View
 					pointerEvents="none"
 					style={{ position: 'absolute', left: 20, right: 20, top: 20, bottom: 20, borderRadius: 18, borderWidth: 1, borderColor: theme.innerFrame }}
