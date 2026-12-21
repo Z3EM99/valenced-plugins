@@ -1,0 +1,23 @@
+{
+	"format": 1,
+	"id": "com.z3em99.login-look",
+	"name": "Login Look",
+	"description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with the logo, heading, subtitle and buttons yours to place.",
+	"author": "Z3EM_EGY",
+	"icon": "PaintPaletteIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": "*"
+		},
+		"valenced.api.hidden": {
+			"optional": true
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
