@@ -36,16 +36,16 @@ const C = {
 /** The wheel itself: hue around the rim, saturation from the middle out. */
 function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange: (hex: string) => void }) {
 	const window = useWindowDimensions()
-	const start = hexToHsl(value)
+	const opening = hexToHsl(value)
 	// Brightness opens on the colour he already has. With nothing set there is no
 	// colour to read, so it opens at 50, the number Custom Text Color uses for the
 	// colour itself, rather than at the top of the range where the wheel washes out.
-	const opened = own ? Math.round(start.light) : 50
-	const [hue, setHue] = React.useState(start.hue)
-	const [sat, setSat] = React.useState(start.sat)
+	const opened = own ? Math.round(opening.light) : 50
+	const [hue, setHue] = React.useState(opening.hue)
+	const [sat, setSat] = React.useState(opening.sat)
 	const [light, setLight] = React.useState(opened)
 	const [sheetWidth, setSheetWidth] = React.useState(0)
-	const latest = React.useRef({ hue: start.hue, sat: start.sat, light: opened })
+	const latest = React.useRef({ hue: opening.hue, sat: opening.sat, light: opened })
 	latest.current = { hue, sat, light }
 
 	const size = wheelSize(sheetWidth, window.width, window.height)
@@ -56,29 +56,30 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 	geom.current = { size, radius }
 
 	/**
-	 * The ring follows the finger on the phone's own thread.
+	 * The ring follows the finger without a single React render.
 	 *
-	 * The drag writes two offsets through a native-driven animation, and the ring's
-	 * position is the last settled point plus those offsets. Nothing crosses to
-	 * JavaScript while the finger is down: no render, no settings write, no maths
-	 * per move. The colour is worked out once, when the finger lifts, from the
-	 * point the ring ended on. That is the shape that cannot stutter, whatever the
-	 * phone is doing behind the sheet.
+	 * The position is written straight onto the ring's own view, so a move costs
+	 * one native update and nothing else: no state, no settings write, no redraw
+	 * of the sheet or the preview behind it. The colour is worked out once, when
+	 * the finger lifts.
+	 *
+	 * This is deliberately not the native driver. A native-driven Animated.event
+	 * on a pan handler is not something this React Native build can run: it is the
+	 * only thing that changed between the build that dragged and the build that
+	 * crashed the moment the ring moved, and the supported shape for a pan is a
+	 * direct view update, which is what this is.
 	 */
-	const baseX = React.useRef(new Animated.Value(0)).current
-	const baseY = React.useRef(new Animated.Value(0)).current
-	const dragX = React.useRef(new Animated.Value(0)).current
-	const dragY = React.useRef(new Animated.Value(0)).current
-	// Where the ring is now, in the wheel's own coordinates, for the maths that
-	// happens on the way down and on the way up.
-	const spot = React.useRef({ x: 0, y: 0 })
+	// Two values written straight to the ring's transform. No Animated.event and no
+	// native driver: a native-driven pan is what crashed his build, and this writes
+	// the same numbers with nothing but setValue, which every React Native build
+	// runs. It costs one value write per move and no render at all.
+	const ringX = React.useRef(new Animated.Value(0)).current
+	const ringY = React.useRef(new Animated.Value(0)).current
 
-	const put = (x: number, y: number) => {
-		spot.current = { x, y }
-		baseX.setValue(x)
-		baseY.setValue(y)
-		dragX.setValue(0)
-		dragY.setValue(0)
+	const moveRing = (x: number, y: number) => {
+		if (!Number.isFinite(x) || !Number.isFinite(y)) return
+		ringX.setValue(x)
+		ringY.setValue(y)
 	}
 
 	/** A point in the wheel, from a hue and a saturation. */
@@ -98,8 +99,8 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 		const dx = x + 11 - radius
 		const dy = y + 11 - radius
 		const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
-		const nextSat = Math.min(100, (Math.hypot(dx, dy) / radius) * 100)
-		return { hue: nextHue, sat: nextSat }
+		const nextSat = radius > 0 ? Math.min(100, (Math.hypot(dx, dy) / radius) * 100) : 0
+		return { hue: Number.isFinite(nextHue) ? nextHue : 0, sat: Number.isFinite(nextSat) ? nextSat : 0 }
 	}
 
 	/** The brightness slider: the colour is the hue and saturation already chosen. */
@@ -114,31 +115,16 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 	const settleAt = (x: number, y: number) => {
 		const colour = colourAt(x, y)
 		const point = pointFor(colour.hue, colour.sat)
-		put(point.x, point.y)
+		moveRing(point.x, point.y)
 		setHue(colour.hue)
 		setSat(colour.sat)
 		latest.current = { hue: colour.hue, sat: colour.sat, light: latest.current.light }
 		onChange(hueHex(colour.hue, colour.sat, latest.current.light))
 	}
 
-	// The native driver when this build has one, the same handlers in JavaScript
-	// when it does not. Either way nothing here runs per move except the offsets.
-	const follow = React.useRef(
-		(() => {
-			try {
-				return Animated.event([null, { dx: dragX, dy: dragY }], { useNativeDriver: true })
-			} catch {
-				return (_event: any, gesture: any) => {
-					dragX.setValue(gesture?.dx ?? 0)
-					dragY.setValue(gesture?.dy ?? 0)
-				}
-			}
-		})(),
-	).current
-
 	// Built once. Rebuilding the responder on every render is how a drag ends up
 	// with a handler from the render before the wheel had a size.
-	const handlers = React.useRef({ start: { x: 0, y: 0 } })
+	const start = React.useRef({ x: 0, y: 0 })
 	const responder = React.useRef(
 		PanResponder.create({
 			onStartShouldSetPanResponder: () => true,
@@ -153,15 +139,18 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 				// The ring jumps to the finger, and the drag is measured from there.
 				const colour = colourAt(x - 11, y - 11)
 				const point = pointFor(colour.hue, colour.sat)
-				handlers.current.start = { x: point.x, y: point.y }
-				put(point.x, point.y)
+				start.current = { x: point.x, y: point.y }
+				moveRing(point.x, point.y)
 			},
-			onPanResponderMove: follow,
+			onPanResponderMove: (_event: any, gesture: any) => {
+				// One view update, no render, no maths the phone has to keep.
+				moveRing(start.current.x + (gesture?.dx ?? 0), start.current.y + (gesture?.dy ?? 0))
+			},
 			onPanResponderRelease: (_event: any, gesture: any) => {
-				settleAt(handlers.current.start.x + (gesture?.dx ?? 0), handlers.current.start.y + (gesture?.dy ?? 0))
+				settleAt(start.current.x + (gesture?.dx ?? 0), start.current.y + (gesture?.dy ?? 0))
 			},
 			onPanResponderTerminate: (_event: any, gesture: any) => {
-				settleAt(handlers.current.start.x + (gesture?.dx ?? 0), handlers.current.start.y + (gesture?.dy ?? 0))
+				settleAt(start.current.x + (gesture?.dx ?? 0), start.current.y + (gesture?.dy ?? 0))
 			},
 		}),
 	).current
@@ -170,7 +159,7 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 	React.useEffect(() => {
 		if (!size) return
 		const point = pointFor(latest.current.hue, latest.current.sat)
-		put(point.x, point.y)
+		moveRing(point.x, point.y)
 	}, [size])
 
 	const wash = wheelWash(light)
@@ -198,9 +187,7 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 							borderRadius: 11,
 							borderWidth: 3,
 							borderColor: '#ffffff',
-							// The settled point plus the finger's own movement: the sum is
-							// worked out on the phone, not here.
-							transform: [{ translateX: Animated.add(baseX, dragX) }, { translateY: Animated.add(baseY, dragY) }],
+							transform: [{ translateX: ringX }, { translateY: ringY }],
 						}}
 					/>
 				) : null}
