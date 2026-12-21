@@ -7,6 +7,7 @@ import { findTargets, go } from './nav'
 import { LookScreen } from './screen'
 import SettingsComponent from './settings'
 import { DefaultScreenLook, DefaultSettings, readSettings } from './store'
+import { onRedraw } from './redraw'
 import { dressTree, linesIn } from './screens'
 import { themeById } from './themes'
 import type { Settings } from './store'
@@ -187,6 +188,10 @@ export default plugin<{ jsonStorage: Settings }>({
 								const saidForm = React.useRef(false)
 								const saidLines = React.useRef(false)
 								const [handedBack, setHandedBack] = React.useState(false)
+								// Redraw when the settings change: a piece he removed must be gone
+								// from the screen he is looking at, not from the next one.
+								const [, setTick] = React.useState(0)
+								React.useEffect(() => onRedraw(() => setTick((n: number) => n + 1)), [])
 								drawn += 1
 
 								let tree: any = null

@@ -112,6 +112,20 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 		onChange(hueHex(nextHue, nextSat, nextLight))
 	}
 
+	/** A point kept inside the rim: the ring never leaves the circle, even when a
+	 *  finger runs past the edge. */
+	const insideRing = (x: number, y: number) => {
+		const { radius } = geom.current
+		if (!radius) return { x, y }
+		const dx = x + 11 - radius
+		const dy = y + 11 - radius
+		const limit = Math.max(0, radius - 11)
+		const distance = Math.hypot(dx, dy)
+		if (!Number.isFinite(distance) || distance <= limit || distance === 0) return { x, y }
+		const scale = limit / distance
+		return { x: radius + dx * scale - 11, y: radius + dy * scale - 11 }
+	}
+
 	const settleAt = (x: number, y: number) => {
 		const colour = colourAt(x, y)
 		const point = pointFor(colour.hue, colour.sat)
@@ -143,8 +157,10 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 				moveRing(point.x, point.y)
 			},
 			onPanResponderMove: (_event: any, gesture: any) => {
-				// One view update, no render, no maths the phone has to keep.
-				moveRing(start.current.x + (gesture?.dx ?? 0), start.current.y + (gesture?.dy ?? 0))
+				// One view update, no render, no maths the phone has to keep. The point
+				// is held inside the rim, so the ring never slips out of the circle.
+				const spot = insideRing(start.current.x + (gesture?.dx ?? 0), start.current.y + (gesture?.dy ?? 0))
+				moveRing(spot.x, spot.y)
 			},
 			onPanResponderRelease: (_event: any, gesture: any) => {
 				settleAt(start.current.x + (gesture?.dx ?? 0), start.current.y + (gesture?.dy ?? 0))

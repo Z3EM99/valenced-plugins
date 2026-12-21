@@ -9,6 +9,7 @@ import { availableShapes, cutFor, shapeCorners, svgParts } from './shapes'
 import { placeAt } from './layout'
 import { LookScreen } from './screen'
 import { DefaultLayout, DefaultScreenLook, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece } from './store'
+import { redraw } from './redraw'
 import { dressTree } from './screens'
 import { THEMES, themeById } from './themes'
 import type { Item, Kind, Piece, ScreenLook, Settings } from './store'
@@ -49,6 +50,17 @@ const C = {
 
 const S = {
 	page: { flex: 1, minHeight: 0, backgroundColor: C.bg, overflow: 'hidden', userSelect: 'none' },
+	// The leave-without-saving question: over the page, under his thumb.
+	// Over everything on the page, the phone included: the question is asked
+	// before anything else can be touched.
+	askWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 100, elevation: 20, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+	askCard: { width: '100%', maxWidth: 380, backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 20 },
+	askTitle: { color: C.text, fontSize: 17, fontWeight: '700' },
+	askSub: { color: C.muted, fontSize: 13, lineHeight: 19, paddingTop: 8, paddingBottom: 16 },
+	askPrimary: { backgroundColor: '#ff6b6b', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+	askPrimaryText: { color: '#1a1010', fontSize: 15, fontWeight: '700' },
+	askSecond: { paddingVertical: 12, alignItems: 'center', marginTop: 6 },
+	askSecondText: { color: C.text, fontSize: 15, fontWeight: '600' },
 	body: { paddingHorizontal: 16, paddingBottom: 40 },
 	sect: { color: C.muted, fontSize: 12.5, fontWeight: '600', marginTop: 16, marginBottom: 7, marginLeft: 12 },
 	card: { backgroundColor: C.card, borderRadius: 26, paddingVertical: 4, marginBottom: 4, overflow: 'hidden' },
@@ -104,7 +116,7 @@ function Header({ title, sub, onBack, onGear, action, onAction }: any) {
 				</Pressable>
 			) : null}
 			{action ? (
-				<Pressable onPress={onAction} hitSlop={12}>
+				<Pressable onPress={onAction} hitSlop={12} accessibilityLabel={`${action} changes`}>
 					<Text style={S.action}>{action}</Text>
 				</Pressable>
 			) : null}
@@ -216,38 +228,15 @@ function Chip({ label, on, onPress }: any) {
 }
 
 
-/** The swatch row every colour in the plugin uses: a set of colours and a way
- *  back to none. */
+/**
+ * A colour row: one button that opens the whole list - the wheel, the brightness
+ * and the code - and nothing else. The quick swatches are gone at his word; this
+ * is the one control every row carries now.
+ */
 function Swatches({ colours, value, onPick, label }: any) {
 	return (
-		<View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingTop: 2 }}>
-			{colours.map((colour: string) => (
-				<Pressable
-					key={colour || 'none'}
-					accessibilityLabel={`${label} ${colour || 'none'}`}
-					onPress={() => onPick(colour)}
-					style={{
-						width: 28,
-						height: 28,
-						borderRadius: 14,
-						marginRight: 8,
-						marginBottom: 8,
-						backgroundColor: colour || 'rgba(255,255,255,0.10)',
-						borderWidth: 2,
-						borderColor: value === colour ? C.accent : 'rgba(255,255,255,0.18)',
-						alignItems: 'center',
-						justifyContent: 'center',
-					}}
-				>
-					{colour ? null : <Text style={{ color: C.muted, fontSize: 9 }}>none</Text>}
-				</Pressable>
-			))}
-			{/* One button for the whole list: the wheel, the brightness and the code,
-			    the same control the plugin has always had, for any colour the six
-			    quick ones cannot give him. */}
-			<View style={{ flexBasis: '100%', marginTop: 2 }}>
-				<ColourButton label="More colours" a11y={`${label} more colours`} value={value} fallback={value || '#3E7BFA'} onChange={onPick} />
-			</View>
+		<View style={{ marginTop: 2 }}>
+			<ColourButton label="More colours" a11y={`${label} more colours`} value={value} fallback={value || '#3E7BFA'} onChange={onPick} />
 		</View>
 	)
 }
@@ -504,8 +493,6 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 					read={`screens.${which}.words.${line}.opacity`}
 					onChange={(value: number) => Math.round((put({ opacity: value / 100 }).screens[which].words[line].opacity ?? 1) * 100)}
 				/>
-				<SliderRow label="Move across" value={entry.x ?? 0} min={-80} max={80} read={`screens.${which}.words.${line}.x`} onChange={(x: number) => put({ x }).screens[which].words[line].x} />
-				<SliderRow label="Move down" value={entry.y ?? 0} min={-80} max={80} read={`screens.${which}.words.${line}.y`} onChange={(y: number) => put({ y }).screens[which].words[line].y} />
 				{isField ? (
 					<SliderRow label="Box radius" value={entry.box?.radius ?? 6} max={24} read={`screens.${which}.words.${line}.box.radius`} onChange={(radius: number) => box({ radius }).screens[which].words[line].box.radius} />
 				) : null}
@@ -529,7 +516,7 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 
 
 /** His own pieces on one of Discord's screens: add, choose, size, remove. */
-function ScreenPieces({ which, look, dress, piece, setPiece }: any) {
+function ScreenPieces({ which, look, dress, piece, setPiece, onRemove }: any) {
 	const layout: any = look.layout ?? {}
 	const keys = pieces(layout)
 	const item: any = layout[piece] ?? null
@@ -541,10 +528,7 @@ function ScreenPieces({ which, look, dress, piece, setPiece }: any) {
 	}
 	const remove = () => {
 		if (!item) return
-		const next: any = { ...layout }
-		delete next[piece]
-		dress({ layout: next })
-		setPiece('')
+		onRemove(piece)
 	}
 	return (
 		<View>
@@ -593,7 +577,7 @@ function ScreenPieces({ which, look, dress, piece, setPiece }: any) {
  * sliders read. A drag stops at the edge of the form, so no line can be pushed
  * out of the phone.
  */
-function ScreenPage({ which, screen, settings, set, go, onBack }: any) {
+function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSave, prompt }: any) {
 	const look: any = (settings.screens as any)?.[which] ?? DefaultScreenLook
 	const dress = (patch: any) => set({ screens: { ...(settings.screens as any), [which]: { ...look, ...patch } } })
 	const lines: string[] = which === 'login' ? LOGIN_LINES : which === 'registerEmail' ? REGISTER_EMAIL_LINES : REGISTER_PHONE_LINES
@@ -703,28 +687,53 @@ function ScreenPage({ which, screen, settings, set, go, onBack }: any) {
 				style: (word: string) => {
 					if (!editing || word !== line) return null
 					const lit = moving === word
+					// A ring only: the piece keeps its own background and colour, held or not.
 					return {
-						borderWidth: 1,
-						borderStyle: lit ? 'solid' : 'dashed',
+						borderWidth: lit ? 2 : 1,
+						borderStyle: 'dashed',
 						borderColor: lit ? '#3E7BFA' : 'rgba(62,123,250,0.65)',
 						borderRadius: 6,
-						backgroundColor: lit ? 'rgba(62,123,250,0.16)' : 'rgba(62,123,250,0.06)',
 					}
 				},
 			}
 		},
 	}
 
+	// Removing one of his own pieces takes it off this screen for good. The two
+	// register shapes fall back to the old single register look when a screen has
+	// none of its own, so the key is cleared there too: a removed piece can never
+	// come back through that fallback.
+	const dropPiece = (key: string) => {
+		const screens: any = { ...((settings.screens as any) ?? {}) }
+		const own: any = { ...(screens[which] ?? look) }
+		const next: any = { ...(own.layout ?? {}) }
+		delete next[key]
+		screens[which] = { ...own, layout: next }
+		const older: any = screens.register
+		if (older?.layout?.[key]) {
+			const was: any = { ...older.layout }
+			delete was[key]
+			screens.register = { ...older, layout: was }
+		}
+		set({ screens })
+		setPiece('')
+	}
+
 	const page = screen === 'themes' ? 'Themes' : screen === 'custom' ? 'Custom' : screen === 'edit' ? 'Edit' : name
 	return (
 		<View style={S.page}>
+			{prompt ?? null}
 			<Header
 				title={page}
-				sub={screen === 'preview' ? `Discord's own ${which === 'login' ? 'Log In' : which === 'registerEmail' ? 'Register, with email' : 'Register, with phone'}` : name}
+				sub={
+					screen === 'preview'
+						? `${savedFlash ? 'Saved · ' : ''}Discord's own ${which === 'login' ? 'Log In' : which === 'registerEmail' ? 'Register, with email' : 'Register, with phone'}`
+						: name
+				}
 				onBack={screen === 'preview' ? onBack : () => go('preview')}
 				onGear={onBack}
-				action={screen === 'preview' ? undefined : 'Done'}
-				onAction={() => go('preview')}
+				action={screen === 'preview' ? undefined : 'Save'}
+				onAction={() => onSave()}
 			/>
 
 			<PhoneFrame>
@@ -770,7 +779,7 @@ function ScreenPage({ which, screen, settings, set, go, onBack }: any) {
 				<ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ paddingBottom: 28 }}>
 					{screen === 'themes' ? <ScreenThemes which={which} look={look} dress={dress} /> : null}
 					{screen === 'custom' ? <ScreenCustom which={which} look={look} dress={dress} /> : null}
-					{screen === 'edit' ? <ScreenPieces which={which} look={look} dress={dress} piece={piece} setPiece={setPiece} /> : null}
+					{screen === 'edit' ? <ScreenPieces which={which} look={look} dress={dress} piece={piece} setPiece={setPiece} onRemove={dropPiece} /> : null}
 					{screen === 'edit' ? <ScreenLines which={which} look={look} dress={dress} line={line} setLine={setChosen} /> : null}
 				</ScrollView>
 			)}
@@ -906,14 +915,72 @@ export default function SettingsScreen(props: { api: any }) {
 	// The chooser is the first thing he sees, every time the settings open.
 	const [screen, setScreen] = React.useState<'preview' | 'choose' | 'themes' | 'custom' | 'edit'>('choose')
 	const [piece, setPiece] = React.useState<Piece>('heading')
+	// True for the moment between pressing Save and changing anything again, so
+	// the preview can say the change is kept.
+	const [savedFlash, setSavedFlash] = React.useState(false)
+	// What is saved: the copy a page falls back to when he leaves it without
+	// pressing Save. Everything he touches goes into the working copy at once, so
+	// the preview follows his finger; Save makes the working copy the saved one,
+	// and leaving without Save puts the saved one back.
+	const [committed, setCommitted] = React.useState<Settings>(() => readSettings(saved))
+	const [dirty, setDirty] = React.useState(false)
+	const [asking, setAsking] = React.useState<any>(null)
 
 	const set = (patch: Partial<Settings>) => {
+		setSavedFlash(false)
+		setDirty(true)
 		const next = { ...settings, ...patch }
 		setLocal(next)
 		api?.jsonStorage?.set?.(next)
 		lastSettings.current = next
+		// The screen Discord is drawing reads the saved settings on its next draw;
+		// this makes that draw happen now, so a removed piece is gone at once.
+		redraw()
 		return next
 	}
+	// Save keeps the page: what he changed on it becomes the saved settings, and
+	// the page he lands on says so. Leaving without Save asks first and then puts
+	// the saved settings back, so nothing is half-applied.
+	const save = (to: any) => {
+		const next = { ...settings }
+		api?.jsonStorage?.set?.(next)
+		setCommitted(next)
+		setDirty(false)
+		setAsking(null)
+		setSavedFlash(true)
+		setScreen(to)
+	}
+	const leave = (to: any) => {
+		const back = committed
+		setLocal(back)
+		api?.jsonStorage?.set?.(back)
+		setDirty(false)
+		setAsking(null)
+		redraw()
+		setScreen(to)
+	}
+	// Every way out of a page goes through here: with unsaved changes it asks.
+	const goSafely = (to: any) => {
+		if (dirty) {
+			setAsking(to)
+			return
+		}
+		setScreen(to)
+	}
+	const leavePrompt = () => (
+		<View style={S.askWrap}>
+			<View style={S.askCard}>
+				<Text style={S.askTitle}>Leave without saving?</Text>
+				<Text style={S.askSub}>What you changed on this page is not saved yet. Leave, and the screen goes back to what you saved last.</Text>
+				<Pressable style={S.askPrimary} onPress={() => leave(asking)} accessibilityLabel="Leave without saving">
+					<Text style={S.askPrimaryText}>Leave without saving</Text>
+				</Pressable>
+				<Pressable style={S.askSecond} onPress={() => setAsking(null)} accessibilityLabel="Keep editing">
+					<Text style={S.askSecondText}>Keep editing</Text>
+				</Pressable>
+			</View>
+		</View>
+	)
 	const setItem = (key: Piece, patch: Partial<Item>) =>
 		set({ layout: { ...settings.layout, [key]: { ...settings.layout[key], ...patch } } })
 
@@ -930,7 +997,8 @@ export default function SettingsScreen(props: { api: any }) {
 	if (where === 'main' && screen === 'themes') {
 		return (
 			<View style={S.page}>
-				<Header title="Themes" sub="Main page" onBack={() => setScreen('preview')} onGear={() => setScreen('choose')} action="Done" onAction={() => setScreen('preview')} />
+			{asking ? leavePrompt() : null}
+				<Header title="Themes" sub="Main page" onBack={() => goSafely('preview')} onGear={() => goSafely('choose')} action="Save" onAction={() => save('preview')} />
 				<PhoneFrame>{preview}</PhoneFrame>
 				<ScrollView style={{ maxHeight: 330 }} contentContainerStyle={S.body}>
 					<Text style={S.sect}>The twelve</Text>
@@ -959,7 +1027,8 @@ export default function SettingsScreen(props: { api: any }) {
 		const shape = SHAPES.find(([, r]) => r === radius)?.[0] ?? 'Rounded'
 		return (
 			<View style={S.page}>
-				<Header title="Custom theme" sub="Main page" onBack={() => setScreen('preview')} onGear={() => setScreen('choose')} action="Done" onAction={() => setScreen('preview')} />
+			{asking ? leavePrompt() : null}
+				<Header title="Custom theme" sub="Main page" onBack={() => goSafely('preview')} onGear={() => goSafely('choose')} action="Save" onAction={() => save('preview')} />
 				<PhoneFrame>{preview}</PhoneFrame>
 				<ScrollView style={{ maxHeight: 330 }} contentContainerStyle={S.body}>
 					<Text style={S.sect}>Look</Text>
@@ -1091,8 +1160,9 @@ export default function SettingsScreen(props: { api: any }) {
 					set({ layout: removePiece(settings.layout, piece) })
 					setPiece('heading')
 				}}
-				onDone={() => setScreen('preview')}
-				onGear={() => setScreen('choose')}
+				onDone={() => save('preview')}
+				onGear={() => goSafely('choose')}
+				prompt={asking ? leavePrompt() : null}
 			/>
 		)
 	}
@@ -1105,7 +1175,8 @@ export default function SettingsScreen(props: { api: any }) {
 		}
 		return (
 			<View style={S.page}>
-				<Header title="Settings" onBack={() => setScreen('preview')} action="Done" onAction={() => setScreen('preview')} />
+			{asking ? leavePrompt() : null}
+				<Header title="Settings" onBack={() => goSafely('preview')} action="Save" onAction={() => save('preview')} />
 				<ScrollView contentContainerStyle={S.body}>
 					<Text style={S.sect}>What do you want to edit?</Text>
 					<View style={S.card}>
@@ -1127,13 +1198,26 @@ export default function SettingsScreen(props: { api: any }) {
 
 	// ---- Discord's own two screens: the same three tabs as the main page -----
 	if (where !== 'main') {
-		return <ScreenPage which={where} screen={screen} settings={settings} set={set} go={setScreen} onBack={() => setScreen('choose')} />
+		return (
+			<ScreenPage
+				which={where}
+				screen={screen}
+				settings={settings}
+				set={set}
+				go={goSafely}
+				onBack={() => goSafely('choose')}
+				savedFlash={savedFlash}
+				onSave={() => save('preview')}
+				prompt={asking ? leavePrompt() : null}
+			/>
+		)
 	}
 
 	// ---- preview: the home screen -------------------------------------------
 	return (
 		<View style={S.page}>
-			<Header title={themeById(settings.theme).name} sub="Main page" onGear={() => setScreen('choose')} />
+			{asking ? leavePrompt() : null}
+			<Header title={themeById(settings.theme).name} sub={savedFlash ? 'Saved · Main page' : 'Main page'} onGear={() => setScreen('choose')} />
 
 			<PhoneFrame>{preview}</PhoneFrame>
 
@@ -1168,7 +1252,7 @@ function snapTo(value: number, targets: number[]): number {
 	return value
 }
 
-function EditScreen({ settings, set, setItem, piece, setPiece, onAdd, onDelete, onDone, onGear }: any) {
+function EditScreen({ settings, set, setItem, piece, setPiece, onAdd, onDelete, onDone, onGear, prompt }: any) {
 	const win = useWindowDimensions()
 	const live = React.useRef<any>(null)
 	live.current = { settings, setItem, setPiece, win }
@@ -1235,7 +1319,8 @@ function EditScreen({ settings, set, setItem, piece, setPiece, onAdd, onDelete, 
 
 	return (
 		<View style={S.page}>
-			<Header title="Edit" sub="Main page" onBack={onDone} onGear={onGear} action="Done" onAction={onDone} />
+			{prompt ?? null}
+			<Header title="Edit" sub="Main page" onBack={onDone} onGear={onGear} action="Save" onAction={onDone} />
 
 			<PhoneFrame>
 				{(scale: number, size: { width: number; height: number }) => {
