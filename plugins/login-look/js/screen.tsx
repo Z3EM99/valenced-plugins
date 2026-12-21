@@ -1,6 +1,6 @@
 import { React, ReactNative } from '@valenced/react'
 import { GRAIN, MARK } from './assets'
-import type { Item, Settings } from './store'
+import type { Item, Piece as PieceName, Settings } from './store'
 import type { Theme } from './themes'
 
 /**
@@ -9,13 +9,20 @@ import type { Theme } from './themes'
  * Nothing here is Discord's: the sky, the logo, the words and the two buttons
  * are all ours, laid where the user put them. The buttons hand over to
  * Discord's own sign-in screens, so the signing in is still Discord's.
+ *
+ * The editor draws its frames around these very views, so a frame sits exactly
+ * where the piece does, whatever the phone's size.
  */
 
 const { View, Text, Pressable, Image, StyleSheet, useWindowDimensions } = ReactNative as any
 
-const MARK_RATIO = 0.766
+const MARK_RATIO = 0.765625
 
-/** The sky, and a wash that lifts or deepens it. */
+export interface Editing {
+	selected: PieceName | null
+	handlers: Record<string, any>
+}
+
 function skyStyles(theme: Theme, settings: Settings): any[] {
 	const dim = Math.max(0, Math.min(1, settings.darkness / 100))
 	const lift = Math.max(0, Math.min(1, settings.brightness / 100))
@@ -31,13 +38,43 @@ function skyStyles(theme: Theme, settings: Settings): any[] {
 	]
 }
 
-function box(item: Item, width: number, height: number) {
-	return {
-		position: 'absolute' as const,
-		left: item.x * width - (item.w * width) / 2,
-		top: item.y * height,
-		width: item.w * width,
-	}
+/** One piece: placed by its centre, framed by the editor when it is picked. */
+function Piece({
+	item,
+	width,
+	height,
+	name,
+	editing,
+	children,
+}: {
+	item: Item
+	width: number
+	height: number
+	name: PieceName
+	editing?: Editing
+	children: any
+}) {
+	if (!item.visible) return null
+	const on = editing?.selected === name
+	return (
+		<View
+			{...(editing ? editing.handlers[name] : {})}
+			style={{
+				position: 'absolute',
+				left: item.x * width - (item.w * width) / 2,
+				top: item.y * height,
+				width: item.w * width,
+				transform: [{ translateY: -item.size * 0.6 }],
+				borderWidth: editing ? (on ? 2 : 1) : 0,
+				borderColor: on ? '#3E7BFA' : 'rgba(255,255,255,0.22)',
+				borderStyle: on ? 'solid' : 'dashed',
+				borderRadius: 8,
+				backgroundColor: on ? 'rgba(62,123,250,0.10)' : 'transparent',
+			}}
+		>
+			{children}
+		</View>
+	)
 }
 
 export function LookScreen({
@@ -45,20 +82,17 @@ export function LookScreen({
 	settings,
 	onLogin,
 	onRegister,
+	editing,
 }: {
 	theme: Theme
 	settings: Settings
 	onLogin: () => void
 	onRegister: () => void
+	editing?: Editing
 }) {
 	const { width, height } = useWindowDimensions()
 	const layout = settings.layout
 	const grain = Math.max(0, Math.min(1, settings.grain / 100)) * theme.grain * 3
-	const logo = layout.logo
-	const heading = layout.heading
-	const subtitle = layout.subtitle
-	const register = layout.register
-	const login = layout.login
 
 	return (
 		<View style={{ flex: 1, backgroundColor: theme.base }}>
@@ -87,109 +121,61 @@ export function LookScreen({
 			{theme.frame ? (
 				<View
 					pointerEvents="none"
-					style={{
-						position: 'absolute',
-						left: 14,
-						right: 14,
-						top: 14,
-						bottom: 14,
-						borderRadius: 22,
-						borderWidth: 1,
-						borderColor: theme.frame,
-					}}
+					style={{ position: 'absolute', left: 14, right: 14, top: 14, bottom: 14, borderRadius: 22, borderWidth: 1, borderColor: theme.frame }}
 				/>
 			) : null}
 
 			{theme.innerFrame ? (
 				<View
 					pointerEvents="none"
-					style={{
-						position: 'absolute',
-						left: 20,
-						right: 20,
-						top: 20,
-						bottom: 20,
-						borderRadius: 18,
-						borderWidth: 1,
-						borderColor: theme.innerFrame,
-					}}
+					style={{ position: 'absolute', left: 20, right: 20, top: 20, bottom: 20, borderRadius: 18, borderWidth: 1, borderColor: theme.innerFrame }}
 				/>
 			) : null}
 
 			{theme.brackets ? (
 				<>
-					<View
-						pointerEvents="none"
-						style={{
-							position: 'absolute',
-							left: 22,
-							top: 56,
-							width: 34,
-							height: 34,
-							borderLeftWidth: 1,
-							borderTopWidth: 1,
-							borderColor: 'rgba(220,228,240,.28)',
-						}}
-					/>
-					<View
-						pointerEvents="none"
-						style={{
-							position: 'absolute',
-							right: 22,
-							top: 56,
-							width: 34,
-							height: 34,
-							borderRightWidth: 1,
-							borderTopWidth: 1,
-							borderColor: 'rgba(220,228,240,.28)',
-						}}
-					/>
+					<View pointerEvents="none" style={{ position: 'absolute', left: 22, top: 56, width: 34, height: 34, borderLeftWidth: 1, borderTopWidth: 1, borderColor: 'rgba(220,228,240,.28)' }} />
+					<View pointerEvents="none" style={{ position: 'absolute', right: 22, top: 56, width: 34, height: 34, borderRightWidth: 1, borderTopWidth: 1, borderColor: 'rgba(220,228,240,.28)' }} />
 				</>
 			) : null}
 
-			{logo.visible ? (
-				<View style={{ ...box(logo, width, height), marginTop: -logo.size * 0.42 }}>
-					<Image
-						source={{ uri: MARK }}
-						style={{ width: logo.size, height: logo.size * MARK_RATIO, alignSelf: 'center' }}
-						resizeMode="contain"
-					/>
-				</View>
-			) : null}
+			<Piece item={layout.logo} width={width} height={height} name="logo" editing={editing}>
+				<Image
+					source={{ uri: MARK }}
+					style={{ width: layout.logo.size, height: layout.logo.size * MARK_RATIO, alignSelf: 'center' }}
+					resizeMode="contain"
+				/>
+			</Piece>
 
-			{heading.visible ? (
-				<View style={{ ...box(heading, width, height), marginTop: -heading.size * 0.6 }}>
-					<Text
-						style={{
-							textAlign: 'center',
-							color: heading.colour ?? theme.headingColour,
-							fontSize: heading.size,
-							fontWeight: '900',
-							letterSpacing: heading.letter ?? 1.6,
-							fontFamily: heading.font,
-						}}
-					>
-						{heading.text ?? 'WELCOME TO DISCORD'}
-					</Text>
-				</View>
-			) : null}
+			<Piece item={layout.heading} width={width} height={height} name="heading" editing={editing}>
+				<Text
+					style={{
+						textAlign: 'center',
+						color: layout.heading.colour ?? theme.headingColour,
+						fontSize: layout.heading.size,
+						fontWeight: '900',
+						letterSpacing: layout.heading.letter ?? 1.6,
+						fontFamily: layout.heading.font,
+					}}
+				>
+					{layout.heading.text ?? 'WELCOME TO DISCORD'}
+				</Text>
+			</Piece>
 
-			{subtitle.visible ? (
-				<View style={{ ...box(subtitle, width, height), marginTop: -subtitle.size * 0.75 }}>
-					<Text
-						style={{
-							textAlign: 'center',
-							color: subtitle.colour ?? theme.subColour,
-							fontSize: subtitle.size,
-							lineHeight: subtitle.size * 1.5,
-							fontFamily: subtitle.font,
-							letterSpacing: subtitle.letter ?? 0,
-						}}
-					>
-						{subtitle.text ?? ''}
-					</Text>
-				</View>
-			) : null}
+			<Piece item={layout.subtitle} width={width} height={height} name="subtitle" editing={editing}>
+				<Text
+					style={{
+						textAlign: 'center',
+						color: layout.subtitle.colour ?? theme.subColour,
+						fontSize: layout.subtitle.size,
+						lineHeight: layout.subtitle.size * 1.5,
+						fontFamily: layout.subtitle.font,
+						letterSpacing: layout.subtitle.letter ?? 0,
+					}}
+				>
+					{layout.subtitle.text ?? ''}
+				</Text>
+			</Piece>
 
 			{theme.rule ? (
 				<View
@@ -198,70 +184,52 @@ export function LookScreen({
 						position: 'absolute',
 						left: '40%',
 						right: '40%',
-						top: subtitle.y * height + subtitle.size * 2.4,
+						top: layout.subtitle.y * height + layout.subtitle.size * 2.4,
 						height: 1,
 						backgroundColor: theme.rule,
 					}}
 				/>
 			) : null}
 
-			{register.visible ? (
+			<Piece item={layout.register} width={width} height={height} name="register" editing={editing}>
 				<Pressable
-					onPress={onRegister}
+					onPress={editing ? undefined : onRegister}
 					style={{
-						...box(register, width, height),
-						marginTop: -(register.size * 3.4) / 2,
-						height: register.size * 3.4,
-						borderRadius: register.radius ?? 14,
-						backgroundColor:
-							register.bg && register.bg !== 'none' ? register.bg : theme.registerBackground,
+						height: layout.register.size * 3.4,
+						borderRadius: layout.register.radius ?? 14,
+						backgroundColor: layout.register.bg && layout.register.bg !== 'none' ? layout.register.bg : theme.registerBackground,
 						borderWidth: 1,
 						borderColor: theme.registerBorder,
 						alignItems: 'center',
 						justifyContent: 'center',
-						opacity: register.opacity ?? 1,
+						opacity: layout.register.opacity ?? 1,
 					}}
 				>
-					<Text
-						style={{
-							color: register.colour ?? theme.registerColour,
-							fontSize: register.size,
-							fontFamily: register.font,
-						}}
-					>
-						{register.text ?? 'Register'}
+					<Text style={{ color: layout.register.colour ?? theme.registerColour, fontSize: layout.register.size, fontFamily: layout.register.font }}>
+						{layout.register.text ?? 'Register'}
 					</Text>
 				</Pressable>
-			) : null}
+			</Piece>
 
-			{login.visible ? (
+			<Piece item={layout.login} width={width} height={height} name="login" editing={editing}>
 				<Pressable
-					onPress={onLogin}
+					onPress={editing ? undefined : onLogin}
 					style={{
-						...box(login, width, height),
-						marginTop: -(login.size * 3.4) / 2,
-						height: login.size * 3.4,
-						borderRadius: login.radius ?? 14,
-						backgroundColor:
-							login.bg && login.bg !== 'none' ? login.bg : theme.loginBackground,
+						height: layout.login.size * 3.4,
+						borderRadius: layout.login.radius ?? 14,
+						backgroundColor: layout.login.bg && layout.login.bg !== 'none' ? layout.login.bg : theme.loginBackground,
 						borderWidth: 1,
 						borderColor: theme.loginBorder,
 						alignItems: 'center',
 						justifyContent: 'center',
-						opacity: login.opacity ?? 1,
+						opacity: layout.login.opacity ?? 1,
 					}}
 				>
-					<Text
-						style={{
-							color: login.colour ?? theme.loginColour,
-							fontSize: login.size,
-							fontFamily: login.font,
-						}}
-					>
-						{login.text ?? 'Log In'}
+					<Text style={{ color: layout.login.colour ?? theme.loginColour, fontSize: layout.login.size, fontFamily: layout.login.font }}>
+						{layout.login.text ?? 'Log In'}
 					</Text>
 				</Pressable>
-			) : null}
+			</Piece>
 		</View>
 	)
 }

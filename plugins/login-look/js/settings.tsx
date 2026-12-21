@@ -330,109 +330,175 @@ export default function SettingsScreen(props: { api: any }) {
 }
 
 /** The editor: every piece dragged into place by hand. */
+const SNAP = 0.012
+
+function snapTo(value: number, targets: number[]): { value: number; hit: boolean } {
+	for (const target of targets) {
+		if (Math.abs(value - target) < SNAP) return { value: target, hit: true }
+	}
+	return { value, hit: false }
+}
+
 function EditScreen({ settings, set, setItem, piece, setPiece, onDone }: any) {
 	const { width, height } = useWindowDimensions()
-	const area = { width, height: height - 150 }
+	const areaHeight = height - 236
+
+	// The gesture handlers are made once, and read the live values through this
+	// ref, so a drag is never rebuilt in the middle of a drag.
+	const live = React.useRef<any>(null)
+	live.current = { settings, width, areaHeight, setItem, setPiece }
+
+	const origin = React.useRef({ x: 0, y: 0 })
+	const axis = React.useRef<'x' | 'y' | 'both' | null>(null)
+
+	const handlers = React.useMemo(() => {
+		const make = (key: Piece) =>
+			ReactNative.PanResponder.create({
+				onStartShouldSetPanResponder: () => true,
+				onMoveShouldSetPanResponder: () => true,
+				onPanResponderGrant: () => {
+					const { settings: now, setPiece: pick } = live.current
+					pick(key)
+					origin.current = { x: now.layout[key].x, y: now.layout[key].y }
+					axis.current = null
+				},
+				onPanResponderMove: (_: any, gesture: any) => {
+					const { settings: now, width: w, areaHeight: h, setItem: move } = live.current
+					const dx = gesture.dx
+					const dy = gesture.dy
+					if (!axis.current && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+						const sideways = Math.abs(dx)
+						const upright = Math.abs(dy)
+						axis.current = sideways > upright * 1.4 ? 'x' : upright > sideways * 1.4 ? 'y' : 'both'
+					}
+					let nx = origin.current.x
+					let ny = origin.current.y
+					if (axis.current !== 'y') nx = origin.current.x + dx / w
+					if (axis.current !== 'x') ny = origin.current.y + dy / h
+
+					// Snap to the centre, to the other pieces, and to the margins.
+					const othersX = Object.keys(now.layout)
+						.filter((k: string) => k !== key)
+						.map((k: string) => now.layout[k].x)
+					const othersY = Object.keys(now.layout)
+						.filter((k: string) => k !== key)
+						.map((k: string) => now.layout[k].y)
+					nx = snapTo(nx, [0.5, 0.08, 0.92, ...othersX]).value
+					ny = snapTo(ny, [0.5, 0.08, 0.92, ...othersY]).value
+
+					move(key, {
+						x: Math.max(0.03, Math.min(0.97, nx)),
+						y: Math.max(0.03, Math.min(0.97, ny)),
+					})
+				},
+				onPanResponderRelease: () => {
+					axis.current = null
+				},
+				onPanResponderTerminate: () => {
+					axis.current = null
+				},
+			}).panHandlers
+		return {
+			logo: make('logo'),
+			heading: make('heading'),
+			subtitle: make('subtitle'),
+			register: make('register'),
+			login: make('login'),
+		}
+	}, [])
+
 	const item: Item = settings.layout[piece]
-
-	const dragStart = React.useRef({ x: item.x, y: item.y })
-
-	const makeResponder = (key: Piece) =>
-		ReactNative.PanResponder.create({
-			onStartShouldSetPanResponder: () => true,
-			onMoveShouldSetPanResponder: () => true,
-			onPanResponderGrant: () => {
-				dragStart.current = { x: settings.layout[key].x, y: settings.layout[key].y }
-				setPiece(key)
-			},
-			onPanResponderMove: (_: any, gesture: any) => {
-				const nextX = Math.max(0.05, Math.min(0.95, dragStart.current.x + gesture.dx / area.width))
-				const nextY = Math.max(0.04, Math.min(0.97, dragStart.current.y + gesture.dy / area.height))
-				setItem(key, { x: nextX, y: nextY })
-			},
-		}).panHandlers
-
-	const responders = React.useMemo(
-		() => ({
-			logo: makeResponder('logo'),
-			heading: makeResponder('heading'),
-			subtitle: makeResponder('subtitle'),
-			register: makeResponder('register'),
-			login: makeResponder('login'),
-		}),
-		[settings.layout],
-	)
 
 	return (
 		<View style={S.page}>
 			<Header title="Edit layout" onBack={onDone} action="Done" onAction={onDone} />
 
-			<View style={{ height: area.height, overflow: 'hidden' }}>
-				<LookScreen theme={themeById(settings.theme)} settings={settings} onLogin={() => {}} onRegister={() => {}} />
+			<View style={{ height: areaHeight, overflow: 'hidden' }}>
+				<LookScreen
+					theme={themeById(settings.theme)}
+					settings={settings}
+					onLogin={() => {}}
+					onRegister={() => {}}
+					editing={{ selected: piece, handlers }}
+				/>
+			</View>
 
-				{PIECES.map(([key]) => {
-					const it = settings.layout[key]
-					if (!it.visible) return null
-					const boxWidth = key === 'logo' ? it.size : it.w * area.width
-					const boxHeight = key === 'logo' ? it.size * 0.77 : key === 'register' || key === 'login' ? it.size * 3.4 : it.size * 1.6
-					const left = it.x * area.width - boxWidth / 2
-					const top = it.y * area.height - boxHeight / 2
-					const on = piece === key
-					return (
-						<View
-							key={key}
-							{...responders[key]}
-							style={{
-								position: 'absolute',
-								left,
-								top,
-								width: boxWidth,
-								height: boxHeight,
-								borderWidth: on ? 2 : 1,
-								borderColor: on ? C.accent : 'rgba(255,255,255,0.18)',
-								borderStyle: on ? 'solid' : 'dashed',
-								borderRadius: 8,
-								backgroundColor: on ? 'rgba(62,123,250,0.10)' : 'transparent',
-							}}
+			<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 10 }}>
+				{PIECES.map(([key, label]) => (
+					<Chip key={key} label={label} on={piece === key} onPress={() => setPiece(key)} />
+				))}
+			</ScrollView>
+
+			<ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
+				<SliderRow label="Size" value={item.size} min={8} max={140} onChange={(size: number) => setItem(piece, { size })} />
+				<SliderRow
+					label="Opacity"
+					value={Math.round((item.opacity ?? 1) * 100)}
+					onChange={(value: number) => setItem(piece, { opacity: value / 100 })}
+				/>
+				<SliderRow
+					label="Width"
+					value={Math.round(item.w * 100)}
+					min={10}
+					max={100}
+					onChange={(value: number) => setItem(piece, { w: value / 100 })}
+				/>
+				<SliderRow
+					label="Corner radius"
+					value={item.radius ?? 14}
+					max={40}
+					onChange={(radius: number) => setItem(piece, { radius })}
+				/>
+
+				{piece === 'heading' || piece === 'subtitle' || piece === 'register' || piece === 'login' ? (
+					<View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
+						<Text style={S.label}>Words</Text>
+						<TextInput
+							style={S.field}
+							value={item.text ?? ''}
+							placeholder="Type the words"
+							placeholderTextColor="#6f6f76"
+							multiline={piece === 'subtitle'}
+							onChangeText={(text: string) => setItem(piece, { text })}
 						/>
-					)
-				})}
-			</View>
-
-			<View style={{ flex: 1 }}>
-				<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 8 }}>
-					{PIECES.map(([key, label]) => (
-						<Chip key={key} label={label} on={piece === key} onPress={() => setPiece(key)} />
-					))}
-				</ScrollView>
-
-				<ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-					<SliderRow label="Size" value={item.size} min={10} max={120} onChange={(size: number) => setItem(piece, { size })} />
-					<SliderRow
-						label="Opacity"
-						value={(item.opacity ?? 1) * 100}
-						onChange={(value: number) => setItem(piece, { opacity: value / 100 })}
-					/>
-					<SliderRow
-						label="Width"
-						value={item.w * 100}
-						min={10}
-						max={100}
-						onChange={(value: number) => setItem(piece, { w: value / 100 })}
-					/>
-					<View style={S.buttonRow}>
-						<Pressable style={S.button} onPress={() => setItem(piece, DefaultLayout[piece])}>
-							<Text style={S.buttonText}>Reset</Text>
-						</Pressable>
-						<Pressable style={S.button} onPress={() => setItem(piece, { x: 0.5 })}>
-							<Text style={S.buttonText}>Centre</Text>
-						</Pressable>
-						<Pressable style={S.button} onPress={() => setItem(piece, { visible: !item.visible })}>
-							<Text style={S.buttonText}>{item.visible ? 'Hide' : 'Show'}</Text>
-						</Pressable>
 					</View>
-				</ScrollView>
-			</View>
+				) : null}
+
+				{piece === 'register' || piece === 'login' ? (
+					<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+						<Text style={S.label}>Background colour</Text>
+						<TextInput
+							style={S.field}
+							value={item.bg ?? ''}
+							placeholder="Leave empty for the theme's own"
+							placeholderTextColor="#6f6f76"
+							autoCapitalize="none"
+							onChangeText={(bg: string) => setItem(piece, { bg: bg.trim() })}
+						/>
+						<Text style={[S.label, { marginTop: 12 }]}>Text colour</Text>
+						<TextInput
+							style={S.field}
+							value={item.colour ?? ''}
+							placeholder="Leave empty for the theme's own"
+							placeholderTextColor="#6f6f76"
+							autoCapitalize="none"
+							onChangeText={(colour: string) => setItem(piece, { colour: colour.trim() })}
+						/>
+					</View>
+				) : null}
+
+				<View style={S.buttonRow}>
+					<Pressable style={S.button} onPress={() => setItem(piece, DefaultLayout[piece])}>
+						<Text style={S.buttonText}>Reset</Text>
+					</Pressable>
+					<Pressable style={S.button} onPress={() => setItem(piece, { x: 0.5 })}>
+						<Text style={S.buttonText}>Centre</Text>
+					</Pressable>
+					<Pressable style={S.button} onPress={() => setItem(piece, { visible: !item.visible })}>
+						<Text style={S.buttonText}>{item.visible ? 'Hide' : 'Show'}</Text>
+					</Pressable>
+				</View>
+			</ScrollView>
 		</View>
 	)
 }

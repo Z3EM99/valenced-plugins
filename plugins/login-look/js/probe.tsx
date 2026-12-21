@@ -1,7 +1,6 @@
-import { lookupModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { React, ReactNative } from '@valenced/react'
-import { PICKER_PATHS } from './config'
 import { copyLog, log } from './log'
+import { diagnose } from './picker'
 
 /**
  * The panel that says what the plugin can and cannot reach on the sign-in
@@ -43,22 +42,7 @@ const S = {
 }
 
 export function pickerReport(): string[] {
-	const out: string[] = []
-	for (const path of PICKER_PATHS) {
-		const short = path.split('/').pop()
-		try {
-			const found = lookupModuleWithImportedPath<any>(path)
-			if (Array.isArray(found)) {
-				const keys = Object.keys(found[0] ?? {})
-				out.push(`picker ${short}: ${keys.join(',') || '(no exports)'}`)
-			} else {
-				out.push(`picker ${short}: not loaded yet`)
-			}
-		} catch (error) {
-			out.push(`picker ${short}: ${message(error)}`)
-		}
-	}
-	return out
+	return diagnose()
 }
 
 /** Ask the picker question now, from anywhere, and keep the answer in the log. */
