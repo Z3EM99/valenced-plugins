@@ -1,5 +1,7 @@
 import { React, ReactNative } from '@valenced/react'
 import { GRAIN, MARK } from './assets'
+import { boxWidth, resolveLayout } from './layout'
+import type { Boxes } from './layout'
 import type { Item, Piece as PieceName, Settings } from './store'
 import type { Theme } from './themes'
 
@@ -10,17 +12,23 @@ import type { Theme } from './themes'
  * are all ours, laid where the user put them. The buttons hand over to
  * Discord's own sign-in screens, so the signing in is still Discord's.
  *
- * The editor draws its frames around these very views, so a frame sits exactly
- * where the piece does, whatever the phone's size.
+ * Every piece is measured once it is drawn, and `layout.ts` turns those
+ * measurements into places, so a piece that grows wraps, pushes what is below
+ * it, and never leaves the phone or lands on a neighbour.
  */
 
 const { View, Text, Pressable, Image, StyleSheet, useWindowDimensions } = ReactNative as any
 
 const MARK_RATIO = 0.765625
+const TEXT_PIECES: PieceName[] = ['heading', 'subtitle', 'register', 'login']
 
 export interface Editing {
 	selected: PieceName | null
 	handlers: Record<string, any>
+	/** Hands the editor the boxes it drew, so a drag can be kept inside the phone. */
+	sink?: (boxes: Boxes) => void
+	/** Told how much the block had to shrink to fit, so the editor can say so. */
+	onFit?: (fit: number) => void
 }
 
 function skyStyles(theme: Theme, settings: Settings): any[] {
@@ -38,40 +46,51 @@ function skyStyles(theme: Theme, settings: Settings): any[] {
 	]
 }
 
-/** One piece: placed by its centre, framed by the editor when it is picked. */
+/** One piece, drawn where the layout put it, framed by the editor when picked. */
 function Piece({
-	item,
-	width,
-	height,
+	box,
 	name,
 	editing,
+	onHeight,
 	children,
 }: {
-	item: Item
-	width: number
-	height: number
+	box: any
 	name: PieceName
 	editing?: Editing
+	onHeight: (name: PieceName, height: number) => void
 	children: any
 }) {
-	if (!item.visible) return null
+	if (!box) return null
 	const on = editing?.selected === name
 	return (
 		<View
 			{...(editing ? editing.handlers[name] : {})}
 			style={{
 				position: 'absolute',
-				left: item.x * width - (item.w * width) / 2,
-				top: item.y * height,
-				width: item.w * width,
-				transform: [{ translateY: -item.size * 0.6 }],
-				borderWidth: editing ? (on ? 2 : 1) : 0,
-				borderColor: on ? '#3E7BFA' : 'rgba(255,255,255,0.22)',
-				borderStyle: on ? 'solid' : 'dashed',
-				borderRadius: 8,
-				backgroundColor: on ? 'rgba(62,123,250,0.10)' : 'transparent',
+				left: box.cx - box.width / 2,
+				top: box.cy - box.height / 2,
+				width: box.width,
+				transform: [{ scale: box.scale ?? 1 }],
 			}}
+			onLayout={(event: any) => onHeight(name, event.nativeEvent.layout.height)}
 		>
+			{editing ? (
+				<View
+					pointerEvents="none"
+					style={{
+						position: 'absolute',
+						left: -7,
+						right: -7,
+						top: -7,
+						bottom: -7,
+						borderWidth: on ? 2 : 1,
+						borderColor: on ? '#3E7BFA' : 'rgba(255,255,255,0.22)',
+						borderStyle: on ? 'solid' : 'dashed',
+						borderRadius: 8,
+						backgroundColor: on ? 'rgba(62,123,250,0.10)' : 'transparent',
+					}}
+				/>
+			) : null}
 			{children}
 		</View>
 	)
@@ -99,6 +118,37 @@ export function LookScreen({
 	const height = frame?.height ?? window.height
 	const layout = settings.layout
 	const grain = Math.max(0, Math.min(1, settings.grain / 100)) * theme.grain * 3
+
+	const [measured, setMeasured] = React.useState<Record<string, number>>({})
+	const [widest, setWidest] = React.useState<Record<string, number>>({})
+
+	// A word is never cut in half. Each text is measured once for its widest
+	// word, and when that word is wider than the piece's box the text is drawn
+	// smaller until it fits, so the lines break between words only.
+	const onWidest = (name: PieceName, w: number) => {
+		const rounded = Math.round(w * 2) / 2
+		setWidest((was) => (Math.abs((was[name] ?? -1) - rounded) < 0.5 ? was : { ...was, [name]: rounded }))
+	}
+	const sizeOf = (key: PieceName) => {
+		const item = layout[key]
+		// A hair of room kept back: a word that fits to the last pixel still
+		// breaks on a phone, and a broken word is worse than a smaller one.
+		const room = boxWidth(item.w, width) * 0.97
+		const word = widest[key]
+		if (!word || room <= 0 || word <= room) return item.size
+		return Math.max(6, Math.round(((item.size * room) / word) * 10) / 10)
+	}
+	const onHeight = (name: PieceName, h: number) => {
+		const rounded = Math.round(h * 2) / 2
+		setMeasured((was) => (Math.abs((was[name] ?? -1) - rounded) < 0.5 ? was : { ...was, [name]: rounded }))
+	}
+
+	const { box, fit } = resolveLayout(layout, width, height, measured, editing?.selected ?? null)
+	for (const key of Object.keys(box)) box[key].scale = fit
+	if (editing?.sink) editing.sink(box)
+	React.useEffect(() => {
+		editing?.onFit?.(fit)
+	}, [fit])
 
 	return (
 		<View style={{ flex: 1, backgroundColor: theme.base }}>
@@ -145,99 +195,125 @@ export function LookScreen({
 				</>
 			) : null}
 
-			<Piece item={layout.logo} width={width} height={height} name="logo" editing={editing}>
-				<Image
-					source={{ uri: MARK }}
-					style={{ width: layout.logo.size, height: layout.logo.size * MARK_RATIO, alignSelf: 'center' }}
-					resizeMode="contain"
-				/>
-			</Piece>
+			<View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: 4000, height: 1, opacity: 0 }}>
+				{TEXT_PIECES.map((key) => {
+					const item = layout[key]
+					const words = String(item.text ?? '').split(/\s+/).filter(Boolean)
+					return (
+						<Text
+							key={key}
+							onLayout={(event: any) => onWidest(key, event.nativeEvent.layout.width)}
+							style={{
+								alignSelf: 'flex-start',
+								fontSize: item.size,
+								fontFamily: item.font,
+								fontWeight: key === 'heading' ? '900' : 'normal',
+								letterSpacing: item.letter ?? 0,
+							}}
+						>
+							{words.join('\n')}
+						</Text>
+					)
+				})}
+			</View>
 
-			<Piece item={layout.heading} width={width} height={height} name="heading" editing={editing}>
-				<Text
-					style={{
-						width: '100%',
-						textAlign: 'center',
-						color: layout.heading.colour ?? theme.headingColour,
-						fontSize: layout.heading.size,
-						fontWeight: '900',
-						letterSpacing: layout.heading.letter ?? 1.6,
-						fontFamily: layout.heading.font,
-					}}
-				>
-					{layout.heading.text ?? 'WELCOME TO DISCORD'}
-				</Text>
-			</Piece>
+			{/* Everything the user placed, drawn as one block so that a screen too
+			    small for it can take the whole arrangement down a size. */}
+			<View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}>
+				<Piece box={box.logo} name="logo" editing={editing} onHeight={onHeight}>
+					<Image
+						source={{ uri: MARK }}
+						style={{ width: layout.logo.size, height: layout.logo.size * MARK_RATIO, alignSelf: 'center' }}
+						resizeMode="contain"
+					/>
+				</Piece>
 
-			<Piece item={layout.subtitle} width={width} height={height} name="subtitle" editing={editing}>
-				<Text
-					style={{
-						width: '100%',
-						textAlign: 'center',
-						color: layout.subtitle.colour ?? theme.subColour,
-						fontSize: layout.subtitle.size,
-						lineHeight: layout.subtitle.size * 1.5,
-						fontFamily: layout.subtitle.font,
-						letterSpacing: layout.subtitle.letter ?? 0,
-					}}
-				>
-					{layout.subtitle.text ?? ''}
-				</Text>
-			</Piece>
-
-			{theme.rule ? (
-				<View
-					pointerEvents="none"
-					style={{
-						position: 'absolute',
-						left: '40%',
-						right: '40%',
-						top: layout.subtitle.y * height + layout.subtitle.size * 2.4,
-						height: 1,
-						backgroundColor: theme.rule,
-					}}
-				/>
-			) : null}
-
-			<Piece item={layout.register} width={width} height={height} name="register" editing={editing}>
-				<Pressable
-					onPress={editing ? undefined : onRegister}
-					style={{
-						height: layout.register.size * 3.4,
-						borderRadius: layout.register.radius ?? 14,
-						backgroundColor: layout.register.bg && layout.register.bg !== 'none' ? layout.register.bg : theme.registerBackground,
-						borderWidth: 1,
-						borderColor: theme.registerBorder,
-						alignItems: 'center',
-						justifyContent: 'center',
-						opacity: layout.register.opacity ?? 1,
-					}}
-				>
-					<Text style={{ color: layout.register.colour ?? theme.registerColour, fontSize: layout.register.size, fontFamily: layout.register.font }}>
-						{layout.register.text ?? 'Register'}
+				<Piece box={box.heading} name="heading" editing={editing} onHeight={onHeight}>
+					<Text
+						style={{
+							width: '100%',
+							textAlign: 'center',
+							color: layout.heading.colour ?? theme.headingColour,
+							fontSize: sizeOf('heading'),
+							fontWeight: '900',
+							letterSpacing: layout.heading.letter ?? 1.6,
+							fontFamily: layout.heading.font,
+						}}
+					>
+						{layout.heading.text ?? 'WELCOME TO DISCORD'}
 					</Text>
-				</Pressable>
-			</Piece>
+				</Piece>
 
-			<Piece item={layout.login} width={width} height={height} name="login" editing={editing}>
-				<Pressable
-					onPress={editing ? undefined : onLogin}
-					style={{
-						height: layout.login.size * 3.4,
-						borderRadius: layout.login.radius ?? 14,
-						backgroundColor: layout.login.bg && layout.login.bg !== 'none' ? layout.login.bg : theme.loginBackground,
-						borderWidth: 1,
-						borderColor: theme.loginBorder,
-						alignItems: 'center',
-						justifyContent: 'center',
-						opacity: layout.login.opacity ?? 1,
-					}}
-				>
-					<Text style={{ color: layout.login.colour ?? theme.loginColour, fontSize: layout.login.size, fontFamily: layout.login.font }}>
-						{layout.login.text ?? 'Log In'}
+				<Piece box={box.subtitle} name="subtitle" editing={editing} onHeight={onHeight}>
+					<Text
+						style={{
+							width: '100%',
+							textAlign: 'center',
+							color: layout.subtitle.colour ?? theme.subColour,
+							fontSize: sizeOf('subtitle'),
+							lineHeight: sizeOf('subtitle') * 1.5,
+							fontFamily: layout.subtitle.font,
+							letterSpacing: layout.subtitle.letter ?? 0,
+						}}
+					>
+						{layout.subtitle.text ?? ''}
 					</Text>
-				</Pressable>
-			</Piece>
+				</Piece>
+
+				{theme.rule && box.subtitle ? (
+					<View
+						pointerEvents="none"
+						style={{
+							position: 'absolute',
+							left: '40%',
+							right: '40%',
+							top: box.subtitle.cy + (box.subtitle.height / 2) * fit + 6,
+							height: 1,
+							backgroundColor: theme.rule,
+						}}
+					/>
+				) : null}
+
+				<Piece box={box.register} name="register" editing={editing} onHeight={onHeight}>
+					<Pressable
+						onPress={editing ? undefined : onRegister}
+						style={{
+							height: layout.register.size * 3.4,
+							borderRadius: layout.register.radius ?? 14,
+							backgroundColor: layout.register.bg && layout.register.bg !== 'none' ? layout.register.bg : theme.registerBackground,
+							borderWidth: 1,
+							borderColor: theme.registerBorder,
+							alignItems: 'center',
+							justifyContent: 'center',
+							opacity: layout.register.opacity ?? 1,
+						}}
+					>
+						<Text style={{ color: layout.register.colour ?? theme.registerColour, fontSize: sizeOf('register'), fontFamily: layout.register.font }}>
+							{layout.register.text ?? 'Register'}
+						</Text>
+					</Pressable>
+				</Piece>
+
+				<Piece box={box.login} name="login" editing={editing} onHeight={onHeight}>
+					<Pressable
+						onPress={editing ? undefined : onLogin}
+						style={{
+							height: layout.login.size * 3.4,
+							borderRadius: layout.login.radius ?? 14,
+							backgroundColor: layout.login.bg && layout.login.bg !== 'none' ? layout.login.bg : theme.loginBackground,
+							borderWidth: 1,
+							borderColor: theme.loginBorder,
+							alignItems: 'center',
+							justifyContent: 'center',
+							opacity: layout.login.opacity ?? 1,
+						}}
+					>
+						<Text style={{ color: layout.login.colour ?? theme.loginColour, fontSize: sizeOf('login'), fontFamily: layout.login.font }}>
+							{layout.login.text ?? 'Log In'}
+						</Text>
+					</Pressable>
+				</Piece>
+			</View>
 		</View>
 	)
 }

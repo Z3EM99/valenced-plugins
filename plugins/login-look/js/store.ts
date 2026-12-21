@@ -69,18 +69,18 @@ const item = (x: number, y: number, w: number, size: number, extra: Partial<Item
 
 export const DefaultLayout: Layout = {
 	logo: item(0.5, 0.395, 0.24, 96),
-	heading: item(0.5, 0.487, 0.86, 25, {
+	heading: item(0.5, 0.487, 0.86, 22, {
 		text: 'WELCOME TO DISCORD',
 		font: 'sans-serif-condensed',
-		letter: 1.6,
+		letter: 1.4,
 	}),
-	subtitle: item(0.5, 0.556, 0.8, 14, {
+	subtitle: item(0.5, 0.556, 0.86, 14, {
 		text: 'Hang out, play games, or just talk.\nTap below to get started!',
 		font: 'serif',
 		letter: 0,
 	}),
 	register: item(0.5, 0.855, 0.82, 16, { text: 'Register', radius: 14, opacity: 1 }),
-	login: item(0.5, 0.917, 0.82, 16, { text: 'Log In', radius: 14, opacity: 1 }),
+	login: item(0.5, 0.924, 0.82, 16, { text: 'Log In', radius: 14, opacity: 1 }),
 }
 
 export const DefaultSettings: Settings = {

@@ -4,6 +4,7 @@ import { React, ReactNative } from '@valenced/react'
 import { copyLog, log } from './log'
 import { pickPhoto } from './picker'
 import { probePicker } from './probe'
+import { placeAt } from './layout'
 import { LookScreen } from './screen'
 import { DefaultLayout, readSettings } from './store'
 import { THEMES, themeById } from './themes'
@@ -433,8 +434,9 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 	live.current = { settings, setItem, setPiece, win }
 
 	const origin = React.useRef({ x: 0, y: 0 })
-	const axis = React.useRef<'x' | 'y' | 'both' | null>(null)
 	const scaleRef = React.useRef(1)
+	const boxesRef = React.useRef<any>({})
+	const [fit, setFit] = React.useState(1)
 
 	const handlers = React.useMemo(() => {
 		const make = (key: Piece) =>
@@ -442,28 +444,40 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 				onStartShouldSetPanResponder: () => true,
 				onMoveShouldSetPanResponder: () => true,
 				onPanResponderGrant: () => {
-					const { settings: now, setPiece: pick } = live.current
+					const { settings: now, setPiece: pick, win: window } = live.current
 					pick(key)
-					origin.current = { x: now.layout[key].x, y: now.layout[key].y }
-					axis.current = null
+					// Start from where the piece is drawn, not from the number that was
+					// saved: the layout may have moved it to keep the screen tidy, and a
+					// grab should pick it up where the eye sees it.
+					const item = now.layout[key]
+					const drawn = boxesRef.current?.[key]
+					origin.current = drawn
+						? {
+								x: drawn.cx / window.width,
+								y: (drawn.cy - drawn.height / 2 + item.size * 0.6) / window.height,
+							}
+						: { x: item.x, y: item.y }
 				},
 				onPanResponderMove: (_: any, gesture: any) => {
-					const { setItem: move, win: window } = live.current
+					const { setItem: move, win: window, settings: now } = live.current
 					const scale = scaleRef.current || 1
-					// Both axes, always: the finger goes where it goes.
+					// Both axes, always: the finger goes where it goes. The piece is
+					// kept whole inside the phone, so no drag can push it off.
 					const nx = origin.current.x + gesture.dx / scale / window.width
 					const ny = origin.current.y + gesture.dy / scale / window.height
-					move(key, {
-						x: Math.max(0.02, Math.min(0.98, nx)),
-						y: Math.max(0.02, Math.min(0.98, ny)),
-					})
+					const spot = placeAt(
+						now.layout[key],
+						key,
+						nx,
+						ny,
+						window.width,
+						window.height,
+						boxesRef.current?.[key]?.height,
+					)
+					move(key, spot)
 				},
-				onPanResponderRelease: () => {
-					axis.current = null
-				},
-				onPanResponderTerminate: () => {
-					axis.current = null
-				},
+				onPanResponderRelease: () => {},
+				onPanResponderTerminate: () => {},
 			}).panHandlers
 		return {
 			logo: make('logo'),
@@ -492,7 +506,14 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 							onLogin={() => {}}
 							onRegister={() => {}}
 							frame={size}
-							editing={{ selected: piece, handlers }}
+							editing={{
+								selected: piece,
+								handlers,
+								sink: (boxes: any) => {
+									boxesRef.current = boxes
+								},
+								onFit: setFit,
+							}}
 						/>
 					)
 				}}
@@ -504,6 +525,12 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 						<Chip key={key} label={label} on={piece === key} onPress={() => setPiece(key)} />
 					))}
 				</ScrollView>
+
+				{fit < 0.985 ? (
+					<Text style={{ color: C.muted, fontSize: 12, paddingHorizontal: 18, paddingTop: 4, paddingBottom: 2 }}>
+						Drawn at {Math.round(fit * 100)}% so it all fits the phone
+					</Text>
+				) : null}
 
 				<ScrollView style={{ maxHeight: 220 }} contentContainerStyle={{ paddingBottom: 18 }}>
 					<SliderRow label="Size" value={item.size} min={8} max={140} onChange={(size: number) => setItem(piece, { size })} />

@@ -5,7 +5,7 @@
 	"description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with the logo, heading, subtitle and buttons yours to place.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.6",
+	"version": "1.0.7",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
