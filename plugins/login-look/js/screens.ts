@@ -190,7 +190,7 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 		const carries = Boolean(own.x || own.y || own.scale || own.w || own.hidden)
 		const forChildren: ScreenLook = carries ? { ...look, words: { ...look.words, [entry[0]]: { ...own, x: 0, y: 0, scale: 1, w: undefined, hidden: false } } } : look
 		const dressedChildren = children ? dressTree(children, forChildren, depth + 1) : children
-		const style: any = button ? buttonStyle(button) : {}
+		const style: any = button ? buttonStyle(button, flatStyle(props.style)) : {}
 		if (own.w) style.width = `${Math.max(10, Math.min(100, own.w))}%`
 		if (own.h) style.height = own.h
 		if (own.opacity !== undefined && own.opacity !== 1) style.opacity = Math.max(0, Math.min(1, own.opacity))
@@ -244,7 +244,7 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 	if (buttonKey && typeof children !== 'string') {
 		const button: any = look.buttons?.[buttonKey] ?? {}
 		const entry: any = look.words?.[buttonKey] ?? {}
-		const style: any = buttonStyle(button)
+		const style: any = buttonStyle(button, flatStyle(props.style))
 		if (entry.w) style.width = `${Math.max(10, Math.min(100, entry.w))}%`
 		if (entry.h) style.height = entry.h
 		if (entry.opacity !== undefined && entry.opacity !== 1) style.opacity = Math.max(0, Math.min(1, entry.opacity))
@@ -270,7 +270,7 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 		const entry: any = look.words[placeholder]
 		const style: any = {}
 		if (entry.box) {
-			if (entry.box.fill) style.backgroundColor = entry.box.fill
+			if (entry.box.fill) style.backgroundColor = entry.box.opacity !== undefined && entry.box.opacity !== 1 ? fadeColour(entry.box.fill, Math.max(0, Math.min(1, entry.box.opacity))) ?? entry.box.fill : entry.box.fill
 			if (entry.box.border) style.borderColor = entry.box.border
 			if (entry.box.radius !== undefined) style.borderRadius = entry.box.radius
 		}
@@ -318,13 +318,23 @@ function markedFill(node: any, depth = 0): any {
 	return markedFill(node.props.children, depth + 1)
 }
 
+/** A style prop, flat: arrays merged and functions read, so its colours can be seen. */
+function flatStyle(style: any): any {
+	const read = readStyle(style, false)
+	if (Array.isArray(read)) return Object.assign({}, ...read.map(flatStyle).filter(Boolean))
+	return read && typeof read === 'object' ? read : {}
+}
+
 /** His colour on the field's real surface, wherever Discord paints it. */
 function paintField(node: any, entry: any, depth = 0): any {
 	if (node == null || depth > 6) return node
 	if (Array.isArray(node)) return node.map(child => paintField(child, entry, depth + 1))
 	if (typeof node !== 'object' || !node.props) return node
 	const paint: any = {}
-	if (entry.box?.fill) paint.backgroundColor = entry.box.fill
+	if (entry.box?.fill) {
+		const alpha = entry.box.opacity !== undefined ? Math.max(0, Math.min(1, entry.box.opacity)) : 1
+		paint.backgroundColor = alpha === 1 ? entry.box.fill : fadeColour(entry.box.fill, alpha) ?? entry.box.fill
+	}
 	if (entry.box?.radius !== undefined) paint.borderRadius = entry.box.radius
 	if (entry.box?.border) paint.borderColor = entry.box.border
 	if (entry.colour) paint.color = entry.colour
@@ -336,15 +346,18 @@ function paintField(node: any, entry: any, depth = 0): any {
 	return React.cloneElement(node, props)
 }
 
-function buttonStyle(button: any): any {
+function buttonStyle(button: any, own?: any): any {
 	const style: any = {}
+	// His fill if he set one; otherwise the colour Discord's own button paints, so
+	// the fade has something to fade even before he picks a colour.
+	const base = button.fill ?? own?.backgroundColor
 	if (button.fill) style.backgroundColor = button.fill
 	if (button.radius !== undefined) style.borderRadius = button.radius
 	if (button.height) style.height = button.height
 	// The button's own fade is the fill's, not the button's: an opacity on the
 	// button would take the words down with it, and his words stay solid.
-	if (button.opacity !== undefined && button.opacity !== 1 && button.fill) {
-		const faded = fadeColour(button.fill, Math.max(0, Math.min(1, button.opacity)))
+	if (button.opacity !== undefined && button.opacity !== 1 && base) {
+		const faded = fadeColour(base, Math.max(0, Math.min(1, button.opacity)))
 		if (faded) style.backgroundColor = faded
 	}
 	return style

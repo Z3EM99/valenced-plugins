@@ -333,16 +333,37 @@ export function readSettings(saved: any): Settings {
 	// one shared register look that older builds saved is used only to seed a
 	// register screen that has never been saved itself, so clearing a picture on
 	// one screen can never pull another's back.
+	// Each screen gets its own lines and its own buttons: two screens that fell
+	// back to the same saved look used to share one object, so changing a field
+	// on one changed the other with it, size and all.
+	const ownLines = (raw: any) => {
+		const out: any = {}
+		for (const [key, entry] of Object.entries(raw?.words ?? {})) {
+			const one: any = { ...(entry as any) }
+			if (one.box) one.box = { ...one.box }
+			out[key] = one
+		}
+		return out
+	}
+	const ownButtons = (raw: any) => {
+		const out: any = {}
+		for (const [key, entry] of Object.entries(raw?.buttons ?? {})) out[key] = { ...(entry as any) }
+		return out
+	}
 	merged.screens = {
-		login: { ...DefaultScreenLook, ...(screens.login ?? {}), layout: screenLayout(screens.login?.layout) },
+		login: { ...DefaultScreenLook, ...(screens.login ?? {}), words: ownLines(screens.login), buttons: ownButtons(screens.login), layout: screenLayout(screens.login?.layout) },
 		registerEmail: {
 			...DefaultScreenLook,
 			...(screens.registerEmail ?? older),
+			words: ownLines(screens.registerEmail ?? older),
+			buttons: ownButtons(screens.registerEmail ?? older),
 			layout: screenLayout((screens.registerEmail ?? older).layout),
 		},
 		registerPhone: {
 			...DefaultScreenLook,
 			...(screens.registerPhone ?? older),
+			words: ownLines(screens.registerPhone ?? older),
+			buttons: ownButtons(screens.registerPhone ?? older),
 			layout: screenLayout((screens.registerPhone ?? older).layout),
 		},
 	}

@@ -369,7 +369,7 @@ function standIn(which: string, grab?: any) {
 			return grab ? (
 				line(text, <View key={text} style={skin} accessibilityRole="button">{label}</View>)
 			) : (
-				line(text, <PreviewButton key={text} skin={skin}>{label}</PreviewButton>)
+				line(text, <PreviewButton key={text} style={skin} skin={skin}>{label}</PreviewButton>)
 			)
 		}
 		return null
@@ -554,6 +554,14 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 						<Text style={[S.label, { marginTop: 6 }]}>Box fill</Text>
 						<Swatches label="Box fill" colours={FILL_COLOURS} value={entry.box?.fill ?? ''} onPick={(fill: string) => box({ fill })} />
 						<SliderRow label="Box radius" value={entry.box?.radius ?? 6} max={24} read={`screens.${which}.words.${line}.box.radius`} onChange={(radius: number) => box({ radius }).screens[which].words[line].box.radius} />
+						{/* The box's own fade: the fill goes see-through and his words stay
+						    solid, the same rule as the button's. */}
+						<SliderRow
+							label="Box opacity"
+							value={Math.round((entry.box?.opacity ?? 1) * 100)}
+							read={`screens.${which}.words.${line}.box.opacity`}
+							onChange={(value: number) => Math.round((box({ opacity: value / 100 }).screens[which].words[line].box.opacity ?? 1) * 100)}
+						/>
 						<SliderRow label="Height" value={Math.round(entry.h ?? 44)} min={16} max={400} read={`screens.${which}.words.${line}.h`} onChange={(h: number) => put({ h }).screens[which].words[line].h} />
 					</>
 				) : null}
@@ -778,9 +786,15 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 					// rest of the phone. Both axes get the same treatment, so a line that
 					// moves up and down moves across as well.
 					const edge = 6
-					const room = (box && box.width < size.width ? box : null)
-					const left = room ? -(room.x - edge) : -(size.width - 80) / 2
-					const right = room ? size.width - edge - room.x - room.width : (size.width - 80) / 2
+					// The box that is measured can be the full-width line while the piece
+					// he sees is narrowed by Width, so the room is worked out from the
+					// width he set, centred in the box that was measured. Measured full
+					// width, a narrowed field had nowhere to go.
+					const entry: any = liveLines.current.look?.words?.[word] ?? {}
+					const shown = entry.w ? Math.max(20, Math.round((size.width * Math.min(100, Math.max(10, entry.w))) / 100)) : null
+					const room = box && box.width < size.width ? box : null
+					const left = shown && room ? -(room.x + (room.width - shown) / 2 - edge) : room ? -(room.x - edge) : -(size.width - 80) / 2
+					const right = shown && room ? size.width - edge - (room.x + (room.width - shown) / 2) - shown : room ? size.width - edge - room.x - room.width : (size.width - 80) / 2
 					const top = room ? -(room.y - edge) : -(size.height - 80) / 2
 					const bottom = room ? size.height - edge - room.y - room.height : (size.height - 80) / 2
 					const between = (low: number, high: number, value: number) => Math.max(Math.min(low, high), Math.min(Math.max(low, high), value))
