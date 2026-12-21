@@ -69,6 +69,28 @@ function lookStyle(entry: any): any {
 	return style
 }
 
+/**
+ * A button, held: its background goes clear while the finger is on it and comes
+ * back the moment it lifts. The element itself is never swapped for another, so
+ * Discord's own button keeps its handlers and its place.
+ */
+function PressedButton({ node, style, children, onPressIn, onPressOut }: any) {
+	const [held, setHeld] = React.useState(false)
+	return React.cloneElement(node, {
+		...node.props,
+		children,
+		onPressIn: (event: any) => {
+			setHeld(true)
+			onPressIn?.(event)
+		},
+		onPressOut: (event: any) => {
+			setHeld(false)
+			onPressOut?.(event)
+		},
+		style: [node.props?.style, style, held ? { backgroundColor: 'transparent' } : null],
+	})
+}
+
 /** One piece, as he set it: his words, colour, size, fade, width and place. */
 function dressText(node: any, entry: any): any {
 	const style = lookStyle(entry)
@@ -114,9 +136,20 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 		if (own.x || own.y) moves.push({ translateX: own.x ?? 0 }, { translateY: own.y ?? 0 })
 		if (own.scale && own.scale !== 1) moves.push({ scale: own.scale })
 		if (moves.length) style.transform = moves
-		const nextProps: any = { ...props, children: dressedChildren }
-		if (Object.keys(style).length) nextProps.style = [props.style, style]
-		return React.cloneElement(node, nextProps)
+		// The width is the button's, and the words spread across it: a wide button
+		// with its label stuck on one side is not what he asked for.
+		let shown = dressedChildren
+		if (own.w && shown && typeof shown === 'object' && !Array.isArray(shown)) {
+			shown = React.cloneElement(shown, { style: [shown.props?.style, { width: '100%', textAlign: 'center' }] })
+		}
+		return React.createElement(PressedButton, {
+			key: node.key ?? undefined,
+			node,
+			style: Object.keys(style).length ? style : null,
+			children: shown,
+			onPressIn: props.onPressIn,
+			onPressOut: props.onPressOut,
+		})
 	}
 
 	const dressedChildren = children ? dressTree(children, look, depth + 1) : children
