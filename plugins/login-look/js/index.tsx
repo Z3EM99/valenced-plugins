@@ -1,9 +1,10 @@
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { React, ReactNative } from '@valenced/react'
 import { insteadJSX } from '@valenced/react/jsx-runtime'
-import { WELCOME_PATH } from './config'
+import { VERSION, WELCOME_PATH } from './config'
 import { log, noteError } from './log'
 import { findTargets, go } from './nav'
+import { Probe } from './probe'
 import { LookScreen } from './screen'
 import SettingsComponent from './settings'
 import { DefaultSettings, readSettings } from './store'
@@ -54,9 +55,19 @@ export default plugin<{ jsonStorage: Settings }>({
 			log(message)
 		}
 
-		say('Login Look start called')
+		say(`Login Look ${VERSION} start called`)
+		say('waiting for the sign-in screen module; it only loads once that screen is shown')
 		let patched = false
 		let saidWhy = false
+
+		// If the module never arrives, say so out loud rather than leaving a log
+		// that looks like the plugin did nothing.
+		setTimeout(() => {
+			if (patched) return
+			say(
+				'the sign-in screen module has not loaded after 8s: it loads when the sign-in screen is shown, so sign out once to test it',
+			)
+		}, 8000)
 
 		try {
 			cleanup(
@@ -80,6 +91,7 @@ export default plugin<{ jsonStorage: Settings }>({
 						}
 
 						const Wrapped = (props: any) => {
+							const saidOnce = React.useRef(false)
 							let tree: any = null
 							try {
 								tree = Screen(props)
@@ -92,6 +104,20 @@ export default plugin<{ jsonStorage: Settings }>({
 							const { targets, names } = findTargets(props?.navigation)
 							const ready = Boolean(targets.login && targets.register)
 
+							if (!saidOnce.current) {
+								saidOnce.current = true
+								say(`sign-in screen drawn; navigation ${props?.navigation ? 'present' : 'missing'}`)
+								say(`screens it names: ${names.length ? names.join(', ') : '(none)'}`)
+								say(
+									`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}`,
+								)
+								say(
+									ready
+										? 'standing in with the plugin screen'
+										: 'standing aside; Discord draws its own screen',
+								)
+							}
+
 							if (!settings.standIn || !ready || handedBack) {
 								if (!saidWhy) {
 									saidWhy = true
@@ -103,7 +129,17 @@ export default plugin<{ jsonStorage: Settings }>({
 												: 'standing aside: the plugin screen is switched off',
 									)
 								}
-								return tree
+								return React.createElement(
+									ReactNative.View,
+									{ style: { flex: 1 } },
+									tree,
+									React.createElement(Probe, {
+										key: 'login-look-probe',
+										nav: props?.navigation,
+										names,
+										targets,
+									}),
+								)
 							}
 
 							/**

@@ -3,6 +3,7 @@ import { reloadApp } from '@valenced/modules/native/app'
 import { React, ReactNative } from '@valenced/react'
 import { copyLog, log } from './log'
 import { pickPhoto } from './picker'
+import { probePicker } from './probe'
 import { LookScreen } from './screen'
 import { DefaultLayout, DefaultSettings, readSettings } from './store'
 import { THEMES, themeById } from './themes'
@@ -313,6 +314,12 @@ export default function SettingsScreen(props: { api: any }) {
 						sub={settings.standIn ? 'On' : 'Off: Discord draws its own screen'}
 						value={settings.standIn ? 'On' : 'Off'}
 						onPress={() => set({ standIn: !settings.standIn })}
+					/>
+					<Row
+						title="Check the photo picker"
+						sub="Writes what it can reach into the log"
+						value="Check"
+						onPress={() => probePicker()}
 					/>
 					<Row title="Copy log" sub="What the plugin has done" value="Copy" onPress={copyLog} />
 					<Row title="Reload" sub="Applies changes to the sign-in screen" value="Reload" onPress={() => reloadApp()} last />

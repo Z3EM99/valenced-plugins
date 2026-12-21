@@ -4,30 +4,15 @@ import { PICKER_PATHS } from './config'
 import { copyLog, log } from './log'
 
 /**
- * The test panel: it draws a few lines on the sign-in screen and copies them.
- *
- * This build does not change how the screen looks. It answers one question
- * before any drawing is built on top of it: once the plugin stands in front of
- * Discord's sign-in screen, can it reach the screen's own navigation, and can
- * it reach the phone's photo picker.
+ * The panel that says what the plugin can and cannot reach on the sign-in
+ * screen. It is only drawn while Discord's own screen is showing, so the themed
+ * screen stays clean.
  */
 
 const { View, Text, Pressable } = ReactNative
 
 function message(error: unknown): string {
-	return (
-		(error as { message?: string })?.message ?? String(error)
-	)
-}
-
-function routeNames(state: any): string {
-	try {
-		const names = Array.isArray(state?.routeNames) ? state.routeNames : []
-		const current = state?.routes?.[state?.index ?? 0]?.name
-		return `${names.join(',') || '(none)'} | now ${current ?? '?'}`
-	} catch {
-		return '(unreadable)'
-	}
+	return (error as { message?: string })?.message ?? String(error)
 }
 
 const S = {
@@ -38,7 +23,7 @@ const S = {
 		right: 12,
 		padding: 10,
 		borderRadius: 12,
-		backgroundColor: 'rgba(8,10,16,0.88)',
+		backgroundColor: 'rgba(8,10,16,0.90)',
 		borderWidth: 1,
 		borderColor: 'rgba(160,190,255,0.28)',
 		zIndex: 20,
@@ -57,7 +42,41 @@ const S = {
 	buttonText: { color: '#cfe0ff', fontSize: 10, fontWeight: '600' },
 }
 
-export function Probe({ nav }: { nav: any }) {
+export function pickerReport(): string[] {
+	const out: string[] = []
+	for (const path of PICKER_PATHS) {
+		const short = path.split('/').pop()
+		try {
+			const found = lookupModuleWithImportedPath<any>(path)
+			if (Array.isArray(found)) {
+				const keys = Object.keys(found[0] ?? {})
+				out.push(`picker ${short}: ${keys.join(',') || '(no exports)'}`)
+			} else {
+				out.push(`picker ${short}: not loaded yet`)
+			}
+		} catch (error) {
+			out.push(`picker ${short}: ${message(error)}`)
+		}
+	}
+	return out
+}
+
+/** Ask the picker question now, from anywhere, and keep the answer in the log. */
+export function probePicker(): string[] {
+	const lines = pickerReport()
+	for (const line of lines) log(line)
+	return lines
+}
+
+export function Probe({
+	nav,
+	names,
+	targets,
+}: {
+	nav?: any
+	names?: string[]
+	targets?: { login?: string; register?: string }
+}) {
 	const [lines, setLines] = React.useState<string[]>([])
 
 	React.useEffect(() => {
@@ -68,34 +87,17 @@ export function Probe({ nav }: { nav: any }) {
 			setLines(out.slice())
 		}
 
-		try {
-			add(`nav ${nav ? 'yes' : 'no'} · navigate ${typeof nav?.navigate} · push ${typeof nav?.push}`)
-			add(`auth routes: ${routeNames(nav?.getState?.())}`)
-			const parent = nav?.getParent?.()
-			add(`parent routes: ${parent ? routeNames(parent.getState?.()) : 'none'}`)
-		} catch (error) {
-			add(`navigation read failed: ${message(error)}`)
-		}
-
-		for (const path of PICKER_PATHS) {
-			const short = path.split('/').pop()
-			try {
-				const found = lookupModuleWithImportedPath<any>(path)
-				if (Array.isArray(found)) {
-					const keys = Object.keys(found[0] ?? {})
-					add(`${short}: ${keys.join(',') || '(no keys)'}`)
-				} else {
-					add(`${short}: not loaded yet`)
-				}
-			} catch (error) {
-				add(`${short}: ${message(error)}`)
-			}
-		}
+		add(`navigation: ${nav ? 'present' : 'missing'}`)
+		add(`screens named: ${names && names.length ? names.join(', ') : '(none)'}`)
+		add(
+			`targets: login ${targets?.login ?? 'not found'} · register ${targets?.register ?? 'not found'}`,
+		)
+		for (const line of pickerReport()) add(line)
 	}, [])
 
 	return (
 		<View style={S.host}>
-			<Text style={S.head}>Login Look · test build</Text>
+			<Text style={S.head}>Login Look · what it can reach</Text>
 			{lines.map(line => (
 				<Text key={line} style={S.line}>
 					{line}
