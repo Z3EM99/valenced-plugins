@@ -1,9 +1,10 @@
 import { Design } from '@valenced/discord/design'
 import { React, ReactNative } from '@valenced/react'
 import {
+	describeSettings,
 	type PluginRow,
+	pluginSettings,
 	readPlugins,
-	registryPlugin,
 	setPluginEnabled,
 	uninstallPlugin,
 } from './bridge'
@@ -182,6 +183,16 @@ const S = {
 	settingsBody: { flex: 1 },
 }
 
+function describeRegistry(hidden: any): string {
+	try {
+		const list = hidden?.plugins?.internal?.pList
+		if (!list || typeof list.get !== 'function') return 'unavailable'
+		return `${typeof list.size === 'number' ? list.size : '?'} plugins`
+	} catch {
+		return 'unreadable'
+	}
+}
+
 function subtitleOf(row: PluginRow): string {
 	const bits: string[] = []
 	if (row.version) bits.push(`v${row.version}`)
@@ -318,6 +329,7 @@ export function PluginsPanel({
 			setQuery('')
 			refresh()
 			log('plugin list opened')
+			log(`registry: ${describeRegistry(hidden)}`)
 		}
 	}, [visible, refresh])
 
@@ -369,18 +381,35 @@ export function PluginsPanel({
 	 * of its own rather than a toast nobody can see.
 	 */
 	function openSettings(row: PluginRow) {
-		const plugin = registryPlugin(hidden, row.id)
-		if (plugin && typeof plugin.SettingsComponent === 'function') {
+		const lookup = pluginSettings(hidden, row.id)
+		log(describeSettings(lookup, row.id))
+
+		if (lookup.state === 'ok') {
 			setNotice(null)
-			setSettings({ row, Component: plugin.SettingsComponent, api: plugin.api })
-			log(`settings opened for ${row.id}`)
+			setSettings({
+				row,
+				Component: lookup.Component,
+				api: lookup.api ?? {},
+			})
 			return
 		}
-		const text = plugin
-			? `${row.name} has no settings screen`
-			: `Settings for ${row.name} open from Settings > Valenced > Plugins after you sign in`
-		setNotice({ text })
-		log(`settings unavailable for ${row.id}: ${plugin ? 'none' : 'no registry'}`)
+
+		if (lookup.state === 'no-settings' && lookup.started === false) {
+			setNotice({
+				text: `${row.name} is turned off, so it has no settings to show. Turn it on and restart Discord`,
+			})
+			return
+		}
+
+		if (lookup.state === 'no-settings') {
+			setNotice({ text: `${row.name} has no settings screen` })
+			return
+		}
+
+		setNotice({
+			text: `Settings for ${row.name} could not be found here. Open them from Settings > Valenced > Plugins after you sign in`,
+			bad: true,
+		})
 	}
 
 	function settingsFailed(row: PluginRow, error: unknown) {

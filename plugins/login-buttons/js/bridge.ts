@@ -131,23 +131,75 @@ export function requestRecovery(hidden: any): 'hidden' | 'bridge' {
 }
 
 /**
- * A plugin as the loader holds it, for its settings screen.
+ * A plugin's own settings screen, from the loader's registry.
  *
- * The registry lives behind the hidden API, so it is there only when Developer
- * Mode is on; without it the panel falls back to naming where the settings are.
- * A plugin that is not running is left out, the same way Valenced's own
- * settings row refuses to open one.
+ * This is the same place Valenced's Plugins list reads it: `pList`, the map of
+ * id to plugin the loader fills as it registers every plugin, bundled or
+ * installed. A plugin's component and its api are resolved when the loader
+ * prepares it, which happens before it starts, so the started flag is reported
+ * but never used to refuse: Valenced refuses because its route needs a running
+ * plugin, while a component drawn here only needs the component.
  */
-export function registryPlugin(hidden: any, id: string): any | undefined {
+export type SettingsLookup =
+	| { state: 'ok'; Component: any; api: any; started: boolean | undefined; size: number }
+	| { state: 'no-settings'; started: boolean | undefined; size: number }
+	| { state: 'missing'; size: number }
+	| { state: 'no-registry' }
+
+function startedFlag(internal: any, plugin: any): boolean | undefined {
 	try {
-		const internal = hidden?.plugins?.internal
-		const plugin = internal?.pList?.get?.(id)
-		if (!plugin) return undefined
-		if (typeof internal?.isPluginStarted === 'function' && !internal.isPluginStarted(plugin))
-			return undefined
-		return plugin
+		return typeof internal?.isPluginStarted === 'function'
+			? Boolean(internal.isPluginStarted(plugin))
+			: undefined
 	} catch (error) {
-		noteError('registry', error)
+		noteError('isPluginStarted', error)
 		return undefined
 	}
+}
+
+export function pluginSettings(hidden: any, id: string): SettingsLookup {
+	let internal: any
+	try {
+		internal = hidden?.plugins?.internal
+	} catch (error) {
+		noteError('registry', error)
+		return { state: 'no-registry' }
+	}
+
+	const list = internal?.pList
+	if (!list || typeof list.get !== 'function')
+		return { state: 'no-registry' }
+
+	const size = typeof list.size === 'number' ? list.size : -1
+
+	let plugin = list.get(id)
+	if (!plugin && typeof list.values === 'function') {
+		// The native list and the registry should agree on the id; if they ever
+		// do not, the manifest is the one thing both sides carry.
+		for (const entry of list.values()) {
+			if (entry?.manifest?.id === id) {
+				plugin = entry
+				break
+			}
+		}
+	}
+
+	if (!plugin) return { state: 'missing', size }
+
+	const started = startedFlag(internal, plugin)
+	if (typeof plugin.SettingsComponent !== 'function')
+		return { state: 'no-settings', started, size }
+
+	return { state: 'ok', Component: plugin.SettingsComponent, api: plugin.api, started, size }
+}
+
+/** The lookup as one log line, so a device log says which case it hit. */
+export function describeSettings(lookup: SettingsLookup, id: string): string {
+	if (lookup.state === 'no-registry')
+		return `settings lookup ${id}: registry=unavailable`
+	if (lookup.state === 'missing')
+		return `settings lookup ${id}: registry=${lookup.size} found=no`
+	if (lookup.state === 'no-settings')
+		return `settings lookup ${id}: registry=${lookup.size} found=yes started=${lookup.started} component=no`
+	return `settings lookup ${id}: registry=${lookup.size} found=yes started=${lookup.started} component=yes`
 }
