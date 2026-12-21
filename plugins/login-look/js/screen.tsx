@@ -47,7 +47,8 @@ function skyStyles(theme: Theme, settings: Settings): any[] {
 		// A bleed: the sky reaches past the box it is drawn in, so a parent's
 		// padding or a safe-area inset cannot leave a seam at the screen edge.
 		{ left: -BLEED, right: -BLEED, top: -BLEED, bottom: -BLEED },
-		{ backgroundColor: theme.base, experimental_backgroundImage: theme.sky },
+		// A colour of the screen's own, when he set one, is what the sky sits on.
+		{ backgroundColor: settings.screenBg || theme.base, experimental_backgroundImage: theme.sky },
 		{
 			...StyleSheet.absoluteFillObject,
 			backgroundColor: wash,
@@ -369,7 +370,7 @@ export function LookScreen({
 	}
 
 	return (
-		<View style={[{ flex: 1 }, bare ? null : { backgroundColor: theme.base }]} pointerEvents={bare ? 'box-none' : 'auto'}>
+		<View style={[{ flex: 1 }, bare ? null : { backgroundColor: settings.screenBg || theme.base }]} pointerEvents={bare ? 'box-none' : 'auto'}>
 			{bare ? null : <View style={skyStyles(theme, settings)} />}
 
 			{!bare && settings.photo ? (
@@ -393,6 +394,26 @@ export function LookScreen({
 					]}
 					blurRadius={settings.photoBlur}
 					resizeMode="cover"
+				/>
+			) : null}
+
+			{/* His own background colour: under the picture and over it, at the
+			    strength he set, so it is the backdrop with no picture and a blend
+			    with one. */}
+			{!bare && (settings.screenBg || settings.bg) ? (
+				<View
+					pointerEvents="none"
+					style={[
+						StyleSheet.absoluteFillObject,
+						{
+							left: -BLEED,
+							right: -BLEED,
+							top: -BLEED,
+							bottom: -BLEED,
+							backgroundColor: settings.screenBg || settings.bg,
+							opacity: Math.max(0, Math.min(1, (settings.bgStrength ?? 100) / 100)),
+						},
+					]}
 				/>
 			) : null}
 

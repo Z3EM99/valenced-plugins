@@ -329,9 +329,13 @@ export default plugin<{ jsonStorage: Settings }>({
 									const dressed = form ? dressTree(tree, look) : tree
 									const behind: any = {
 										...settings,
-										photo: look.photo || settings.photo,
-										photoOpacity: look.photo ? look.photoOpacity : settings.photoOpacity,
-										photoBlur: look.photo ? look.photoBlur : settings.photoBlur,
+										// Its own backdrop only: a screen with no picture and no
+										// colour of its own shows the theme, never the welcome screen's.
+										photo: look.photo ?? '',
+										photoOpacity: look.photoOpacity ?? 100,
+										photoBlur: look.photoBlur ?? 0,
+										screenBg: look.bg ?? '',
+										bgStrength: look.bgStrength ?? 100,
 									}
 
 									return React.createElement(

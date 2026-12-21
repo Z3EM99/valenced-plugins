@@ -8,7 +8,7 @@ import { ColourButton } from './colourpicker'
 import { availableShapes, cutFor, shapeCorners, svgParts } from './shapes'
 import { placeAt } from './layout'
 import { LookScreen } from './screen'
-import { DefaultLayout, DefaultScreenLook, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece } from './store'
+import { DefaultLayout, DefaultScreenLook, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece, widget } from './store'
 import { redraw } from './redraw'
 import { dressTree } from './screens'
 import { THEMES, themeById } from './themes'
@@ -353,9 +353,13 @@ function backdropOnly(settings: Settings, look: ScreenLook): any {
 	return {
 		...settings,
 		layout,
-		photo: look.photo || settings.photo,
-		photoOpacity: look.photo ? look.photoOpacity : settings.photoOpacity,
-		photoBlur: look.photo ? look.photoBlur : settings.photoBlur,
+		// Each screen's backdrop is its own, picture and colour: nothing is taken
+		// from the welcome screen, so clearing one never changes another.
+		photo: look.photo ?? '',
+		photoOpacity: look.photoOpacity ?? 100,
+		photoBlur: look.photoBlur ?? 0,
+		screenBg: look.bg ?? '',
+		bgStrength: look.bgStrength ?? 100,
 	}
 }
 
@@ -401,9 +405,21 @@ function ScreenThemes({ which, look, dress }: any) {
 }
 
 /** Custom, for one of Discord's screens: its own picture, wash and frame-free backdrop. */
-function ScreenCustom({ which, look, dress }: any) {
+function ScreenCustom({ which, look, dress, settings }: any) {
+	const theme = themeById(look.theme || settings?.theme)
 	return (
 		<View>
+			<Text style={S.sect}>Background colour</Text>
+			<View style={S.cardPad}>
+				<Text style={S.label}>A colour for this screen on its own. With no picture it is the backdrop; with one it sits under it and blends over it.</Text>
+				<ColourButton label="Background colour" value={look.bg ?? ''} fallback={theme.base} onChange={(bg: string) => dress({ bg })} />
+				<SliderRow label="Background strength" value={look.bgStrength ?? 100} read={`screens.${which}.bgStrength`} onChange={(bgStrength: number) => dress({ bgStrength }).screens[which].bgStrength} />
+				{look.bg ? (
+					<Pressable style={[S.button, { marginTop: 10, marginHorizontal: 0 }]} onPress={() => dress({ bg: '' })}>
+						<Text style={S.buttonText}>Use the theme's own colour</Text>
+					</Pressable>
+				) : null}
+			</View>
 			<Text style={S.sect}>Background picture</Text>
 			<View style={S.card}>
 				<PhotoLink value={look.photo} onSet={(link: string) => dress({ photo: link })} onClear={() => dress({ photo: '' })} />
@@ -434,6 +450,15 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 	const isField = fields.includes(line)
 	const put = (patch: any) => dress({ words: { ...(look.words ?? {}), [line]: { ...entry, ...patch } } })
 	const shape = (patch: any) => dress({ buttons: { ...(look.buttons ?? {}), [line]: { ...button, ...patch } } })
+	// Reset puts the line back to exactly what Discord draws: his entry for it goes,
+	// and so does any shape he gave the button.
+	const reset = () => {
+		const words = { ...(look.words ?? {}) }
+		delete words[line]
+		const buttons = { ...(look.buttons ?? {}) }
+		delete buttons[line]
+		dress({ words, buttons })
+	}
 	const box = (patch: any) => put({ box: { ...(entry.box ?? {}), ...patch } })
 	return (
 		<View>
@@ -487,6 +512,24 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 
 			<View style={S.card}>
 				<SliderRow label="Text size" value={entry.size ?? 14} min={8} max={40} read={`screens.${which}.words.${line}.size`} onChange={(size: number) => put({ size }).screens[which].words[line].size} />
+				{/* Size is the whole piece, not only its words: the button and the
+				    field shrink and grow with it, which a font size alone never did. */}
+				<SliderRow
+					label="Size"
+					value={Math.round((entry.scale ?? 1) * 100)}
+					min={30}
+					max={200}
+					read={`screens.${which}.words.${line}.scale`}
+					onChange={(value: number) => Math.round((put({ scale: value / 100 }).screens[which].words[line].scale ?? 1) * 100)}
+				/>
+				<SliderRow
+					label="Width"
+					value={Math.round(entry.w ?? 100)}
+					min={10}
+					max={100}
+					read={`screens.${which}.words.${line}.w`}
+					onChange={(w: number) => put({ w }).screens[which].words[line].w}
+				/>
 				<SliderRow
 					label="Text fade"
 					value={Math.round((entry.opacity ?? 1) * 100)}
@@ -494,8 +537,22 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 					onChange={(value: number) => Math.round((put({ opacity: value / 100 }).screens[which].words[line].opacity ?? 1) * 100)}
 				/>
 				{isField ? (
-					<SliderRow label="Box radius" value={entry.box?.radius ?? 6} max={24} read={`screens.${which}.words.${line}.box.radius`} onChange={(radius: number) => box({ radius }).screens[which].words[line].box.radius} />
+					<>
+						<SliderRow label="Box radius" value={entry.box?.radius ?? 6} max={24} read={`screens.${which}.words.${line}.box.radius`} onChange={(radius: number) => box({ radius }).screens[which].words[line].box.radius} />
+						<SliderRow label="Height" value={Math.round(entry.h ?? 44)} min={16} max={400} read={`screens.${which}.words.${line}.h`} onChange={(h: number) => put({ h }).screens[which].words[line].h} />
+					</>
 				) : null}
+				<View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 14, paddingTop: 4 }}>
+					<Pressable style={S.button} onPress={() => put({ x: 0, y: 0 })}>
+						<Text style={S.buttonText}>Centre</Text>
+					</Pressable>
+					<Pressable style={S.button} onPress={() => put({ hidden: !entry.hidden })}>
+						<Text style={S.buttonText}>{entry.hidden ? 'Show' : 'Hide'}</Text>
+					</Pressable>
+					<Pressable style={S.button} onPress={reset}>
+						<Text style={S.buttonText}>Reset</Text>
+					</Pressable>
+				</View>
 			</View>
 
 			{isButton ? (
@@ -561,6 +618,38 @@ function ScreenPieces({ which, look, dress, piece, setPiece, onRemove }: any) {
 						onChange={(value: number) => Math.round((setItem({ opacity: value / 100 }).screens[which].layout[piece].opacity ?? 1) * 100)}
 					/>
 					<SliderRow label="Width" value={Math.round((item.w ?? 0.4) * 100)} read={`screens.${which}.layout.${piece}.w`} onChange={(value: number) => setItem({ w: value / 100 }).screens[which].layout[piece].w} />
+					<SliderRow label="Height" value={Math.round(item.h ?? 48)} min={16} max={600} read={`screens.${which}.layout.${piece}.h`} onChange={(h: number) => setItem({ h }).screens[which].layout[piece].h} />
+					<SliderRow label="Corner radius" value={item.radius ?? 12} max={100} read={`screens.${which}.layout.${piece}.radius`} onChange={(radius: number) => setItem({ radius }).screens[which].layout[piece].radius} />
+					<SliderRow label="Border width" value={item.borderWidth ?? 0} max={8} read={`screens.${which}.layout.${piece}.borderWidth`} onChange={(borderWidth: number) => setItem({ borderWidth }).screens[which].layout[piece].borderWidth} />
+					<View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+						<ColourButton label="Border colour" value={item.border ?? ''} fallback="transparent" onChange={(border: string) => setItem({ border })} />
+					</View>
+					<View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8 }}>
+						<Chip label="Text" on={item.kind !== 'image'} onPress={() => setItem({ kind: 'text' })} />
+						<Chip label="Image" on={item.kind === 'image'} onPress={() => setItem({ kind: 'image' })} />
+					</View>
+					<View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+						<Text style={S.label}>Picture</Text>
+						<TextInput
+							style={S.field}
+							value={item.image ?? ''}
+							placeholder="Paste an image link"
+							placeholderTextColor="#6f6f76"
+							autoCapitalize="none"
+							onChangeText={(image: string) => setItem(image.trim() ? { image, kind: 'image' } : { image })}
+						/>
+					</View>
+					<View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
+						<Pressable style={S.button} onPress={() => setItem({ x: 0.5, y: 0.5 })}>
+							<Text style={S.buttonText}>Centre</Text>
+						</Pressable>
+						<Pressable style={S.button} onPress={() => setItem({ visible: item.visible === false })}>
+							<Text style={S.buttonText}>{item.visible === false ? 'Show' : 'Hide'}</Text>
+						</Pressable>
+						<Pressable style={S.button} onPress={() => setItem({ ...widget('text'), text: item.text, x: item.x, y: item.y })}>
+							<Text style={S.buttonText}>Reset</Text>
+						</Pressable>
+					</View>
 					<Row title="Remove this piece" sub="Takes it off this screen only" value="Remove" onPress={remove} last />
 				</View>
 			) : null}
@@ -655,17 +744,20 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 					const dx = gesture.dx / (scale || 1)
 					const dy = gesture.dy / (scale || 1)
 					const box = boxes.current[word]
-					const width = size.width - 68
-					const height = size.height - (which === 'login' ? 150 : 120) - 24
-					// Kept inside the column the form is drawn in: a line can be pushed
-					// to the edge, never past it.
-					const left = box ? -(box.x - 4) : -width / 2
-					const right = box ? width - box.x - box.width - 4 : width / 2
-					const top = box ? -(box.y - 4) : -height / 2
-					const bottom = box ? height - box.y - box.height - 4 : height / 2
+					// Kept on the phone, never past its edge: the room to the left is
+					// how far the piece already sits from the edge, and to the right the
+					// rest of the phone. Both axes get the same treatment, so a line that
+					// moves up and down moves across as well.
+					const edge = 6
+					const room = (box && box.width < size.width ? box : null)
+					const left = room ? -(room.x - edge) : -(size.width - 80) / 2
+					const right = room ? size.width - edge - room.x - room.width : (size.width - 80) / 2
+					const top = room ? -(room.y - edge) : -(size.height - 80) / 2
+					const bottom = room ? size.height - edge - room.y - room.height : (size.height - 80) / 2
+					const between = (low: number, high: number, value: number) => Math.max(Math.min(low, high), Math.min(Math.max(low, high), value))
 					liveLines.current.put(word, {
-						x: Math.round(Math.max(left, Math.min(right, start.x + dx))),
-						y: Math.round(Math.max(top, Math.min(bottom, start.y + dy))),
+						x: Math.round(between(left, right, start.x + dx)),
+						y: Math.round(between(top, bottom, start.y + dy)),
 					})
 				},
 				onPanResponderRelease: () => setMoving(''),
@@ -778,7 +870,7 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 			) : (
 				<ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ paddingBottom: 28 }}>
 					{screen === 'themes' ? <ScreenThemes which={which} look={look} dress={dress} /> : null}
-					{screen === 'custom' ? <ScreenCustom which={which} look={look} dress={dress} /> : null}
+					{screen === 'custom' ? <ScreenCustom which={which} look={look} dress={dress} settings={settings} /> : null}
 					{screen === 'edit' ? <ScreenPieces which={which} look={look} dress={dress} piece={piece} setPiece={setPiece} onRemove={dropPiece} /> : null}
 					{screen === 'edit' ? <ScreenLines which={which} look={look} dress={dress} line={line} setLine={setChosen} /> : null}
 				</ScrollView>
@@ -1041,6 +1133,17 @@ export default function SettingsScreen(props: { api: any }) {
 					</View>
 					<Text style={[S.label, { marginLeft: 12, marginTop: -2 }]}>These five shade every backdrop, the two Discord screens included.</Text>
 
+					<Text style={S.sect}>Background colour</Text>
+					<View style={S.cardPad}>
+						<Text style={S.label}>The welcome screen's own colour. Each screen keeps its own.</Text>
+						<ColourButton label="Background colour" value={settings.bg ?? ''} fallback={themeById(settings.theme).base} onChange={(bg: string) => set({ bg })} />
+						<SliderRow label="Background strength" value={settings.bgStrength ?? 100} read="bgStrength" onChange={(bgStrength: number) => set({ bgStrength }).bgStrength} />
+						{settings.bg ? (
+							<Pressable style={[S.button, { marginTop: 10, marginHorizontal: 0 }]} onPress={() => set({ bg: '' })}>
+								<Text style={S.buttonText}>Use the theme's own colour</Text>
+							</Pressable>
+						) : null}
+					</View>
 					<Text style={S.sect}>Background picture</Text>
 					<View style={S.cardPad}>
 						<Text style={S.label}>Picture for the whole screen</Text>
@@ -1553,6 +1656,9 @@ function EditScreen({ settings, set, setItem, piece, setPiece, onAdd, onDelete, 
 						</Pressable>
 						<Pressable style={S.button} onPress={() => setItem(piece, { visible: !item.visible })}>
 							<Text style={S.buttonText}>{item.visible ? 'Hide' : 'Show'}</Text>
+						</Pressable>
+						<Pressable style={S.button} onPress={() => setItem(piece, { ...widget(item.kind ?? 'text'), text: item.text, image: item.image, x: item.x, y: item.y })}>
+							<Text style={S.buttonText}>Reset</Text>
 						</Pressable>
 						{isWidget(piece) ? (
 							<Pressable style={S.button} onPress={onDelete}>

@@ -95,6 +95,12 @@ export interface ScreenLook {
 	/** A wash over the backdrop, so the form sits on the colour he wants. */
 	tint: string
 	tintOpacity: number
+	/** This screen's own background colour: the backdrop when there is no
+	 *  picture, and a wash over the picture when there is one. */
+	bg: string
+	bgOpacity: number
+	/** How strongly that colour lies over the backdrop. */
+	bgStrength: number
 	/** Pieces of his own on this screen. Discord's own lines are not in here. */
 	layout: Layout
 }
@@ -145,6 +151,9 @@ export const DefaultScreenLook: ScreenLook = {
 	photoBlur: 0,
 	tint: '',
 	tintOpacity: 0,
+	bg: '',
+	bgOpacity: 100,
+	bgStrength: 100,
 	layout: {},
 }
 
@@ -164,6 +173,9 @@ export interface Settings {
 	shadow: number
 	/** A photo behind the sky. Empty means none. */
 	photo: string
+	/** The welcome screen's own background colour, over its picture. */
+	bg: string
+	bgStrength: number
 	/** A picture behind the logo, clipped to the logo's box. Empty means none. */
 	logoBackground: string
 	photoOpacity: number
@@ -201,6 +213,8 @@ export const DefaultLayout: Layout = {
 }
 
 export const DefaultSettings: Settings = {
+	bg: '',
+	bgStrength: 100,
 	// Off until the user puts it on the real screen on purpose.
 	standIn: false,
 	theme: 'graphite',
@@ -310,18 +324,20 @@ export function readSettings(saved: any): Settings {
 	// A screen saved before the register split is the one both shapes start from,
 	// so a backdrop he set on it is not lost.
 	const older = screens.register ?? {}
+	// Each screen keeps its own backdrop, its own colour and its own pieces. The
+	// one shared register look that older builds saved is used only to seed a
+	// register screen that has never been saved itself, so clearing a picture on
+	// one screen can never pull another's back.
 	merged.screens = {
 		login: { ...DefaultScreenLook, ...(screens.login ?? {}), layout: screenLayout(screens.login?.layout) },
 		registerEmail: {
 			...DefaultScreenLook,
-			...older,
-			...(screens.registerEmail ?? {}),
+			...(screens.registerEmail ?? older),
 			layout: screenLayout((screens.registerEmail ?? older).layout),
 		},
 		registerPhone: {
 			...DefaultScreenLook,
-			...older,
-			...(screens.registerPhone ?? {}),
+			...(screens.registerPhone ?? older),
 			layout: screenLayout((screens.registerPhone ?? older).layout),
 		},
 	}

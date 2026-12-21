@@ -45,13 +45,33 @@ function styleOf(node: any): any {
 	return Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
 }
 
-/** One piece, as he set it: his words, colour, size, fade and offset. */
-function dressText(node: any, entry: any): any {
+/**
+ * Everything he can set on one piece, in one place, so a line, a field and a
+ * button all answer to the same controls: colour, size, width, fade, hidden,
+ * and where it sits - across and up, then scaled about its own middle.
+ *
+ * Scale is what really makes a thing smaller or bigger: the words, the button
+ * and the field's box all shrink with it, where a font size alone would only
+ * shrink the words inside a box that stayed as wide as Discord drew it.
+ */
+function lookStyle(entry: any): any {
 	const style: any = {}
 	if (entry.colour) style.color = entry.colour
 	if (entry.size) style.fontSize = entry.size
+	if (entry.w) style.width = `${Math.max(10, Math.min(100, entry.w))}%`
+	if (entry.h) style.height = entry.h
 	if (entry.opacity !== undefined && entry.opacity !== 1) style.opacity = Math.max(0, Math.min(1, entry.opacity))
-	if (entry.x || entry.y) style.transform = [{ translateX: entry.x ?? 0 }, { translateY: entry.y ?? 0 }]
+	if (entry.hidden) style.display = 'none'
+	const moves: any[] = []
+	if (entry.x || entry.y) moves.push({ translateX: entry.x ?? 0 }, { translateY: entry.y ?? 0 })
+	if (entry.scale && entry.scale !== 1) moves.push({ scale: entry.scale })
+	if (moves.length) style.transform = moves
+	return style
+}
+
+/** One piece, as he set it: his words, colour, size, fade, width and place. */
+function dressText(node: any, entry: any): any {
+	const style = lookStyle(entry)
 	const props: any = { ...node.props }
 	if (Object.keys(style).length) props.style = [node.props?.style, style]
 	if (entry.text) props.children = entry.text
@@ -79,14 +99,21 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 		const button = Object.entries(look.buttons ?? {}).find(([words]) => words && (label === words || label.includes(words)))?.[1]
 		// The label is dressed with the offset taken out, so it cannot slide out of
 		// the button that is carrying it.
-		const moved = entry && ((entry[1] as any).x || (entry[1] as any).y)
-		const forChildren: ScreenLook = moved ? { ...look, words: { ...look.words, [entry[0]]: { ...entry[1], x: 0, y: 0 } } } : look
+		// The button carries its own place and size; its label keeps only the words
+		// and the colour, so nothing is moved or scaled twice.
+		const own: any = entry?.[1] ?? {}
+		const carries = Boolean(own.x || own.y || own.scale || own.w || own.hidden)
+		const forChildren: ScreenLook = carries ? { ...look, words: { ...look.words, [entry[0]]: { ...own, x: 0, y: 0, scale: 1, w: undefined, hidden: false } } } : look
 		const dressedChildren = children ? dressTree(children, forChildren, depth + 1) : children
 		const style: any = button ? buttonStyle(button) : {}
-		if (moved) {
-			const offset: any = entry[1]
-			style.transform = [{ translateX: offset.x ?? 0 }, { translateY: offset.y ?? 0 }]
-		}
+		if (own.w) style.width = `${Math.max(10, Math.min(100, own.w))}%`
+		if (own.h) style.height = own.h
+		if (own.opacity !== undefined && own.opacity !== 1) style.opacity = Math.max(0, Math.min(1, own.opacity))
+		if (own.hidden) style.display = 'none'
+		const moves: any[] = []
+		if (own.x || own.y) moves.push({ translateX: own.x ?? 0 }, { translateY: own.y ?? 0 })
+		if (own.scale && own.scale !== 1) moves.push({ scale: own.scale })
+		if (moves.length) style.transform = moves
 		const nextProps: any = { ...props, children: dressedChildren }
 		if (Object.keys(style).length) nextProps.style = [props.style, style]
 		return React.cloneElement(node, nextProps)
@@ -110,10 +137,7 @@ export function dressTree(node: any, look: ScreenLook, depth = 0): any {
 			if (entry.box.border) style.borderColor = entry.box.border
 			if (entry.box.radius !== undefined) style.borderRadius = entry.box.radius
 		}
-		if (entry.colour) style.color = entry.colour
-		if (entry.size) style.fontSize = entry.size
-		if (entry.opacity !== undefined && entry.opacity !== 1) style.opacity = Math.max(0, Math.min(1, entry.opacity))
-		if (entry.x || entry.y) style.transform = [{ translateX: entry.x ?? 0 }, { translateY: entry.y ?? 0 }]
+		Object.assign(style, lookStyle(entry))
 		const next: any = { ...props, children: dressedChildren }
 		if (entry.text) next.placeholder = entry.text
 		if (entry.placeholderColour) next.placeholderTextColor = entry.placeholderColour
