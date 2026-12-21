@@ -1,17 +1,25 @@
-import { AlertActionCreators } from '@valenced/discord/actions'
 import { Design } from '@valenced/discord/design'
-import { RootNavigationRef } from '@valenced/discord/modules/main_tabs_v2'
 import { React, ReactNative } from '@valenced/react'
 import {
 	type PluginRow,
 	readPlugins,
+	registryPlugin,
 	setPluginEnabled,
 	uninstallPlugin,
 } from './bridge'
 import { ICONS } from './icons'
 import { log, noteError, toast } from './log'
 
-const { AlertModal, AlertActionButton, Text } = Design
+/**
+ * The pre-login plugin manager.
+ *
+ * Everything it has to show lives inside its own modal. Discord's alert and
+ * toast hosts sit in the app window underneath this modal, so an alert opened
+ * from here is drawn behind the panel and a toast never reaches the eye: the
+ * confirmation and every result are rendered as views of the panel instead.
+ */
+
+const { Text } = Design
 const { View, Pressable, Modal, ScrollView, TextInput, Image } = ReactNative
 
 const Colours = {
@@ -26,6 +34,8 @@ const Colours = {
 	blurple: '#5865f2',
 	off: '#4e5058',
 	danger: '#f23f43',
+	ok: '#248046',
+	dim: 'rgba(0,0,0,0.6)',
 }
 
 const S = {
@@ -38,7 +48,8 @@ const S = {
 		paddingHorizontal: 16,
 	},
 	headerTitle: { color: Colours.title, fontSize: 18, fontWeight: '700' },
-	done: { color: Colours.blurple, fontSize: 15, fontWeight: '600' },
+	headerSide: { color: Colours.blurple, fontSize: 15, fontWeight: '600' },
+	headerSlot: { minWidth: 56 },
 	search: {
 		height: 36,
 		borderRadius: 18,
@@ -59,6 +70,18 @@ const S = {
 		marginBottom: 8,
 		marginHorizontal: 20,
 	},
+	notice: {
+		marginHorizontal: 16,
+		marginBottom: 10,
+		paddingVertical: 9,
+		paddingHorizontal: 12,
+		borderRadius: 8,
+		backgroundColor: '#2b2d31',
+		borderLeftWidth: 3,
+		borderLeftColor: Colours.blurple,
+	},
+	noticeBad: { borderLeftColor: Colours.danger },
+	noticeText: { color: Colours.title, fontSize: 13, lineHeight: 18 },
 	card: {
 		backgroundColor: Colours.card,
 		borderRadius: 12,
@@ -115,6 +138,48 @@ const S = {
 		marginHorizontal: 20,
 		marginTop: 14,
 	},
+	dim: {
+		position: 'absolute',
+		top: 0,
+		right: 0,
+		bottom: 0,
+		left: 0,
+		backgroundColor: Colours.dim,
+		alignItems: 'center',
+		justifyContent: 'center',
+		paddingHorizontal: 28,
+	},
+	confirmCard: {
+		width: '100%',
+		backgroundColor: Colours.card,
+		borderRadius: 14,
+		padding: 20,
+	},
+	confirmTitle: { color: Colours.title, fontSize: 17, fontWeight: '700' },
+	confirmBody: {
+		color: Colours.muted,
+		fontSize: 14,
+		lineHeight: 20,
+		marginTop: 8,
+	},
+	confirmActions: {
+		flexDirection: 'row',
+		justifyContent: 'flex-end',
+		marginTop: 18,
+	},
+	btn: {
+		height: 38,
+		minWidth: 96,
+		paddingHorizontal: 16,
+		borderRadius: 8,
+		alignItems: 'center',
+		justifyContent: 'center',
+		backgroundColor: Colours.tile,
+		marginLeft: 10,
+	},
+	btnDanger: { backgroundColor: Colours.danger },
+	btnLabel: { color: Colours.title, fontSize: 15, fontWeight: '600' },
+	settingsBody: { flex: 1 },
 }
 
 function subtitleOf(row: PluginRow): string {
@@ -126,44 +191,28 @@ function subtitleOf(row: PluginRow): string {
 	return bits.join(' · ')
 }
 
-function openSettings(id: string): void {
-	try {
-		const navigation = (RootNavigationRef as any).getRootNavigationRef()
-		if (!navigation?.isReady?.()) {
-			toast('Open this plugin from Valenced settings after you sign in')
-			return
-		}
-		navigation.navigate(id)
-	} catch (error) {
-		noteError('openSettings', error)
-		toast('Its settings open from Valenced settings after you sign in')
-	}
-}
+/**
+ * Holds one plugin's settings screen and keeps a crash in it from taking the
+ * panel with it: a settings page written for Discord's settings stack may not
+ * survive being drawn here, and the panel has to stay usable when it does not.
+ */
+class SettingsBoundary extends React.Component<
+	{ onFail: (error: unknown) => void; children: any },
+	{ failed: boolean }
+> {
+	state = { failed: false }
 
-function confirmUninstall(row: PluginRow, onDone: () => void): void {
-	AlertActionCreators.openAlert(
-		'com.z3em99.login-buttons.uninstall',
-		(
-			<AlertModal
-				title={`Remove ${row.name}?`}
-				content={
-					<Text color="text-default">
-						{row.name} and its saved data will be removed. This cannot be undone.
-					</Text>
-				}
-				actions={
-					<>
-						<AlertActionButton
-							onPress={() => onDone()}
-							text="Remove"
-							variant="destructive"
-						/>
-						<AlertActionButton text="Cancel" variant="secondary" />
-					</>
-				}
-			/>
-		) as any,
-	)
+	static getDerivedStateFromError() {
+		return { failed: true }
+	}
+
+	componentDidCatch(error: unknown) {
+		this.props.onFail(error)
+	}
+
+	render() {
+		return this.state.failed ? null : this.props.children
+	}
 }
 
 function PluginRowView({
@@ -171,12 +220,14 @@ function PluginRowView({
 	last,
 	busy,
 	onToggle,
+	onSettings,
 	onRemove,
 }: {
 	row: PluginRow
 	last: boolean
 	busy: boolean
 	onToggle: () => void
+	onSettings: () => void
 	onRemove: () => void
 }) {
 	// Valenced lets a built-in plugin be switched off unless it is essential, and
@@ -214,7 +265,7 @@ function PluginRowView({
 					]}
 				/>
 			</Pressable>
-			<Pressable onPress={() => openSettings(row.id)} style={S.actionBtn}>
+			<Pressable onPress={onSettings} style={S.actionBtn} hitSlop={6}>
 				<Image source={{ uri: ICONS.sliders }} style={S.glyph} />
 			</Pressable>
 			{!canRemove ? (
@@ -222,10 +273,7 @@ function PluginRowView({
 					<Image source={{ uri: ICONS.lock }} style={S.glyph} />
 				</View>
 			) : (
-				<Pressable
-					onPress={busy ? undefined : onRemove}
-					style={S.actionBtn}
-				>
+				<Pressable onPress={busy ? undefined : onRemove} style={S.actionBtn} hitSlop={6}>
 					<Image source={{ uri: ICONS.trash }} style={S.glyph} />
 				</Pressable>
 			)}
@@ -233,16 +281,24 @@ function PluginRowView({
 	)
 }
 
+type SettingsView = { row: PluginRow; Component: any; api: any }
+type Notice = { text: string; bad?: boolean }
+
 export function PluginsPanel({
 	visible,
 	onClose,
+	hidden,
 }: {
 	visible: boolean
 	onClose: () => void
+	hidden: any
 }) {
 	const [rows, setRows] = React.useState<PluginRow[] | null>(null)
 	const [query, setQuery] = React.useState('')
 	const [busy, setBusy] = React.useState<string | null>(null)
+	const [notice, setNotice] = React.useState<Notice | null>(null)
+	const [pendingRemove, setPendingRemove] = React.useState<PluginRow | null>(null)
+	const [settings, setSettings] = React.useState<SettingsView | null>(null)
 
 	const refresh = React.useCallback(() => {
 		try {
@@ -250,12 +306,16 @@ export function PluginsPanel({
 		} catch (error) {
 			noteError('readPlugins', error)
 			setRows([])
-			toast('The plugin list could not be read')
+			setNotice({ text: 'The plugin list could not be read', bad: true })
 		}
 	}, [])
 
 	React.useEffect(() => {
 		if (visible) {
+			setSettings(null)
+			setPendingRemove(null)
+			setNotice(null)
+			setQuery('')
 			refresh()
 			log('plugin list opened')
 		}
@@ -267,13 +327,14 @@ export function PluginsPanel({
 			await setPluginEnabled(row.id, !row.enabled)
 			log(`${row.enabled ? 'disabled' : 'enabled'} ${row.id}`)
 			refresh()
-			toast(
-				row.enabled
-					? `${row.name} disabled`
-					: `${row.name} enabled, restart Discord to start it`,
-			)
+			const text = row.enabled
+				? `${row.name} disabled`
+				: `${row.name} enabled, restart Discord to start it`
+			setNotice({ text })
+			toast(text)
 		} catch (error) {
 			noteError('setEnabled', error)
+			setNotice({ text: `${row.name} could not be changed`, bad: true })
 			toast(`${row.name} could not be changed`)
 		} finally {
 			setBusy(null)
@@ -281,18 +342,66 @@ export function PluginsPanel({
 	}
 
 	async function remove(row: PluginRow) {
+		setPendingRemove(null)
 		setBusy(row.id)
 		try {
 			await uninstallPlugin(row.id)
 			log(`removed ${row.id}`)
 			refresh()
+			setNotice({ text: `${row.name} removed` })
 			toast(`${row.name} removed`)
 		} catch (error) {
 			noteError('uninstall', error)
+			setNotice({ text: `${row.name} could not be removed`, bad: true })
 			toast(`${row.name} could not be removed`)
 		} finally {
 			setBusy(null)
 		}
+	}
+
+	/**
+	 * Opens a plugin's own settings page inside this panel.
+	 *
+	 * Navigating to it is not an option here: that route lives in Discord's
+	 * settings stack, which does not exist before sign-in, so a navigate call
+	 * from this screen is dropped without a word. The registry is asked for the
+	 * component instead, and when it cannot be had the panel says so in a line
+	 * of its own rather than a toast nobody can see.
+	 */
+	function openSettings(row: PluginRow) {
+		const plugin = registryPlugin(hidden, row.id)
+		if (plugin && typeof plugin.SettingsComponent === 'function') {
+			setNotice(null)
+			setSettings({ row, Component: plugin.SettingsComponent, api: plugin.api })
+			log(`settings opened for ${row.id}`)
+			return
+		}
+		const text = plugin
+			? `${row.name} has no settings screen`
+			: `Settings for ${row.name} open from Settings > Valenced > Plugins after you sign in`
+		setNotice({ text })
+		log(`settings unavailable for ${row.id}: ${plugin ? 'none' : 'no registry'}`)
+	}
+
+	function settingsFailed(row: PluginRow, error: unknown) {
+		noteError(`settings for ${row.id}`, error)
+		setSettings(null)
+		setNotice({
+			text: `${row.name} settings could not be shown here. Open them from Settings > Valenced > Plugins after you sign in`,
+			bad: true,
+		})
+	}
+
+	function back() {
+		if (pendingRemove) {
+			setPendingRemove(null)
+			return
+		}
+		if (settings) {
+			setSettings(null)
+			return
+		}
+		onClose()
 	}
 
 	const all = rows ?? []
@@ -310,59 +419,122 @@ export function PluginsPanel({
 		<Modal
 			visible={visible}
 			animationType="slide"
-			onRequestClose={onClose}
+			onRequestClose={back}
 			statusBarTranslucent
 		>
 			<View style={S.screen}>
-				<View style={S.header}>
-					<Text style={S.headerTitle}>Plugins</Text>
-					<Pressable onPress={onClose} hitSlop={12}>
-						<Text style={S.done}>Done</Text>
-					</Pressable>
-				</View>
-
-				<View style={S.search}>
-					<Image source={{ uri: ICONS.search }} style={S.searchGlyph} />
-					<TextInput
-						value={query}
-						onChangeText={setQuery}
-						placeholder="Search plugins"
-						placeholderTextColor={Colours.faint}
-						style={S.searchInput}
-						autoCorrect={false}
-					/>
-				</View>
-
-				<Text style={S.meta}>
-					{`${all.length} installed · ${enabledCount} enabled`}
-				</Text>
-
-				<ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-					{shown.length === 0 ? (
-						<Text style={S.empty}>
-							{rows === null ? 'Reading the plugin list' : 'No plugins match'}
-						</Text>
-					) : (
-						<View style={S.card}>
-							{shown.map((row, index) => (
-								<PluginRowView
-									key={row.id}
-									row={row}
-									last={index === shown.length - 1}
-									busy={busy === row.id}
-									onToggle={() => toggle(row)}
-									onRemove={() => confirmUninstall(row, () => remove(row))}
-								/>
-							))}
+				{settings ? (
+					<View style={S.settingsBody}>
+						<View style={S.header}>
+							<View style={S.headerSlot}>
+								<Pressable onPress={() => setSettings(null)} hitSlop={12}>
+									<Text style={S.headerSide}>Back</Text>
+								</Pressable>
+							</View>
+							<Text style={S.headerTitle} numberOfLines={1}>
+								{settings.row.name}
+							</Text>
+							<View style={S.headerSlot} />
 						</View>
-					)}
+						<ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+							<SettingsBoundary
+								key={settings.row.id}
+								onFail={error => settingsFailed(settings.row, error)}
+							>
+								{React.createElement(settings.Component, { api: settings.api })}
+							</SettingsBoundary>
+						</ScrollView>
+					</View>
+				) : (
+					<>
+						<View style={S.header}>
+							<View style={S.headerSlot} />
+							<Text style={S.headerTitle}>Plugins</Text>
+							<View style={S.headerSlot}>
+								<Pressable onPress={onClose} hitSlop={12}>
+									<Text style={S.headerSide}>Done</Text>
+								</Pressable>
+							</View>
+						</View>
 
-					<Text style={S.footNote}>
-						The switch turns a plugin on or off. A plugin turned on here
-						starts the next time Discord starts. The sliders open its
-						settings, and the bin removes it along with its saved data.
-					</Text>
-				</ScrollView>
+						<View style={S.search}>
+							<Image source={{ uri: ICONS.search }} style={S.searchGlyph} />
+							<TextInput
+								value={query}
+								onChangeText={setQuery}
+								placeholder="Search plugins"
+								placeholderTextColor={Colours.faint}
+								style={S.searchInput}
+								autoCorrect={false}
+							/>
+						</View>
+
+						<Text style={S.meta}>
+							{`${all.length} installed · ${enabledCount} enabled`}
+						</Text>
+
+						{notice ? (
+							<View style={notice.bad ? { ...S.notice, ...S.noticeBad } : S.notice}>
+								<Text style={S.noticeText}>{notice.text}</Text>
+							</View>
+						) : null}
+
+						<ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+							{shown.length === 0 ? (
+								<Text style={S.empty}>
+									{rows === null ? 'Reading the plugin list' : 'No plugins match'}
+								</Text>
+							) : (
+								<View style={S.card}>
+									{shown.map((row, index) => (
+										<PluginRowView
+											key={row.id}
+											row={row}
+											last={index === shown.length - 1}
+											busy={busy === row.id}
+											onToggle={() => toggle(row)}
+											onSettings={() => openSettings(row)}
+											onRemove={() => setPendingRemove(row)}
+										/>
+									))}
+								</View>
+							)}
+
+							<Text style={S.footNote}>
+								The switch turns a plugin on or off. A plugin turned on here
+								starts the next time Discord starts. The sliders open its
+								settings, and the bin removes it along with its saved data.
+							</Text>
+						</ScrollView>
+					</>
+				)}
+
+				{pendingRemove ? (
+					<View style={S.dim}>
+						<View style={S.confirmCard}>
+							<Text style={S.confirmTitle}>{`Remove ${pendingRemove.name}?`}</Text>
+							<Text style={S.confirmBody}>
+								{`${pendingRemove.name} and its saved data will be removed. This cannot be undone.`}
+							</Text>
+							<View style={S.confirmActions}>
+								<Pressable
+									onPress={() => setPendingRemove(null)}
+									style={S.btn}
+									hitSlop={6}
+								>
+									<Text style={S.btnLabel}>Cancel</Text>
+								</Pressable>
+								<Pressable
+									onPress={() => remove(pendingRemove)}
+									style={{ ...S.btn, ...S.btnDanger }}
+									hitSlop={6}
+								>
+									<Text style={S.btnLabel}>Remove</Text>
+								</Pressable>
+							</View>
+						</View>
+					</View>
+				) : null}
 			</View>
 		</Modal>
 	)

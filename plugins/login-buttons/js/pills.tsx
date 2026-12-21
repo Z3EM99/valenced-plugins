@@ -11,6 +11,8 @@ import { PluginsPanel } from './panel'
 const { AlertModal, AlertActionButton, Text } = Design
 const { View, Pressable, Image } = ReactNative
 
+const RECOVERY_KEY = 'com.z3em99.login-buttons.recovery'
+
 const S = {
 	host: {
 		position: 'absolute',
@@ -92,8 +94,12 @@ export function LoginPills({ hidden }: { hidden: any }) {
 
 	function confirmRecovery() {
 		try {
+			// The alert store keeps a key once it has been opened, so the same key
+			// opened twice is only shown once. Valenced's own alerts dismiss first
+			// for that reason; without it the second tap does nothing.
+			AlertActionCreators.dismissAlert(RECOVERY_KEY)
 			AlertActionCreators.openAlert(
-				'com.z3em99.login-buttons.recovery',
+				RECOVERY_KEY,
 				(
 					<AlertModal
 						title="Enter Recovery Mode?"
@@ -138,7 +144,11 @@ export function LoginPills({ hidden }: { hidden: any }) {
 				/>
 				<Pill label="Recovery" icon={ICONS.shield} onPress={confirmRecovery} />
 			</View>
-			<PluginsPanel visible={panelOpen} onClose={() => setPanelOpen(false)} />
+			<PluginsPanel
+				visible={panelOpen}
+				onClose={() => setPanelOpen(false)}
+				hidden={hidden}
+			/>
 		</>
 	)
 }

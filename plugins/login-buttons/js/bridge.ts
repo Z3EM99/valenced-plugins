@@ -129,3 +129,25 @@ export function requestRecovery(hidden: any): 'hidden' | 'bridge' {
 	callSync('valenced.plugins.states.setActiveSlot', [slot, true])
 	return 'bridge'
 }
+
+/**
+ * A plugin as the loader holds it, for its settings screen.
+ *
+ * The registry lives behind the hidden API, so it is there only when Developer
+ * Mode is on; without it the panel falls back to naming where the settings are.
+ * A plugin that is not running is left out, the same way Valenced's own
+ * settings row refuses to open one.
+ */
+export function registryPlugin(hidden: any, id: string): any | undefined {
+	try {
+		const internal = hidden?.plugins?.internal
+		const plugin = internal?.pList?.get?.(id)
+		if (!plugin) return undefined
+		if (typeof internal?.isPluginStarted === 'function' && !internal.isPluginStarted(plugin))
+			return undefined
+		return plugin
+	} catch (error) {
+		noteError('registry', error)
+		return undefined
+	}
+}
