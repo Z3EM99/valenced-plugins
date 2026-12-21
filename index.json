@@ -920,7 +920,7 @@
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.35"
+        "latest": "1.0.36"
       },
       "versions": {
         "1.0.0": {
@@ -1359,6 +1359,22 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.login-look@1.0.35.zip",
           "sha256": "526d0fac1964c6053493ed692a838831194bf46df8560929f7e82a995a4dda6c",
           "size": 107716,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.api.hidden": {
+              "optional": true
+            }
+          }
+        },
+        "1.0.36": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.login-look@1.0.36.zip",
+          "sha256": "4c4570c9eba0ba9e2747db484450e4554574b0dd939dbb2fd03545299095ce74",
+          "size": 107764,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
