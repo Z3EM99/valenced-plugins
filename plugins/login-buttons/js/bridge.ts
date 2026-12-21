@@ -1,6 +1,6 @@
 import { RootNavigationRef } from '@valenced/discord/modules/main_tabs_v2'
 import { callNativeMethod, callNativeMethodSync } from '@valenced/modules/native'
-import { noteError } from './log'
+import { log, noteError } from './log'
 
 /**
  * The plugin system's bridge calls, unwrapped.
@@ -266,9 +266,12 @@ export function hookPluginRoutes(handler: (id: string) => boolean): () => void {
 	routeHandler = handler
 
 	const holder = RootNavigationRef as any
+	let patched = false
 
 	try {
-		patchNavigation(holder?.getRootNavigationRef?.())
+		const navigation = holder?.getRootNavigationRef?.()
+		patchNavigation(navigation)
+		patched = Boolean(navigation?.__loginButtonsPatched)
 	} catch (error) {
 		noteError('route hook', error)
 	}
@@ -286,6 +289,12 @@ export function hookPluginRoutes(handler: (id: string) => boolean): () => void {
 	} catch (error) {
 		noteError('route hook accessor', error)
 	}
+
+	log(
+		patched
+			? 'root navigation patched, plugin routes will be caught'
+			: 'root navigation not patchable; plugin routes will not be caught',
+	)
 
 	return () => {
 		routeHandler = null

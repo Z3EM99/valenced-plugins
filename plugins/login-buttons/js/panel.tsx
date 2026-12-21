@@ -234,10 +234,18 @@ function ValencedPageHost({
 	Component: any
 	onBlocked: (name: string) => void
 }) {
+	// The page keeps its filter and sort choices in the route's params, so the
+	// params are held here and the route is rebuilt when they change: the filter
+	// sheet then does what it says instead of writing into nothing.
+	const [params, setParams] = React.useState<any>({})
+
 	const navigation = React.useMemo(
 		() => ({
 			navigate: (name: string) => onBlocked(String(name)),
-			setParams: () => {},
+			setParams: (next: any) =>
+				setParams((previous: any) =>
+					typeof next === 'function' ? next(previous) : { ...previous, ...next },
+				),
 			setOptions: () => {},
 			goBack: () => {},
 			canGoBack: () => false,
@@ -248,15 +256,15 @@ function ValencedPageHost({
 			getParent: () => undefined,
 			getState: () => ({
 				index: 0,
-				routes: [{ key: 'login-buttons-plugins', name: 'Plugins' }],
+				routes: [{ key: 'login-buttons-plugins', name: 'Plugins', params }],
 				type: 'stack',
 			}),
 		}),
-		[onBlocked],
+		[onBlocked, params],
 	)
 	const route = React.useMemo(
-		() => ({ key: 'login-buttons-plugins', name: 'Plugins', params: {} }),
-		[],
+		() => ({ key: 'login-buttons-plugins', name: 'Plugins', params }),
+		[params],
 	)
 
 	const page = React.createElement(Component, {
@@ -457,7 +465,12 @@ export function PluginsPanel({
 
 	React.useEffect(() => {
 		if (!visible) return
-		return hookPluginRoutes(id => openSettingsRef.current(id, true))
+		const off = hookPluginRoutes(id => openSettingsRef.current(id, true))
+		log('route hook installed for this panel')
+		return () => {
+			off()
+			log('route hook released')
+		}
 	}, [visible])
 
 	async function toggle(row: PluginRow) {
