@@ -233,7 +233,17 @@ export function svgParts(): any {
 	looked = true
 	try {
 		const found: any = lookupModule(withProps('Svg', 'Path', 'ClipPath'))
-		if (found && typeof found.Svg === 'function' && typeof found.Path === 'function') svg = found
+		// Every part the cut needs, not just two of them: a module that answers with
+		// Svg and Path but no ClipPath would render an undefined component, and a
+		// render that throws takes the whole sign-in screen down with it.
+		const parts = ['Svg', 'Path', 'Defs', 'ClipPath', 'Rect']
+		const complete =
+			found &&
+			parts.every(name => found[name] != null) &&
+			(found.Image != null || found.SvgImage != null) &&
+			typeof found.Svg === 'function' &&
+			typeof found.Path === 'function'
+		if (complete) svg = found
 	} catch {
 		svg = null
 	}

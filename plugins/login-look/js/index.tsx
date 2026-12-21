@@ -55,6 +55,15 @@ export default plugin<{ jsonStorage: Settings }>({
 		}
 
 		say(`Login Look ${VERSION} start called`)
+		// Whether his own settings came back is the first thing to know: the plugin
+		// stands aside unless he switched it on, so an empty save looks exactly like
+		// a broken plugin from the outside.
+		try {
+			const stored = currentSettings()
+			say(`stored settings: stand in ${stored.standIn ? 'on' : 'off'}, theme ${stored.theme}`)
+		} catch (error) {
+			noteError('reading the saved settings', error)
+		}
 		say('waiting for the sign-in screen module; it only loads once that screen is shown')
 		let patched = false
 		let saidWhy = false
@@ -73,98 +82,147 @@ export default plugin<{ jsonStorage: Settings }>({
 				getModuleWithImportedPath(WELCOME_PATH, (found: any) => {
 					if (patched) return
 					try {
-						const Screen =
-							typeof found === 'function' ? found : (found?.default ?? found?.Welcome)
-
-						if (typeof Screen !== 'function') {
-							say('the welcome module held no component')
-							return
-						}
-						if ((Screen as any).prototype?.isReactComponent) {
-							say('the welcome screen is a class component; left alone')
-							return
-						}
 						if (typeof insteadJSX !== 'function') {
 							say('this build has no JSX patcher')
 							return
 						}
 
-						const Wrapped = (props: any) => {
-							const saidOnce = React.useRef(false)
-							let tree: any = null
-							try {
-								tree = Screen(props)
-							} catch (error) {
-								noteError('drawing Discord screen', error)
-							}
-
-							const [handedBack, setHandedBack] = React.useState(false)
-							const settings = currentSettings()
-							const { targets, names } = findTargets(props?.navigation)
-							const ready = Boolean(targets.login && targets.register)
-
-							if (!saidOnce.current) {
-								saidOnce.current = true
-								say(`sign-in screen drawn; navigation ${props?.navigation ? 'present' : 'missing'}`)
-								say(`screens it names: ${names.length ? names.join(', ') : '(none)'}`)
-								say(
-									`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}`,
-								)
-								say(
-									ready
-										? 'standing in with the plugin screen'
-										: 'standing aside; Discord draws its own screen',
-								)
-							}
-
-							if (!settings.standIn || !ready || handedBack) {
-								if (!saidWhy) {
-									saidWhy = true
-									say(
-										handedBack
-											? 'handed the screen back to Discord'
-											: settings.standIn
-												? `standing aside: sign-in screens not found in [${names.join(',')}]`
-												: 'standing aside: the plugin screen is switched off',
-									)
-								}
-								return React.createElement(ReactNative.View, { style: { flex: 1 } }, tree)
-							}
-
-							/**
-							 * A tap that opens nothing would leave the sign-in screen with two
-							 * dead buttons, so every tap arms a check: if the screen has not
-							 * moved on shortly after, Discord's own screen comes back, pills and
-							 * all. That is the way out that does not need a working button.
-							 */
-							const press = (name: string | undefined) => {
-								const opened = go(props.navigation, name)
-								if (!opened) {
-									setHandedBack(true)
-									return
-								}
-								const before = snapshot(props.navigation)
-								setTimeout(() => {
-									const after = snapshot(props.navigation)
-									if (after === before) setHandedBack(true)
-								}, 1500)
-							}
-
-							return React.createElement(LookScreen, {
-								theme: themeById(settings.theme),
-								settings,
-								onLogin: () => press(targets.login),
-								onRegister: () => press(targets.register),
-							})
+						// Every function the module hands out is a candidate. Discord may draw the
+						// screen through `default`, through a named export, or through the module
+						// object read at render time, and patching one name is how a plugin ends
+						// up watching a component nobody draws: the patch is in place, the screen
+						// stays Discord's, and nothing throws.
+						const candidates: Array<{ name: string; fn: any }> = []
+						const consider = (name: string, fn: any) => {
+							if (typeof fn !== 'function') return
+							if ((fn as any).prototype?.isReactComponent) return
+							if (name !== 'module' && name !== 'default' && !/^[A-Z]/.test(name)) return
+							if (candidates.some(entry => entry.fn === fn)) return
+							candidates.push({ name, fn })
+						}
+						if (typeof found === 'function') consider('module', found)
+						if (found && typeof found === 'object') {
+							for (const key of Object.keys(found)) consider(key, (found as any)[key])
+						}
+						if (!candidates.length) {
+							say('the welcome module held no component')
+							return
 						}
 
-						const unpatch = insteadJSX(Screen, ([, props, key]: any[], jsx: any) =>
-							jsx(Wrapped, props ?? {}, key),
-						)
+						// Counts draws through the patch, so a patch that never fires can be
+						// reported instead of leaving an unthemed screen and a silent log.
+						let drawn = 0
+						const undos: Array<() => boolean> = []
+
+						for (const { name, fn } of candidates) {
+							const Wrapped = (props: any) => {
+								// Our own hooks first: Discord's screen is called by hand below, and
+								// its hooks must not come before ours or the order shifts under us.
+								const saidOnce = React.useRef(false)
+								const [handedBack, setHandedBack] = React.useState(false)
+								drawn += 1
+
+								let tree: any = null
+								try {
+									tree = fn(props)
+								} catch (error) {
+									noteError('drawing Discord screen', error)
+								}
+
+								try {
+									const settings = currentSettings()
+									const { targets, names } = findTargets(props?.navigation)
+									const ready = Boolean(targets.login && targets.register)
+
+									if (!saidOnce.current) {
+										saidOnce.current = true
+										say(`sign-in screen drawn through ${name}; navigation ${props?.navigation ? 'present' : 'missing'}`)
+										say(`screens it names: ${names.length ? names.join(', ') : '(none)'}`)
+										say(`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}`)
+										say(`standing in: ${settings.standIn ? 'on' : 'off'}, theme ${settings.theme}`)
+										say(ready ? 'standing in with the plugin screen' : 'standing aside; Discord draws its own screen')
+									}
+
+									if (!settings.standIn || !ready || handedBack) {
+										if (!saidWhy) {
+											saidWhy = true
+											say(
+												handedBack
+													? 'handed the screen back to Discord'
+													: settings.standIn
+														? `standing aside: sign-in screens not found in [${names.join(',')}]`
+														: 'standing aside: the plugin screen is switched off',
+												)
+										}
+										return React.createElement(ReactNative.View, { style: { flex: 1 } }, tree)
+									}
+
+									/**
+									 * A tap that opens nothing would leave the sign-in screen with two
+									 * dead buttons, so every tap arms a check: if the screen has not
+									 * moved on shortly after, Discord's own screen comes back.
+									 */
+									const press = (target: string | undefined) => {
+										const opened = go(props.navigation, target)
+										if (!opened) {
+											setHandedBack(true)
+											return
+										}
+										const before = snapshot(props.navigation)
+										setTimeout(() => {
+											const after = snapshot(props.navigation)
+											if (after === before) setHandedBack(true)
+										}, 1500)
+									}
+
+									return React.createElement(LookScreen, {
+										theme: themeById(settings.theme),
+										settings,
+										onLogin: () => press(targets.login),
+										onRegister: () => press(targets.register),
+									})
+								} catch (error) {
+									// Our screen failing must never cost him Discord's own screen.
+									noteError('drawing the plugin screen', error)
+									return React.createElement(ReactNative.View, { style: { flex: 1 } }, tree)
+								}
+							}
+
+							try {
+								undos.push(insteadJSX(fn, ([, props, key]: any[], jsx: any) => jsx(Wrapped, props ?? {}, key)))
+							} catch (error) {
+								noteError(`patching ${name}`, error)
+							}
+
+							// And the module's own export is swapped, so a screen read from the
+							// module object at render time is the wrapped one as well.
+							if (found && typeof found === 'object' && (found as any)[name] === fn) {
+								try {
+									;(found as any)[name] = Wrapped
+								} catch {
+									// A frozen module: the JSX patch is the way in.
+								}
+							}
+						}
 
 						patched = true
-						cleanup(() => unpatch?.())
-						say('watching the sign-in screen')
+						cleanup(() => {
+							for (const undo of undos) {
+								try {
+									undo?.()
+								} catch {
+									// Nothing left to undo.
+								}
+							}
+						})
+						say(`watching the sign-in screen: patched ${candidates.map(c => c.name).join(', ')}`)
+
+						// A patch that never fires is the one failure that looks like nothing at
+						// all: the screen stays Discord's and no error is raised. Say it plainly.
+						setTimeout(() => {
+							if (drawn > 0) return
+							say(`the patch is in place on [${candidates.map(c => c.name).join(',')}] but nothing has drawn through it yet`)
+						}, 2500)
 					} catch (error) {
 						noteError('patch', error)
 					}
