@@ -214,27 +214,34 @@ export function LookScreen({
 					resizeMode="contain"
 				/>
 			)
-			// Nothing behind it: the mark or the picture is the whole piece.
-			if (!settings.logoBackground) return inside
-			const own = box[key]
+			// The logo is always a square box that clips what it holds, so a corner
+			// radius can shape the mark, his own picture, or a GIF the same way, and
+			// a circle is just a radius of half the box. Nothing set is no picture
+			// behind it, not no box.
 			return (
 				<View
 					style={{
-						width: '100%',
-						height: own?.height ?? edge * MARK_RATIO,
+						width: edge,
+						height: edge,
+						alignSelf: 'center',
 						borderRadius: item.radius ?? 0,
+						// A plate to shape: the mark and a picture of his own both sit on
+						// it, so a radius has an edge to cut.
+						backgroundColor: item.bg && item.bg !== 'none' ? item.bg : 'transparent',
 						overflow: 'hidden',
 						alignItems: 'center',
 						justifyContent: 'center',
 					}}
 				>
-					<Image
-						source={{ uri: settings.logoBackground }}
-						// Behind the mark and clipped to the piece's own box: cover fills
-						// the box, and the box's radius cuts the corners.
-						style={StyleSheet.absoluteFillObject}
-						resizeMode="cover"
-					/>
+					{settings.logoBackground ? (
+						<Image
+							source={{ uri: settings.logoBackground }}
+							// Behind the mark and clipped to the piece's own box: cover fills
+							// the box, and the box's radius cuts the corners.
+							style={StyleSheet.absoluteFillObject}
+							resizeMode="cover"
+						/>
+					) : null}
 					{inside}
 				</View>
 			)

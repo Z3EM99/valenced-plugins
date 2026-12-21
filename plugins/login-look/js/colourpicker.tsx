@@ -13,7 +13,7 @@ import { WHEEL_URI } from './wheel'
  * back to it rather than only colours.
  */
 
-const { View, Text, Pressable, Image, TextInput, ScrollView, Modal, StyleSheet, PanResponder, useWindowDimensions } = ReactNative as any
+const { View, Text, Pressable, Image, TextInput, ScrollView, Modal, StyleSheet, PanResponder, useWindowDimensions, Animated } = ReactNative as any
 
 const Slider = (props: any) => {
 	const Real = (Design as any)?.Slider
@@ -46,6 +46,26 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 	const size = wheelSize(sheetWidth, window.width, window.height)
 	const radius = size / 2
 
+	// The ring is moved through two animated values, the way Custom Text Color
+	// moves its own: a drag writes a position and nothing else. No redraw of the
+	// wheel, no settings write, no render queued per touch event, so a slow phone
+	// keeps up and the finger and the ring stay together. State follows once, when
+	// the finger lifts.
+	const ringX = React.useRef(new Animated.Value(0)).current
+	const ringY = React.useRef(new Animated.Value(0)).current
+
+	const place = (nextHue: number, nextSat: number) => {
+		if (!size || !Number.isFinite(nextHue) || !Number.isFinite(nextSat)) return
+		const radians = (nextHue * Math.PI) / 180
+		// Kept just inside the rim, so the ring stays whole at full saturation and
+		// a finger that runs past the edge leaves it sitting on the edge.
+		const distance = Math.max(0, Math.min(radius - 11, radius * (Math.max(0, Math.min(100, nextSat)) / 100)))
+		const x = radius + Math.cos(radians) * distance - 11
+		const y = radius + Math.sin(radians) * distance - 11
+		ringX.setValue(x)
+		ringY.setValue(y)
+	}
+
 	const pick = (nextHue: number, nextSat: number, nextLight: number) => {
 		setHue(nextHue)
 		setSat(nextSat)
@@ -55,22 +75,35 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 	}
 
 	const dragTo = (x: number, y: number) => {
-		if (!size) return
+		if (!size || !Number.isFinite(x) || !Number.isFinite(y)) return
 		const dx = x - radius
 		const dy = y - radius
 		const nextHue = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
-		const nextSat = Math.min(1, Math.hypot(dx, dy) / radius) * 100
-		setHue(nextHue)
-		setSat(nextSat)
+		// Past the rim is still a colour: saturation stops at 100, it never grows
+		// without bound and never turns into a value the ring cannot draw.
+		const nextSat = Math.min(100, (Math.hypot(dx, dy) / radius) * 100)
 		latest.current = { hue: nextHue, sat: nextSat, light: latest.current.light }
+		place(nextHue, nextSat)
 	}
 
-	const settle = () => onChange(hueHex(latest.current.hue, latest.current.sat, latest.current.light))
+	const settle = () => {
+		const now = latest.current
+		setHue(now.hue)
+		setSat(now.sat)
+		place(now.hue, now.sat)
+		onChange(hueHex(now.hue, now.sat, now.light))
+	}
 
+	// Claimed at the first touch and never given up: the sheet's scroll view must
+	// not take the drag away when the finger runs past the wheel's own edge, which
+	// is exactly where a wheel like this used to stop following the finger.
 	const responder = React.useRef(
 		PanResponder.create({
 			onStartShouldSetPanResponder: () => true,
+			onStartShouldSetPanResponderCapture: () => true,
 			onMoveShouldSetPanResponder: () => true,
+			onMoveShouldSetPanResponderCapture: () => true,
+			onPanResponderTerminationRequest: () => false,
 			onPanResponderGrant: (event: any) => dragTo(event.nativeEvent.locationX, event.nativeEvent.locationY),
 			onPanResponderMove: (event: any) => dragTo(event.nativeEvent.locationX, event.nativeEvent.locationY),
 			onPanResponderRelease: settle,
@@ -78,25 +111,12 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 		}),
 	).current
 
+	// Where the ring starts: on the colour in use, once the wheel has a size.
+	React.useEffect(() => {
+		place(latest.current.hue, latest.current.sat)
+	}, [size])
+
 	const wash = wheelWash(light)
-	// The ring sits where the colour in use sits: hue for the angle, saturation
-	// for the distance from the middle, kept just inside the rim so it stays whole.
-	const radians = (hue * Math.PI) / 180
-	const distance = Math.max(0, Math.min(radius - 11, radius * (sat / 100)))
-	const ring = {
-		position: 'absolute' as const,
-		left: 0,
-		top: 0,
-		width: 22,
-		height: 22,
-		borderRadius: 11,
-		borderWidth: 3,
-		borderColor: '#ffffff',
-		transform: [
-			{ translateX: radius + Math.cos(radians) * distance - 11 },
-			{ translateY: radius + Math.sin(radians) * distance - 11 },
-		],
-	}
 
 	return (
 		<View onLayout={(event: any) => setSheetWidth(event.nativeEvent.layout.width)}>
@@ -109,7 +129,22 @@ function Wheel({ value, own, onChange }: { value: string; own: boolean; onChange
 				{wash.opacity > 0 ? (
 					<View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { borderRadius: radius, backgroundColor: wash.colour, opacity: wash.opacity }]} />
 				) : null}
-				{size ? <View pointerEvents="none" style={ring} /> : null}
+				{size ? (
+					<Animated.View
+						pointerEvents="none"
+						style={{
+							position: 'absolute',
+							left: 0,
+							top: 0,
+							width: 22,
+							height: 22,
+							borderRadius: 11,
+							borderWidth: 3,
+							borderColor: '#ffffff',
+							transform: [{ translateX: ringX }, { translateY: ringY }],
+						}}
+					/>
+				) : null}
 			</View>
 
 			<View style={{ marginTop: 10, gap: 8 }}>

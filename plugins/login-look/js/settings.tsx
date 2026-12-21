@@ -665,12 +665,14 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 			</PhoneFrame>
 
 			<View style={{ backgroundColor: '#111113', borderTopWidth: 1, borderTopColor: C.line }}>
-				<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8 }}>
+				{/* Wrapped, not scrolled sideways: a chip for a piece he adds must never
+				    sit off the edge where he cannot see or tap it. */}
+				<View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12, paddingTop: 8 }}>
 					{pieces(settings.layout).map((key) => (
 						<Chip key={key} label={nameOf(key, settings.layout[key])} on={piece === key} onPress={() => setPiece(key)} />
 					))}
 					<Chip label="+ Add" on={false} onPress={onAdd} />
-				</ScrollView>
+				</View>
 
 				{fit < 0.985 ? (
 					<Text style={{ color: C.muted, fontSize: 12, paddingHorizontal: 18, paddingTop: 4, paddingBottom: 2 }}>
@@ -704,11 +706,11 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 							onChange={(h: number) => setItem(piece, { h }).layout[piece].h}
 						/>
 					) : null}
-					{isButton || isWidget(piece) ? (
+					{isButton || isWidget(piece) || item.kind === 'logo' ? (
 						<SliderRow
 							label="Corner radius"
-							value={item.radius ?? 14}
-							max={40}
+							value={item.radius ?? (item.kind === 'logo' ? 0 : item.kind === 'button' ? 14 : 12)}
+							max={100}
 							read={`layout.${piece}.radius`}
 							onChange={(radius: number) => setItem(piece, { radius }).layout[piece].radius}
 						/>
@@ -730,7 +732,7 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 
 					{/* Every piece can be recoloured, the logo included. */}
 					<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-						{isButton || isWidget(piece) ? (
+						{isButton || isWidget(piece) || item.kind === 'logo' ? (
 							<ColourButton
 								label={isButton ? 'Background colour' : 'Fill colour'}
 								value={item.bg ?? ''}

@@ -51,7 +51,8 @@ export function guessHeight(item: Item, key: Piece): number {
 	// A box he shapes says its own height, and that is what the placement works
 	// with: the collision maths must use the box he sees, not its contents.
 	if (item.h) return item.h
-	if (item.kind === 'logo') return item.size * 0.765625
+	// The logo is a square box now, so a corner radius can make it a circle.
+	if (item.kind === 'logo') return item.size
 	if (item.kind === 'image') return item.size
 	if (item.kind === 'button') return item.size * 3.4
 	return item.size * 1.35
