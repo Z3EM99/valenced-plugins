@@ -1,3 +1,4 @@
+import { RootNavigationRef } from '@valenced/discord/modules/main_tabs_v2'
 import { callNativeMethod, callNativeMethodSync } from '@valenced/modules/native'
 import { noteError } from './log'
 
@@ -141,8 +142,20 @@ export function requestRecovery(hidden: any): 'hidden' | 'bridge' {
  * plugin, while a component drawn here only needs the component.
  */
 export type SettingsLookup =
-	| { state: 'ok'; Component: any; api: any; started: boolean | undefined; size: number }
-	| { state: 'no-settings'; started: boolean | undefined; size: number }
+	| {
+			state: 'ok'
+			Component: any
+			api: any
+			started: boolean | undefined
+			size: number
+			name: string
+	  }
+	| {
+			state: 'no-settings'
+			started: boolean | undefined
+			size: number
+			name: string
+	  }
 	| { state: 'missing'; size: number }
 	| { state: 'no-registry' }
 
@@ -188,9 +201,21 @@ export function pluginSettings(hidden: any, id: string): SettingsLookup {
 
 	const started = startedFlag(internal, plugin)
 	if (typeof plugin.SettingsComponent !== 'function')
-		return { state: 'no-settings', started, size }
+		return {
+			state: 'no-settings',
+			started,
+			size,
+			name: plugin.manifest?.name ?? id,
+		}
 
-	return { state: 'ok', Component: plugin.SettingsComponent, api: plugin.api, started, size }
+	return {
+		state: 'ok',
+		Component: plugin.SettingsComponent,
+		api: plugin.api,
+		started,
+		size,
+		name: plugin.manifest?.name ?? id,
+	}
 }
 
 /** The lookup as one log line, so a device log says which case it hit. */
@@ -202,4 +227,67 @@ export function describeSettings(lookup: SettingsLookup, id: string): string {
 	if (lookup.state === 'no-settings')
 		return `settings lookup ${id}: registry=${lookup.size} found=yes started=${lookup.started} component=no`
 	return `settings lookup ${id}: registry=${lookup.size} found=yes started=${lookup.started} component=yes`
+}
+
+/**
+ * Catches Valenced's own request to open a plugin's settings page.
+ *
+ * Its options sheet, and the Plugins page itself, open a plugin's settings by
+ * navigating the root navigator to the plugin's id. That route is registered in
+ * the settings stack, which does not exist before sign-in, so the request is
+ * dropped in silence. While the panel is open, this takes that call instead and
+ * answers whether it was ours; every other route goes through untouched.
+ *
+ * The navigation object is patched, and so is the accessor that hands it out,
+ * because the app may create a fresh one: either way the request is seen.
+ */
+let routeHandler: ((id: string) => boolean) | null = null
+
+function patchNavigation(navigation: any): void {
+	if (!navigation || typeof navigation.navigate !== 'function') return
+	if (navigation.__loginButtonsPatched) return
+
+	const original = navigation.navigate.bind(navigation)
+	navigation.navigate = (...args: any[]) => {
+		const name = args[0]
+		if (typeof name === 'string' && routeHandler) {
+			try {
+				if (routeHandler(name)) return undefined
+			} catch (error) {
+				noteError('route hook', error)
+			}
+		}
+		return original(...args)
+	}
+	navigation.__loginButtonsPatched = true
+}
+
+export function hookPluginRoutes(handler: (id: string) => boolean): () => void {
+	routeHandler = handler
+
+	const holder = RootNavigationRef as any
+
+	try {
+		patchNavigation(holder?.getRootNavigationRef?.())
+	} catch (error) {
+		noteError('route hook', error)
+	}
+
+	try {
+		if (typeof holder?.getRootNavigationRef === 'function' && !holder.__loginButtonsAccessor) {
+			const original = holder.getRootNavigationRef.bind(holder)
+			holder.getRootNavigationRef = () => {
+				const navigation = original()
+				patchNavigation(navigation)
+				return navigation
+			}
+			holder.__loginButtonsAccessor = true
+		}
+	} catch (error) {
+		noteError('route hook accessor', error)
+	}
+
+	return () => {
+		routeHandler = null
+	}
 }

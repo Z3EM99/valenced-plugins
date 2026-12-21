@@ -3,6 +3,7 @@ import { ReactNavigationNative } from '@valenced/externals/react-navigation'
 import { React, ReactNative } from '@valenced/react'
 import {
 	describeSettings,
+	hookPluginRoutes,
 	type PluginRow,
 	pluginSettings,
 	readPlugins,
@@ -15,14 +16,21 @@ import { log, noteError, toast } from './log'
 /**
  * The pre-login plugin manager.
  *
- * Everything it has to show lives inside its own modal. Discord's alert and
- * toast hosts sit in the app window underneath this modal, so an alert opened
- * from here is drawn behind the panel and a toast never reaches the eye: the
- * confirmation and every result are rendered as views of the panel instead.
+ * It draws Valenced's own Plugins page, the one its settings show, inside a
+ * panel laid over the login screen. Two things follow from that, and both are
+ * deliberate:
+ *
+ * It is a view in this screen's tree, not a native modal window. Discord draws
+ * alerts and action sheets in the app window, so a modal panel covers them: the
+ * options sheet and the uninstall confirmation would open behind it, which is
+ * exactly what a modal panel caused. As a sibling view they open above it.
+ *
+ * The simple list underneath is a fallback for the case where Valenced's page
+ * cannot be drawn at all, and for nothing else.
  */
 
 const { Text } = Design
-const { View, Pressable, Modal, ScrollView, TextInput, Image } = ReactNative
+const { View, Pressable, ScrollView, TextInput, Image, BackHandler } = ReactNative
 
 const Colours = {
 	screen: '#313338',
@@ -36,11 +44,20 @@ const Colours = {
 	blurple: '#5865f2',
 	off: '#4e5058',
 	danger: '#f23f43',
-	ok: '#248046',
 	dim: 'rgba(0,0,0,0.6)',
 }
 
 const S = {
+	overlay: {
+		position: 'absolute',
+		top: 0,
+		right: 0,
+		bottom: 0,
+		left: 0,
+		backgroundColor: Colours.screen,
+		zIndex: 20,
+		elevation: 20,
+	},
 	screen: { flex: 1, backgroundColor: Colours.screen },
 	header: {
 		height: 56,
@@ -181,7 +198,7 @@ const S = {
 	},
 	btnDanger: { backgroundColor: Colours.danger },
 	btnLabel: { color: Colours.title, fontSize: 15, fontWeight: '600' },
-	settingsBody: { flex: 1 },
+	body: { flex: 1 },
 }
 
 function describeRegistry(hidden: any): string {
@@ -201,30 +218,6 @@ function subtitleOf(row: PluginRow): string {
 	else if (row.internal) bits.push('Valenced')
 	else if (row.author) bits.push(row.author)
 	return bits.join(' · ')
-}
-
-/**
- * Holds one plugin's settings screen and keeps a crash in it from taking the
- * panel with it: a settings page written for Discord's settings stack may not
- * survive being drawn here, and the panel has to stay usable when it does not.
- */
-class SettingsBoundary extends React.Component<
-	{ onFail: (error: unknown) => void; children: any },
-	{ failed: boolean }
-> {
-	state = { failed: false }
-
-	static getDerivedStateFromError() {
-		return { failed: true }
-	}
-
-	componentDidCatch(error: unknown) {
-		this.props.onFail(error)
-	}
-
-	render() {
-		return this.state.failed ? null : this.props.children
-	}
 }
 
 const Navigation = ReactNavigationNative as any
@@ -266,7 +259,9 @@ function ValencedPageHost({
 		[],
 	)
 
-	const page = React.createElement(Component, { onBrowse: () => onBlocked('browse') })
+	const page = React.createElement(Component, {
+		onBrowse: () => onBlocked('browse'),
+	})
 	const NavigationContext = Navigation?.NavigationContext
 	const RouteContext = Navigation?.NavigationRouteContext
 
@@ -277,6 +272,29 @@ function ValencedPageHost({
 		{ value: navigation },
 		React.createElement(RouteContext.Provider, { value: route }, page),
 	)
+}
+
+/**
+ * Holds one screen — a plugin's settings, or Valenced's page — and keeps a
+ * crash in it from taking the panel with it.
+ */
+class Guarded extends React.Component<
+	{ onFail: (error: unknown) => void; children: any },
+	{ failed: boolean }
+> {
+	state = { failed: false }
+
+	static getDerivedStateFromError() {
+		return { failed: true }
+	}
+
+	componentDidCatch(error: unknown) {
+		this.props.onFail(error)
+	}
+
+	render() {
+		return this.state.failed ? null : this.props.children
+	}
 }
 
 function PluginRowView({
@@ -345,7 +363,7 @@ function PluginRowView({
 	)
 }
 
-type SettingsView = { row: PluginRow; Component: any; api: any }
+type SettingsView = { id: string; name: string; Component: any; api: any }
 type Notice = { text: string; bad?: boolean }
 
 export function PluginsPanel({
@@ -365,9 +383,9 @@ export function PluginsPanel({
 	const [notice, setNotice] = React.useState<Notice | null>(null)
 	const [pendingRemove, setPendingRemove] = React.useState<PluginRow | null>(null)
 	const [settings, setSettings] = React.useState<SettingsView | null>(null)
-	const [view, setView] = React.useState<'page' | 'list'>(
-		typeof pluginsPage === 'function' ? 'page' : 'list',
-	)
+	const [pageBroken, setPageBroken] = React.useState(false)
+
+	const showPage = typeof pluginsPage === 'function' && !pageBroken
 
 	const refresh = React.useCallback(() => {
 		try {
@@ -381,16 +399,66 @@ export function PluginsPanel({
 
 	React.useEffect(() => {
 		if (visible) {
-			setView(typeof pluginsPage === 'function' ? 'page' : 'list')
 			setSettings(null)
 			setPendingRemove(null)
 			setNotice(null)
 			setQuery('')
+			setPageBroken(false)
 			refresh()
 			log('plugin list opened')
 			log(`registry: ${describeRegistry(hidden)}`)
 		}
 	}, [visible, refresh])
+
+	// A plugin's settings, however it was asked for: our own row, or Valenced's
+	// page and its options sheet, which navigate to the plugin's id.
+	// `asked` is true when the request came from Valenced's page or its options
+	// sheet rather than from our own row. A request for something that is not a
+	// plugin is not ours to answer, so it is left to the app's navigator.
+	const openSettingsRef = React.useRef<(id: string, asked: boolean) => boolean>(
+		() => false,
+	)
+	openSettingsRef.current = (id: string, asked: boolean) => {
+		const lookup = pluginSettings(hidden, id)
+		log(describeSettings(lookup, id))
+
+		if (lookup.state === 'ok') {
+			setNotice(null)
+			setSettings({
+				id,
+				name: lookup.name,
+				Component: lookup.Component,
+				api: lookup.api ?? {},
+			})
+			return true
+		}
+
+		if (lookup.state === 'no-settings' && lookup.started === false) {
+			setNotice({
+				text: `${lookup.name} is turned off, so it has no settings to show. Turn it on and restart Discord`,
+			})
+			return true
+		}
+
+		if (lookup.state === 'no-settings') {
+			setNotice({ text: `${lookup.name} has no settings screen` })
+			return true
+		}
+
+		// Not a plugin at all: let the app's own navigator have it.
+		if (asked) return false
+
+		setNotice({
+			text: `Settings for ${id} could not be found here. Open them from Settings > Valenced > Plugins after you sign in`,
+			bad: true,
+		})
+		return true
+	}
+
+	React.useEffect(() => {
+		if (!visible) return
+		return hookPluginRoutes(id => openSettingsRef.current(id, true))
+	}, [visible])
 
 	async function toggle(row: PluginRow) {
 		setBusy(row.id)
@@ -430,61 +498,11 @@ export function PluginsPanel({
 		}
 	}
 
-	/**
-	 * Opens a plugin's own settings page inside this panel.
-	 *
-	 * Navigating to it is not an option here: that route lives in Discord's
-	 * settings stack, which does not exist before sign-in, so a navigate call
-	 * from this screen is dropped without a word. The registry is asked for the
-	 * component instead, and when it cannot be had the panel says so in a line
-	 * of its own rather than a toast nobody can see.
-	 */
-	function openSettings(row: PluginRow) {
-		const lookup = pluginSettings(hidden, row.id)
-		log(describeSettings(lookup, row.id))
-
-		if (lookup.state === 'ok') {
-			setNotice(null)
-			setSettings({
-				row,
-				Component: lookup.Component,
-				api: lookup.api ?? {},
-			})
-			return
-		}
-
-		if (lookup.state === 'no-settings' && lookup.started === false) {
-			setNotice({
-				text: `${row.name} is turned off, so it has no settings to show. Turn it on and restart Discord`,
-			})
-			return
-		}
-
-		if (lookup.state === 'no-settings') {
-			setNotice({ text: `${row.name} has no settings screen` })
-			return
-		}
-
-		setNotice({
-			text: `Settings for ${row.name} could not be found here. Open them from Settings > Valenced > Plugins after you sign in`,
-			bad: true,
-		})
-	}
-
-	function settingsFailed(row: PluginRow, error: unknown) {
-		noteError(`settings for ${row.id}`, error)
-		setSettings(null)
-		setNotice({
-			text: `${row.name} settings could not be shown here. Open them from Settings > Valenced > Plugins after you sign in`,
-			bad: true,
-		})
-	}
-
 	function pageFailed(error: unknown) {
 		noteError('valenced page', error)
-		setView('list')
+		setPageBroken(true)
 		setNotice({
-			text: 'Valenced\'s page could not be drawn here, so this is the simple list',
+			text: "Valenced's page could not be drawn here, so this is the simple list",
 			bad: true,
 		})
 	}
@@ -499,14 +517,28 @@ export function PluginsPanel({
 	function back() {
 		if (pendingRemove) {
 			setPendingRemove(null)
-			return
+			return true
 		}
 		if (settings) {
 			setSettings(null)
-			return
+			return true
 		}
 		onClose()
+		return true
 	}
+
+	// The panel is a view, not a modal window, so the Android back button is ours
+	// to answer: out of the confirmation, out of a settings screen, then closed.
+	React.useEffect(() => {
+		if (!visible) return
+		const subscription = (BackHandler as any)?.addEventListener?.(
+			'hardwareBackPress',
+			() => back(),
+		)
+		return () => subscription?.remove?.()
+	}, [visible, settings, pendingRemove])
+
+	if (!visible) return null
 
 	const all = rows ?? []
 	const needle = query.trim().toLowerCase()
@@ -519,16 +551,17 @@ export function PluginsPanel({
 		: all
 	const enabledCount = all.filter(row => row.enabled).length
 
+	const noticeLine = notice ? (
+		<View style={notice.bad ? { ...S.notice, ...S.noticeBad } : S.notice}>
+			<Text style={S.noticeText}>{notice.text}</Text>
+		</View>
+	) : null
+
 	return (
-		<Modal
-			visible={visible}
-			animationType="slide"
-			onRequestClose={back}
-			statusBarTranslucent
-		>
+		<View style={S.overlay}>
 			<View style={S.screen}>
 				{settings ? (
-					<View style={S.settingsBody}>
+					<View style={S.body}>
 						<View style={S.header}>
 							<View style={S.headerSlot}>
 								<Pressable onPress={() => setSettings(null)} hitSlop={12}>
@@ -536,27 +569,30 @@ export function PluginsPanel({
 								</Pressable>
 							</View>
 							<Text style={S.headerTitle} numberOfLines={1}>
-								{settings.row.name}
+								{settings.name}
 							</Text>
 							<View style={S.headerSlot} />
 						</View>
 						<ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-							<SettingsBoundary
-								key={settings.row.id}
-								onFail={error => settingsFailed(settings.row, error)}
+							<Guarded
+								key={settings.id}
+								onFail={error => {
+									noteError(`settings for ${settings.id}`, error)
+									setSettings(null)
+									setNotice({
+										text: `${settings.name} settings could not be shown here. Open them from Settings > Valenced > Plugins after you sign in`,
+										bad: true,
+									})
+								}}
 							>
 								{React.createElement(settings.Component, { api: settings.api })}
-							</SettingsBoundary>
+							</Guarded>
 						</ScrollView>
 					</View>
-				) : view === 'page' && typeof pluginsPage === 'function' ? (
-					<View style={S.settingsBody}>
+				) : showPage ? (
+					<View style={S.body}>
 						<View style={S.header}>
-							<View style={S.headerSlot}>
-								<Pressable onPress={() => setView('list')} hitSlop={12}>
-									<Text style={S.headerSide}>List</Text>
-								</Pressable>
-							</View>
+							<View style={S.headerSlot} />
 							<Text style={S.headerTitle}>Plugins</Text>
 							<View style={S.headerSlot}>
 								<Pressable onPress={onClose} hitSlop={12}>
@@ -564,29 +600,17 @@ export function PluginsPanel({
 								</Pressable>
 							</View>
 						</View>
-
-						{notice ? (
-							<View style={notice.bad ? { ...S.notice, ...S.noticeBad } : S.notice}>
-								<Text style={S.noticeText}>{notice.text}</Text>
-							</View>
-						) : null}
-
-						<View style={S.settingsBody}>
-							<SettingsBoundary key="valenced-plugins-page" onFail={pageFailed}>
+						{noticeLine}
+						<View style={S.body}>
+							<Guarded key="valenced-plugins-page" onFail={pageFailed}>
 								<ValencedPageHost Component={pluginsPage} onBlocked={blocked} />
-							</SettingsBoundary>
+							</Guarded>
 						</View>
 					</View>
 				) : (
 					<>
 						<View style={S.header}>
-							<View style={S.headerSlot}>
-								{typeof pluginsPage === 'function' ? (
-									<Pressable onPress={() => setView('page')} hitSlop={12}>
-										<Text style={S.headerSide}>Full</Text>
-									</Pressable>
-								) : null}
-							</View>
+							<View style={S.headerSlot} />
 							<Text style={S.headerTitle}>Plugins</Text>
 							<View style={S.headerSlot}>
 								<Pressable onPress={onClose} hitSlop={12}>
@@ -611,11 +635,7 @@ export function PluginsPanel({
 							{`${all.length} installed · ${enabledCount} enabled`}
 						</Text>
 
-						{notice ? (
-							<View style={notice.bad ? { ...S.notice, ...S.noticeBad } : S.notice}>
-								<Text style={S.noticeText}>{notice.text}</Text>
-							</View>
-						) : null}
+						{noticeLine}
 
 						<ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
 							{shown.length === 0 ? (
@@ -631,7 +651,7 @@ export function PluginsPanel({
 											last={index === shown.length - 1}
 											busy={busy === row.id}
 											onToggle={() => toggle(row)}
-											onSettings={() => openSettings(row)}
+											onSettings={() => openSettingsRef.current(row.id, false)}
 											onRemove={() => setPendingRemove(row)}
 										/>
 									))}
@@ -674,6 +694,6 @@ export function PluginsPanel({
 					</View>
 				) : null}
 			</View>
-		</Modal>
+		</View>
 	)
 }
