@@ -274,12 +274,14 @@ const FORM: Record<string, Array<[string, string]>> = {
 		['sub', 'Enter phone or email'],
 		['segments', 'Phone|Email'],
 		['field', 'Email'],
+		['field', 'Email'],
 		['button', 'Next'],
 	],
 	registerPhone: [
 		['heading', 'Create an account'],
 		['sub', 'Enter phone or email'],
 		['segments', 'Phone|Email'],
+		['field', 'Phone Number'],
 		['field', 'Phone Number'],
 		['button', 'Next'],
 	],
@@ -479,13 +481,27 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 	const extra = Object.keys(look.words ?? {}).filter((word) => !known.includes(word) && word !== SEGMENTS)
 	// The Phone / Email selector is a line of its own: the switch he picks with,
 	// not the two words inside it.
-	const lines: string[] = [...known, ...(known.includes(SEGMENTS) ? [] : []), ...extra]
+	// A screen that draws two boxes with the same words gives the second one a
+	// numbered name, so he can pick it and style it on its own.
+	const rowsHere = FORM[which] ?? FORM.login
+	const repeats: string[] = []
+	for (const [kind, words] of rowsHere) {
+		if (kind !== 'field') continue
+		const same = rowsHere.filter(([other, text]) => other === 'field' && text === words).length
+		for (let n = 2; n <= same; n += 1) {
+			const name = `${words} #${n}`
+			if (!repeats.includes(name)) repeats.push(name)
+		}
+	}
+	const lines: string[] = [...known, ...repeats.filter(name => !known.includes(name)), ...extra]
 
 	const fields = (FORM[which] ?? FORM.login).filter(([kind]) => kind === 'field').map(([, words]) => words)
 	const entry: any = look.words?.[line] ?? {}
 	const button: any = look.buttons?.[line] ?? {}
-	const isButton = /^(Log In|Next|Register)$/.test(line)
-	const isField = fields.includes(line)
+	// A numbered line is the same kind of line as the one it is numbered from.
+	const base = String(line).replace(/ #\d+$/, '')
+	const isButton = /^(Log In|Next|Register)$/.test(base)
+	const isField = fields.includes(base)
 	const isSegments = line === SEGMENTS
 	const put = (patch: any) => dress({ words: { ...(look.words ?? {}), [line]: { ...entry, ...patch } } })
 	const shape = (patch: any) => dress({ buttons: { ...(look.buttons ?? {}), [line]: { ...button, ...patch } } })
@@ -705,7 +721,10 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 	const dress = (patch: any) => set({ screens: { ...(settings.screens as any), [which]: { ...look, ...patch } } })
 	const lines: string[] = which === 'login' ? LOGIN_LINES : which === 'registerEmail' ? REGISTER_EMAIL_LINES : REGISTER_PHONE_LINES
 	const [chosen, setChosen] = React.useState('')
-	const line = lines.includes(chosen) ? chosen : lines[0]
+	// A numbered line - the second box on the register screen - is a line of its
+	// own, and a line he has saved is one too, so the page opens on it.
+	const allowed = (name: string) => Boolean(name) && (lines.includes(name) || / #\d+$/.test(name) || Boolean((look.words ?? {})[name]))
+	const line = allowed(chosen) ? chosen : lines[0]
 	const boxes = React.useRef<Record<string, any>>({})
 	const drag = React.useRef<any>(null)
 	const [moving, setMoving] = React.useState('')
