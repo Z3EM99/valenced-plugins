@@ -914,6 +914,33 @@
         }
       }
     },
+    "com.z3em99.login-look": {
+      "name": "Login Look",
+      "description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with the logo, heading, subtitle and buttons yours to place.",
+      "author": "Z3EM_EGY",
+      "icon": "PaintPaletteIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.login-look@1.0.0.zip",
+          "sha256": "2d39e2eb0714f3f36b889fc433c466281f64b4f614d55591b452e7c07ac56820",
+          "size": 2376,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.api.hidden": {
+              "optional": true
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.markdown-toolbar": {
       "name": "Markdown Toolbar",
       "description": "Floating markdown formatting bar under chat input.",
