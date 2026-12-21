@@ -2,15 +2,17 @@
  * Where each piece ends up on the screen.
  *
  * The user sets a centre and a size for each piece; this turns that into a
- * place to draw it, and makes sure of three things on the way: a piece never
- * sits outside the phone, two pieces never sit on each other, and when the
- * whole arrangement is too tall for the screen it is drawn smaller as a block
- * rather than spilling off the bottom.
+ * place to draw it, and makes sure of two things on the way: a piece never
+ * sits outside the phone, and two pieces never sit on each other. Where they
+ * do not collide the arrangement is left exactly as the user set it, so two
+ * pieces may share a line. When the whole arrangement is too tall for the
+ * screen it is drawn smaller as a block rather than spilling off the bottom.
  *
  * Heights come from the pieces themselves, measured after they are drawn, so a
  * heading that wraps to three lines is three lines tall here too.
  */
 
+import { pieces } from './store'
 import type { Item, Layout, Piece } from './store'
 
 /** How far from the phone's edge a piece's box may sit. */
@@ -21,6 +23,8 @@ export const GAP = 22
 /** How far the editor's frame sticks out past a piece's box. */
 export const FRAME = 7
 
+/** The pieces the plugin starts with, in the order they are drawn. Anything he
+ *  adds is drawn after them, in the order he added it. */
 export const ORDER: Piece[] = ['logo', 'heading', 'subtitle', 'register', 'login']
 
 export interface Box {
@@ -44,8 +48,12 @@ export function boxWidth(fraction: number, width: number): number {
 
 /** A piece's height before it has been drawn once and measured. */
 export function guessHeight(item: Item, key: Piece): number {
-	if (key === 'logo') return item.size * 0.765625
-	if (key === 'register' || key === 'login') return item.size * 3.4
+	// A box he shapes says its own height, and that is what the placement works
+	// with: the collision maths must use the box he sees, not its contents.
+	if (item.h) return item.h
+	if (item.kind === 'logo') return item.size * 0.765625
+	if (item.kind === 'image') return item.size
+	if (item.kind === 'button') return item.size * 3.4
 	return item.size * 1.35
 }
 
@@ -59,8 +67,8 @@ export interface Placed {
  * Place every visible piece.
  *
  * `anchor` is the piece the user is holding: it stays where they put it and the
- * others move around it. With no anchor the pieces are pushed down from the
- * top, so growing one never buries the ones below it.
+ * others give way around it. With no anchor the piece lower in the draw order
+ * gives way, so a piece that grows never buries the one above it.
  */
 export function resolveLayout(
 	layout: Layout,
@@ -69,7 +77,7 @@ export function resolveLayout(
 	measured: Record<string, number> = {},
 	anchor?: Piece | null,
 ): Placed {
-	const live = ORDER.filter((key) => layout[key]?.visible !== false)
+	const live = pieces(layout).filter((key) => layout[key]?.visible !== false)
 	const box: Boxes = {}
 
 	for (const key of live) {
@@ -87,39 +95,45 @@ export function resolveLayout(
 		b.left = clamp(b.left, EDGE, width - EDGE - b.width)
 	}
 
-	// Down the screen, in the order the pieces are drawn.
-	const seq = live.slice().sort((a, b) => box[a].top - box[b].top || ORDER.indexOf(a) - ORDER.indexOf(b))
-	const held = anchor && seq.indexOf(anchor)
-
-	if (held !== false && held >= 0) {
-		for (let i = held + 1; i < seq.length; i++) {
-			const above = box[seq[i - 1]]
-			const here = box[seq[i]]
-			here.top = Math.max(here.top, above.top + above.height + GAP)
-		}
-		for (let i = held - 1; i >= 0; i--) {
-			const below = box[seq[i + 1]]
-			const here = box[seq[i]]
-			here.top = Math.min(here.top, below.top - GAP - here.height)
-		}
-	} else {
-		for (let i = 1; i < seq.length; i++) {
-			const above = box[seq[i - 1]]
-			const here = box[seq[i]]
-			here.top = Math.max(here.top, above.top + above.height + GAP)
-		}
+	// Where the pieces land is the user's: two of them may share a line, sit
+	// beside each other, or leave a wide space between. The only rules are that
+	// no two boxes land on each other and none leaves the phone. Overlap is
+	// settled along the shorter way out, and the piece being held never gives
+	// way, so dragging one into another pushes the other aside instead.
+	const seq = live.slice()
+	const inside = (b: Box) => {
+		b.left = clamp(b.left, EDGE, Math.max(EDGE, width - EDGE - b.width))
+		b.top = clamp(b.top, EDGE, Math.max(EDGE, height - EDGE - b.height))
 	}
+	for (const key of seq) inside(box[key])
 
-	// Nothing hangs off the bottom: the whole run moves up as far as it can.
-	const first = box[seq[0]]
-	const last = box[seq[seq.length - 1]]
-	if (last) {
-		const over = last.top + last.height - (height - EDGE)
-		if (over > 0) {
-			const room = Math.max(0, first.top - EDGE)
-			const shift = Math.min(over, room)
-			for (const key of seq) box[key].top -= shift
+	for (let pass = 0; pass < 12; pass++) {
+		let moved = false
+		for (let i = 0; i < seq.length; i++) {
+			for (let j = i + 1; j < seq.length; j++) {
+				const a = box[seq[i]]
+				const b = box[seq[j]]
+				const overX = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)
+				const overY = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top)
+				// A hair of overlap is how boxes touch, not how they collide.
+				if (overX <= 0.5 || overY <= 0.5) continue
+				const heldA = anchor === seq[i]
+				const heldB = anchor === seq[j]
+				if (heldA && heldB) continue
+				const mover = heldA ? b : heldB ? a : b
+				const other = mover === a ? b : a
+				if (overY <= overX) {
+					const below = mover.top + mover.height / 2 >= other.top + other.height / 2
+					mover.top = below ? other.top + other.height : other.top - mover.height
+				} else {
+					const right = mover.left + mover.width / 2 >= other.left + other.width / 2
+					mover.left = right ? other.left + other.width : other.left - mover.width
+				}
+				inside(mover)
+				moved = true
+			}
 		}
+		if (!moved) break
 	}
 
 	for (const key of seq) {

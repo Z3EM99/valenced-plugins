@@ -6,16 +6,6 @@
  * switching theme never moves anything they placed.
  */
 
-export const WELCOME_PATH = 'modules/auth/native/components/Welcome.tsx'
-
-export const PICKER_PATHS = [
-	'utils/native/FilePickerUtils.tsx',
-	'utils/native/ImageUtils.tsx',
-]
-
-export const ID = 'com.z3em99.login-look'
-export const VERSION = '1.0.0'
-
 export interface Theme {
 	id: string
 	name: string

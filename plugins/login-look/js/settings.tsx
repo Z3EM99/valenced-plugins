@@ -2,13 +2,11 @@ import { Design } from '@valenced/discord/design'
 import { reloadApp } from '@valenced/modules/native/app'
 import { React, ReactNative } from '@valenced/react'
 import { copyLog, log } from './log'
-import { pickPhoto, pickerFound } from './picker'
-import { probePicker } from './probe'
 import { placeAt } from './layout'
 import { LookScreen } from './screen'
-import { DefaultLayout, readSettings } from './store'
+import { DefaultLayout, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece } from './store'
 import { THEMES, themeById } from './themes'
-import type { Item, Piece, Settings } from './store'
+import type { Item, Kind, Piece, Settings } from './store'
 
 /**
  * The settings, in the shape of One UI, built around a preview.
@@ -152,7 +150,8 @@ function SliderRow({ label, value, min = 0, max = 100, step = 1, onChange, read 
 const lastSettings: { current: any } = { current: null }
 
 /** A photo set by link, the way Transparent Chat takes its background: a link
- *  field with a Set button, because no picker has been found in this build. */
+ *  field with a Set button. No picker exists in this build, so a link is how a
+ *  photo gets in; the gallery route was dropped at his word. */
 function PhotoLink({ value, onSet, onClear }: any) {
 	const [link, setLink] = React.useState('')
 	return (
@@ -268,13 +267,21 @@ const SHAPES: Array<[string, number]> = [
 	['Outline', 14],
 ]
 
-const PIECES: Array<[Piece, string]> = [
-	['logo', 'Logo'],
-	['heading', 'Heading'],
-	['subtitle', 'Subtitle'],
-	['register', 'Register'],
-	['login', 'Log In'],
-]
+const NAMES: Record<string, string> = {
+	logo: 'Logo',
+	heading: 'Heading',
+	subtitle: 'Subtitle',
+	register: 'Register',
+	login: 'Log In',
+}
+
+/** What to call a piece in the editor's row of chips. */
+function nameOf(key: Piece, item: Item): string {
+	if (NAMES[key]) return NAMES[key]
+	if (item.kind === 'image') return 'Image'
+	const words = String(item.text ?? '').trim().replace(/\s+/g, ' ')
+	return words ? words.slice(0, 12) : 'Text'
+}
 
 export default function SettingsScreen(props: { api: any }) {
 	const api = props.api
@@ -340,6 +347,21 @@ export default function SettingsScreen(props: { api: any }) {
 				<Header title="Custom theme" onBack={() => setScreen('preview')} action="Done" onAction={() => setScreen('preview')} />
 				<PhoneFrame>{preview}</PhoneFrame>
 				<ScrollView style={{ maxHeight: 330 }} contentContainerStyle={S.body}>
+					<Text style={S.sect}>Logo background</Text>
+					<View style={S.cardPad}>
+						<Text style={S.label}>Picture behind the logo</Text>
+						<TextInput
+							style={S.field}
+							value={settings.logoBackground ?? ''}
+							placeholder="Paste an image link"
+							placeholderTextColor="#6f6f76"
+							autoCapitalize="none"
+							onChangeText={(logoBackground: string) => set({ logoBackground: logoBackground.trim() })}
+						/>
+						<Text style={{ color: C.muted, fontSize: 12, paddingTop: 6 }}>
+							Sits behind the logo, cut to the logo's box. A GIF plays. Clear the field to remove it.
+						</Text>
+					</View>
 					<Text style={S.sect}>Button shape</Text>
 					<View style={S.card}>
 						<View style={S.chipRow}>
@@ -407,6 +429,18 @@ export default function SettingsScreen(props: { api: any }) {
 				setItem={setItem}
 				piece={piece}
 				setPiece={setPiece}
+				onAdd={() => {
+					// One tap, one piece: a line of text he can move, resize, colour
+					// and fade like any other, then turn into a picture if he wants.
+					const added = addWidget(settings.layout, 'text')
+					set({ layout: added.layout })
+					setPiece(added.key)
+				}}
+				onDelete={() => {
+					if (!isWidget(piece)) return
+					set({ layout: removePiece(settings.layout, piece) })
+					setPiece('heading')
+				}}
 				onDone={() => setScreen('preview')}
 			/>
 		)
@@ -440,29 +474,12 @@ export default function SettingsScreen(props: { api: any }) {
 							}}
 							onClear={() => set({ photo: '' })}
 						/>
-						{pickerFound() ? (
-							<Row
-								title="Choose from gallery"
-								sub={settings.photo ? 'A photo is set' : 'Pick a photo from your phone'}
-								onPress={async () => {
-									const picked = await pickPhoto()
-									if (picked.uri) set({ photo: picked.uri })
-									else log(picked.note)
-								}}
-							/>
-						) : null}
 						<SliderRow label="Photo strength" value={settings.photoOpacity} read="photoOpacity" onChange={(photoOpacity: number) => set({ photoOpacity }).photoOpacity} />
 						<SliderRow label="Photo blur" value={settings.photoBlur} max={40} read="photoBlur" onChange={(photoBlur: number) => set({ photoBlur }).photoBlur} />
 					</View>
 
 					<Text style={S.sect}>This phone</Text>
 					<View style={S.card}>
-						<Row
-							title="Check the photo picker"
-							sub="Writes what it can reach into the log"
-							value="Check"
-							onPress={() => probePicker()}
-						/>
 						<Row title="Copy log" sub="What the plugin has done" value="Copy" onPress={copyLog} />
 						<Row title="Reload" sub="Picks up anything that needs a restart" value="Reload" onPress={() => reloadApp()} last />
 					</View>
@@ -522,7 +539,7 @@ function snapTo(value: number, targets: number[]): number {
 	return value
 }
 
-function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
+function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDone }: any) {
 	const win = useWindowDimensions()
 	const live = React.useRef<any>(null)
 	live.current = { settings, setItem, setPiece, win }
@@ -582,9 +599,10 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 		}
 	}, [])
 
-	const item: Item = settings.layout[piece]
-	const isText = piece === 'heading' || piece === 'subtitle' || piece === 'register' || piece === 'login'
-	const isButton = piece === 'register' || piece === 'login'
+	const item: Item = settings.layout[piece] ?? settings.layout.heading
+	const isText = isTextKind(item.kind)
+	const isButton = item.kind === 'button'
+	const hasPicture = item.kind === 'image' || item.kind === 'logo'
 
 	return (
 		<View style={S.page}>
@@ -615,9 +633,10 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 
 			<View style={{ backgroundColor: '#111113', borderTopWidth: 1, borderTopColor: C.line }}>
 				<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8 }}>
-					{PIECES.map(([key, label]) => (
-						<Chip key={key} label={label} on={piece === key} onPress={() => setPiece(key)} />
+					{pieces(settings.layout).map((key) => (
+						<Chip key={key} label={nameOf(key, settings.layout[key])} on={piece === key} onPress={() => setPiece(key)} />
 					))}
+					<Chip label="+ Add" on={false} onPress={onAdd} />
 				</ScrollView>
 
 				{fit < 0.985 ? (
@@ -642,7 +661,17 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 						read={`layout.${piece}.w`}
 						onChange={(value: number) => Math.round(setItem(piece, { w: value / 100 }).layout[piece].w * 100)}
 					/>
-					{isButton ? (
+					{isWidget(piece) ? (
+						<SliderRow
+							label="Height"
+							value={Math.round(item.h ?? 48)}
+							min={16}
+							max={600}
+							read={`layout.${piece}.h`}
+							onChange={(h: number) => setItem(piece, { h }).layout[piece].h}
+						/>
+					) : null}
+					{isButton || isWidget(piece) ? (
 						<SliderRow
 							label="Corner radius"
 							value={item.radius ?? 14}
@@ -666,28 +695,69 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 						</View>
 					) : null}
 
-					{isButton ? (
-						<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-							<Text style={S.label}>Background colour</Text>
-							<TextInput
-								style={S.field}
-								value={item.bg ?? ''}
-								placeholder="Empty for the theme's own"
-								placeholderTextColor="#6f6f76"
-								autoCapitalize="none"
-								onChangeText={(bg: string) => setItem(piece, { bg: bg.trim() })}
-							/>
-							<Text style={[S.label, { marginTop: 12 }]}>Text colour</Text>
-							<TextInput
-								style={S.field}
-								value={item.colour ?? ''}
-								placeholder="Empty for the theme's own"
-								placeholderTextColor="#6f6f76"
-								autoCapitalize="none"
-								onChangeText={(colour: string) => setItem(piece, { colour: colour.trim() })}
-							/>
-						</View>
-					) : null}
+					{/* Every piece can be recoloured, the logo included. */}
+					<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+						{isButton || isWidget(piece) ? (
+							<>
+								<Text style={S.label}>{isButton ? 'Background colour' : 'Fill colour'}</Text>
+								<TextInput
+									style={S.field}
+									value={item.bg ?? ''}
+									placeholder={isButton ? "Empty for the theme's own" : 'Empty for none'}
+									placeholderTextColor="#6f6f76"
+									autoCapitalize="none"
+									onChangeText={(bg: string) => setItem(piece, { bg: bg.trim() })}
+								/>
+							</>
+						) : null}
+						{isWidget(piece) ? (
+							<>
+								<SliderRow
+									label="Border width"
+									value={item.borderWidth ?? 0}
+									max={8}
+									read={`layout.${piece}.borderWidth`}
+									onChange={(borderWidth: number) => setItem(piece, { borderWidth }).layout[piece].borderWidth}
+								/>
+								<Text style={S.label}>Border colour</Text>
+								<TextInput
+									style={S.field}
+									value={item.border ?? ''}
+									placeholder="Empty for no border"
+									placeholderTextColor="#6f6f76"
+									autoCapitalize="none"
+									onChangeText={(border: string) => setItem(piece, { border: border.trim() })}
+								/>
+							</>
+						) : null}
+						<Text style={[S.label, isButton ? { marginTop: 12 } : null]}>{item.kind === 'logo' ? 'Logo colour' : isText ? 'Text colour' : 'Colour'}</Text>
+						<TextInput
+							style={S.field}
+							value={item.colour ?? ''}
+							placeholder={item.kind === 'logo' ? 'Empty for white' : "Empty for the theme's own"}
+							placeholderTextColor="#6f6f76"
+							autoCapitalize="none"
+							onChangeText={(colour: string) => setItem(piece, { colour: colour.trim() })}
+						/>
+						{hasPicture ? (
+							<>
+								<Text style={[S.label, { marginTop: 12 }]}>{item.kind === 'logo' ? 'Logo picture' : 'Picture'}</Text>
+								<TextInput
+									style={S.field}
+									value={item.image ?? ''}
+									placeholder="Paste an image link"
+									placeholderTextColor="#6f6f76"
+									autoCapitalize="none"
+									onChangeText={(image: string) => setItem(piece, { image: image.trim() })}
+								/>
+								<Text style={{ color: C.muted, fontSize: 12, paddingTop: 6 }}>
+									{item.kind === 'logo'
+										? "A picture takes the Discord logo's place. The colour above tints the Discord logo only."
+										: 'Any link the phone can load. A GIF plays.'}
+								</Text>
+							</>
+						) : null}
+					</View>
 
 					<View style={S.buttonRow}>
 						<Pressable style={S.button} onPress={() => setItem(piece, DefaultLayout[piece])}>
@@ -699,6 +769,11 @@ function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
 						<Pressable style={S.button} onPress={() => setItem(piece, { visible: !item.visible })}>
 							<Text style={S.buttonText}>{item.visible ? 'Hide' : 'Show'}</Text>
 						</Pressable>
+						{isWidget(piece) ? (
+							<Pressable style={S.button} onPress={onDelete}>
+								<Text style={[S.buttonText, { color: '#ff6b6b' }]}>Delete</Text>
+							</Pressable>
+						) : null}
 					</View>
 				</ScrollView>
 			</View>

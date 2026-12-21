@@ -4,7 +4,6 @@ import { insteadJSX } from '@valenced/react/jsx-runtime'
 import { VERSION, WELCOME_PATH } from './config'
 import { log, noteError } from './log'
 import { findTargets, go } from './nav'
-import { Probe } from './probe'
 import { LookScreen } from './screen'
 import SettingsComponent from './settings'
 import { DefaultSettings, readSettings } from './store'
@@ -129,17 +128,7 @@ export default plugin<{ jsonStorage: Settings }>({
 												: 'standing aside: the plugin screen is switched off',
 									)
 								}
-								return React.createElement(
-									ReactNative.View,
-									{ style: { flex: 1 } },
-									tree,
-									React.createElement(Probe, {
-										key: 'login-look-probe',
-										nav: props?.navigation,
-										names,
-										targets,
-									}),
-								)
+								return React.createElement(ReactNative.View, { style: { flex: 1 } }, tree)
 							}
 
 							/**

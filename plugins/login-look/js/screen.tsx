@@ -2,6 +2,7 @@ import { React, ReactNative } from '@valenced/react'
 import { GRAIN, MARK } from './assets'
 import { boxWidth, resolveLayout } from './layout'
 import type { Boxes } from './layout'
+import { isTextKind, pieces } from './store'
 import type { Item, Piece as PieceName, Settings } from './store'
 import type { Theme } from './themes'
 
@@ -20,7 +21,6 @@ import type { Theme } from './themes'
 const { View, Text, Pressable, Image, StyleSheet, useWindowDimensions } = ReactNative as any
 
 const MARK_RATIO = 0.765625
-const TEXT_PIECES: PieceName[] = ['heading', 'subtitle', 'register', 'login']
 
 export interface Editing {
 	selected: PieceName | null
@@ -52,12 +52,15 @@ function Piece({
 	name,
 	editing,
 	onHeight,
+	opacity,
 	children,
 }: {
 	box: any
 	name: PieceName
 	editing?: Editing
 	onHeight: (name: PieceName, height: number) => void
+	/** How solid this piece is drawn, 0 to 1. Every piece carries one. */
+	opacity?: number
 	children: any
 }) {
 	if (!box) return null
@@ -91,9 +94,15 @@ function Piece({
 					}}
 				/>
 			) : null}
-			{children}
+			<View style={{ width: '100%', opacity: clamp01(opacity ?? 1) }}>{children}</View>
 		</View>
 	)
+}
+
+/** Opacity as the screen takes it: 0 to 1, never a value React Native refuses. */
+function clamp01(value: number): number {
+	if (!Number.isFinite(value)) return 1
+	return Math.max(0, Math.min(1, value))
 }
 
 export function LookScreen({
@@ -150,6 +159,140 @@ export function LookScreen({
 		editing?.onFit?.(fit)
 	}, [fit])
 
+	/**
+	 * One piece, drawn by what it is rather than by what it is called: the five
+	 * the plugin starts with and anything he adds go through here the same way.
+	 */
+	/**
+	 * The box he shapes: a widget's own frame. The five built-ins keep their
+	 * theme styling and never come through here.
+	 */
+	const frameOf = (item: Item) => ({
+		height: item.h,
+		borderRadius: item.radius ?? 0,
+		backgroundColor: item.bg && item.bg !== 'none' ? item.bg : 'transparent',
+		borderWidth: item.borderWidth ?? 0,
+		borderColor: item.border || 'transparent',
+		alignItems: 'center' as const,
+		justifyContent: 'center' as const,
+		overflow: 'hidden' as const,
+	})
+
+	/**
+	 * One piece, drawn by what it is rather than by what it is called: the five
+	 * the plugin starts with and anything he adds go through here the same way.
+	 */
+	const drawPiece = (key: PieceName, item: Item) => {
+		const words = item.text ?? ''
+
+		if (item.kind === 'image') {
+			return (
+				<View style={[frameOf(item), { width: '100%' }]}>
+					{item.image ? (
+						<Image source={{ uri: item.image }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+					) : editing ? (
+						<Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12 }}>Paste an image link</Text>
+					) : null}
+				</View>
+			)
+		}
+
+		if (item.kind === 'logo') {
+			const edge = item.size
+			const inside = item.image ? (
+				<Image
+					source={{ uri: item.image }}
+					style={{ width: edge, height: edge, alignSelf: 'center' }}
+					resizeMode="contain"
+				/>
+			) : (
+				<Image
+					source={{ uri: MARK }}
+					// The mark is drawn white and tinted: `||`, not `??`, so a colour
+					// field he cleared falls back to white rather than to nothing.
+					style={{ width: edge, height: edge * MARK_RATIO, alignSelf: 'center', tintColor: item.colour || '#ffffff' }}
+					resizeMode="contain"
+				/>
+			)
+			// Nothing behind it: the mark or the picture is the whole piece.
+			if (!settings.logoBackground) return inside
+			const own = box[key]
+			return (
+				<View
+					style={{
+						width: '100%',
+						height: own?.height ?? edge * MARK_RATIO,
+						borderRadius: item.radius ?? 0,
+						overflow: 'hidden',
+						alignItems: 'center',
+						justifyContent: 'center',
+					}}
+				>
+					<Image
+						source={{ uri: settings.logoBackground }}
+						// Behind the mark and clipped to the piece's own box: cover fills
+						// the box, and the box's radius cuts the corners.
+						style={StyleSheet.absoluteFillObject}
+						resizeMode="cover"
+					/>
+					{inside}
+				</View>
+			)
+		}
+
+		if (item.kind === 'button') {
+			const mine = item.action === 'login'
+			return (
+				<Pressable
+					onPress={editing ? undefined : mine ? onLogin : onRegister}
+					style={{
+						height: item.size * 3.4,
+						borderRadius: item.radius ?? 14,
+						backgroundColor: item.bg && item.bg !== 'none' ? item.bg : mine ? theme.loginBackground : theme.registerBackground,
+						borderWidth: 1,
+						borderColor: mine ? theme.loginBorder : theme.registerBorder,
+						alignItems: 'center',
+						justifyContent: 'center',
+					}}
+				>
+					<Text
+						style={{
+							// `||`, not `??`: a colour field he typed in and cleared is
+							// stored as an empty string, which draws as nothing at all.
+							color: item.colour || (mine ? theme.loginColour : theme.registerColour),
+							fontSize: sizeOf(key),
+							fontFamily: item.font,
+						}}
+					>
+						{words || (mine ? 'Log In' : 'Register')}
+					</Text>
+				</Pressable>
+			)
+		}
+
+		const heading = item.kind === 'heading'
+		const text = (
+			<Text
+				style={{
+					width: '100%',
+					textAlign: 'center',
+					color: item.colour || (heading ? theme.headingColour : item.kind === 'text' ? '#ffffff' : theme.subColour),
+					fontSize: sizeOf(key),
+					lineHeight: heading ? undefined : sizeOf(key) * 1.5,
+					fontWeight: heading ? '900' : 'normal',
+					letterSpacing: item.letter ?? (heading ? 1.6 : 0),
+					fontFamily: item.font,
+				}}
+			>
+				{words}
+			</Text>
+		)
+
+		// A line of his own is a box he shapes, with words inside it.
+		if (item.kind === 'text') return <View style={[frameOf(item), { width: '100%', paddingHorizontal: 6 }]}>{text}</View>
+		return text
+	}
+
 	return (
 		<View style={{ flex: 1, backgroundColor: theme.base }}>
 			<View style={skyStyles(theme, settings)} />
@@ -196,7 +339,7 @@ export function LookScreen({
 			) : null}
 
 			<View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: 4000, height: 1, opacity: 0 }}>
-				{TEXT_PIECES.map((key) => {
+				{pieces(layout).filter((key) => isTextKind(layout[key].kind)).map((key) => {
 					const item = layout[key]
 					const words = String(item.text ?? '').split(/\s+/).filter(Boolean)
 					return (
@@ -220,45 +363,14 @@ export function LookScreen({
 			{/* Everything the user placed, drawn as one block so that a screen too
 			    small for it can take the whole arrangement down a size. */}
 			<View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}>
-				<Piece box={box.logo} name="logo" editing={editing} onHeight={onHeight}>
-					<Image
-						source={{ uri: MARK }}
-						style={{ width: layout.logo.size, height: layout.logo.size * MARK_RATIO, alignSelf: 'center' }}
-						resizeMode="contain"
-					/>
-				</Piece>
-
-				<Piece box={box.heading} name="heading" editing={editing} onHeight={onHeight}>
-					<Text
-						style={{
-							width: '100%',
-							textAlign: 'center',
-							color: layout.heading.colour ?? theme.headingColour,
-							fontSize: sizeOf('heading'),
-							fontWeight: '900',
-							letterSpacing: layout.heading.letter ?? 1.6,
-							fontFamily: layout.heading.font,
-						}}
-					>
-						{layout.heading.text ?? 'WELCOME TO DISCORD'}
-					</Text>
-				</Piece>
-
-				<Piece box={box.subtitle} name="subtitle" editing={editing} onHeight={onHeight}>
-					<Text
-						style={{
-							width: '100%',
-							textAlign: 'center',
-							color: layout.subtitle.colour ?? theme.subColour,
-							fontSize: sizeOf('subtitle'),
-							lineHeight: sizeOf('subtitle') * 1.5,
-							fontFamily: layout.subtitle.font,
-							letterSpacing: layout.subtitle.letter ?? 0,
-						}}
-					>
-						{layout.subtitle.text ?? ''}
-					</Text>
-				</Piece>
+				{pieces(layout).map((key) => {
+					const item = layout[key]
+					return (
+						<Piece key={key} box={box[key]} name={key} editing={editing} onHeight={onHeight} opacity={item.opacity}>
+							{drawPiece(key, item)}
+						</Piece>
+					)
+				})}
 
 				{theme.rule && box.subtitle ? (
 					<View
@@ -273,46 +385,6 @@ export function LookScreen({
 						}}
 					/>
 				) : null}
-
-				<Piece box={box.register} name="register" editing={editing} onHeight={onHeight}>
-					<Pressable
-						onPress={editing ? undefined : onRegister}
-						style={{
-							height: layout.register.size * 3.4,
-							borderRadius: layout.register.radius ?? 14,
-							backgroundColor: layout.register.bg && layout.register.bg !== 'none' ? layout.register.bg : theme.registerBackground,
-							borderWidth: 1,
-							borderColor: theme.registerBorder,
-							alignItems: 'center',
-							justifyContent: 'center',
-							opacity: layout.register.opacity ?? 1,
-						}}
-					>
-						<Text style={{ color: layout.register.colour ?? theme.registerColour, fontSize: sizeOf('register'), fontFamily: layout.register.font }}>
-							{layout.register.text ?? 'Register'}
-						</Text>
-					</Pressable>
-				</Piece>
-
-				<Piece box={box.login} name="login" editing={editing} onHeight={onHeight}>
-					<Pressable
-						onPress={editing ? undefined : onLogin}
-						style={{
-							height: layout.login.size * 3.4,
-							borderRadius: layout.login.radius ?? 14,
-							backgroundColor: layout.login.bg && layout.login.bg !== 'none' ? layout.login.bg : theme.loginBackground,
-							borderWidth: 1,
-							borderColor: theme.loginBorder,
-							alignItems: 'center',
-							justifyContent: 'center',
-							opacity: layout.login.opacity ?? 1,
-						}}
-					>
-						<Text style={{ color: layout.login.colour ?? theme.loginColour, fontSize: sizeOf('login'), fontFamily: layout.login.font }}>
-							{layout.login.text ?? 'Log In'}
-						</Text>
-					</Pressable>
-				</Piece>
 			</View>
 		</View>
 	)
