@@ -77,7 +77,7 @@ function Pill({
  * Discord draws is moved or replaced: if this fails, the buttons are missing
  * and the screen is exactly as it was.
  */
-export function LoginPills({ hidden }: { hidden: any }) {
+export function LoginPills({ hidden, pluginsPage }: { hidden: any; pluginsPage: any }) {
 	const [panelOpen, setPanelOpen] = React.useState(false)
 	const insets = useInsets()
 
@@ -148,6 +148,7 @@ export function LoginPills({ hidden }: { hidden: any }) {
 				visible={panelOpen}
 				onClose={() => setPanelOpen(false)}
 				hidden={hidden}
+				pluginsPage={pluginsPage}
 			/>
 		</>
 	)

@@ -1,4 +1,5 @@
 import { Design } from '@valenced/discord/design'
+import { ReactNavigationNative } from '@valenced/externals/react-navigation'
 import { React, ReactNative } from '@valenced/react'
 import {
 	describeSettings,
@@ -226,6 +227,58 @@ class SettingsBoundary extends React.Component<
 	}
 }
 
+const Navigation = ReactNavigationNative as any
+
+/**
+ * Valenced's own Plugins page, given the two things it reads from the settings
+ * stack it usually lives in: a navigation object and a route. Everything else
+ * it needs comes from the plugin registry it already uses.
+ */
+function ValencedPageHost({
+	Component,
+	onBlocked,
+}: {
+	Component: any
+	onBlocked: (name: string) => void
+}) {
+	const navigation = React.useMemo(
+		() => ({
+			navigate: (name: string) => onBlocked(String(name)),
+			setParams: () => {},
+			setOptions: () => {},
+			goBack: () => {},
+			canGoBack: () => false,
+			isFocused: () => true,
+			addListener: () => () => {},
+			removeListener: () => {},
+			dispatch: () => {},
+			getParent: () => undefined,
+			getState: () => ({
+				index: 0,
+				routes: [{ key: 'login-buttons-plugins', name: 'Plugins' }],
+				type: 'stack',
+			}),
+		}),
+		[onBlocked],
+	)
+	const route = React.useMemo(
+		() => ({ key: 'login-buttons-plugins', name: 'Plugins', params: {} }),
+		[],
+	)
+
+	const page = React.createElement(Component, { onBrowse: () => onBlocked('browse') })
+	const NavigationContext = Navigation?.NavigationContext
+	const RouteContext = Navigation?.NavigationRouteContext
+
+	if (!NavigationContext?.Provider || !RouteContext?.Provider) return page
+
+	return React.createElement(
+		NavigationContext.Provider,
+		{ value: navigation },
+		React.createElement(RouteContext.Provider, { value: route }, page),
+	)
+}
+
 function PluginRowView({
 	row,
 	last,
@@ -299,10 +352,12 @@ export function PluginsPanel({
 	visible,
 	onClose,
 	hidden,
+	pluginsPage,
 }: {
 	visible: boolean
 	onClose: () => void
 	hidden: any
+	pluginsPage: any
 }) {
 	const [rows, setRows] = React.useState<PluginRow[] | null>(null)
 	const [query, setQuery] = React.useState('')
@@ -310,6 +365,9 @@ export function PluginsPanel({
 	const [notice, setNotice] = React.useState<Notice | null>(null)
 	const [pendingRemove, setPendingRemove] = React.useState<PluginRow | null>(null)
 	const [settings, setSettings] = React.useState<SettingsView | null>(null)
+	const [view, setView] = React.useState<'page' | 'list'>(
+		typeof pluginsPage === 'function' ? 'page' : 'list',
+	)
 
 	const refresh = React.useCallback(() => {
 		try {
@@ -323,6 +381,7 @@ export function PluginsPanel({
 
 	React.useEffect(() => {
 		if (visible) {
+			setView(typeof pluginsPage === 'function' ? 'page' : 'list')
 			setSettings(null)
 			setPendingRemove(null)
 			setNotice(null)
@@ -421,6 +480,22 @@ export function PluginsPanel({
 		})
 	}
 
+	function pageFailed(error: unknown) {
+		noteError('valenced page', error)
+		setView('list')
+		setNotice({
+			text: 'Valenced\'s page could not be drawn here, so this is the simple list',
+			bad: true,
+		})
+	}
+
+	function blocked(name: string) {
+		log(`valenced page asked for ${name}, which needs the settings stack`)
+		setNotice({
+			text: 'That screen opens from Settings > Valenced > Plugins after you sign in',
+		})
+	}
+
 	function back() {
 		if (pendingRemove) {
 			setPendingRemove(null)
@@ -474,10 +549,44 @@ export function PluginsPanel({
 							</SettingsBoundary>
 						</ScrollView>
 					</View>
+				) : view === 'page' && typeof pluginsPage === 'function' ? (
+					<View style={S.settingsBody}>
+						<View style={S.header}>
+							<View style={S.headerSlot}>
+								<Pressable onPress={() => setView('list')} hitSlop={12}>
+									<Text style={S.headerSide}>List</Text>
+								</Pressable>
+							</View>
+							<Text style={S.headerTitle}>Plugins</Text>
+							<View style={S.headerSlot}>
+								<Pressable onPress={onClose} hitSlop={12}>
+									<Text style={S.headerSide}>Done</Text>
+								</Pressable>
+							</View>
+						</View>
+
+						{notice ? (
+							<View style={notice.bad ? { ...S.notice, ...S.noticeBad } : S.notice}>
+								<Text style={S.noticeText}>{notice.text}</Text>
+							</View>
+						) : null}
+
+						<View style={S.settingsBody}>
+							<SettingsBoundary key="valenced-plugins-page" onFail={pageFailed}>
+								<ValencedPageHost Component={pluginsPage} onBlocked={blocked} />
+							</SettingsBoundary>
+						</View>
+					</View>
 				) : (
 					<>
 						<View style={S.header}>
-							<View style={S.headerSlot} />
+							<View style={S.headerSlot}>
+								{typeof pluginsPage === 'function' ? (
+									<Pressable onPress={() => setView('page')} hitSlop={12}>
+										<Text style={S.headerSide}>Full</Text>
+									</Pressable>
+								) : null}
+							</View>
 							<Text style={S.headerTitle}>Plugins</Text>
 							<View style={S.headerSlot}>
 								<Pressable onPress={onClose} hitSlop={12}>

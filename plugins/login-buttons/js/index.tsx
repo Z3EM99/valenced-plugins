@@ -38,8 +38,14 @@ function CopyLogPage() {
 }
 
 export default plugin({
-	start({ cleanup, unscoped }) {
-		const hidden = (unscoped as any)?.hidden
+	start(api: any) {
+		const { cleanup, unscoped } = api
+		const hidden = unscoped?.hidden
+		// Valenced hands dependents its own Plugins page, the one its settings
+		// show, through the plugin settings API. It is the real thing: search,
+		// filters, sort, cards and the options sheet. Its absence only costs the
+		// panel that page, never the list.
+		const pluginsPage = api?.pluginSettings?.PluginsPage
 		log(
 			`Login Buttons started${hidden ? ', Developer Mode available' : ', no Developer Mode'}`,
 		)
@@ -82,6 +88,7 @@ export default plugin({
 						React.createElement(LoginPills, {
 							key: 'login-buttons',
 							hidden,
+							pluginsPage,
 						}),
 					)
 				}
