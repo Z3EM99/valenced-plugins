@@ -4,12 +4,13 @@ import { Design } from '@valenced/discord/design'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import type { PluginSettingsComponent } from '@valenced/plugins/types'
 
-const Defaults = { enabled: true, confirmed: false, logTail: '' }
+const Defaults = { enabled: true, confirmed: false, closeAttempted: false, logTail: '' }
 const MaxLogLines = 400
 
 interface Settings {
 	enabled: boolean
 	confirmed: boolean
+	closeAttempted: boolean
 	logTail: string
 }
 
@@ -19,13 +20,14 @@ const lines: string[] = []
 
 let enabled = Defaults.enabled
 let confirmed = Defaults.confirmed
+let closeAttempted = Defaults.closeAttempted
 let hasSpoofed = false
 let patchedSend: any = null
 let originalSend: any = null
 let gateway: any = null
 let gatewayPatched = false
 let storageRef: any = null
-let asked = false
+let closedThisRun = false
 
 // Anything that looks like a token, a JWT or a long opaque id never reaches the log.
 const SecretPatterns = [
@@ -50,6 +52,7 @@ function persist() {
 		storageRef.set({
 			enabled,
 			confirmed,
+			closeAttempted,
 			logTail: lines.slice(-40).join('\n'),
 		})
 	} catch (err) {
@@ -65,13 +68,15 @@ function log(message: string, keep?: boolean) {
 
 function buildLog() {
 	return [
-		'VR Status 1.0.7',
+		'VR Status 1.0.8',
 		`enabled: ${enabled}`,
 		`confirmed: ${confirmed}`,
+		`close already attempted: ${closeAttempted}`,
 		`spoofed an IDENTIFY: ${hasSpoofed}`,
 		`gateway object: ${gateway ? 'found' : 'not found'}`,
 		`gateway patched: ${gatewayPatched}`,
 		`websocket send patched: ${!!patchedSend}`,
+		'this build never reconnects on start; it closes the gateway at most once, ever, and only after you tap Continue',
 		'the log holds step names, field names and the three values this plugin writes; never a token, a session id or a frame body',
 		'---',
 		...lines,
@@ -227,22 +232,6 @@ function findGateway() {
 		}
 	}
 
-	try {
-		let count = 0
-		const seen: string[] = []
-		const scanFilter = filters.withSingleProp
-			? filters.withSingleProp('getSocket')
-			: filters.withProps('getSocket')
-		for (const [exports] of api.lookupModules(scanFilter)) {
-			count++
-			seen.push(describe(exports))
-			if (count >= 4) break
-		}
-		log(`scan of getSocket modules: ${count} ${seen.join(' | ')}`, true)
-	} catch (err) {
-		log(`scan failed: ${err}`)
-	}
-
 	return null
 }
 
@@ -292,21 +281,32 @@ function patchGateway(socket: any) {
 	return true
 }
 
-function reconnect() {
-	const socket = gateway ?? findGateway()
-	if (!socket) {
-		log('no gateway object to reconnect', true)
+function closeOnce() {
+	if (closeAttempted || closedThisRun) {
+		log('a close was already attempted once before; refusing to close again', true)
 		return false
 	}
 
+	closeAttempted = true
+	persist()
+	log('recording the single close attempt before doing it', true)
+
+	const socket = gateway ?? findGateway()
+	if (!socket) {
+		log('no gateway object to close; the single attempt is used up', true)
+		return false
+	}
+
+	closedThisRun = true
+
 	try {
 		if (typeof socket.close === 'function') {
-			log('closing the gateway connection once', true)
+			log('closing the gateway connection, once', true)
 			socket.close()
 			return true
 		}
 		if (socket.ws && typeof socket.ws.close === 'function') {
-			log('closing the gateway websocket once', true)
+			log('closing the gateway websocket, once', true)
 			socket.ws.close()
 			return true
 		}
@@ -314,7 +314,7 @@ function reconnect() {
 		log(`close failed: ${err}`, true)
 	}
 
-	log('nothing to close', true)
+	log('nothing to close; the single attempt is used up', true)
 	return false
 }
 
@@ -325,10 +325,13 @@ function showConfirm(reason: string) {
 		return
 	}
 
+	if (closeAttempted)
+		log(`the single close was already used, so this will only patch future connects (${reason})`, true)
+
 	log(`showing the warning (${reason})`, true)
 	Alert.alert(
 		'Apply VR status',
-		'Discord will sign you out to apply this. You can log back in normally right after.\n\nCancel turns the plugin off and changes nothing.',
+		'Discord will sign you out once to apply this. You can log back in normally right after.\n\nThis happens at most once. Cancel turns the plugin off and changes nothing.',
 		[
 			{
 				text: 'Cancel',
@@ -344,13 +347,13 @@ function showConfirm(reason: string) {
 				text: 'Continue',
 				style: 'destructive',
 				onPress() {
-					log('warning accepted, applying', true)
+					log('warning accepted', true)
 					enabled = true
 					confirmed = true
 					persist()
 					patchWebSocketSend()
 					patchGateway(gateway ?? findGateway())
-					reconnect()
+					closeOnce()
 				},
 			},
 		],
@@ -364,21 +367,22 @@ function boot(stage: string, ctx: any) {
 		const cache = storage.cache ?? {}
 		if ('enabled' in cache) enabled = !!cache.enabled
 		if ('confirmed' in cache) confirmed = !!cache.confirmed
+		if ('closeAttempted' in cache) closeAttempted = !!cache.closeAttempted
 		if (cache.logTail) {
 			for (const line of String(cache.logTail).split('\n')) if (line) lines.push(line)
 		}
 	}
 
-	log(`${stage} stage, enabled=${enabled}, confirmed=${confirmed}`, true)
+	log(
+		`${stage} stage, enabled=${enabled}, confirmed=${confirmed}, closeAttempted=${closeAttempted}`,
+		true,
+	)
+
 	if (!enabled) return
 
 	patchWebSocketSend()
 	patchGateway(findGateway())
-
-	if (stage === 'start' && !confirmed && !asked) {
-		asked = true
-		showConfirm('first run')
-	}
+	log(`${stage}: patched only, no reconnect on start`)
 }
 
 const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
@@ -393,7 +397,7 @@ const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
 					<TableSwitchRow
 						icon={<TableRowAssetIcon name="EyeIcon" />}
 						label="VR headset indicator"
-						subLabel="Shows the Meta Quest headset instead of the phone. Discord signs you out once to apply it."
+						subLabel="Shows the Meta Quest headset instead of the phone. Turning this on asks once before it signs you out."
 						value={values.enabled}
 						onValueChange={next => {
 							log(`switch turned ${next ? 'on' : 'off'}`, true)
