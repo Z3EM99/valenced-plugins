@@ -90,8 +90,9 @@ const S = {
 	buttonRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 12 },
 	sliderWrap: { paddingHorizontal: 18, paddingBottom: 8 },
 	sliderLabel: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 0 },
-	tabBar: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: C.line, backgroundColor: '#0b0b0d' },
-	tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 },
+	// Raised off the bottom edge: on his phone the bar sat under the gesture strip.
+	tabBar: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: C.line, backgroundColor: '#0b0b0d', paddingBottom: 18 },
+	tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 14 },
 	tabText: { color: C.muted, fontSize: 12, fontWeight: '600' },
 	tabTextOn: { color: C.accent },
 	tabSub: { color: '#6f6f76', fontSize: 9.5, marginTop: 1 },
@@ -293,6 +294,28 @@ const FORM: Record<string, Array<[string, string]>> = {
  * inside the phone, and the chosen line wears a dashed edge so it is clear what a
  * finger would pick up.
  */
+/** A button on the preview: its background clears while it is held. */
+function PreviewButton({ skin, children, style, onPressIn, onPressOut }: any) {
+	const [held, setHeld] = React.useState(false)
+	return (
+		<Pressable
+			onPress={() => {}}
+			onPressIn={(event: any) => {
+				setHeld(true)
+				onPressIn?.(event)
+			}}
+			onPressOut={(event: any) => {
+				setHeld(false)
+				onPressOut?.(event)
+			}}
+			style={[skin, style, held ? { backgroundColor: 'transparent' } : null]}
+			accessibilityRole="button"
+		>
+			{children}
+		</Pressable>
+	)
+}
+
 function standIn(which: string, grab?: any) {
 	const rows = FORM[which] ?? FORM.login
 	const line = (word: string, element: any) => {
@@ -313,7 +336,7 @@ function standIn(which: string, grab?: any) {
 					key={text}
 					placeholder={text}
 					placeholderTextColor="#8b8b92"
-					editable={!grab}
+					editable={false}
 					style={{ marginTop: 14, height: 44, paddingHorizontal: 12, borderRadius: 6, backgroundColor: '#1e1f22', color: '#dbdee1', fontSize: 15 }}
 				/>,
 			)
@@ -341,7 +364,7 @@ function standIn(which: string, grab?: any) {
 			return grab ? (
 				line(text, <View key={text} style={skin} accessibilityRole="button">{label}</View>)
 			) : (
-				line(text, <Pressable key={text} onPress={() => {}} style={skin} accessibilityRole="button">{label}</Pressable>)
+				line(text, <PreviewButton key={text} skin={skin}>{label}</PreviewButton>)
 			)
 		}
 		return null
@@ -375,7 +398,10 @@ function screenPreview(which: string, settings: Settings, look: any, grab?: any)
 		<View style={{ width: size.width, height: size.height }}>
 			<LookScreen theme={theme} settings={shown} onLogin={() => {}} onRegister={() => {}} frame={size} />
 			{look.tint ? <View style={[FILL, { backgroundColor: look.tint, opacity: tint }]} /> : null}
-			<View style={FILL} pointerEvents={grab ? 'auto' : 'none'} testID="screen-form">
+			{/* The form on the preview takes a finger on its button, so the pressed
+			    state shows here the way it does on his phone; the fields are mock
+			    fields and never open a keyboard. */}
+			<View style={FILL} pointerEvents="auto" testID="screen-form">
 				{dressTree(standIn(which, grab ? grab.of(size, _scale) : undefined), look)}
 			</View>
 		</View>
