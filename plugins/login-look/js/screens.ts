@@ -265,6 +265,9 @@ export function dressTree(node: any, look: ScreenLook, depth = 0, seen: Record<s
 	}
 
 	// A field: its placeholder is its words, and its box is its shape.
+	// A field drawn inside the box that is the line: the box is what he styles, so
+	// this one is left to the box's own paint.
+	if (props.__lookInner) return React.cloneElement(node, { ...props, children: dressedChildren })
 	const placeholder = typeof props.placeholder === 'string' ? props.placeholder : null
 	// Two fields on one screen can carry the same words - the register screen
 	// draws the same line for the email and the number. Each is its own line: the
@@ -296,8 +299,9 @@ export function dressTree(node: any, look: ScreenLook, depth = 0, seen: Record<s
 		return paintField(React.cloneElement(node, marked), entry)
 	}
 
-	// A box drawn around a field is the surface he is looking at: it takes the
-	// field's fill and radius, so changing the colour changes what he sees.
+	// A box drawn around a field is the surface he is looking at, so it takes his
+	// fill too - but the field itself is lifted above it, or the box paints over
+	// the words and the field reads as empty.
 	const around = markedFill(dressedChildren)
 	if (around) {
 		const own = readStyle(props.style, false)
@@ -341,13 +345,23 @@ function paintField(node: any, entry: any, depth = 0): any {
 	if (Array.isArray(node)) return node.map(child => paintField(child, entry, depth + 1))
 	if (typeof node !== 'object' || !node.props) return node
 	const paint: any = {}
-	if (entry.box?.fill) {
+	// The fill goes on the field itself, never on a box drawn around it: a wrapper
+	// painted after the field sits over its words and they vanish.
+	const isField = node.props.placeholder !== undefined || node.props.onChangeText !== undefined || node.props.value !== undefined
+	if (isField && entry.box?.fill) {
 		const alpha = entry.box.opacity !== undefined ? Math.max(0, Math.min(1, entry.box.opacity)) : 1
 		paint.backgroundColor = alpha === 1 ? entry.box.fill : fadeColour(entry.box.fill, alpha) ?? entry.box.fill
 	}
-	if (entry.box?.radius !== undefined) paint.borderRadius = entry.box.radius
-	if (entry.box?.border) paint.borderColor = entry.box.border
-	if (entry.colour) paint.color = entry.colour
+	if (isField && entry.box?.radius !== undefined) paint.borderRadius = entry.box.radius
+	if (isField && entry.box?.border) paint.borderColor = entry.box.border
+	// His colour is the words' colour, and the words stay his colour whatever the
+	// fill is: the fill never becomes the text.
+	if (isField && entry.colour) paint.color = entry.colour
+	// Above any box drawn around it, so nothing paints over the words.
+	if (isField) {
+		paint.zIndex = 2
+		paint.elevation = 2
+	}
 	const props: any = { ...node.props }
 	if (Object.keys(paint).length) props.style = [readStyle(node.props.style, false), paint]
 	if (entry.placeholderColour && (node.props.placeholder !== undefined || node.props.onChangeText !== undefined)) props.placeholderTextColor = entry.placeholderColour

@@ -314,6 +314,10 @@ export default plugin<{ jsonStorage: Settings }>({
 												? 'registerPhone'
 												: 'registerEmail'
 											: lastWanted
+									// He asked for the Log In screen and the main page only. Discord's
+									// register screen is left exactly as Discord draws it: not stood
+									// in, not dressed, nothing of his put on it.
+									if (which !== 'login') return tree
 									const look = (settings.screens as any)?.[which] ?? DefaultScreenLook
 									// What the screen actually draws, once, so the log can name every
 									// line there is to edit on his build.

@@ -269,22 +269,6 @@ const FORM: Record<string, Array<[string, string]>> = {
 		['button', 'Log In'],
 		['link', 'Log in with Passkey'],
 	],
-	registerEmail: [
-		['heading', 'Create an account'],
-		['sub', 'Enter phone or email'],
-		['segments', 'Phone|Email'],
-		['field', 'Email'],
-		['field', 'Email'],
-		['button', 'Next'],
-	],
-	registerPhone: [
-		['heading', 'Create an account'],
-		['sub', 'Enter phone or email'],
-		['segments', 'Phone|Email'],
-		['field', 'Phone Number'],
-		['field', 'Phone Number'],
-		['button', 'Next'],
-	],
 }
 
 /**
@@ -343,9 +327,11 @@ function standIn(which: string, grab?: any) {
 				// touch went on being taken where the field used to be.
 				<View key={text} placeholder={text} accessibilityLabel={text} style={{ marginTop: 14 }}>
 					<TextInput
+						placeholder={text}
 						placeholderTextColor="#8b8b92"
 						editable={false}
 						pointerEvents="none"
+						__lookInner
 						style={{ height: 44, paddingHorizontal: 12, borderRadius: 6, backgroundColor: '#1e1f22', color: '#dbdee1', fontSize: 15 }}
 					/>
 				</View>,
@@ -481,19 +467,7 @@ function ScreenLines({ which, look, dress, line, setLine }: any) {
 	const extra = Object.keys(look.words ?? {}).filter((word) => !known.includes(word) && word !== SEGMENTS)
 	// The Phone / Email selector is a line of its own: the switch he picks with,
 	// not the two words inside it.
-	// A screen that draws two boxes with the same words gives the second one a
-	// numbered name, so he can pick it and style it on its own.
-	const rowsHere = FORM[which] ?? FORM.login
-	const repeats: string[] = []
-	for (const [kind, words] of rowsHere) {
-		if (kind !== 'field') continue
-		const same = rowsHere.filter(([other, text]) => other === 'field' && text === words).length
-		for (let n = 2; n <= same; n += 1) {
-			const name = `${words} #${n}`
-			if (!repeats.includes(name)) repeats.push(name)
-		}
-	}
-	const lines: string[] = [...known, ...repeats.filter(name => !known.includes(name)), ...extra]
+	const lines: string[] = [...known, ...extra]
 
 	const fields = (FORM[which] ?? FORM.login).filter(([kind]) => kind === 'field').map(([, words]) => words)
 	const entry: any = look.words?.[line] ?? {}
@@ -723,7 +697,7 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 	const [chosen, setChosen] = React.useState('')
 	// A numbered line - the second box on the register screen - is a line of its
 	// own, and a line he has saved is one too, so the page opens on it.
-	const allowed = (name: string) => Boolean(name) && (lines.includes(name) || / #\d+$/.test(name) || Boolean((look.words ?? {})[name]))
+	const allowed = (name: string) => Boolean(name) && (lines.includes(name) || Boolean((look.words ?? {})[name]))
 	const line = allowed(chosen) ? chosen : lines[0]
 	const boxes = React.useRef<Record<string, any>>({})
 	const drag = React.useRef<any>(null)
@@ -807,7 +781,7 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 					// how far the piece already sits from the edge, and to the right the
 					// rest of the phone. Both axes get the same treatment, so a line that
 					// moves up and down moves across as well.
-					const edge = 6
+					const edge = 0
 					// The box that is measured can be the full-width line while the piece
 					// he sees is narrowed by Width, so the room is worked out from the
 					// width he set, centred in the box that was measured. Measured full
@@ -1365,9 +1339,7 @@ export default function SettingsScreen(props: { api: any }) {
 					<Text style={S.sect}>What do you want to edit?</Text>
 					<View style={S.card}>
 						<Row title="Main page" sub="The welcome screen the plugin draws itself" onPress={() => pick('main')} />
-						<Row title="Log In screen" sub="Discord's own Log In, behind its form" onPress={() => pick('login')} />
-						<Row title="Register with email" sub="Discord's own Register, the email shape" onPress={() => pick('registerEmail')} />
-						<Row title="Register with phone number" sub="Discord's own Register, the phone shape" onPress={() => pick('registerPhone')} last />
+						<Row title="Log In screen" sub="Discord's own Log In, behind its form" onPress={() => pick('login')} last />
 					</View>
 
 					<Text style={S.sect}>This phone</Text>
