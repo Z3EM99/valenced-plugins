@@ -2,7 +2,9 @@ import { Design } from '@valenced/discord/design'
 import { reloadApp } from '@valenced/modules/native/app'
 import { React, ReactNative } from '@valenced/react'
 import { copyLog, log } from './log'
+import { MARK } from './assets'
 import { ColourButton } from './colourpicker'
+import { LOGO_SHAPES, shapeCorners } from './shapes'
 import { placeAt } from './layout'
 import { LookScreen } from './screen'
 import { DefaultLayout, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece } from './store'
@@ -17,7 +19,7 @@ import type { Item, Kind, Piece, Settings } from './store'
  * is done here first; putting it on the real sign-in screen is a separate act.
  */
 
-const { ScrollView, View, Text, Pressable, TextInput, useWindowDimensions } = ReactNative as any
+const { ScrollView, View, Text, Pressable, TextInput, Image, useWindowDimensions } = ReactNative as any
 
 /**
  * The design system is read when a control is drawn, not when this module is
@@ -706,14 +708,57 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 							onChange={(h: number) => setItem(piece, { h }).layout[piece].h}
 						/>
 					) : null}
-					{isButton || isWidget(piece) || item.kind === 'logo' ? (
+					{isButton || isWidget(piece) ? (
 						<SliderRow
 							label="Corner radius"
-							value={item.radius ?? (item.kind === 'logo' ? 0 : item.kind === 'button' ? 14 : 12)}
+							value={item.radius ?? (item.kind === 'button' ? 14 : 12)}
 							max={100}
 							read={`layout.${piece}.radius`}
 							onChange={(radius: number) => setItem(piece, { radius }).layout[piece].radius}
 						/>
+					) : null}
+
+					{item.kind === 'logo' ? (
+						<View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
+							<Text style={S.label}>Shape</Text>
+							<View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+								{LOGO_SHAPES.map(([id, label]) => {
+									const on = (item.shape ?? 'square') === id
+									return (
+										<Pressable
+											key={id}
+											accessibilityLabel={`Shape ${label}`}
+											onPress={() => setItem(piece, { shape: id })}
+											style={{ alignItems: 'center', marginRight: 8, marginBottom: 10 }}
+										>
+											<View
+												style={{
+													width: 42,
+													height: 42,
+													...shapeCorners(id, 42),
+													overflow: 'hidden',
+													alignItems: 'center',
+													justifyContent: 'center',
+													backgroundColor: item.bg && item.bg !== 'none' ? item.bg : 'rgba(255,255,255,0.10)',
+													borderWidth: 2,
+													borderColor: on ? C.accent : 'transparent',
+												}}
+											>
+												<Image source={{ uri: MARK }} style={{ width: 27, height: 21 }} resizeMode="contain" />
+											</View>
+											<Text style={{ color: on ? C.text : C.muted, fontSize: 9, marginTop: 4, width: 52, textAlign: 'center' }}>{label}</Text>
+										</Pressable>
+									)
+								})}
+							</View>
+						</View>
+					) : null}
+
+					{isWidget(piece) ? (
+						<View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8 }}>
+							<Chip label="Text" on={item.kind !== 'image'} onPress={() => setItem(piece, { kind: 'text' })} />
+							<Chip label="Image" on={item.kind === 'image'} onPress={() => setItem(piece, { kind: 'image' })} />
+						</View>
 					) : null}
 
 					{isText ? (

@@ -41,6 +41,8 @@ export interface Item {
 	 *  border. The five built-ins keep their theme styling; a widget he adds is
 	 *  a box with these on it. */
 	h?: number
+	/** The logo's shape. Unset means the plain square it has always been. */
+	shape?: 'square' | 'small' | 'large' | 'circle' | 'squircle' | 'arch'
 	radius?: number
 	/** Border colour. Empty means no border. */
 	border?: string

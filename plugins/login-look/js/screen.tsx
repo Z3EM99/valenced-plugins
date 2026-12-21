@@ -1,6 +1,7 @@
 import { React, ReactNative } from '@valenced/react'
 import { GRAIN, MARK } from './assets'
 import { boxWidth, resolveLayout } from './layout'
+import { shapeCorners, squirclePath, svgParts } from './shapes'
 import type { Boxes } from './layout'
 import { isTextKind, pieces } from './store'
 import type { Item, Piece as PieceName, Settings } from './store'
@@ -214,20 +215,54 @@ export function LookScreen({
 					resizeMode="contain"
 				/>
 			)
-			// The logo is always a square box that clips what it holds, so a corner
-			// radius can shape the mark, his own picture, or a GIF the same way, and
-			// a circle is just a radius of half the box. Nothing set is no picture
-			// behind it, not no box.
+			// The logo is always a square box that clips what it holds, so the shape
+			// cuts the mark, his own picture or a GIF the same way. The plate under
+			// it is the piece's fill, and nothing set is no plate, not no box.
+			const shape = item.shape ?? 'square'
+			const plate = item.bg && item.bg !== 'none' ? item.bg : 'transparent'
+			const picture = item.image || MARK
+
+			// A squircle is a superellipse: no corner radius makes one, so it is cut
+			// with a path when the app's SVG parts can be found.
+			const svg = shape === 'squircle' ? svgParts() : null
+			if (svg) {
+				const Svg = svg.Svg
+				const Path = svg.Path
+				const Defs = svg.Defs
+				const ClipPath = svg.ClipPath
+				const SvgImage = svg.Image ?? svg.SvgImage
+				const Rect = svg.Rect
+				const id = `login-look-shape-${key}`
+				if (SvgImage) {
+					return (
+						<View style={{ width: edge, height: edge, alignSelf: 'center' }}>
+							<Svg width={edge} height={edge}>
+								<Defs>
+									<ClipPath id={id}>
+										<Path d={squirclePath(edge)} />
+									</ClipPath>
+								</Defs>
+								{Rect && plate !== 'transparent' ? <Rect x={0} y={0} width={edge} height={edge} fill={plate} clipPath={`url(#${id})`} /> : null}
+								{settings.logoBackground ? (
+									<SvgImage href={{ uri: settings.logoBackground }} x={0} y={0} width={edge} height={edge} preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id})`} />
+								) : null}
+								<SvgImage href={{ uri: picture }} x={0} y={0} width={edge} height={edge} preserveAspectRatio="xMidYMid meet" clipPath={`url(#${id})`} />
+							</Svg>
+						</View>
+					)
+				}
+			}
+
 			return (
 				<View
 					style={{
 						width: edge,
 						height: edge,
 						alignSelf: 'center',
-						borderRadius: item.radius ?? 0,
+						...shapeCorners(shape, edge),
 						// A plate to shape: the mark and a picture of his own both sit on
-						// it, so a radius has an edge to cut.
-						backgroundColor: item.bg && item.bg !== 'none' ? item.bg : 'transparent',
+						// it, so a shape has an edge to cut.
+						backgroundColor: plate,
 						overflow: 'hidden',
 						alignItems: 'center',
 						justifyContent: 'center',
@@ -237,7 +272,7 @@ export function LookScreen({
 						<Image
 							source={{ uri: settings.logoBackground }}
 							// Behind the mark and clipped to the piece's own box: cover fills
-							// the box, and the box's radius cuts the corners.
+							// the box, and the box's shape cuts the corners.
 							style={StyleSheet.absoluteFillObject}
 							resizeMode="cover"
 						/>
