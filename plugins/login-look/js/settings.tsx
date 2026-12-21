@@ -5,13 +5,16 @@ import { copyLog, log } from './log'
 import { pickPhoto } from './picker'
 import { probePicker } from './probe'
 import { LookScreen } from './screen'
-import { DefaultLayout, DefaultSettings, readSettings } from './store'
+import { DefaultLayout, readSettings } from './store'
 import { THEMES, themeById } from './themes'
 import type { Item, Piece, Settings } from './store'
 
 /**
- * The settings, in the shape of One UI: one General page, a theme picker, a
- * custom page, and an editor where the pieces are placed by hand.
+ * The settings, in the shape of One UI, built around a preview.
+ *
+ * The preview is the plugin's own sign-in screen, drawn by the same code the
+ * real one uses, so what is seen here is what the phone will show. Everything
+ * is done here first; putting it on the real sign-in screen is a separate act.
  */
 
 const { ScrollView, View, Text, Pressable, TextInput, useWindowDimensions } = ReactNative as any
@@ -36,27 +39,30 @@ const S = {
 	row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 12, minHeight: 56 },
 	rowLine: { borderTopWidth: 1, borderTopColor: C.line },
 	rowTitle: { color: C.text, fontSize: 15.5, fontWeight: '500' },
-	rowSub: { color: C.muted, fontSize: 12.5, marginTop: 3 },
+	rowSub: { color: C.muted, fontSize: 12.5, marginTop: 3, lineHeight: 17 },
 	value: { color: '#9a9aa1', fontSize: 14.5 },
 	chev: { color: '#6f6f76', fontSize: 18, marginLeft: 6 },
-	header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
+	header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 },
 	back: { color: C.text, fontSize: 22, marginRight: 10 },
-	title: { color: C.text, fontSize: 26, fontWeight: '700', flex: 1 },
+	title: { color: C.text, fontSize: 24, fontWeight: '700', flex: 1 },
 	action: { color: C.accent, fontSize: 15, fontWeight: '600' },
-	chipRow: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6 },
+	chipRow: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 },
 	chip: { height: 34, paddingHorizontal: 15, borderRadius: 17, backgroundColor: C.card2, marginRight: 8, marginBottom: 8, justifyContent: 'center' },
 	chipOn: { backgroundColor: C.accent },
 	chipText: { color: '#d6d6db', fontSize: 13.5, fontWeight: '500' },
 	chipTextOn: { color: '#ffffff' },
 	field: { backgroundColor: C.card2, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, color: C.text, fontSize: 15.5 },
 	label: { color: C.muted, fontSize: 12.5, marginBottom: 7 },
-	button: { height: 50, borderRadius: 16, backgroundColor: C.card2, alignItems: 'center', justifyContent: 'center', flex: 1 },
+	button: { height: 48, borderRadius: 16, backgroundColor: C.card2, alignItems: 'center', justifyContent: 'center', flex: 1 },
 	buttonOn: { backgroundColor: C.accent },
-	buttonText: { color: C.text, fontSize: 15.5, fontWeight: '600' },
+	buttonText: { color: C.text, fontSize: 15, fontWeight: '600' },
 	buttonRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 12 },
-	sliderWrap: { paddingHorizontal: 18, paddingBottom: 10 },
-	sliderLabel: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2 },
-	preview: { height: 220, borderRadius: 22, overflow: 'hidden', marginHorizontal: 16, marginTop: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+	sliderWrap: { paddingHorizontal: 18, paddingBottom: 8 },
+	sliderLabel: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 0 },
+	tabBar: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: C.line, backgroundColor: '#0b0b0d' },
+	tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 },
+	tabText: { color: C.muted, fontSize: 12, fontWeight: '600' },
+	tabTextOn: { color: C.accent },
 }
 
 function Header({ title, onBack, action, onAction }: any) {
@@ -110,6 +116,62 @@ function Chip({ label, on, onPress }: any) {
 	)
 }
 
+/**
+ * The phone-shaped frame the preview and the editor both draw in.
+ *
+ * The screen inside is drawn at the phone's real size and scaled down as a
+ * whole, so proportions, type sizes and spacing are the phone's own; the
+ * scale is handed back so a drag can be measured in the same units.
+ */
+function PhoneFrame({ children }: { children: (scale: number, size: { width: number; height: number }) => any }) {
+	const window = useWindowDimensions()
+	const [box, setBox] = React.useState({ width: 0, height: 0 })
+	const scale = box.width && box.height ? Math.min(box.width / window.width, box.height / window.height) : 0
+	const width = window.width * scale
+	const height = window.height * scale
+
+	return (
+		<View
+			style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 8 }}
+			onLayout={(event: any) => {
+				const { width: w, height: h } = event.nativeEvent.layout
+				if (Math.abs(w - box.width) > 1 || Math.abs(h - box.height) > 1) setBox({ width: w, height: h })
+			}}
+		>
+			{scale > 0 ? (
+				<View
+					style={{
+						width,
+						height,
+						borderRadius: 22,
+						overflow: 'hidden',
+						borderWidth: 1,
+						borderColor: 'rgba(255,255,255,0.12)',
+						backgroundColor: '#000',
+					}}
+				>
+					<View
+						style={{
+							position: 'absolute',
+							left: 0,
+							top: 0,
+							width: window.width,
+							height: window.height,
+							transform: [
+								{ translateX: (width - window.width) / 2 },
+								{ translateY: (height - window.height) / 2 },
+								{ scale },
+							],
+						}}
+					>
+						{children(scale, { width: window.width, height: window.height })}
+					</View>
+				</View>
+			) : null}
+		</View>
+	)
+}
+
 const SHAPES: Array<[string, number]> = [
 	['Pill', 999],
 	['Rounded', 14],
@@ -130,22 +192,30 @@ export default function SettingsScreen(props: { api: any }) {
 	const api = props.api
 	const saved = api?.jsonStorage?.use?.() ?? {}
 	const settings = readSettings(saved)
-	const [screen, setScreen] = React.useState<'general' | 'themes' | 'custom' | 'edit'>('general')
+	const [screen, setScreen] = React.useState<'preview' | 'general' | 'themes' | 'custom' | 'edit'>('preview')
 	const [piece, setPiece] = React.useState<Piece>('heading')
 
 	const set = (patch: Partial<Settings>) => api?.jsonStorage?.set?.({ ...settings, ...patch })
 	const setItem = (key: Piece, patch: Partial<Item>) =>
 		set({ layout: { ...settings.layout, [key]: { ...settings.layout[key], ...patch } } })
 
+	const preview = (scale: number, size: { width: number; height: number }) => (
+		<LookScreen
+			theme={themeById(settings.theme)}
+			settings={settings}
+			onLogin={() => {}}
+			onRegister={() => {}}
+			frame={size}
+		/>
+	)
+
 	if (screen === 'themes') {
 		return (
 			<View style={S.page}>
-				<Header title="Themes" onBack={() => setScreen('general')} action="Done" onAction={() => setScreen('general')} />
-				<ScrollView contentContainerStyle={S.body}>
-					<View style={S.preview}>
-						<LookScreen theme={themeById(settings.theme)} settings={settings} onLogin={() => {}} onRegister={() => {}} />
-					</View>
-					<Text style={[S.sect, { marginTop: 16 }]}>The twelve</Text>
+				<Header title="Themes" onBack={() => setScreen('preview')} action="Done" onAction={() => setScreen('preview')} />
+				<PhoneFrame>{preview}</PhoneFrame>
+				<ScrollView style={{ maxHeight: 330 }} contentContainerStyle={S.body}>
+					<Text style={S.sect}>The twelve</Text>
 					<View style={S.card}>
 						{THEMES.map((theme, index) => (
 							<Row
@@ -171,12 +241,9 @@ export default function SettingsScreen(props: { api: any }) {
 		const shape = SHAPES.find(([, r]) => r === radius)?.[0] ?? 'Rounded'
 		return (
 			<View style={S.page}>
-				<Header title="Custom theme" onBack={() => setScreen('themes')} action="Save" onAction={() => setScreen('general')} />
-				<ScrollView contentContainerStyle={S.body}>
-					<View style={S.preview}>
-						<LookScreen theme={themeById(settings.theme)} settings={settings} onLogin={() => {}} onRegister={() => {}} />
-					</View>
-
+				<Header title="Custom theme" onBack={() => setScreen('preview')} action="Done" onAction={() => setScreen('preview')} />
+				<PhoneFrame>{preview}</PhoneFrame>
+				<ScrollView style={{ maxHeight: 330 }} contentContainerStyle={S.body}>
 					<Text style={S.sect}>Button shape</Text>
 					<View style={S.card}>
 						<View style={S.chipRow}>
@@ -185,7 +252,7 @@ export default function SettingsScreen(props: { api: any }) {
 									key={label}
 									label={label}
 									on={shape === label}
-									onPress={() => {
+									onPress={() =>
 										set({
 											layout: {
 												...settings.layout,
@@ -193,7 +260,7 @@ export default function SettingsScreen(props: { api: any }) {
 												login: { ...settings.layout.login, radius: r },
 											},
 										})
-									}}
+									}
 								/>
 							))}
 						</View>
@@ -201,7 +268,7 @@ export default function SettingsScreen(props: { api: any }) {
 							label="Corner radius"
 							value={Math.min(radius, 40)}
 							max={40}
-							onChange={(value: number) => {
+							onChange={(value: number) =>
 								set({
 									layout: {
 										...settings.layout,
@@ -209,19 +276,9 @@ export default function SettingsScreen(props: { api: any }) {
 										login: { ...settings.layout.login, radius: value },
 									},
 								})
-							}}
+							}
 						/>
-						<SliderRow label="Height" value={settings.layout.register.size * 3.4} min={34} max={90} onChange={(value: number) => {
-							set({
-								layout: {
-									...settings.layout,
-									register: { ...settings.layout.register, size: value / 3.4 },
-									login: { ...settings.layout.login, size: value / 3.4 },
-								},
-							})
-						}} />
 					</View>
-
 					<Text style={S.sect}>Labels</Text>
 					<View style={S.cardPad}>
 						<Text style={S.label}>Register button</Text>
@@ -254,82 +311,99 @@ export default function SettingsScreen(props: { api: any }) {
 				setItem={setItem}
 				piece={piece}
 				setPiece={setPiece}
-				onDone={() => setScreen('general')}
+				onDone={() => setScreen('preview')}
 			/>
 		)
 	}
 
+	if (screen === 'general') {
+		return (
+			<View style={S.page}>
+				<Header title="Settings" onBack={() => setScreen('preview')} />
+				<ScrollView contentContainerStyle={S.body}>
+					<Text style={S.sect}>Look</Text>
+					<View style={S.card}>
+						<SliderRow label="Strength" value={settings.strength} onChange={(strength: number) => set({ strength })} />
+						<SliderRow label="Brightness" value={settings.brightness} onChange={(brightness: number) => set({ brightness })} />
+						<SliderRow label="Darkness" value={settings.darkness} onChange={(darkness: number) => set({ darkness })} />
+						<SliderRow label="Grain" value={settings.grain} onChange={(grain: number) => set({ grain })} />
+						<SliderRow label="Vignette" value={settings.vignette} onChange={(vignette: number) => set({ vignette })} />
+					</View>
+
+					<Text style={S.sect}>Photo</Text>
+					<View style={S.card}>
+						<Row
+							title="Choose from gallery"
+							sub={settings.photo ? 'A photo is set' : 'Pick a photo from your phone'}
+							onPress={async () => {
+								const picked = await pickPhoto()
+								if (picked.uri) set({ photo: picked.uri })
+								else log(picked.note)
+							}}
+						/>
+						<Row title="Clear the photo" sub="Back to the plain sky" onPress={() => set({ photo: '' })} />
+						<SliderRow label="Photo strength" value={settings.photoOpacity} onChange={(photoOpacity: number) => set({ photoOpacity })} />
+						<SliderRow label="Photo blur" value={settings.photoBlur} max={40} onChange={(photoBlur: number) => set({ photoBlur })} />
+					</View>
+
+					<Text style={S.sect}>This phone</Text>
+					<View style={S.card}>
+						<Row
+							title="Check the photo picker"
+							sub="Writes what it can reach into the log"
+							value="Check"
+							onPress={() => probePicker()}
+						/>
+						<Row title="Copy log" sub="What the plugin has done" value="Copy" onPress={copyLog} />
+						<Row title="Reload" sub="Picks up anything that needs a restart" value="Reload" onPress={() => reloadApp()} last />
+					</View>
+				</ScrollView>
+			</View>
+		)
+	}
+
+	// ---- preview: the home screen -------------------------------------------
 	return (
 		<View style={S.page}>
-			<Header title="General" />
-			<ScrollView contentContainerStyle={S.body}>
-				<Text style={S.sect}>Theme</Text>
+			<Header title={themeById(settings.theme).name} />
+
+			<PhoneFrame>{preview}</PhoneFrame>
+
+			<View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
 				<View style={S.card}>
 					<Row
-						title={themeById(settings.theme).name}
-						sub={settings.theme === 'custom' ? 'Your own' : 'One of the twelve looks'}
-						value="Change"
-						onPress={() => setScreen('themes')}
+						title="Use on the sign-in screen"
+						sub={
+							settings.standIn
+								? 'On. The phone will show this instead of Discord\'s screen.'
+								: 'Off. The phone still shows Discord\'s own screen.'
+						}
+						value={settings.standIn ? 'On' : 'Off'}
+						onPress={() => set({ standIn: !settings.standIn })}
 						last
 					/>
 				</View>
+			</View>
 
-				<Text style={S.sect}>Look</Text>
-				<View style={S.card}>
-					<SliderRow label="Strength" value={settings.strength} onChange={(strength: number) => set({ strength })} />
-					<SliderRow label="Brightness" value={settings.brightness} onChange={(brightness: number) => set({ brightness })} />
-					<SliderRow label="Darkness" value={settings.darkness} onChange={(darkness: number) => set({ darkness })} />
-					<SliderRow label="Grain" value={settings.grain} onChange={(grain: number) => set({ grain })} />
-					<SliderRow label="Vignette" value={settings.vignette} onChange={(vignette: number) => set({ vignette })} />
-				</View>
-
-				<Text style={S.sect}>Photo</Text>
-				<View style={S.card}>
-					<Row
-						title="Choose from gallery"
-						sub={settings.photo ? 'A photo is set' : 'Pick a photo from your phone'}
-						onPress={async () => {
-							const picked = await pickPhoto()
-							if (picked.uri) set({ photo: picked.uri })
-							else log(picked.note)
-						}}
-					/>
-					<Row title="Clear the photo" sub="Back to the plain sky" onPress={() => set({ photo: '' })} last />
-				</View>
-
-				<Text style={S.sect}>Buttons</Text>
-				<View style={S.card}>
-					<Row title="Shape" value={String(settings.layout.register.radius ?? 14)} onPress={() => setScreen('custom')} />
-					<Row title="Register label" value={settings.layout.register.text ?? 'Register'} onPress={() => setScreen('custom')} />
-					<Row title="Log In label" value={settings.layout.login.text ?? 'Log In'} onPress={() => setScreen('custom')} />
-				</View>
-				<View style={S.card}>
-					<Row title="Edit layout" sub="Move and resize every piece" onPress={() => setScreen('edit')} last />
-				</View>
-
-				<Text style={S.sect}>This phone</Text>
-				<View style={S.card}>
-					<Row
-						title="Draw the plugin's screen"
-						sub={settings.standIn ? 'On' : 'Off: Discord draws its own screen'}
-						value={settings.standIn ? 'On' : 'Off'}
-						onPress={() => set({ standIn: !settings.standIn })}
-					/>
-					<Row
-						title="Check the photo picker"
-						sub="Writes what it can reach into the log"
-						value="Check"
-						onPress={() => probePicker()}
-					/>
-					<Row title="Copy log" sub="What the plugin has done" value="Copy" onPress={copyLog} />
-					<Row title="Reload" sub="Applies changes to the sign-in screen" value="Reload" onPress={() => reloadApp()} last />
-				</View>
-			</ScrollView>
+			<View style={S.tabBar}>
+				<Pressable style={S.tab} onPress={() => setScreen('themes')}>
+					<Text style={S.tabText}>Themes</Text>
+				</Pressable>
+				<Pressable style={S.tab} onPress={() => setScreen('custom')}>
+					<Text style={S.tabText}>Custom</Text>
+				</Pressable>
+				<Pressable style={S.tab} onPress={() => setScreen('edit')}>
+					<Text style={S.tabText}>Edit</Text>
+				</Pressable>
+				<Pressable style={S.tab} onPress={() => setScreen('general')}>
+					<Text style={S.tabText}>Settings</Text>
+				</Pressable>
+			</View>
 		</View>
 	)
 }
 
-/** The editor: every piece dragged into place by hand. */
+/** The editor: every piece dragged into place, on the same scaled phone. */
 const SNAP = 0.012
 
 function snapTo(value: number, targets: number[]): number {
@@ -339,16 +413,14 @@ function snapTo(value: number, targets: number[]): number {
 	return value
 }
 
-function EditScreen({ settings, set, setItem, piece, setPiece, onDone }: any) {
-	// The preview measures itself, and the same numbers are handed to the screen
-	// and to the frames, so a frame is drawn over the piece it belongs to.
-	const [area, setArea] = React.useState({ width: 0, height: 0 })
-
+function EditScreen({ settings, setItem, piece, setPiece, onDone }: any) {
+	const win = useWindowDimensions()
 	const live = React.useRef<any>(null)
-	live.current = { settings, area, setItem, setPiece }
+	live.current = { settings, setItem, setPiece, win }
 
 	const origin = React.useRef({ x: 0, y: 0 })
 	const axis = React.useRef<'x' | 'y' | 'both' | null>(null)
+	const scaleRef = React.useRef(1)
 
 	const handlers = React.useMemo(() => {
 		const make = (key: Piece) =>
@@ -362,10 +434,10 @@ function EditScreen({ settings, set, setItem, piece, setPiece, onDone }: any) {
 					axis.current = null
 				},
 				onPanResponderMove: (_: any, gesture: any) => {
-					const { settings: now, area: box, setItem: move } = live.current
-					if (!box.width || !box.height) return
-					const dx = gesture.dx
-					const dy = gesture.dy
+					const { settings: now, setItem: move, win: window } = live.current
+					const scale = scaleRef.current || 1
+					const dx = gesture.dx / scale
+					const dy = gesture.dy / scale
 					if (!axis.current && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
 						const sideways = Math.abs(dx)
 						const upright = Math.abs(dy)
@@ -373,8 +445,8 @@ function EditScreen({ settings, set, setItem, piece, setPiece, onDone }: any) {
 					}
 					let nx = origin.current.x
 					let ny = origin.current.y
-					if (axis.current !== 'y') nx = origin.current.x + dx / box.width
-					if (axis.current !== 'x') ny = origin.current.y + dy / box.height
+					if (axis.current !== 'y') nx = origin.current.x + dx / window.width
+					if (axis.current !== 'x') ny = origin.current.y + dy / window.height
 
 					const others = Object.keys(now.layout).filter((k: string) => k !== key)
 					nx = snapTo(nx, [0.5, 0.06, 0.94, ...others.map((k: string) => now.layout[k].x)])
@@ -409,24 +481,21 @@ function EditScreen({ settings, set, setItem, piece, setPiece, onDone }: any) {
 		<View style={S.page}>
 			<Header title="Edit layout" onBack={onDone} action="Done" onAction={onDone} />
 
-			<View
-				style={{ flex: 1, marginHorizontal: 8, marginBottom: 6, borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}
-				onLayout={(event: any) => {
-					const { width, height } = event.nativeEvent.layout
-					if (Math.abs(width - area.width) > 1 || Math.abs(height - area.height) > 1) setArea({ width, height })
+			<PhoneFrame>
+				{(scale: number, size: { width: number; height: number }) => {
+					scaleRef.current = scale
+					return (
+						<LookScreen
+							theme={themeById(settings.theme)}
+							settings={settings}
+							onLogin={() => {}}
+							onRegister={() => {}}
+							frame={size}
+							editing={{ selected: piece, handlers }}
+						/>
+					)
 				}}
-			>
-				{area.width > 0 ? (
-					<LookScreen
-						theme={themeById(settings.theme)}
-						settings={settings}
-						onLogin={() => {}}
-						onRegister={() => {}}
-						frame={area}
-						editing={{ selected: piece, handlers }}
-					/>
-				) : null}
-			</View>
+			</PhoneFrame>
 
 			<View style={{ backgroundColor: '#111113', borderTopWidth: 1, borderTopColor: C.line }}>
 				<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8 }}>
@@ -435,7 +504,7 @@ function EditScreen({ settings, set, setItem, piece, setPiece, onDone }: any) {
 					))}
 				</ScrollView>
 
-				<ScrollView style={{ maxHeight: 210 }} contentContainerStyle={{ paddingBottom: 18 }}>
+				<ScrollView style={{ maxHeight: 220 }} contentContainerStyle={{ paddingBottom: 18 }}>
 					<SliderRow label="Size" value={item.size} min={8} max={140} onChange={(size: number) => setItem(piece, { size })} />
 					<SliderRow
 						label="Opacity"

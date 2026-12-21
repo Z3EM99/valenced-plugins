@@ -84,7 +84,8 @@ export const DefaultLayout: Layout = {
 }
 
 export const DefaultSettings: Settings = {
-	standIn: true,
+	// Off until the user puts it on the real screen on purpose.
+	standIn: false,
 	theme: 'graphite',
 	strength: 72,
 	brightness: 48,
