@@ -4,7 +4,7 @@ import { React, ReactNative } from '@valenced/react'
 import { copyLog, log } from './log'
 import { MARK } from './assets'
 import { ColourButton } from './colourpicker'
-import { LOGO_SHAPES, shapeCorners } from './shapes'
+import { availableShapes, cutFor, shapeCorners, svgParts } from './shapes'
 import { placeAt } from './layout'
 import { LookScreen } from './screen'
 import { DefaultLayout, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece } from './store'
@@ -720,33 +720,52 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 
 					{item.kind === 'logo' ? (
 						<View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
+							{/* Beside the shapes, not instead of them: the shape gives the outline
+							    and the radius rounds that outline's corners. With no shape
+							    picked it rounds the logo's own box. */}
+							<SliderRow
+								label="Corner radius"
+								value={item.radius ?? 0}
+								max={100}
+								read={`layout.${piece}.radius`}
+								onChange={(radius: number) => setItem(piece, { radius }).layout[piece].radius}
+							/>
 							<Text style={S.label}>Shape</Text>
 							<View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-								{LOGO_SHAPES.map(([id, label]) => {
-									const on = (item.shape ?? 'square') === id
+								{availableShapes().map(([id, label]) => {
+									const on = item.shape === id
+									const cut = cutFor(id, 36)
+									const svg = cut ? svgParts() : null
+									const fill = item.bg && item.bg !== 'none' ? item.bg : 'rgba(255,255,255,0.16)'
 									return (
 										<Pressable
 											key={id}
 											accessibilityLabel={`Shape ${label}`}
 											onPress={() => setItem(piece, { shape: id })}
-											style={{ alignItems: 'center', marginRight: 8, marginBottom: 10 }}
+											style={{ alignItems: 'center', marginRight: 6, marginBottom: 10 }}
 										>
+											{/* The tile draws the shape itself, filled: a star reads as a
+											    star and a leaf as a leaf, not as a rounded square. */}
 											<View
 												style={{
-													width: 42,
-													height: 42,
-													...shapeCorners(id, 42),
-													overflow: 'hidden',
+													width: 46,
+													height: 46,
 													alignItems: 'center',
 													justifyContent: 'center',
-													backgroundColor: item.bg && item.bg !== 'none' ? item.bg : 'rgba(255,255,255,0.10)',
+													borderRadius: 12,
 													borderWidth: 2,
 													borderColor: on ? C.accent : 'transparent',
 												}}
 											>
-												<Image source={{ uri: MARK }} style={{ width: 27, height: 21 }} resizeMode="contain" />
+												{cut && svg ? (
+													<svg.Svg width={36} height={36}>
+														<svg.Path d={cut} fill={fill} />
+													</svg.Svg>
+												) : (
+													<View style={{ width: 36, height: 36, ...shapeCorners(id, 36), backgroundColor: fill }} />
+												)}
 											</View>
-											<Text style={{ color: on ? C.text : C.muted, fontSize: 9, marginTop: 4, width: 52, textAlign: 'center' }}>{label}</Text>
+											<Text style={{ color: on ? C.text : C.muted, fontSize: 9, marginTop: 4, width: 54, textAlign: 'center' }}>{label}</Text>
 										</Pressable>
 									)
 								})}

@@ -1,7 +1,10 @@
 import { React, ReactNative } from '@valenced/react'
 import { GRAIN, MARK } from './assets'
 import { boxWidth, resolveLayout } from './layout'
-import { shapeCorners, squirclePath, svgParts } from './shapes'
+import { cutFor, shapeCorners, svgParts } from './shapes'
+
+/** Counts draws, so every clip path gets a name of its own. */
+let shapeSeq = 0
 import type { Boxes } from './layout'
 import { isTextKind, pieces } from './store'
 import type { Item, Piece as PieceName, Settings } from './store'
@@ -219,12 +222,18 @@ export function LookScreen({
 			// cuts the mark, his own picture or a GIF the same way. The plate under
 			// it is the piece's fill, and nothing set is no plate, not no box.
 			const shape = item.shape ?? 'square'
+			// The corner radius and the shape are both his to set. The shape gives
+			// the outline and the radius rounds the corners of that outline; with no
+			// shape picked the radius rounds the box itself, as it always did.
+			const radius = Math.max(0, Math.round(item.radius ?? 0))
 			const plate = item.bg && item.bg !== 'none' ? item.bg : 'transparent'
 			const picture = item.image || MARK
 
-			// A squircle is a superellipse: no corner radius makes one, so it is cut
-			// with a path when the app's SVG parts can be found.
-			const svg = shape === 'squircle' ? svgParts() : null
+			// The shapes no corner radius can make are cut with their own outline, and
+			// that needs the app's SVG parts. Circle, rounded square and leaf need
+			// nothing but corners and never come through here.
+			const cut = cutFor(shape, edge, radius)
+			const svg = cut ? svgParts() : null
 			if (svg) {
 				const Svg = svg.Svg
 				const Path = svg.Path
@@ -232,14 +241,17 @@ export function LookScreen({
 				const ClipPath = svg.ClipPath
 				const SvgImage = svg.Image ?? svg.SvgImage
 				const Rect = svg.Rect
-				const id = `login-look-shape-${key}`
+				// A fresh id per draw: a clip path is looked up by name across the
+				// whole document, so a second logo on screen would otherwise be cut
+				// with the first one's shape.
+				const id = `login-look-shape-${key}-${(shapeSeq += 1)}`
 				if (SvgImage) {
 					return (
 						<View style={{ width: edge, height: edge, alignSelf: 'center' }}>
 							<Svg width={edge} height={edge}>
 								<Defs>
 									<ClipPath id={id}>
-										<Path d={squirclePath(edge)} />
+										<Path d={cut} />
 									</ClipPath>
 								</Defs>
 								{Rect && plate !== 'transparent' ? <Rect x={0} y={0} width={edge} height={edge} fill={plate} clipPath={`url(#${id})`} /> : null}
@@ -259,7 +271,7 @@ export function LookScreen({
 						width: edge,
 						height: edge,
 						alignSelf: 'center',
-						...shapeCorners(shape, edge),
+						...(shape === 'square' ? { borderRadius: radius } : shapeCorners(shape, edge)),
 						// A plate to shape: the mark and a picture of his own both sit on
 						// it, so a shape has an edge to cut.
 						backgroundColor: plate,

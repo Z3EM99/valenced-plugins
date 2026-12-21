@@ -42,7 +42,7 @@ export interface Item {
 	 *  a box with these on it. */
 	h?: number
 	/** The logo's shape. Unset means the plain square it has always been. */
-	shape?: 'square' | 'small' | 'large' | 'circle' | 'squircle' | 'arch'
+	shape?: string
 	radius?: number
 	/** Border colour. Empty means no border. */
 	border?: string
