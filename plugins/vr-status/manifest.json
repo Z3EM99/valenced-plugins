@@ -4,7 +4,7 @@
 	"name": "VR Status",
 	"description": "Shows the VR headset on your presence, as if you were online from a Meta Quest.",
 	"author": "Z3EM_EGY",
-	"version": "1.0.6",
+	"version": "1.0.7",
 	"icon": "StatusIdle",
 	"dependencies": {
 		"valenced.api": {

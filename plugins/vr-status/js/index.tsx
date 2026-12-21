@@ -27,6 +27,19 @@ let gatewayPatched = false
 let storageRef: any = null
 let asked = false
 
+// Anything that looks like a token, a JWT or a long opaque id never reaches the log.
+const SecretPatterns = [
+	/[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{15,}/g,
+	/mfa\.[A-Za-z0-9_-]{10,}/g,
+	/[A-Za-z0-9_-]{40,}/g,
+]
+
+function scrub(text: any) {
+	let out = String(text)
+	for (const pattern of SecretPatterns) out = out.replace(pattern, '<redacted>')
+	return out
+}
+
 function stamp() {
 	return new Date().toISOString().slice(11, 23)
 }
@@ -40,26 +53,26 @@ function persist() {
 			logTail: lines.slice(-40).join('\n'),
 		})
 	} catch (err) {
-		lines.push(`${stamp()}  persist failed: ${err}`)
+		lines.push(`${stamp()}  persist failed: ${scrub(err)}`)
 	}
 }
 
 function log(message: string, keep?: boolean) {
-	lines.push(`${stamp()}  ${message}`)
+	lines.push(`${stamp()}  ${scrub(message)}`)
 	if (lines.length > MaxLogLines) lines.splice(0, lines.length - MaxLogLines)
 	if (keep) persist()
 }
 
 function buildLog() {
 	return [
-		'VR Status 1.0.6',
+		'VR Status 1.0.7',
 		`enabled: ${enabled}`,
 		`confirmed: ${confirmed}`,
 		`spoofed an IDENTIFY: ${hasSpoofed}`,
 		`gateway object: ${gateway ? 'found' : 'not found'}`,
 		`gateway patched: ${gatewayPatched}`,
 		`websocket send patched: ${!!patchedSend}`,
-		'spoof: os Android, browser Discord VR, device Meta Quest 3',
+		'the log holds step names, field names and the three values this plugin writes; never a token, a session id or a frame body',
 		'---',
 		...lines,
 	].join('\n')
@@ -81,11 +94,24 @@ function describe(value: any) {
 
 function spoofProps(props: any) {
 	if (!props) return
-	log(`IDENTIFY before: ${JSON.stringify(props)}`)
+
+	const others: string[] = []
+	for (const key in props) {
+		if (key !== 'os' && key !== 'browser' && key !== 'device') others.push(key)
+	}
+
+	log(
+		`IDENTIFY field names: os, browser, device${others.length ? `, ${others.join(', ')}` : ''} (other values are never read into the log)`,
+	)
+	log(
+		`IDENTIFY rewrite: os ${props.os} -> Android; browser ${props.browser} -> Discord VR; device ${props.device} -> Meta Quest 3`,
+	)
+
 	props.os = 'Android'
 	props.browser = 'Discord VR'
 	props.device = 'Meta Quest 3'
-	log(`IDENTIFY after: ${JSON.stringify(props)}`)
+
+	log('IDENTIFY rewritten')
 	hasSpoofed = true
 	persist()
 }
@@ -204,10 +230,10 @@ function findGateway() {
 	try {
 		let count = 0
 		const seen: string[] = []
-		const filter = filters.withSingleProp
+		const scanFilter = filters.withSingleProp
 			? filters.withSingleProp('getSocket')
 			: filters.withProps('getSocket')
-		for (const [exports] of api.lookupModules(filter)) {
+		for (const [exports] of api.lookupModules(scanFilter)) {
 			count++
 			seen.push(describe(exports))
 			if (count >= 4) break
@@ -384,7 +410,7 @@ const SettingsComponent: PluginSettingsComponent<{ jsonStorage: Settings }> = ({
 					<TableRow
 						icon={<TableRowAssetIcon name="CopyIcon" />}
 						label="Copy log"
-						subLabel="Copy what the plugin did, to send to Z3EM_EGY."
+						subLabel="Copy the plugin's steps. No tokens, session ids or message bodies are in it."
 						onPress={() => {
 							try {
 								Clipboard.setString(buildLog())
