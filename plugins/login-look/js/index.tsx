@@ -32,6 +32,19 @@ function textOf(node: any, depth = 0): string {
 	return textOf(props.children, depth + 1)
 }
 
+/** Every string a node carries, its own props included: a button often keeps its
+ *  label in a title or an accessibility label rather than in its children. */
+function wordsOfNode(node: any): string {
+	const props = node?.props
+	if (!props) return ''
+	const parts: string[] = []
+	for (const key of ['title', 'label', 'accessibilityLabel', 'testID', 'name', 'text']) {
+		const value = props[key]
+		if (typeof value === 'string') parts.push(value)
+	}
+	return `${parts.join(' ')} ${textOf(props.children)}`
+}
+
 /** The first press handler in a tree whose own words match, or nothing. */
 function findPress(node: any, pattern: RegExp, depth = 0): (() => void) | null {
 	if (node == null || depth > 16) return null
@@ -44,7 +57,7 @@ function findPress(node: any, pattern: RegExp, depth = 0): (() => void) | null {
 	}
 	const props = node?.props
 	if (!props) return null
-	if (typeof props.onPress === 'function' && pattern.test(textOf(props.children))) return props.onPress
+	if (typeof props.onPress === 'function' && pattern.test(wordsOfNode(node))) return props.onPress
 	return findPress(props.children, pattern, depth + 1)
 }
 
@@ -65,6 +78,15 @@ function backdropOnly(settings: Settings): Settings {
 }
 
 let storage: any = null
+
+/**
+ * He has moved past the welcome screen: either a sign-in form is on show, or a
+ * tap handed the screen back. Once this is set the plugin never substitutes its
+ * welcome screen again in this session, so a tap can never trap him: without it,
+ * handing the screen back only lasted until Discord's next draw, three seconds
+ * later, which took his form away again.
+ */
+let pastWelcome = false
 
 /** Where the sign-in stack is right now, so a tap can tell whether it moved. */
 function snapshot(nav: any): string {
@@ -90,6 +112,8 @@ export default plugin<{ jsonStorage: Settings }>({
 
 	start({ cleanup, jsonStorage, logger }) {
 		storage = jsonStorage
+		// A start is a fresh session: nothing is past the welcome yet.
+		pastWelcome = false
 		const say = (message: string) => {
 			try {
 				logger.log(message)
@@ -184,9 +208,12 @@ export default plugin<{ jsonStorage: Settings }>({
 										say(`standing in with the plugin screen${named ? '' : '; no sign-in screens are named, so a tap falls back to the Discord screen'}`)
 									}
 
+									const form = holdsInput(tree, (ReactNative as any).TextInput)
+									if (form) pastWelcome = true
+
 									// A sign-in form has to stay usable, and it is Discord's. His look goes
 									// behind it and stays there, so the theme follows him in.
-									if (settings.standIn && !handedBack && holdsInput(tree, (ReactNative as any).TextInput)) {
+									if (settings.standIn && form) {
 										if (!saidForm.current) {
 											saidForm.current = true
 											say('the sign-in form is on screen; his look is drawn behind it')
@@ -208,7 +235,7 @@ export default plugin<{ jsonStorage: Settings }>({
 										)
 									}
 
-									if (!settings.standIn || handedBack) {
+									if (!settings.standIn || handedBack || (pastWelcome && !form)) {
 										if (!saidWhy) {
 											saidWhy = true
 											say(
@@ -240,6 +267,8 @@ export default plugin<{ jsonStorage: Settings }>({
 									}
 									const attempt = (kind: 'login' | 'register', list: string[], at: number) => {
 										if (at >= list.length) {
+											say(`nothing opened for ${kind}; standing down for this session`)
+											pastWelcome = true
 											setHandedBack(true)
 											return
 										}
@@ -257,7 +286,9 @@ export default plugin<{ jsonStorage: Settings }>({
 										// Discord's own button is the surest way through: its handler
 										// is in the tree we were given, and it needs no navigator and
 										// no screen name from us.
-										const own = findPress(tree, kind === 'login' ? /log\s*in|login|sign\s*in/i : /register|sign\s*up|create\s*account/i)
+										const wanted = kind === 'login' ? /log\s*in|login|sign\s*in/i : /register|sign\s*up|create\s*account/i
+										const own = findPress(tree, wanted)
+										say(`tapping ${kind}: ${own ? 'found a button of Discord\'s to press' : 'no button of Discord\'s in the tree'}${own ? '' : `, trying the screen names`}`)
 										if (own) {
 											say(`tapping Discord's own ${kind} button`)
 											try {
@@ -268,6 +299,7 @@ export default plugin<{ jsonStorage: Settings }>({
 											}
 										}
 										const list = [target, ...guesses[kind]].filter((name): name is string => Boolean(name))
+										if (!own) say(`screen names to try: ${list.join(', ') || '(none)'}`)
 										attempt(kind, list, 0)
 									}
 
