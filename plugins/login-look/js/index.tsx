@@ -6,7 +6,8 @@ import { log, noteError } from './log'
 import { findTargets, go } from './nav'
 import { LookScreen } from './screen'
 import SettingsComponent from './settings'
-import { DefaultSettings, readSettings } from './store'
+import { DefaultScreenLook, DefaultSettings, readSettings } from './store'
+import { dressTree, linesIn } from './screens'
 import { themeById } from './themes'
 import type { Settings } from './store'
 
@@ -87,6 +88,10 @@ let storage: any = null
  * later, which took his form away again.
  */
 let pastWelcome = false
+
+/** Which of Discord's screens he last asked for, so a form with no words of its
+ *  own can still take the look he set for it. */
+let lastWanted: 'login' | 'register' = 'login'
 
 /** Where the sign-in stack is right now, so a tap can tell whether it moved. */
 function snapshot(nav: any): string {
@@ -180,6 +185,7 @@ export default plugin<{ jsonStorage: Settings }>({
 								// its hooks must not come before ours or the order shifts under us.
 								const saidOnce = React.useRef(false)
 								const saidForm = React.useRef(false)
+								const saidLines = React.useRef(false)
 								const [handedBack, setHandedBack] = React.useState(false)
 								drawn += 1
 
@@ -256,6 +262,7 @@ export default plugin<{ jsonStorage: Settings }>({
 										}, 800)
 									}
 									const press = (kind: 'login' | 'register', target: string | undefined) => {
+										lastWanted = kind
 										const wanted = kind === 'login' ? /log\s*in|login|sign\s*in/i : /register|sign\s*up|create\s*account/i
 										const own = findPress(tree, wanted)
 										say(`tapping ${kind}: ${own ? "found a button of Discord's to press" : "no button of Discord's in the tree"}`)
@@ -289,6 +296,33 @@ export default plugin<{ jsonStorage: Settings }>({
 									 * drawn; his screen covers it when the plugin stands in, and his
 									 * look sits behind it when the form is on show.
 									 */
+									// Which of his two screens this is, and the look he set for it.
+									const words = textOf(tree)
+									const which: 'login' | 'register' = /welcome back|forgot|passkey|password/i.test(words)
+										? 'login'
+										: /create an account|register|sign up|date of birth/i.test(words)
+											? 'register'
+											: lastWanted
+									const look = (settings.screens as any)?.[which] ?? DefaultScreenLook
+									// What the screen actually draws, once, so the log can name every
+									// line there is to edit on his build.
+									if (form && !saidLines.current) {
+										saidLines.current = true
+										try {
+											const lines = linesIn(tree)
+											say(`lines on the ${which} screen: ${lines.length ? lines.join(' | ') : '(none found)'}`)
+										} catch (error) {
+											noteError('reading the lines of the form', error)
+										}
+									}
+									const dressed = form ? dressTree(tree, look) : tree
+									const behind: any = {
+										...settings,
+										photo: look.photo || settings.photo,
+										photoOpacity: look.photo ? look.photoOpacity : settings.photoOpacity,
+										photoBlur: look.photo ? look.photoBlur : settings.photoBlur,
+									}
+
 									return React.createElement(
 										ReactNative.View,
 										{ style: { flex: 1 } },
@@ -297,17 +331,23 @@ export default plugin<{ jsonStorage: Settings }>({
 													ReactNative.View,
 													{ style: StyleSheet.absoluteFillObject, pointerEvents: 'none', testID: 'login-look-backdrop' },
 													React.createElement(LookScreen, {
-														theme: themeById(settings.theme),
-														settings: backdropOnly(settings),
+														theme: themeById(look.theme || settings.theme),
+														settings: backdropOnly(behind),
 														onLogin: () => {},
 														onRegister: () => {},
 													}),
+													look.tint ? React.createElement(ReactNative.View, { style: [StyleSheet.absoluteFillObject, { backgroundColor: look.tint, opacity: Math.max(0, Math.min(1, look.tintOpacity / 100)) }] }) : null,
+													look.frame && look.frameWidth > 0
+														? React.createElement(ReactNative.View, {
+																style: { position: 'absolute', left: 14, right: 14, top: 14, bottom: 14, borderWidth: look.frameWidth, borderColor: look.frame, borderRadius: 22 },
+															})
+														: null,
 												)
 											: null,
 										React.createElement(
 											ReactNative.View,
 											{ style: { flex: 1 }, pointerEvents: standingIn ? 'none' : 'auto', testID: form ? 'login-look-form' : undefined },
-											tree,
+											dressed,
 										),
 										pluginScreen ? React.createElement(ReactNative.View, { style: StyleSheet.absoluteFillObject, testID: 'login-look-plugin' }, pluginScreen) : null,
 									)

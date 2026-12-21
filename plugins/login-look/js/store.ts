@@ -62,6 +62,79 @@ export type Piece = string
  *  sign-in screen would not be a sign-in screen without them. */
 export const BUILTIN: Piece[] = ['logo', 'heading', 'subtitle', 'register', 'login']
 
+/** One line of Discord's own screen, as he wants it: his words, his colour, his
+ *  size, his fade. The key is the words Discord draws, so a line is found by what
+ *  it says rather than by where it sits in the tree. */
+export interface ScreenText {
+	text: string
+	colour: string
+	size: number
+	opacity: number
+}
+
+/** A button on one of those screens: its fill, its label, its corners and height. */
+export interface ScreenButton {
+	fill: string
+	colour: string
+	radius: number
+	height: number
+}
+
+/** How one of Discord's own sign-in screens looks behind the form. */
+export interface ScreenLook {
+	/** The theme this screen wears, on its own: the welcome screen keeps its own. */
+	theme: string
+	/** His words for the lines on the screen, keyed by Discord's own words. */
+	words: Record<string, ScreenText>
+	/** The buttons on the screen, keyed the same way. */
+	buttons: Record<string, ScreenButton>
+	/** A picture behind this screen. Empty means the welcome screen's picture. */
+	photo: string
+	photoOpacity: number
+	photoBlur: number
+	/** A wash over the backdrop, so the form sits on the colour he wants. */
+	tint: string
+	tintOpacity: number
+	/** A hairline frame drawn over the backdrop. */
+	frame: string
+	frameWidth: number
+}
+
+/** The lines and buttons of each of Discord's two screens, as it draws them. */
+export const LOGIN_LINES = [
+	'Welcome back!',
+	"We're so excited to see you again!",
+	'Email or Phone Number',
+	'Password',
+	'Forgot your password?',
+	'Use a password manager?',
+	'or',
+	'Log In',
+	'Log in with Passkey',
+]
+
+export const REGISTER_LINES = [
+	'Create an account',
+	'Enter phone or email',
+	'Phone',
+	'Email',
+	'Phone Number',
+	'Next',
+]
+
+export const DefaultScreenLook: ScreenLook = {
+	theme: '',
+	words: {},
+	buttons: {},
+	photo: '',
+	photoOpacity: 60,
+	photoBlur: 0,
+	tint: '',
+	tintOpacity: 0,
+	frame: '',
+	frameWidth: 1,
+}
+
 export interface Settings {
 	/** Draw the plugin's own screen in place of Discord's. */
 	standIn: boolean
@@ -84,6 +157,8 @@ export interface Settings {
 	/** Blur radius for the photo, 0 to 40. */
 	photoBlur: number
 	layout: Layout
+	/** The two screens after the welcome screen, each with its own backdrop. */
+	screens: { login: ScreenLook; register: ScreenLook }
 }
 
 const item = (kind: Kind, x: number, y: number, w: number, size: number, extra: Partial<Item> = {}): Item => ({
@@ -130,6 +205,7 @@ export const DefaultSettings: Settings = {
 	photoOpacity: 55,
 	photoBlur: 0,
 	layout: DefaultLayout,
+	screens: { login: { ...DefaultScreenLook }, register: { ...DefaultScreenLook } },
 }
 
 /** Every piece in the order it is drawn and listed. */
@@ -206,5 +282,10 @@ export function readSettings(saved: any): Settings {
 		layout[key] = { ...widget(kind), ...raw, kind }
 	}
 	merged.layout = layout
+	const screens = (saved?.screens ?? {}) as any
+	merged.screens = {
+		login: { ...DefaultScreenLook, ...(screens.login ?? {}) },
+		register: { ...DefaultScreenLook, ...(screens.register ?? {}) },
+	}
 	return merged
 }

@@ -1,3 +1,4 @@
+import { LOGIN_LINES, REGISTER_LINES } from './store'
 import { Design } from '@valenced/discord/design'
 import { reloadApp } from '@valenced/modules/native/app'
 import { React, ReactNative } from '@valenced/react'
@@ -195,6 +196,121 @@ function Chip({ label, on, onPress }: any) {
 		<Pressable onPress={onPress} style={[S.chip, on && S.chipOn]}>
 			<Text style={[S.chipText, on && S.chipTextOn]}>{label}</Text>
 		</Pressable>
+	)
+}
+
+
+/** The swatch row every colour in the plugin uses: a set of colours and a way
+ *  back to none. */
+function Swatches({ colours, value, onPick, label }: any) {
+	return (
+		<View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingTop: 2 }}>
+			{colours.map((colour: string) => (
+				<Pressable
+					key={colour || 'none'}
+					accessibilityLabel={`${label} ${colour || 'none'}`}
+					onPress={() => onPick(colour)}
+					style={{
+						width: 28,
+						height: 28,
+						borderRadius: 14,
+						marginRight: 8,
+						marginBottom: 8,
+						backgroundColor: colour || 'rgba(255,255,255,0.10)',
+						borderWidth: 2,
+						borderColor: value === colour ? C.accent : 'rgba(255,255,255,0.18)',
+						alignItems: 'center',
+						justifyContent: 'center',
+					}}
+				>
+					{colour ? null : <Text style={{ color: C.muted, fontSize: 9 }}>none</Text>}
+				</Pressable>
+			))}
+		</View>
+	)
+}
+
+const TEXT_COLOURS = ['', '#ffffff', '#e3c894', '#c6ccd8', '#00a8fc', '#ff6b6b', '#000000']
+const FILL_COLOURS = ['', '#ffffff', '#1e1f22', '#3E7BFA', '#e3c894', '#000000']
+const FRAME_COLOURS = ['', '#e3c894', '#ffffff', '#8b8b92', '#3E7BFA']
+
+/**
+ * One of Discord's own screens, as he wants it: the backdrop behind it, its own
+ * theme, and every line on it - his words, his colour, his size, his fade, his
+ * offset. A button line also gets its fill, corners and height.
+ *
+ * Nothing here rebuilds the form: each entry is applied to Discord's own element
+ * when the screen draws, so the fields, the buttons and the passkey row keep
+ * working exactly as Discord made them.
+ */
+function ScreenPanel({ which, look, dress }: any) {
+	const lines: string[] = which === 'register' ? REGISTER_LINES : LOGIN_LINES
+	const [line, setLine] = React.useState(lines[0])
+	const entry: any = look.words?.[line] ?? {}
+	const button: any = look.buttons?.[line] ?? {}
+	const isButton = /^(Log In|Next|Register)$/.test(line)
+	const put = (patch: any) => dress({ words: { ...(look.words ?? {}), [line]: { ...entry, ...patch } } })
+	const shape = (patch: any) => dress({ buttons: { ...(look.buttons ?? {}), [line]: { ...button, ...patch } } })
+	return (
+		<View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
+			<Text style={S.label}>{which === 'register' ? 'Register screen' : 'Log In screen'}</Text>
+
+			<Text style={[S.label, { marginTop: 6 }]}>Picture</Text>
+			<TextInput
+				style={S.field}
+				value={look.photo}
+				placeholder="Paste a picture link for this screen"
+				placeholderTextColor="#6f6f76"
+				onChangeText={(photo: string) => dress({ photo: photo.trim() })}
+			/>
+			<SliderRow label="Picture strength" value={look.photoOpacity} read={`screens.${which}.photoOpacity`} onChange={(photoOpacity: number) => dress({ photoOpacity }).screens[which].photoOpacity} />
+			<SliderRow label="Picture blur" value={look.photoBlur} max={40} read={`screens.${which}.photoBlur`} onChange={(photoBlur: number) => dress({ photoBlur }).screens[which].photoBlur} />
+
+			<Text style={[S.label, { marginTop: 4 }]}>Tint</Text>
+			<Swatches label="Tint" colours={TEXT_COLOURS} value={look.tint} onPick={(tint: string) => dress({ tint })} />
+			<SliderRow label="Tint strength" value={look.tintOpacity} read={`screens.${which}.tintOpacity`} onChange={(tintOpacity: number) => dress({ tintOpacity }).screens[which].tintOpacity} />
+
+			<Text style={[S.label, { marginTop: 4 }]}>Frame</Text>
+			<Swatches label="Frame" colours={FRAME_COLOURS} value={look.frame} onPick={(frame: string) => dress({ frame })} />
+			<SliderRow label="Frame width" value={look.frameWidth} min={0} max={6} read={`screens.${which}.frameWidth`} onChange={(frameWidth: number) => dress({ frameWidth }).screens[which].frameWidth} />
+
+			<Text style={[S.label, { marginTop: 6 }]}>Theme for this screen</Text>
+			<View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingTop: 2 }}>
+				{THEMES.map((theme: any) => (
+					<Chip key={theme.id} label={theme.name} on={(look.theme || '') === theme.id} onPress={() => dress({ theme: look.theme === theme.id ? '' : theme.id })} />
+				))}
+			</View>
+
+			<Text style={[S.label, { marginTop: 8 }]}>Words on this screen</Text>
+			<View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingTop: 2 }}>
+				{lines.map(word => (
+					<Chip key={word} label={look.words?.[word]?.text || word} on={line === word} onPress={() => setLine(word)} />
+				))}
+			</View>
+
+			<TextInput
+				style={S.field}
+				value={entry.text ?? ''}
+				placeholder={line}
+				placeholderTextColor="#6f6f76"
+				onChangeText={(text: string) => put({ text })}
+			/>
+			<Text style={[S.label, { marginTop: 6 }]}>Text colour</Text>
+			<Swatches label="Text colour" colours={TEXT_COLOURS} value={entry.colour ?? ''} onPick={(colour: string) => put({ colour })} />
+			<SliderRow label="Text size" value={entry.size ?? 14} min={8} max={40} read={`screens.${which}.words.${line}.size`} onChange={(size: number) => put({ size }).screens[which].words[line].size} />
+			<SliderRow label="Text fade" value={Math.round((entry.opacity ?? 1) * 100)} read={`screens.${which}.words.${line}.opacity`} onChange={(value: number) => Math.round((put({ opacity: value / 100 }).screens[which].words[line].opacity ?? 1) * 100)} />
+			<SliderRow label="Move across" value={entry.x ?? 0} min={-80} max={80} read={`screens.${which}.words.${line}.x`} onChange={(x: number) => put({ x }).screens[which].words[line].x} />
+			<SliderRow label="Move down" value={entry.y ?? 0} min={-80} max={80} read={`screens.${which}.words.${line}.y`} onChange={(y: number) => put({ y }).screens[which].words[line].y} />
+
+			{isButton ? (
+				<View>
+					<Text style={[S.label, { marginTop: 6 }]}>Button fill</Text>
+					<Swatches label="Button fill" colours={FILL_COLOURS} value={button.fill ?? ''} onPick={(fill: string) => shape({ fill })} />
+					<SliderRow label="Button radius" value={button.radius ?? 6} max={30} read={`screens.${which}.buttons.${line}.radius`} onChange={(radius: number) => shape({ radius }).screens[which].buttons[line].radius} />
+					<SliderRow label="Button height" value={button.height ?? 44} min={28} max={70} read={`screens.${which}.buttons.${line}.height`} onChange={(height: number) => shape({ height }).screens[which].buttons[line].height} />
+				</View>
+			) : null}
+		</View>
 	)
 }
 
@@ -574,7 +690,7 @@ function snapTo(value: number, targets: number[]): number {
 	return value
 }
 
-function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDone }: any) {
+function EditScreen({ settings, set, setItem, piece, setPiece, onAdd, onDelete, onDone }: any) {
 	const win = useWindowDimensions()
 	const live = React.useRef<any>(null)
 	live.current = { settings, setItem, setPiece, win }
@@ -633,6 +749,10 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 	}, [Object.keys(settings.layout).join(',')])
 
 	const theme = themeById(settings.theme)
+	const isScreen = piece === ('loginScreen' as any) || piece === ('registerScreen' as any)
+	const which: 'login' | 'register' = piece === ('registerScreen' as any) ? 'register' : 'login'
+	const look: any = (settings.screens as any)?.[which] ?? { photo: '', photoOpacity: 60, photoBlur: 0, tint: '', tintOpacity: 0, frame: '', frameWidth: 1 }
+	const dress = (patch: any) => set({ screens: { ...(settings.screens as any), [which]: { ...look, ...patch } } } as any)
 	const mine = piece === 'login' ? 'login' : 'register'
 	const item: Item = settings.layout[piece] ?? settings.layout.heading
 	const isText = isTextKind(item.kind)
@@ -676,13 +796,24 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 					<Chip label="+ Add" on={false} onPress={onAdd} />
 				</View>
 
+				{/* Discord's own two screens, on a row of their own so they cannot be
+				    mistaken for the welcome screen's pieces, which include chips called
+				    Log In and Register. */}
+				<View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', paddingHorizontal: 12, paddingTop: 2 }}>
+					<Text style={{ color: C.muted, fontSize: 11, marginRight: 8 }}>Discord's own screens</Text>
+					<Chip label="Log In screen" on={piece === ('loginScreen' as any)} onPress={() => setPiece('loginScreen' as any)} />
+					<Chip label="Register screen" on={piece === ('registerScreen' as any)} onPress={() => setPiece('registerScreen' as any)} />
+				</View>
+
 				{fit < 0.985 ? (
 					<Text style={{ color: C.muted, fontSize: 12, paddingHorizontal: 18, paddingTop: 4, paddingBottom: 2 }}>
 						Drawn at {Math.round(fit * 100)}% so it all fits the phone
 					</Text>
 				) : null}
 
-				<ScrollView style={{ maxHeight: 220 }} contentContainerStyle={{ paddingBottom: 18 }}>
+				{isScreen ? <ScreenPanel which={which} look={look} dress={dress} /> : null}
+
+				<ScrollView style={{ maxHeight: isScreen ? 0 : 220 }} contentContainerStyle={{ paddingBottom: 18 }}>
 					<SliderRow label="Size" value={item.size} min={8} max={140} read={`layout.${piece}.size`} onChange={(size: number) => setItem(piece, { size }).layout[piece].size} />
 					<SliderRow
 						label="Opacity"
