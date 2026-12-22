@@ -17,6 +17,8 @@ export interface Targets {
 export interface Found {
 	targets: Targets
 	names: string[]
+	/** Where the names came from, so the log can say why a search found nothing. */
+	source: string
 }
 
 export function findTargets(nav: any): Found {
@@ -55,6 +57,13 @@ export function findTargets(nav: any): Found {
 		// A navigator that will not say leaves the names empty.
 	}
 
+	// A screen whose navigator is missing or silent names nothing at all, and then
+	// the finder has no name to match. The usual names are tried instead, so the
+	// search has something to look for and the log can say where they came from.
+	const named = names.length > 0
+	const source = named ? 'the navigator' : 'the usual names (the navigator named nothing)'
+	if (!named) remember(['Login', 'LogIn', 'Log In', 'SignIn', 'Sign In', 'Register', 'SignUp', 'Sign Up', 'CreateAccount', 'Welcome'])
+
 	const pick = (pattern: RegExp) => names.find(name => pattern.test(name))
 	return {
 		targets: {
@@ -62,6 +71,7 @@ export function findTargets(nav: any): Found {
 			register: pick(/^(register|signup|sign_up)$/i) ?? pick(/register|sign.?up/i),
 		},
 		names,
+		source,
 	}
 }
 
