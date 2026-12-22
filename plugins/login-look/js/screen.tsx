@@ -122,54 +122,180 @@ function Piece({
 }
 
 /**
- * The button's finish, painted the way the sky is painted: a gradient over a
- * plain colour, so a phone that ignores the gradient still draws a button with
- * a label on it. 'solid' leaves the fill to his own colour, which is the default.
+ * The button's finishes, painted the way the sky is painted: a gradient over a
+ * plain colour, so a phone that ignores the gradient still draws a button with a
+ * label on it. 'solid' leaves the fill to his own colour, which is the default.
+ *
+ * The gradients are written as CSS gradients because that is what this build
+ * reads. A metal is a bright band over a dark one, a cloth is a repeating
+ * hairline, a stone is a vein over a ground, and every plain tone is the same
+ * gentle light-to-dark over its own colour.
  */
-const FINISHES: Record<string, { fill: string; flat: string; border: string }> = {
-	solid: { fill: '', flat: '', border: '' },
-	gold: {
-		fill: 'radial-gradient(120% 62% at 50% 0%, rgba(255,255,255,.55), rgba(255,255,255,0) 58%), linear-gradient(180deg, #f8e6b4 0%, #dcb569 20%, #a87a2e 54%, #f0dda3 78%, #8a6522 100%)',
-		flat: '#d8b062',
-		border: 'rgba(255,243,209,0.55)',
-	},
-	silver: {
-		fill: 'radial-gradient(120% 62% at 50% 0%, rgba(255,255,255,.6), rgba(255,255,255,0) 58%), linear-gradient(180deg, #f6f8fa 0%, #c9d0d8 20%, #8d96a2 54%, #e8ecf1 78%, #767f8b 100%)',
-		flat: '#c2c9d2',
-		border: 'rgba(255,255,255,0.5)',
-	},
-	glass: {
-		fill: 'radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.34), rgba(255,255,255,0) 62%), linear-gradient(180deg, rgba(255,255,255,.26) 0%, rgba(255,255,255,.05) 48%, rgba(255,255,255,.18) 100%)',
-		flat: 'rgba(255,255,255,0.12)',
-		border: 'rgba(255,255,255,0.42)',
-	},
-	neon: {
-		fill: 'radial-gradient(100% 60% at 50% 0%, rgba(190,255,255,.55), rgba(190,255,255,0) 60%), linear-gradient(180deg, #9dfbff 0%, #35d8ff 46%, #0a7bff 100%)',
-		flat: '#2ac6ff',
-		border: 'rgba(190,250,255,0.65)',
-	},
-	copper: {
-		fill: 'radial-gradient(120% 62% at 50% 0%, rgba(255,235,220,.5), rgba(255,235,220,0) 58%), linear-gradient(180deg, #f6c9a4 0%, #d98a55 22%, #a4552a 55%, #f0b98d 80%, #7d3d1c 100%)',
-		flat: '#c97a45',
-		border: 'rgba(255,225,205,0.5)',
-	},
-	obsidian: {
-		fill: 'radial-gradient(120% 60% at 50% 0%, rgba(255,255,255,.22), rgba(255,255,255,0) 60%), linear-gradient(180deg, #3a3d44 0%, #1c1e23 50%, #0d0e11 100%)',
-		flat: '#1c1e23',
-		border: 'rgba(255,255,255,0.28)',
-	},
+export interface Finish {
+	id: string
+	name: string
+	group: string
+	fill: string
+	flat: string
+	border: string
 }
 
-/** The finishes the editor offers, in the order they are shown. */
-export const FINISH_NAMES: Array<[string, string]> = [
-	['Solid', 'solid'],
-	['Gold', 'gold'],
-	['Silver', 'silver'],
-	['Glass', 'glass'],
-	['Neon', 'neon'],
-	['Copper', 'copper'],
-	['Obsidian', 'obsidian'],
+/** A colour mixed towards another, 0 to 1. Hex only: every tone here is hex. */
+function mix(from: string, to: string, by: number): string {
+	const parts = (value: string) => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16))
+	const [ar, ag, ab] = parts(from)
+	const [br, bg, bb] = parts(to)
+	const channel = (a: number, b: number) => Math.round(a + (b - a) * by).toString(16).padStart(2, '0')
+	return `#${channel(ar, br)}${channel(ag, bg)}${channel(ab, bb)}`
+}
+
+const metal = (name: string, id: string, light: string, mid: string, dark: string, extra = '', border = 'rgba(255,255,255,0.45)'): Finish => ({
+	id,
+	name,
+	group: 'Metals',
+	fill: `${extra}radial-gradient(120% 62% at 50% 0%, rgba(255,255,255,.45), rgba(255,255,255,0) 58%), linear-gradient(180deg, ${light} 0%, ${mid} 28%, ${dark} 60%, ${light} 84%, ${dark} 100%)`,
+	flat: mid,
+	border,
+})
+
+const glassy = (name: string, id: string, tint: string, border = 'rgba(255,255,255,0.42)'): Finish => ({
+	id,
+	name,
+	group: 'Glass',
+	fill: `radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.32), rgba(255,255,255,0) 62%), linear-gradient(180deg, ${mix(tint, '#ffffff', 0.3)} 0%, ${tint} 50%, ${mix(tint, '#ffffff', 0.16)} 100%)`,
+	flat: tint,
+	border,
+})
+
+const stone = (name: string, id: string, ground: string, vein: string, extra = ''): Finish => ({
+	id,
+	name,
+	group: 'Stone',
+	fill: `${extra}repeating-linear-gradient(115deg, rgba(0,0,0,0) 0px, ${vein} 2px, rgba(0,0,0,0) 7px, rgba(0,0,0,0) 24px), linear-gradient(180deg, ${mix(ground, '#ffffff', 0.08)} 0%, ${ground} 55%, ${mix(ground, '#000000', 0.08)} 100%)`,
+	flat: ground,
+	border: 'rgba(255,255,255,0.3)',
+})
+
+const cloth = (name: string, id: string, base: string, group: string, extra = ''): Finish => ({
+	id,
+	name,
+	group,
+	fill: `${extra}linear-gradient(180deg, ${mix(base, '#ffffff', 0.14)} 0%, ${base} 55%, ${mix(base, '#000000', 0.16)} 100%)`,
+	flat: base,
+	border: 'rgba(255,255,255,0.18)',
+})
+
+const glow = (name: string, id: string, light: string, mid: string, dark: string): Finish => ({
+	id,
+	name,
+	group: 'Glow',
+	fill: `radial-gradient(100% 60% at 50% 0%, rgba(255,255,255,.45), rgba(255,255,255,0) 60%), linear-gradient(180deg, ${light} 0%, ${mid} 46%, ${dark} 100%)`,
+	flat: mid,
+	border: 'rgba(255,255,255,0.4)',
+})
+
+const grain = 'repeating-linear-gradient(90deg, rgba(255,255,255,.14) 0px, rgba(255,255,255,.14) 1px, rgba(0,0,0,.10) 2px, rgba(0,0,0,.10) 3px), '
+const weave = 'repeating-linear-gradient(45deg, rgba(255,255,255,.10) 0px, rgba(255,255,255,.10) 1px, rgba(0,0,0,.08) 2px, rgba(0,0,0,.08) 3px), '
+const plank = 'repeating-linear-gradient(96deg, rgba(60,38,18,.35) 0px, rgba(60,38,18,.35) 1px, rgba(0,0,0,0) 3px, rgba(0,0,0,0) 11px), '
+
+const ALL: Finish[] = [
+	{ id: 'solid', name: 'Solid', group: 'Solid', fill: '', flat: '', border: '' },
+
+	metal('Gold', 'gold', '#f8e6b4', '#d8b062', '#8a6522', '', 'rgba(255,243,209,0.55)'),
+	metal('Rose gold', 'rose', '#f9d6c6', '#d9a08c', '#8d4f42', '', 'rgba(255,232,225,0.55)'),
+	metal('Silver', 'silver', '#f6f8fa', '#c2c9d2', '#767f8b', '', 'rgba(255,255,255,0.5)'),
+	metal('Chrome', 'chrome', '#ffffff', '#c7ced6', '#5c6672', '', 'rgba(255,255,255,0.6)'),
+	metal('Platinum', 'platinum', '#f4f6f8', '#cbd2d8', '#7f878f'),
+	metal('Brushed steel', 'brushed', '#e3e8ee', '#b6bdc6', '#6f767f', grain),
+	metal('Matte steel', 'matte', '#8b9096', '#6c7178', '#4c5157'),
+	metal('Titanium', 'titanium', '#bcbfc4', '#909599', '#70757a'),
+	metal('Copper', 'copper', '#f6c9a4', '#c97a45', '#7d3d1c', '', 'rgba(255,225,205,0.5)'),
+	metal('Bronze', 'bronze', '#dcb478', '#a9752f', '#7d4f1c', '', 'rgba(240,215,170,0.45)'),
+	metal('Brass', 'brass', '#f2dda0', '#c2a24a', '#8a6d22'),
+	metal('Gunmetal', 'gunmetal', '#9aa2ab', '#5f666f', '#33383f'),
+	metal('Obsidian', 'obsidian', '#4a4d54', '#1c1e23', '#0d0e11', '', 'rgba(255,255,255,0.28)'),
+	metal('Graphite', 'graphite', '#6e7379', '#41464c', '#23262a'),
+
+	glassy('Clear glass', 'clear', '#8f96a0'),
+	glassy('Frosted', 'frosted', '#b9c0c9'),
+	glassy('Ice', 'ice', '#b6dcf0', 'rgba(235,250,255,0.6)'),
+	glassy('Smoked', 'smoked', '#3a3f47'),
+	glassy('Blue glass', 'blueglass', '#4f7fb8'),
+	glassy('Green glass', 'greenglass', '#3f9a7a'),
+	glassy('Amber glass', 'amberglass', '#b8873a'),
+	glassy('Mirror', 'mirror', '#c9d2db', 'rgba(255,255,255,0.65)'),
+
+	stone('Marble', 'marble', '#ebebe9', 'rgba(140,145,155,.30)'),
+	stone('Black marble', 'blackmarble', '#22242a', 'rgba(220,225,235,.30)'),
+	stone('Granite', 'granite', '#8b8f93', 'rgba(255,255,255,.22)'),
+	stone('Slate', 'slate', '#5b646d', 'rgba(255,255,255,.16)'),
+	stone('Sandstone', 'sandstone', '#cbb08a', 'rgba(120,90,55,.26)'),
+	stone('Concrete', 'concrete', '#a8a8a4', 'rgba(255,255,255,.14)'),
+	stone('Travertine', 'travertine', '#d9cdb8', 'rgba(150,130,100,.24)'),
+	stone('Onyx', 'onyx', '#15171b', 'rgba(190,200,215,.26)'),
+
+	cloth('Walnut', 'walnut', '#7a5230', 'Wood', plank),
+	cloth('Oak', 'oak', '#b58b58', 'Wood', plank),
+	cloth('Ebony', 'ebony', '#2b2320', 'Wood', plank),
+	cloth('Bamboo', 'bamboo', '#c9b077', 'Wood', plank),
+	cloth('Sand', 'sand', '#d8c194', 'Wood'),
+	cloth('Clay', 'clay', '#b98b6e', 'Wood'),
+	cloth('Terracotta', 'terracotta', '#b96a4a', 'Wood'),
+
+	cloth('Velvet', 'velvet', '#4a2352', 'Fabric'),
+	cloth('Linen', 'linen', '#cfc3a8', 'Fabric', weave),
+	cloth('Silk', 'silk', '#d8c3d0', 'Fabric'),
+	cloth('Denim', 'denim', '#3c5a80', 'Fabric', weave),
+	cloth('Leather', 'leather', '#5b3a28', 'Fabric'),
+	cloth('Wool', 'wool', '#8d8577', 'Fabric', weave),
+	cloth('Tweed', 'tweed', '#6d6152', 'Fabric', weave),
+
+	glow('Neon', 'neon', '#9dfbff', '#2ac6ff', '#0a7bff'),
+	glow('Emerald', 'emerald', '#7ff0bd', '#1fa774', '#0b6b4a'),
+	glow('Ruby', 'ruby', '#ff8f9e', '#c81f3d', '#7c0f24'),
+	glow('Sapphire', 'sapphire', '#8fb6ff', '#2a5bd7', '#122f7a'),
+	glow('Amethyst', 'amethyst', '#d9b0ff', '#8a4fd6', '#4a1f7a'),
+	glow('Magenta', 'magenta', '#ffb0e6', '#d62aa0', '#7a1055'),
+	glow('Sunset', 'sunset', '#ffd08a', '#f2703c', '#8a2b3c'),
+	glow('Aurora', 'aurora', '#b6ffd9', '#5ad2b0', '#3a4fd6'),
+	glow('Holo', 'holo', '#ff9ad5', '#9ad8ff', '#d5a8ff'),
+	glow('Pearl', 'pearl', '#ffffff', '#f0ecef', '#d8d2d8'),
+
+	cloth('Crimson', 'crimson', '#b3202f', 'Plain'),
+	cloth('Coral', 'coral', '#e2695c', 'Plain'),
+	cloth('Amber', 'amber', '#d98b26', 'Plain'),
+	cloth('Lemon', 'lemon', '#d8c53a', 'Plain'),
+	cloth('Lime', 'lime', '#7fb83c', 'Plain'),
+	cloth('Mint', 'mint', '#6fcfa0', 'Plain'),
+	cloth('Teal', 'teal', '#2b9a9a', 'Plain'),
+	cloth('Cyan', 'cyan', '#2aa8c6', 'Plain'),
+	cloth('Sky', 'sky', '#5aa8e0', 'Plain'),
+	cloth('Azure', 'azure', '#3a6fd8', 'Plain'),
+	cloth('Indigo', 'indigo', '#42449a', 'Plain'),
+	cloth('Violet', 'violet', '#7a4fc2', 'Plain'),
+	cloth('Plum', 'plum', '#6d2f57', 'Plain'),
+	cloth('Rose', 'rosestone', '#c2547a', 'Plain'),
+	cloth('Blush', 'blush', '#e0a0a8', 'Plain'),
+	cloth('Taupe', 'taupe', '#9a8d80', 'Plain'),
+	cloth('Charcoal', 'charcoal', '#3a3d42', 'Plain'),
+	cloth('Slate grey', 'slategrey', '#6a7078', 'Plain'),
+	cloth('Ivory', 'ivory', '#efe7d6', 'Plain'),
+	cloth('White', 'white', '#f4f4f4', 'Plain'),
 ]
+
+/** Every finish by id, for drawing. */
+export const FINISHES: Record<string, Finish> = Object.fromEntries(ALL.map((finish) => [finish.id, finish]))
+
+/** The finishes in the order the list shows them, gathered by group. */
+export const FINISH_GROUPS: Array<{ group: string; items: Finish[] }> = (() => {
+	const out: Array<{ group: string; items: Finish[] }> = []
+	for (const finish of ALL) {
+		const found = out.find((entry) => entry.group === finish.group)
+		if (found) found.items.push(finish)
+		else out.push({ group: finish.group, items: [finish] })
+	}
+	return out
+})()
 
 /** Opacity as the screen takes it: 0 to 1, never a value React Native refuses. */
 function clamp01(value: number): number {

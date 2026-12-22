@@ -6,7 +6,7 @@ import { MARK } from './assets'
 import { ColourButton } from './colourpicker'
 import { availableShapes, cutFor, shapeCorners, svgParts } from './shapes'
 import { placeAt } from './layout'
-import { FINISH_NAMES, LookScreen } from './screen'
+import { FINISHES, FINISH_GROUPS, LookScreen } from './screen'
 import { DefaultLayout, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece } from './store'
 import { THEMES, themeById } from './themes'
 import type { Item, Kind, Piece, Settings } from './store'
@@ -61,11 +61,12 @@ const S = {
 	gear: { color: C.text, fontSize: 20 },
 	menuRow: { marginTop: 10 },
 	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 6 },
-	swatchWrap: { alignItems: 'center', marginRight: 14, marginBottom: 6, opacity: 0.55 },
+	swatchWrap: { alignItems: 'center', width: 58, marginRight: 6, marginBottom: 10, opacity: 0.62 },
 	swatchOn: { opacity: 1 },
-	swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
-	swatchShape: { width: 34, height: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)', backgroundColor: '#3a3a3f' },
-	swatchText: { color: C.muted, fontSize: 11, marginTop: 4 },
+	swatch: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+	swatchRing: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderRadius: 22, borderWidth: 2.5, borderColor: C.accent },
+	swatchShape: { width: 44, height: 26, borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)', backgroundColor: '#3a3a3f' },
+	swatchText: { color: C.muted, fontSize: 10.5, marginTop: 5, textAlign: 'center' },
 	chipRow: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 },
 	chip: { height: 34, paddingHorizontal: 15, borderRadius: 17, backgroundColor: C.card2, marginRight: 8, marginBottom: 8, justifyContent: 'center' },
 	chipOn: { backgroundColor: C.accent },
@@ -212,47 +213,57 @@ function Chip({ label, on, onPress }: any) {
 }
 
 /**
- * The palette he asked for: tap a button on his main page and the materials and
- * the shapes it can wear appear under it, each one painting the button as he
- * touches it. Nothing here is a form; every swatch is the thing itself.
+ * The palette he asked for: the Themes button in a button's card opens it, and
+ * it holds every finish there is, gathered by group so dozens still read on a
+ * phone. Each swatch is the finish itself, and a tap paints the button at once.
  */
-const SWATCH: Record<string, string> = {
-	solid: '#3a3a3f',
-	gold: '#d8b062',
-	silver: '#c2c9d2',
-	glass: 'rgba(255,255,255,0.28)',
-	neon: '#2ac6ff',
-	copper: '#c97a45',
-	obsidian: '#1c1e23',
-}
-
 const BUTTON_SHAPES: Array<[string, number]> = [
-	['Pill', 999],
+	['Square', 0],
+	['Slight', 4],
+	['Soft', 8],
 	['Rounded', 14],
-	['Square', 4],
-	['Capsule', 26],
+	['Round', 20],
+	['Curved', 26],
+	['Capsule', 34],
+	['Stadium', 44],
+	['Pill', 999],
 ]
 
 function Palette({ item, onPick }: any) {
 	const material = item?.material ?? 'solid'
 	const radius = item?.radius ?? 14
 	return (
-		<View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 6 }}>
-			<Text style={S.sect}>Material</Text>
-			<View style={S.swatchRow}>
-				{FINISH_NAMES.map(([label, id]: [string, string]) => (
-					<Pressable
-						key={id}
-						accessibilityLabel={`Material ${label}`}
-						onPress={() => onPick({ material: id })}
-						style={[S.swatchWrap, material === id && S.swatchOn]}
-					>
-						<View style={[S.swatch, { backgroundColor: SWATCH[id] ?? '#3a3a3f' }]} />
-						<Text style={S.swatchText}>{label}</Text>
-					</Pressable>
-				))}
-			</View>
-			<Text style={S.sect}>Shape</Text>
+		<View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 24 }}>
+			{FINISH_GROUPS.map(({ group, items }: any) => (
+				<View key={group}>
+					<Text style={S.sect}>{group}</Text>
+					<View style={S.swatchRow}>
+						{items.map((finish: any) => (
+							<Pressable
+								key={finish.id}
+								accessibilityLabel={`Material ${finish.name}`}
+								onPress={() => onPick({ material: finish.id })}
+								style={[S.swatchWrap, material === finish.id && S.swatchOn]}
+							>
+								<View
+									style={[
+										S.swatch,
+										{ backgroundColor: finish.flat || '#3a3a3f' },
+										finish.fill ? { experimental_backgroundImage: finish.fill } : null,
+									]}
+								>
+									{material === finish.id ? <View style={S.swatchRing} /> : null}
+								</View>
+								<Text style={S.swatchText} numberOfLines={2}>
+									{finish.name}
+								</Text>
+							</Pressable>
+						))}
+					</View>
+				</View>
+			))}
+
+			<Text style={S.sect}>Shapes</Text>
 			<View style={S.swatchRow}>
 				{BUTTON_SHAPES.map(([label, value]: [string, number]) => (
 					<Pressable
@@ -261,8 +272,10 @@ function Palette({ item, onPick }: any) {
 						onPress={() => onPick({ radius: value })}
 						style={[S.swatchWrap, radius === value && S.swatchOn]}
 					>
-						<View style={[S.swatchShape, { borderRadius: value >= 999 ? 11 : Math.min(value, 11) }]} />
-						<Text style={S.swatchText}>{label}</Text>
+						<View style={[S.swatchShape, { borderRadius: value >= 999 ? 13 : Math.min(value, 13) }]} />
+						<Text style={S.swatchText} numberOfLines={1}>
+							{label}
+						</Text>
 					</Pressable>
 				))}
 			</View>
