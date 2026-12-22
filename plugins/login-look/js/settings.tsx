@@ -1345,8 +1345,7 @@ export default function SettingsScreen(props: { api: any }) {
 				<ScrollView contentContainerStyle={S.body}>
 					<Text style={S.sect}>What do you want to edit?</Text>
 					<View style={S.card}>
-						<Row title="Main page" sub="The welcome screen the plugin draws itself" onPress={() => pick('main')} />
-						<Row title="Log In screen" sub="Discord's own Log In, behind its form" onPress={() => pick('login')} last />
+						<Row title="Main page" sub="The welcome screen the plugin draws itself" onPress={() => pick('main')} last />
 					</View>
 
 					<Text style={S.sect}>This phone</Text>

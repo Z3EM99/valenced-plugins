@@ -217,9 +217,7 @@ export default plugin<{ jsonStorage: Settings }>({
 										saidOnce.current = true
 										say(`sign-in screen drawn through ${name}; navigation ${props?.navigation ? 'present' : 'missing'}`)
 										say(`screens it names: ${names.length ? names.join(', ') : '(none)'}`)
-										say(
-											`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}; names from ${source}: ${names.length ? names.join(', ') : '(none)'}`,
-										)
+										say(`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}`)
 										say(`standing in: ${settings.standIn ? 'on' : 'off'}, theme ${settings.theme}`)
 										say(`standing in with the plugin screen${named ? '' : '; no sign-in screens are named, so a tap falls back to the Discord screen'}`)
 									}
@@ -294,10 +292,6 @@ export default plugin<{ jsonStorage: Settings }>({
 										attempt(kind, list, 0)
 									}
 
-									if (standingIn && !saidDrawn.current) {
-										saidDrawn.current = true
-										say(`plugin screen mounted over the form at zIndex 40, elevation 40; drawn with theme ${settings.theme}, ${Object.keys((settings.screens as any)?.login?.words ?? {}).length} lines, ${Object.keys((settings.screens as any)?.login?.buttons ?? {}).length} buttons`)
-									}
 									const pluginScreen = standingIn
 										? React.createElement(LookScreen, {
 												theme: themeById(settings.theme),
@@ -332,25 +326,7 @@ export default plugin<{ jsonStorage: Settings }>({
 									const which: 'login' | 'registerEmail' | 'registerPhone' = isRegister ? 'registerEmail' : 'login'
 									// What the plugin reads on the screen it is standing on, once, so a
 									// plain screen can be explained from his own log.
-									// Only when the screen is not his to dress: then the log says what
-									// the plugin actually read, which is what we need to explain it.
-									if (isRegister) {
-										const seen = words.replace(/\s+/g, ' ').trim().slice(0, 160) || '(none)'
-										if (seen !== lastWordsSaid) {
-											lastWordsSaid = seen
-											say(`words on this screen: ${seen}`)
-										}
-									}
 									const look = (settings.screens as any)?.[which] ?? DefaultScreenLook
-									// The key it read and what was under it, so one log line settles
-									// whether his saved look is being found.
-									if (!saidKey.current) {
-										saidKey.current = true
-										const saved = (settings.screens as any)?.[which] ?? null
-										say(
-											`look for ${which}: ${saved ? `${Object.keys(saved.words ?? {}).length} lines, ${Object.keys(saved.buttons ?? {}).length} buttons, theme ${saved.theme || '(none)'}` : 'nothing saved; using the default look'}; keys saved: ${Object.keys((settings.screens as any) ?? {}).join(', ') || '(none)'}`,
-										)
-									}
 									// What the screen actually draws, once, so the log can name every
 									// line there is to edit on his build.
 									if (form && !saidLines.current) {
@@ -362,7 +338,10 @@ export default plugin<{ jsonStorage: Settings }>({
 											noteError('reading the lines of the form', error)
 										}
 									}
-									const dressed = form ? dressTree(tree, look) : tree
+									// He asked for the Log In screen to be left alone entirely: no stand-in,
+									// no backdrop, no dressing, nothing of his over Discord's form.
+									if (realForm) return tree
+									const dressed = tree
 									const behind: any = {
 										...settings,
 										// Its own backdrop only: a screen with no picture and no
