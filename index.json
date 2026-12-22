@@ -606,11 +606,11 @@
     },
     "com.z3em99.free-appearance": {
       "name": "Free Appearance Themes",
-      "description": "Unlocks Discord's Nitro colour themes in Appearance, including limited-time campaign themes like Vice City, on this phone only.",
+      "description": "Unlocks Discord's Nitro colour themes in Appearance, including limited-time campaign themes like Vice City, with an in-plugin settings page, an on/off switch, and Copy log, on this phone only.",
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.1"
+        "latest": "1.0.2"
       },
       "versions": {
         "1.0.0": {
@@ -630,6 +630,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@1.0.1.zip",
           "sha256": "3ad20905fc47596f0ceffdec05a0a232f01e4c1783cf189bdb92ef058f92b0ac",
           "size": 1624,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.2": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@1.0.2.zip",
+          "sha256": "958aa47c0fb77e9405626b70863379df917787bed67ff41a136a66efefe74afe",
+          "size": 3147,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
