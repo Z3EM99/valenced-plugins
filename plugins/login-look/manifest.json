@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "com.z3em99.login-look",
 	"name": "Login Look",
-	"description": "A theme for the plugin's own welcome page: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words.",
+	"description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.46",
+	"version": "1.0.47",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

@@ -47,8 +47,7 @@ function skyStyles(theme: Theme, settings: Settings): any[] {
 		// A bleed: the sky reaches past the box it is drawn in, so a parent's
 		// padding or a safe-area inset cannot leave a seam at the screen edge.
 		{ left: -BLEED, right: -BLEED, top: -BLEED, bottom: -BLEED },
-		// A colour of the screen's own, when he set one, is what the sky sits on.
-		{ backgroundColor: settings.screenBg || theme.base, experimental_backgroundImage: theme.sky },
+		{ backgroundColor: theme.base, experimental_backgroundImage: theme.sky },
 		{
 			...StyleSheet.absoluteFillObject,
 			backgroundColor: wash,
@@ -123,7 +122,6 @@ export function LookScreen({
 	onRegister,
 	editing,
 	frame,
-	bare,
 }: {
 	theme: Theme
 	settings: Settings
@@ -133,8 +131,6 @@ export function LookScreen({
 	/** The box the screen is drawn in. The editor measures its own, so a frame
 	 *  drawn over a piece uses exactly the numbers the piece was placed with. */
 	frame?: { width: number; height: number }
-	/** Draw only the pieces he placed: no sky, no picture, no frame. */
-	bare?: boolean
 }) {
 	const window = useWindowDimensions()
 	const width = frame?.width ?? window.width
@@ -370,10 +366,10 @@ export function LookScreen({
 	}
 
 	return (
-		<View style={[{ flex: 1 }, bare ? null : { backgroundColor: settings.screenBg || theme.base }]} pointerEvents={bare ? 'box-none' : 'auto'}>
-			{bare ? null : <View style={skyStyles(theme, settings)} />}
+		<View style={{ flex: 1, backgroundColor: theme.base }}>
+			<View style={skyStyles(theme, settings)} />
 
-			{!bare && settings.photo ? (
+			{settings.photo ? (
 				// Edge to edge and behind everything: no inset, no border, no radius of
 				// its own, and a bleed so a padded parent cannot show its seam. Cover
 				// fills the screen instead of leaving bars at two of the edges.
@@ -392,32 +388,12 @@ export function LookScreen({
 							opacity: Math.max(0, Math.min(1, settings.photoOpacity / 100)),
 						},
 					]}
-
+					blurRadius={settings.photoBlur}
 					resizeMode="cover"
 				/>
 			) : null}
 
-			{/* His own background colour: under the picture and over it, at the
-			    strength he set, so it is the backdrop with no picture and a blend
-			    with one. */}
-			{!bare && (settings.screenBg || settings.bg) ? (
-				<View
-					pointerEvents="none"
-					style={[
-						StyleSheet.absoluteFillObject,
-						{
-							left: -BLEED,
-							right: -BLEED,
-							top: -BLEED,
-							bottom: -BLEED,
-							backgroundColor: settings.screenBg || settings.bg,
-							opacity: Math.max(0, Math.min(1, (settings.bgStrength ?? 100) / 100)),
-						},
-					]}
-				/>
-			) : null}
-
-			{!bare && grain > 0.01 ? (
+			{grain > 0.01 ? (
 				<Image
 					source={{ uri: GRAIN }}
 					style={[StyleSheet.absoluteFillObject, { opacity: grain }]}
@@ -425,21 +401,21 @@ export function LookScreen({
 				/>
 			) : null}
 
-			{!bare && theme.frame && !settings.photo ? (
+			{theme.frame && !settings.photo ? (
 				<View
 					pointerEvents="none"
 					style={{ position: 'absolute', left: 14, right: 14, top: 14, bottom: 14, borderRadius: 22, borderWidth: 1, borderColor: theme.frame }}
 				/>
 			) : null}
 
-			{!bare && theme.innerFrame && !settings.photo ? (
+			{theme.innerFrame && !settings.photo ? (
 				<View
 					pointerEvents="none"
 					style={{ position: 'absolute', left: 20, right: 20, top: 20, bottom: 20, borderRadius: 18, borderWidth: 1, borderColor: theme.innerFrame }}
 				/>
 			) : null}
 
-			{!bare && theme.brackets ? (
+			{theme.brackets ? (
 				<>
 					<View pointerEvents="none" style={{ position: 'absolute', left: 22, top: 56, width: 34, height: 34, borderLeftWidth: 1, borderTopWidth: 1, borderColor: 'rgba(220,228,240,.28)' }} />
 					<View pointerEvents="none" style={{ position: 'absolute', right: 22, top: 56, width: 34, height: 34, borderRightWidth: 1, borderTopWidth: 1, borderColor: 'rgba(220,228,240,.28)' }} />
@@ -470,7 +446,7 @@ export function LookScreen({
 
 			{/* Everything the user placed, drawn as one block so that a screen too
 			    small for it can take the whole arrangement down a size. */}
-			<View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }} pointerEvents={bare ? 'box-none' : 'auto'}>
+			<View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}>
 				{pieces(layout).map((key) => {
 					const item = layout[key]
 					return (
@@ -480,7 +456,7 @@ export function LookScreen({
 					)
 				})}
 
-				{!bare && theme.rule && box.subtitle ? (
+				{theme.rule && box.subtitle ? (
 					<View
 						pointerEvents="none"
 						style={{

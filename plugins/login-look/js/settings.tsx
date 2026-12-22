@@ -1,4 +1,3 @@
-import { LOGIN_LINES, REGISTER_EMAIL_LINES, REGISTER_PHONE_LINES, SEGMENTS } from './store'
 import { Design } from '@valenced/discord/design'
 import { reloadApp } from '@valenced/modules/native/app'
 import { React, ReactNative } from '@valenced/react'
@@ -8,11 +7,9 @@ import { ColourButton } from './colourpicker'
 import { availableShapes, cutFor, shapeCorners, svgParts } from './shapes'
 import { placeAt } from './layout'
 import { LookScreen } from './screen'
-import { DefaultLayout, DefaultScreenLook, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece, widget } from './store'
-import { redraw } from './redraw'
-import { dressTree } from './screens'
+import { DefaultLayout, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece } from './store'
 import { THEMES, themeById } from './themes'
-import type { Item, Kind, Piece, ScreenLook, Settings } from './store'
+import type { Item, Kind, Piece, Settings } from './store'
 
 /**
  * The settings, in the shape of One UI, built around a preview.
@@ -23,9 +20,6 @@ import type { Item, Kind, Piece, ScreenLook, Settings } from './store'
  */
 
 const { ScrollView, View, Text, Pressable, TextInput, Image, useWindowDimensions } = ReactNative as any
-
-/** Fills the phone, for the tint, the frame and the stand-in form. */
-const FILL = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 } as const
 
 /**
  * The design system is read when a control is drawn, not when this module is
@@ -50,17 +44,6 @@ const C = {
 
 const S = {
 	page: { flex: 1, minHeight: 0, backgroundColor: C.bg, overflow: 'hidden', userSelect: 'none' },
-	// The leave-without-saving question: over the page, under his thumb.
-	// Over everything on the page, the phone included: the question is asked
-	// before anything else can be touched.
-	askWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 100, elevation: 20, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center', padding: 24 },
-	askCard: { width: '100%', maxWidth: 380, backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 20 },
-	askTitle: { color: C.text, fontSize: 17, fontWeight: '700' },
-	askSub: { color: C.muted, fontSize: 13, lineHeight: 19, paddingTop: 8, paddingBottom: 16 },
-	askPrimary: { backgroundColor: '#ff6b6b', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
-	askPrimaryText: { color: '#1a1010', fontSize: 15, fontWeight: '700' },
-	askSecond: { paddingVertical: 12, alignItems: 'center', marginTop: 6 },
-	askSecondText: { color: C.text, fontSize: 15, fontWeight: '600' },
 	body: { paddingHorizontal: 16, paddingBottom: 40 },
 	sect: { color: C.muted, fontSize: 12.5, fontWeight: '600', marginTop: 16, marginBottom: 7, marginLeft: 12 },
 	card: { backgroundColor: C.card, borderRadius: 26, paddingVertical: 4, marginBottom: 4, overflow: 'hidden' },
@@ -73,10 +56,10 @@ const S = {
 	chev: { color: '#6f6f76', fontSize: 18, marginLeft: 6 },
 	header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 },
 	back: { color: C.text, fontSize: 22, marginRight: 10 },
-	title: { color: C.text, fontSize: 24, fontWeight: '700' },
-	titleSub: { color: C.muted, fontSize: 12, marginTop: 1 },
-	gear: { color: C.text, fontSize: 21, marginRight: 16 },
+	title: { color: C.text, fontSize: 24, fontWeight: '700', flex: 1 },
 	action: { color: C.accent, fontSize: 15, fontWeight: '600' },
+	gear: { color: C.text, fontSize: 20 },
+	menuRow: { marginTop: 10 },
 	chipRow: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 },
 	chip: { height: 34, paddingHorizontal: 15, borderRadius: 17, backgroundColor: C.card2, marginRight: 8, marginBottom: 8, justifyContent: 'center' },
 	chipOn: { backgroundColor: C.accent },
@@ -90,16 +73,13 @@ const S = {
 	buttonRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 12 },
 	sliderWrap: { paddingHorizontal: 18, paddingBottom: 8 },
 	sliderLabel: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 0 },
-	// Raised off the bottom edge: on his phone the bar sat under the gesture strip.
-	tabBar: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: C.line, backgroundColor: '#0b0b0d', paddingBottom: 18 },
-	tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 14 },
+	tabBar: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: C.line, backgroundColor: '#0b0b0d', paddingBottom: 52 },
+	tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 10 },
 	tabText: { color: C.muted, fontSize: 12, fontWeight: '600' },
 	tabTextOn: { color: C.accent },
-	tabSub: { color: '#6f6f76', fontSize: 9.5, marginTop: 1 },
-	standIn: { color: C.muted, fontSize: 11.5, lineHeight: 16, paddingHorizontal: 18, paddingBottom: 4 },
 }
 
-function Header({ title, sub, onBack, onGear, action, onAction }: any) {
+function Header({ title, onBack, action, onAction, onGear }: any) {
 	return (
 		<View style={S.header}>
 			{onBack ? (
@@ -107,17 +87,14 @@ function Header({ title, sub, onBack, onGear, action, onAction }: any) {
 					<Text style={S.back}>‹</Text>
 				</Pressable>
 			) : null}
-			<View style={{ flex: 1 }}>
-				<Text style={S.title}>{title}</Text>
-				{sub ? <Text style={S.titleSub}>{sub}</Text> : null}
-			</View>
+			<Text style={S.title}>{title}</Text>
 			{onGear ? (
-				<Pressable onPress={onGear} hitSlop={12} accessibilityLabel="Settings">
+				<Pressable onPress={onGear} hitSlop={14} accessibilityLabel="Settings" style={{ paddingHorizontal: 4 }}>
 					<Text style={S.gear}>⚙</Text>
 				</Pressable>
 			) : null}
 			{action ? (
-				<Pressable onPress={onAction} hitSlop={12} accessibilityLabel={`${action} changes`}>
+				<Pressable onPress={onAction} hitSlop={12}>
 					<Text style={S.action}>{action}</Text>
 				</Pressable>
 			) : null}
@@ -125,14 +102,14 @@ function Header({ title, sub, onBack, onGear, action, onAction }: any) {
 	)
 }
 
-function Row({ title, sub, value, valueOn, onPress, last }: any) {
+function Row({ title, sub, value, onPress, last }: any) {
 	return (
 		<Pressable onPress={onPress} style={[S.row, !last && S.rowLine]}>
 			<View style={{ flex: 1 }}>
 				<Text style={S.rowTitle}>{title}</Text>
 				{sub ? <Text style={S.rowSub}>{sub}</Text> : null}
 			</View>
-			{value ? <Text style={[S.value, valueOn && { color: C.accent, fontWeight: '600' }]}>{value}</Text> : null}
+			{value ? <Text style={S.value}>{value}</Text> : null}
 			{onPress ? <Text style={S.chev}>›</Text> : null}
 		</Pressable>
 	)
@@ -228,741 +205,6 @@ function Chip({ label, on, onPress }: any) {
 	)
 }
 
-
-/**
- * A colour row: one button that opens the whole list - the wheel, the brightness
- * and the code - and nothing else. The quick swatches are gone at his word; this
- * is the one control every row carries now.
- */
-function Swatches({ colours, value, onPick, label }: any) {
-	return (
-		<View style={{ marginTop: 2 }}>
-			<ColourButton label="More colours" a11y={`${label} more colours`} value={value} fallback={value || '#3E7BFA'} onChange={onPick} />
-		</View>
-	)
-}
-
-const TEXT_COLOURS = ['', '#ffffff', '#e3c894', '#c6ccd8', '#00a8fc', '#ff6b6b', '#000000']
-const FILL_COLOURS = ['', '#ffffff', '#1e1f22', '#3E7BFA', '#e3c894', '#000000']
-
-/**
- * Discord's two screens, under the same three tabs as his own page.
- *
- * Settings chooses which of the three the whole plugin is editing. Whichever it
- * is, the same three tabs are there: Themes picks its theme, Custom builds its
- * backdrop, Edit works through every line on it. The phone sits on top of each,
- * showing that screen as it stands: his backdrop with Discord's form over it,
- * drawn as a stand-in in Discord's own order and dressed by the same rules the
- * plugin applies to the real form.
- */
-
-/** Discord's form, line by line, as the preview draws it. */
-const FORM: Record<string, Array<[string, string]>> = {
-	login: [
-		['heading', 'Welcome back!'],
-		['sub', "We're so excited to see you again!"],
-		['field', 'Email or Phone Number'],
-		['field', 'Password'],
-		['link', 'Forgot your password?'],
-		['link', 'Use a password manager?'],
-		['divider', 'or'],
-		['button', 'Log In'],
-		['link', 'Log in with Passkey'],
-	],
-}
-
-/**
- * Discord's form, line by line, as the preview draws it.
- *
- * With `grab` set - which is the Edit tab and only the Edit tab - every line also
- * takes a finger: the touch picks that line and a drag moves it, writing the same
- * two offsets the sliders read. Each line reports its box so a drag can be kept
- * inside the phone, and the chosen line wears a dashed edge so it is clear what a
- * finger would pick up.
- */
-/** A button on the preview: its background clears while it is held. */
-function PreviewButton({ skin, children, style, onPressIn, onPressOut }: any) {
-	const [held, setHeld] = React.useState(false)
-	return (
-		<Pressable
-			onPress={() => {}}
-			onPressIn={(event: any) => {
-				setHeld(true)
-				onPressIn?.(event)
-			}}
-			onPressOut={(event: any) => {
-				setHeld(false)
-				onPressOut?.(event)
-			}}
-			style={[skin, style, held ? { backgroundColor: 'transparent' } : null]}
-			accessibilityRole="button"
-		>
-			{children}
-		</Pressable>
-	)
-}
-
-function standIn(which: string, grab?: any) {
-	const rows = FORM[which] ?? FORM.login
-	const line = (word: string, element: any) => {
-		if (!grab) return element
-		return React.cloneElement(element, {
-			...grab.props(word),
-			onLayout: (event: any) => grab.measure(word, event),
-			style: [element.props.style, grab.style(word)],
-		})
-	}
-	const lines = rows.map(([kind, text]) => {
-		if (kind === 'heading') return line(text, <Text key={text} style={{ color: '#f2f3f5', fontSize: 24, fontWeight: '700' }}>{text}</Text>)
-		if (kind === 'sub') return line(text, <Text key={text} style={{ color: '#b5bac1', fontSize: 14, marginTop: 6 }}>{text}</Text>)
-		if (kind === 'field')
-			// The field itself never takes the finger: on a phone a text field keeps
-			// the touch for its keyboard, and the line never moved. The box around it
-			// is the line he drags, and the field is only what is drawn inside.
-			return line(
-				text,
-				// The box is the line: it carries the words, the handlers and the place
-				// he moves, and the field inside it is only what is drawn. The offset
-				// used to land on the field inside, so the box stayed behind and the
-				// touch went on being taken where the field used to be.
-				<View key={text} placeholder={text} accessibilityLabel={text} style={{ marginTop: 14 }}>
-					<TextInput
-						placeholder={text}
-						placeholderTextColor="#8b8b92"
-						editable={false}
-						pointerEvents="none"
-						__lookInner
-						style={{ height: 44, paddingHorizontal: 12, borderRadius: 6, backgroundColor: '#1e1f22', color: '#dbdee1', fontSize: 15 }}
-					/>
-				</View>,
-			)
-		if (kind === 'link') return line(text, <Text key={text} style={{ color: '#00a8fc', fontSize: 13, marginTop: 10 }}>{text}</Text>)
-		if (kind === 'divider') return line(text, <Text key={text} style={{ color: '#8b8b92', fontSize: 12, marginTop: 12 }}>{text}</Text>)
-		if (kind === 'segments')
-			// The switch itself is a line he can pick up and shape, and each word in
-			// it is still its own line: the box is one thing, the words another.
-			return line(
-				text,
-				<View key={text} style={{ flexDirection: 'row', marginTop: 16, backgroundColor: '#1e1f22', borderRadius: 8, padding: 4 }}>
-					{text.split('|').map((word) =>
-						line(word, <Text key={word} style={{ flex: 1, textAlign: 'center', paddingVertical: 8, fontSize: 13, color: '#b5bac1' }}>{word}</Text>),
-					)}
-				</View>,
-			)
-		if (kind === 'button') {
-			// A drawn button, not a pressable one: on this page the finger is for
-			// placing it, and a press must never fire Discord's own action.
-			const skin = { marginTop: 18, height: 44, borderRadius: 6, backgroundColor: '#5865f2', alignItems: 'center', justifyContent: 'center' }
-			// Marked as a button even when it is not pressable here, so the dressing
-			// puts its offset on the button instead of on the words inside it.
-			const asButton = { accessibilityRole: 'button' }
-			const label = <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '700' }}>{text}</Text>
-			return grab ? (
-				line(text, <View key={text} style={skin} accessibilityRole="button">{label}</View>)
-			) : (
-				line(text, <PreviewButton key={text} style={skin} skin={skin}>{label}</PreviewButton>)
-			)
-		}
-		return null
-	})
-	return <View style={{ paddingHorizontal: 34, paddingTop: which === 'login' ? 150 : 120 }}>{lines}</View>
-}
-
-/** The welcome screen's settings with every piece hidden: only the backdrop. */
-function backdropOnly(settings: Settings, look: ScreenLook): any {
-	const layout: any = {}
-	for (const key of Object.keys(settings.layout)) layout[key] = { ...(settings.layout as any)[key], visible: false }
-	return {
-		...settings,
-		layout,
-		// Each screen's backdrop is its own, picture and colour: nothing is taken
-		// from the welcome screen, so clearing one never changes another.
-		photo: look.photo ?? '',
-		photoOpacity: look.photoOpacity ?? 100,
-		photoBlur: look.photoBlur ?? 0,
-		screenBg: look.bg ?? '',
-		bgStrength: look.bgStrength ?? 100,
-	}
-}
-
-/** The phone on one of Discord's screens: his backdrop, with the form over it. */
-function screenPreview(which: string, settings: Settings, look: any, grab?: any) {
-	const theme = themeById(look.theme || settings.theme)
-	const shown = backdropOnly(settings, look)
-	const tint = Math.max(0, Math.min(1, (look.tintOpacity ?? 0) / 100))
-	return (_scale: number, size: { width: number; height: number }) => (
-		<View style={{ width: size.width, height: size.height }}>
-			<LookScreen theme={theme} settings={shown} onLogin={() => {}} onRegister={() => {}} frame={size} />
-			{look.tint ? <View style={[FILL, { backgroundColor: look.tint, opacity: tint }]} /> : null}
-			{/* The form on the preview takes a finger on its button, so the pressed
-			    state shows here the way it does on his phone; the fields are mock
-			    fields and never open a keyboard. */}
-			<View style={FILL} pointerEvents="auto" testID="screen-form">
-				{dressTree(standIn(which, grab ? grab.of(size, _scale) : undefined), look)}
-			</View>
-		</View>
-	)
-}
-
-
-/** Themes, for one of Discord's screens: the twelve, and a way to follow the main page. */
-function ScreenThemes({ which, look, dress }: any) {
-	return (
-		<View>
-			<Text style={S.sect}>The twelve</Text>
-			<View style={S.card}>
-				{THEMES.map((theme, index) => (
-					<Row key={theme.id} title={theme.name} value={look.theme === theme.id ? 'Selected' : ''} last={index === THEMES.length - 1} onPress={() => dress({ theme: theme.id })} />
-				))}
-			</View>
-			<Text style={S.sect}>Or the main page's own</Text>
-			<View style={S.card}>
-				<Row
-					title="Follow the main page"
-					sub={look.theme ? 'Off. This screen wears a theme of its own.' : 'On. This screen wears the theme of the main page.'}
-					value={look.theme ? 'Off' : 'On'}
-					onPress={() => dress({ theme: '' })}
-					last
-				/>
-			</View>
-		</View>
-	)
-}
-
-/** Custom, for one of Discord's screens: its own picture, wash and frame-free backdrop. */
-function ScreenCustom({ which, look, dress, settings }: any) {
-	const theme = themeById(look.theme || settings?.theme)
-	return (
-		<View>
-			<Text style={S.sect}>Background colour</Text>
-			<View style={S.cardPad}>
-				<Text style={S.label}>A colour for this screen on its own. With no picture it is the backdrop; with one it sits under it and blends over it.</Text>
-				<ColourButton label="Background colour" value={look.bg ?? ''} fallback={theme.base} onChange={(bg: string) => dress({ bg })} />
-				<SliderRow label="Background strength" value={look.bgStrength ?? 100} read={`screens.${which}.bgStrength`} onChange={(bgStrength: number) => dress({ bgStrength }).screens[which].bgStrength} />
-				{look.bg ? (
-					<Pressable style={[S.button, { marginTop: 10, marginHorizontal: 0 }]} onPress={() => dress({ bg: '' })}>
-						<Text style={S.buttonText}>Use the theme's own colour</Text>
-					</Pressable>
-				) : null}
-			</View>
-			<Text style={S.sect}>Background picture</Text>
-			<View style={S.card}>
-				<PhotoLink value={look.photo} onSet={(link: string) => dress({ photo: link })} onClear={() => dress({ photo: '' })} />
-				<SliderRow label="Picture strength" value={look.photoOpacity} read={`screens.${which}.photoOpacity`} onChange={(photoOpacity: number) => dress({ photoOpacity }).screens[which].photoOpacity} />
-			</View>
-			<Text style={S.sect}>Tint</Text>
-			<View style={S.cardPad}>
-				<Text style={S.label}>A wash over the picture, so the form sits on the colour you want</Text>
-				<Swatches label="Tint" colours={TEXT_COLOURS} value={look.tint} onPick={(tint: string) => dress({ tint })} />
-				<SliderRow label="Tint strength" value={look.tintOpacity} read={`screens.${which}.tintOpacity`} onChange={(tintOpacity: number) => dress({ tintOpacity }).screens[which].tintOpacity} />
-			</View>
-		</View>
-	)
-}
-
-/** Edit, for one of Discord's screens: every line on it, and the button's shape. */
-function ScreenLines({ which, look, dress, line, setLine }: any) {
-	const known: string[] = LOGIN_LINES
-	// Anything he typed in himself stays on the row, after Discord's own words.
-	const extra = Object.keys(look.words ?? {}).filter((word) => !known.includes(word) && word !== SEGMENTS)
-	// The Phone / Email selector is a line of its own: the switch he picks with,
-	// not the two words inside it.
-	const lines: string[] = [...known, ...extra]
-
-	const fields = (FORM[which] ?? FORM.login).filter(([kind]) => kind === 'field').map(([, words]) => words)
-	const entry: any = look.words?.[line] ?? {}
-	const button: any = look.buttons?.[line] ?? {}
-	// A numbered line is the same kind of line as the one it is numbered from.
-	const base = String(line).replace(/ #\d+$/, '')
-	const isButton = /^(Log In|Next|Register)$/.test(base)
-	const isField = fields.includes(base)
-	const isSegments = line === SEGMENTS
-	const put = (patch: any) => dress({ words: { ...(look.words ?? {}), [line]: { ...entry, ...patch } } })
-	const shape = (patch: any) => dress({ buttons: { ...(look.buttons ?? {}), [line]: { ...button, ...patch } } })
-	// Reset puts the line back to exactly what Discord draws: his entry for it goes,
-	// and so does any shape he gave the button.
-	const reset = () => {
-		const words = { ...(look.words ?? {}) }
-		delete words[line]
-		const buttons = { ...(look.buttons ?? {}) }
-		delete buttons[line]
-		dress({ words, buttons })
-	}
-	const box = (patch: any) => put({ box: { ...(entry.box ?? {}), ...patch } })
-	return (
-		<View>
-			<Text style={S.sect}>Discord's lines on this screen</Text>
-			<View style={S.cardPad}>
-				<View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-					{lines.map((word) => (
-						<Chip key={word} label={word === SEGMENTS ? 'Phone / Email switch' : word} on={line === word} onPress={() => setLine(word)} />
-					))}
-				</View>
-				<Text style={S.label}>Tap a line on the phone, or a name here, then set it. The field below holds your words for it.</Text>
-				<TextInput
-					style={[S.field, { marginTop: 4 }]}
-					value={entry.text ?? ''}
-					placeholder={line}
-					placeholderTextColor="#6f6f76"
-					onChangeText={(text: string) => put({ text })}
-				/>
-				<Text style={[S.label, { marginTop: 12 }]}>Text colour</Text>
-				<Swatches label="Text colour" colours={TEXT_COLOURS} value={entry.colour ?? ''} onPick={(colour: string) => put({ colour })} />
-				{isField ? (
-					<View>
-						<Text style={[S.label, { marginTop: 6 }]}>Placeholder colour</Text>
-						<Swatches label="Placeholder colour" colours={TEXT_COLOURS} value={entry.placeholderColour ?? ''} onPick={(placeholderColour: string) => put({ placeholderColour })} />
-					</View>
-				) : null}
-			</View>
-
-			<View style={S.card}>
-				<SliderRow label="Text size" value={entry.size ?? 14} min={8} max={40} read={`screens.${which}.words.${line}.size`} onChange={(size: number) => put({ size }).screens[which].words[line].size} />
-				{/* Size is the whole piece, not only its words: the button and the
-				    field shrink and grow with it, which a font size alone never did. */}
-				<SliderRow
-					label="Size"
-					value={Math.round((entry.scale ?? 1) * 100)}
-					min={30}
-					max={200}
-					read={`screens.${which}.words.${line}.scale`}
-					onChange={(value: number) => Math.round((put({ scale: value / 100 }).screens[which].words[line].scale ?? 1) * 100)}
-				/>
-				<SliderRow
-					label="Width"
-					value={Math.round(entry.w ?? 100)}
-					min={10}
-					max={100}
-					read={`screens.${which}.words.${line}.w`}
-					onChange={(w: number) => put({ w }).screens[which].words[line].w}
-				/>
-				<SliderRow
-					label="Text fade"
-					value={Math.round((entry.opacity ?? 1) * 100)}
-					read={`screens.${which}.words.${line}.opacity`}
-					onChange={(value: number) => Math.round((put({ opacity: value / 100 }).screens[which].words[line].opacity ?? 1) * 100)}
-				/>
-				{isField || isSegments ? (
-					<>
-						<Text style={[S.label, { marginTop: 6 }]}>Box fill</Text>
-						<Swatches label="Box fill" colours={FILL_COLOURS} value={entry.box?.fill ?? ''} onPick={(fill: string) => box({ fill })} />
-						<SliderRow label="Box radius" value={entry.box?.radius ?? 6} max={24} read={`screens.${which}.words.${line}.box.radius`} onChange={(radius: number) => box({ radius }).screens[which].words[line].box.radius} />
-						{/* The box's own fade: the fill goes see-through and his words stay
-						    solid, the same rule as the button's. */}
-						<SliderRow
-							label="Box opacity"
-							value={Math.round((entry.box?.opacity ?? 1) * 100)}
-							read={`screens.${which}.words.${line}.box.opacity`}
-							onChange={(value: number) => Math.round((box({ opacity: value / 100 }).screens[which].words[line].box.opacity ?? 1) * 100)}
-						/>
-						<SliderRow label="Height" value={Math.round(entry.h ?? 44)} min={16} max={400} read={`screens.${which}.words.${line}.h`} onChange={(h: number) => put({ h }).screens[which].words[line].h} />
-					</>
-				) : null}
-				<View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 14, paddingTop: 4 }}>
-					<Pressable style={S.button} onPress={() => put({ x: 0, y: 0 })}>
-						<Text style={S.buttonText}>Centre</Text>
-					</Pressable>
-					<Pressable style={S.button} onPress={() => put({ hidden: !entry.hidden })}>
-						<Text style={S.buttonText}>{entry.hidden ? 'Show' : 'Hide'}</Text>
-					</Pressable>
-					<Pressable style={S.button} onPress={reset}>
-						<Text style={S.buttonText}>Reset</Text>
-					</Pressable>
-				</View>
-			</View>
-
-			{isButton ? (
-				<View>
-					<Text style={S.sect}>The button</Text>
-					<View style={S.cardPad}>
-						<Swatches label="Button fill" colours={FILL_COLOURS} value={button.fill ?? ''} onPick={(fill: string) => shape({ fill })} />
-					</View>
-					<View style={S.card}>
-						<SliderRow label="Button radius" value={button.radius ?? 6} max={30} read={`screens.${which}.buttons.${line}.radius`} onChange={(radius: number) => shape({ radius }).screens[which].buttons[line].radius} />
-						<SliderRow label="Button height" value={button.height ?? 44} min={28} max={70} read={`screens.${which}.buttons.${line}.height`} onChange={(height: number) => shape({ height }).screens[which].buttons[line].height} />
-						{/* Every other piece has a fade; the button had none, and the fill is
-						    the one thing on this screen he cannot make see-through. */}
-						<SliderRow
-							label="Button opacity"
-							value={Math.round((button.opacity ?? 1) * 100)}
-							read={`screens.${which}.buttons.${line}.opacity`}
-							onChange={(value: number) => Math.round((shape({ opacity: value / 100 }).screens[which].buttons[line].opacity ?? 1) * 100)}
-						/>
-					</View>
-				</View>
-			) : null}
-		</View>
-	)
-}
-
-
-/** His own pieces on one of Discord's screens: add, choose, size, remove. */
-function ScreenPieces({ which, look, dress, piece, setPiece, onRemove }: any) {
-	const layout: any = look.layout ?? {}
-	const keys = pieces(layout)
-	const item: any = layout[piece] ?? null
-	const setItem = (patch: any) => dress({ layout: { ...layout, [piece]: { ...item, ...patch } } })
-	const add = () => {
-		const added = addWidget(layout, 'text')
-		dress({ layout: added.layout })
-		setPiece(added.key)
-	}
-	const remove = () => {
-		if (!item) return
-		onRemove(piece)
-	}
-	return (
-		<View>
-			<Text style={S.sect}>Your own pieces on this screen</Text>
-			<View style={S.cardPad}>
-				<View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-					{keys.map((key) => (
-						<Chip key={key} label={nameOf(key, layout[key])} on={piece === key} onPress={() => setPiece(key)} />
-					))}
-					<Chip label="+ Add" on={false} onPress={add} />
-				</View>
-				<Text style={S.label}>
-					{keys.length ? 'Tap a piece, then drag it on the phone. It stays inside the screen.' : 'Nothing of your own here yet. + Add puts a piece on this screen.'}
-				</Text>
-				{item ? (
-					<View>
-						<TextInput style={S.field} value={item.text ?? ''} placeholder="Words" placeholderTextColor="#6f6f76" onChangeText={(text: string) => setItem({ text })} />
-						<Text style={[S.label, { marginTop: 12 }]}>Colour</Text>
-						<Swatches label="Piece colour" colours={TEXT_COLOURS} value={item.colour ?? ''} onPick={(colour: string) => setItem({ colour })} />
-					</View>
-				) : null}
-			</View>
-			{item ? (
-				<View style={S.card}>
-					<SliderRow label="Size" value={item.size} min={8} max={140} read={`screens.${which}.layout.${piece}.size`} onChange={(size: number) => setItem({ size }).screens[which].layout[piece].size} />
-					<SliderRow
-						label="Opacity"
-						value={Math.round((item.opacity ?? 1) * 100)}
-						read={`screens.${which}.layout.${piece}.opacity`}
-						onChange={(value: number) => Math.round((setItem({ opacity: value / 100 }).screens[which].layout[piece].opacity ?? 1) * 100)}
-					/>
-					<SliderRow label="Width" value={Math.round((item.w ?? 0.4) * 100)} read={`screens.${which}.layout.${piece}.w`} onChange={(value: number) => setItem({ w: value / 100 }).screens[which].layout[piece].w} />
-					<SliderRow label="Height" value={Math.round(item.h ?? 48)} min={16} max={600} read={`screens.${which}.layout.${piece}.h`} onChange={(h: number) => setItem({ h }).screens[which].layout[piece].h} />
-					<SliderRow label="Corner radius" value={item.radius ?? 12} max={100} read={`screens.${which}.layout.${piece}.radius`} onChange={(radius: number) => setItem({ radius }).screens[which].layout[piece].radius} />
-					<SliderRow label="Border width" value={item.borderWidth ?? 0} max={8} read={`screens.${which}.layout.${piece}.borderWidth`} onChange={(borderWidth: number) => setItem({ borderWidth }).screens[which].layout[piece].borderWidth} />
-					<View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-						<ColourButton label="Border colour" value={item.border ?? ''} fallback="transparent" onChange={(border: string) => setItem({ border })} />
-					</View>
-					<View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8 }}>
-						<Chip label="Text" on={item.kind !== 'image'} onPress={() => setItem({ kind: 'text' })} />
-						<Chip label="Image" on={item.kind === 'image'} onPress={() => setItem({ kind: 'image' })} />
-					</View>
-					<View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-						<Text style={S.label}>Picture</Text>
-						<TextInput
-							style={S.field}
-							value={item.image ?? ''}
-							placeholder="Paste an image link"
-							placeholderTextColor="#6f6f76"
-							autoCapitalize="none"
-							onChangeText={(image: string) => setItem(image.trim() ? { image, kind: 'image' } : { image })}
-						/>
-					</View>
-					<View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
-						<Pressable style={S.button} onPress={() => setItem({ x: 0.5, y: 0.5 })}>
-							<Text style={S.buttonText}>Centre</Text>
-						</Pressable>
-						<Pressable style={S.button} onPress={() => setItem({ visible: item.visible === false })}>
-							<Text style={S.buttonText}>{item.visible === false ? 'Show' : 'Hide'}</Text>
-						</Pressable>
-						<Pressable style={S.button} onPress={() => setItem({ ...widget('text'), text: item.text, x: item.x, y: item.y })}>
-							<Text style={S.buttonText}>Reset</Text>
-						</Pressable>
-					</View>
-					<Row title="Remove this piece" sub="Takes it off this screen only" value="Remove" onPress={remove} last />
-				</View>
-			) : null}
-		</View>
-	)
-}
-
-/**
- * One of Discord's two screens, on a page of its own.
- *
- * It owns which line is chosen, so a chip below and a finger on the phone choose
- * the same one, and it owns the drag: a line is taken where it is drawn, moved by
- * the finger in the phone's own units, and written to the same two offsets the
- * sliders read. A drag stops at the edge of the form, so no line can be pushed
- * out of the phone.
- */
-function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSave, prompt }: any) {
-	const look: any = (settings.screens as any)?.[which] ?? DefaultScreenLook
-	const dress = (patch: any) => set({ screens: { ...(settings.screens as any), [which]: { ...look, ...patch } } })
-	const lines: string[] = LOGIN_LINES
-	const [chosen, setChosen] = React.useState('')
-	// A numbered line - the second box on the register screen - is a line of its
-	// own, and a line he has saved is one too, so the page opens on it.
-	const allowed = (name: string) => Boolean(name) && (lines.includes(name) || Boolean((look.words ?? {})[name]))
-	const line = allowed(chosen) ? chosen : lines[0]
-	const boxes = React.useRef<Record<string, any>>({})
-	const drag = React.useRef<any>(null)
-	const [moving, setMoving] = React.useState('')
-	// A tap picks a line; a drag moves it. A tap also brings that line's controls
-	// up the page, so what he just pressed is what he is now editing.
-	const controls = React.useRef<any>(null)
-	const tapped = React.useRef(false)
-	const editing = screen === 'edit'
-	const name = 'Log In screen'
-
-	// His own pieces on this screen: the same drag the main page gives them.
-	const layout: any = look.layout ?? {}
-	const [piece, setPiece] = React.useState('')
-	const pieceBoxes = React.useRef<any>({})
-	const pieceOrigin = React.useRef({ x: 0, y: 0 })
-	const pieceScale = React.useRef(1)
-	const win = useWindowDimensions()
-	const live = React.useRef<any>(null)
-	live.current = { layout, setLayout: (next: any) => dress({ layout: next }), setPiece }
-	const pieceHandlers = React.useMemo(() => {
-		const make = (key: string) =>
-			ReactNative.PanResponder.create({
-				onStartShouldSetPanResponder: () => true,
-				onMoveShouldSetPanResponder: () => true,
-				onPanResponderGrant: () => {
-					const { layout: now, setPiece: pick } = live.current
-					pick(key)
-					const item = now[key]
-					const drawn = pieceBoxes.current?.[key]
-					pieceOrigin.current = drawn
-						? { x: drawn.cx / win.width, y: (drawn.cy - drawn.height / 2 + item.size * 0.6) / win.height }
-						: { x: item.x, y: item.y }
-				},
-				onPanResponderMove: (_: any, gesture: any) => {
-					const { layout: now, setLayout: move } = live.current
-					const scale = pieceScale.current || 1
-					const nx = pieceOrigin.current.x + gesture.dx / scale / win.width
-					const ny = pieceOrigin.current.y + gesture.dy / scale / win.height
-					const spot = placeAt(now[key], key, nx, ny, win.width, win.height, pieceBoxes.current?.[key]?.height)
-					move({ ...now, [key]: { ...now[key], ...spot } })
-				},
-				onPanResponderRelease: () => {},
-				onPanResponderTerminate: () => {},
-			}).panHandlers
-		const map: Record<string, any> = {}
-		for (const key of Object.keys(layout)) map[key] = make(key)
-		return map
-	}, [Object.keys(layout).join(','), which])
-
-	const put = (word: string, patch: any) => dress({ words: { ...(look.words ?? {}), [word]: { ...(look.words?.[word] ?? {}), ...patch } } })
-
-	// One PanResponder per line, the same API the main page's pieces use. The
-	// finger moves in the page's pixels; the line is drawn in the phone's, so the
-	// distance is divided by the scale the phone is drawn at.
-	const liveLines = React.useRef<any>(null)
-	liveLines.current = { look, put, size: null, scale: 1 }
-	const lineHandlers = React.useMemo(() => {
-		const make = (word: string) =>
-			ReactNative.PanResponder.create({
-				onStartShouldSetPanResponder: () => true,
-				onStartShouldSetPanResponderCapture: () => true,
-				onMoveShouldSetPanResponder: () => true,
-				onPanResponderTerminationRequest: () => false,
-				onPanResponderGrant: () => {
-					setChosen(word)
-					const entry: any = liveLines.current.look?.words?.[word] ?? {}
-					drag.current = { x: entry.x ?? 0, y: entry.y ?? 0 }
-					setMoving(word)
-					tapped.current = true
-				},
-				onPanResponderMove: (_: any, gesture: any) => {
-					if (Math.abs(gesture.dx) > 2 || Math.abs(gesture.dy) > 2) tapped.current = false
-					const start = drag.current
-					const { size, scale } = liveLines.current
-					if (!start || !size) return
-					const dx = gesture.dx / (scale || 1)
-					const dy = gesture.dy / (scale || 1)
-					const box = boxes.current[word]
-					// Kept on the phone, never past its edge: the room to the left is
-					// how far the piece already sits from the edge, and to the right the
-					// rest of the phone. Both axes get the same treatment, so a line that
-					// moves up and down moves across as well.
-					const edge = 0
-					// The box that is measured can be the full-width line while the piece
-					// he sees is narrowed by Width, so the room is worked out from the
-					// width he set, centred in the box that was measured. Measured full
-					// width, a narrowed field had nowhere to go.
-					const entry: any = liveLines.current.look?.words?.[word] ?? {}
-					const shown = entry.w ? Math.max(20, Math.round((size.width * Math.min(100, Math.max(10, entry.w))) / 100)) : null
-					// Any measured box will do: the room is worked out from it and the width
-					// he set, so a field can be parked flush with either edge.
-					const room = box ?? null
-					// The offset is measured from the box the phone laid out, so the room is
-					// worked out from that box and the width he set, centred in it: flush to
-					// the screen's own edge on both sides, never short of it.
-					const wide = shown ?? room?.width ?? null
-					const leftEdge = room && wide !== null ? room.x + (room.width - wide) / 2 : 0
-					const left = room && wide !== null ? -(leftEdge - edge) : -(size.width - 80) / 2
-					const right = room && wide !== null ? size.width - edge - leftEdge - wide : (size.width - 80) / 2
-					const top = room ? -(room.y - edge) : -(size.height - 80) / 2
-					const bottom = room ? size.height - edge - room.y - room.height : (size.height - 80) / 2
-					const between = (low: number, high: number, value: number) => Math.max(Math.min(low, high), Math.min(Math.max(low, high), value))
-					liveLines.current.put(word, {
-						x: Math.round(between(left, right, start.x + dx)),
-						y: Math.round(between(top, bottom, start.y + dy)),
-					})
-				},
-				onPanResponderRelease: () => {
-					setMoving('')
-					if (tapped.current) {
-						tapped.current = false
-						try {
-							controls.current?.scrollTo?.({ y: 0, animated: true })
-						} catch {
-							// A scroll view that is not laid out yet: nothing to bring up.
-						}
-					}
-				},
-				onPanResponderTerminate: () => setMoving(''),
-			}).panHandlers
-		const map: Record<string, any> = {}
-		for (const word of lines) map[word] = make(word)
-		return map
-	}, [which, lines.join('|')])
-
-	const grab = {
-		of: (size: { width: number; height: number }, scale: number) => {
-			liveLines.current = { look, put, size, scale }
-			return {
-				props: (word: string) => (editing ? lineHandlers[word] ?? {} : {}),
-				measure: (word: string, event: any) => {
-					boxes.current[word] = event.nativeEvent.layout
-				},
-				style: (word: string) => {
-					if (!editing || word !== line) return null
-					const lit = moving === word
-					// A ring only: the piece keeps its own background and colour, held or not.
-					return {
-						borderWidth: lit ? 2 : 1,
-						borderStyle: 'dashed',
-						borderColor: lit ? '#3E7BFA' : 'rgba(62,123,250,0.65)',
-						borderRadius: 6,
-					}
-				},
-			}
-		},
-	}
-
-	// Removing one of his own pieces takes it off this screen for good. The two
-	// register shapes fall back to the old single register look when a screen has
-	// none of its own, so the key is cleared there too: a removed piece can never
-	// come back through that fallback.
-	const dropPiece = (key: string) => {
-		const screens: any = { ...((settings.screens as any) ?? {}) }
-		const own: any = { ...(screens[which] ?? look) }
-		const next: any = { ...(own.layout ?? {}) }
-		delete next[key]
-		screens[which] = { ...own, layout: next }
-		const older: any = screens.register
-		if (older?.layout?.[key]) {
-			const was: any = { ...older.layout }
-			delete was[key]
-			screens.register = { ...older, layout: was }
-		}
-		set({ screens })
-		setPiece('')
-	}
-
-	const page = screen === 'themes' ? 'Themes' : screen === 'custom' ? 'Custom' : screen === 'edit' ? 'Edit' : name
-	return (
-		<View style={S.page}>
-			{prompt ?? null}
-			<Header
-				title={page}
-				sub={
-					screen === 'preview'
-						? `${savedFlash ? 'Saved · ' : ''}Discord's own Log In`
-						: name
-				}
-				onBack={screen === 'preview' ? onBack : () => go('preview')}
-				onGear={onBack}
-				action={screen === 'preview' ? undefined : 'Save'}
-				onAction={() => onSave()}
-			/>
-
-			<PhoneFrame>
-				{(scale: number, size: { width: number; height: number }) => {
-					pieceScale.current = scale
-					return (
-						<View style={{ width: size.width, height: size.height }}>
-							{screenPreview(which, settings, look, grab)(scale, size)}
-							{Object.keys(layout).length || editing ? (
-								<View style={FILL} pointerEvents="box-none" testID="screen-pieces">
-									<LookScreen
-										bare
-										theme={themeById(look.theme || settings.theme)}
-										settings={{ ...settings, layout }}
-										onLogin={() => {}}
-										onRegister={() => {}}
-										frame={size}
-										editing={
-											editing
-												? {
-														selected: piece,
-														handlers: pieceHandlers,
-														sink: (found: any) => {
-															pieceBoxes.current = found
-														},
-														onFit: () => {},
-													}
-												: undefined
-										}
-									/>
-								</View>
-							) : null}
-						</View>
-					)
-				}}
-			</PhoneFrame>
-
-			{screen === 'preview' ? (
-				<Text style={S.standIn}>
-					This is {name} with your look on it. The form is drawn here in Discord's own order so every change shows at once; on the phone your look goes onto Discord's real form.
-				</Text>
-			) : (
-				<ScrollView
-					ref={(node: any) => {
-						controls.current = node
-					}}
-					style={{ maxHeight: 300 }}
-					contentContainerStyle={{ paddingBottom: 28 }}
-				>
-					{screen === 'themes' ? <ScreenThemes which={which} look={look} dress={dress} /> : null}
-					{screen === 'custom' ? <ScreenCustom which={which} look={look} dress={dress} settings={settings} /> : null}
-					{screen === 'edit' ? <ScreenPieces which={which} look={look} dress={dress} piece={piece} setPiece={setPiece} onRemove={dropPiece} /> : null}
-					{screen === 'edit' ? <ScreenLines which={which} look={look} dress={dress} line={line} setLine={setChosen} /> : null}
-				</ScrollView>
-			)}
-
-			<TabBar at={screen} go={go} />
-		</View>
-	)
-}
-
-
-/**
- * The bottom bar: three entries, the same three on every screen - the one he is
- * editing is chosen in Settings, not here.
- */
-function TabBar({ at, go }: any) {
-	const tab = (label: string, to: string) => (
-		<Pressable key={to} style={S.tab} onPress={() => go(to)}>
-			<Text style={[S.tabText, at === to && S.tabTextOn]}>{label}</Text>
-		</Pressable>
-	)
-	return (
-		<View style={S.tabBar}>
-			{tab('Themes', 'themes')}
-			{tab('Custom', 'custom')}
-			{tab('Edit', 'edit')}
-		</View>
-	)
-}
-
 /**
  * The phone-shaped frame the preview and the editor both draw in.
  *
@@ -1000,8 +242,6 @@ function PhoneFrame({ children }: { children: (scale: number, size: { width: num
 						height,
 						borderRadius: 22,
 						overflow: 'hidden',
-						borderWidth: 1,
-						borderColor: 'rgba(255,255,255,0.12)',
 						backgroundColor: '#000',
 					}}
 				>
@@ -1064,77 +304,16 @@ export default function SettingsScreen(props: { api: any }) {
 	// A copy in this screen's own state: the preview redraws the moment a control
 	// moves, whatever the storage layer does with the write.
 	const [settings, setLocal] = React.useState<Settings>(() => readSettings(saved))
-	// Which of the three the whole plugin is editing, and the page within it.
-	const [where, setWhere] = React.useState<'main' | 'login'>('main')
-	// The chooser is the first thing he sees, every time the settings open.
-	const [screen, setScreen] = React.useState<'preview' | 'choose' | 'themes' | 'custom' | 'edit'>('choose')
+	const [screen, setScreen] = React.useState<'home' | 'preview' | 'general' | 'themes' | 'custom' | 'edit'>('home')
 	const [piece, setPiece] = React.useState<Piece>('heading')
-	// True for the moment between pressing Save and changing anything again, so
-	// the preview can say the change is kept.
-	const [savedFlash, setSavedFlash] = React.useState(false)
-	// What is saved: the copy a page falls back to when he leaves it without
-	// pressing Save. Everything he touches goes into the working copy at once, so
-	// the preview follows his finger; Save makes the working copy the saved one,
-	// and leaving without Save puts the saved one back.
-	const [committed, setCommitted] = React.useState<Settings>(() => readSettings(saved))
-	const [dirty, setDirty] = React.useState(false)
-	const [asking, setAsking] = React.useState<any>(null)
 
 	const set = (patch: Partial<Settings>) => {
-		setSavedFlash(false)
-		setDirty(true)
 		const next = { ...settings, ...patch }
 		setLocal(next)
 		api?.jsonStorage?.set?.(next)
 		lastSettings.current = next
-		// The screen Discord is drawing reads the saved settings on its next draw;
-		// this makes that draw happen now, so a removed piece is gone at once.
-		redraw()
 		return next
 	}
-	// Save keeps the page: what he changed on it becomes the saved settings, and
-	// the page he lands on says so. Leaving without Save asks first and then puts
-	// the saved settings back, so nothing is half-applied.
-	const save = (to: any) => {
-		const next = { ...settings }
-		api?.jsonStorage?.set?.(next)
-		setCommitted(next)
-		setDirty(false)
-		setAsking(null)
-		setSavedFlash(true)
-		setScreen(to)
-	}
-	const leave = (to: any) => {
-		const back = committed
-		setLocal(back)
-		api?.jsonStorage?.set?.(back)
-		setDirty(false)
-		setAsking(null)
-		redraw()
-		setScreen(to)
-	}
-	// Every way out of a page goes through here: with unsaved changes it asks.
-	const goSafely = (to: any) => {
-		if (dirty) {
-			setAsking(to)
-			return
-		}
-		setScreen(to)
-	}
-	const leavePrompt = () => (
-		<View style={S.askWrap}>
-			<View style={S.askCard}>
-				<Text style={S.askTitle}>Leave without saving?</Text>
-				<Text style={S.askSub}>What you changed on this page is not saved yet. Leave, and the screen goes back to what you saved last.</Text>
-				<Pressable style={S.askPrimary} onPress={() => leave(asking)} accessibilityLabel="Leave without saving">
-					<Text style={S.askPrimaryText}>Leave without saving</Text>
-				</Pressable>
-				<Pressable style={S.askSecond} onPress={() => setAsking(null)} accessibilityLabel="Keep editing">
-					<Text style={S.askSecondText}>Keep editing</Text>
-				</Pressable>
-			</View>
-		</View>
-	)
 	const setItem = (key: Piece, patch: Partial<Item>) =>
 		set({ layout: { ...settings.layout, [key]: { ...settings.layout[key], ...patch } } })
 
@@ -1148,11 +327,10 @@ export default function SettingsScreen(props: { api: any }) {
 		/>
 	)
 
-	if (where === 'main' && screen === 'themes') {
+	if (screen === 'themes') {
 		return (
 			<View style={S.page}>
-			{asking ? leavePrompt() : null}
-				<Header title="Themes" sub="Main page" onBack={() => goSafely('preview')} onGear={() => goSafely('choose')} action="Save" onAction={() => save('preview')} />
+				<Header title="Themes" onBack={() => setScreen('preview')} action="Done" onAction={() => setScreen('preview')} />
 				<PhoneFrame>{preview}</PhoneFrame>
 				<ScrollView style={{ maxHeight: 330 }} contentContainerStyle={S.body}>
 					<Text style={S.sect}>The twelve</Text>
@@ -1176,36 +354,14 @@ export default function SettingsScreen(props: { api: any }) {
 		)
 	}
 
-	if (where === 'main' && screen === 'custom') {
+	if (screen === 'custom') {
 		const radius = settings.layout.register.radius ?? 14
 		const shape = SHAPES.find(([, r]) => r === radius)?.[0] ?? 'Rounded'
 		return (
 			<View style={S.page}>
-			{asking ? leavePrompt() : null}
-				<Header title="Custom theme" sub="Main page" onBack={() => goSafely('preview')} onGear={() => goSafely('choose')} action="Save" onAction={() => save('preview')} />
+				<Header title="Custom theme" onBack={() => setScreen('preview')} action="Done" onAction={() => setScreen('preview')} />
 				<PhoneFrame>{preview}</PhoneFrame>
 				<ScrollView style={{ maxHeight: 330 }} contentContainerStyle={S.body}>
-					<Text style={S.sect}>Look</Text>
-					<View style={S.card}>
-						<SliderRow label="Strength" value={settings.strength} read="strength" onChange={(strength: number) => set({ strength }).strength} />
-						<SliderRow label="Brightness" value={settings.brightness} read="brightness" onChange={(brightness: number) => set({ brightness }).brightness} />
-						<SliderRow label="Darkness" value={settings.darkness} read="darkness" onChange={(darkness: number) => set({ darkness }).darkness} />
-						<SliderRow label="Grain" value={settings.grain} read="grain" onChange={(grain: number) => set({ grain }).grain} />
-						<SliderRow label="Vignette" value={settings.vignette} read="vignette" onChange={(vignette: number) => set({ vignette }).vignette} />
-					</View>
-					<Text style={[S.label, { marginLeft: 12, marginTop: -2 }]}>These five shade every backdrop, the two Discord screens included.</Text>
-
-					<Text style={S.sect}>Background colour</Text>
-					<View style={S.cardPad}>
-						<Text style={S.label}>The welcome screen's own colour. Each screen keeps its own.</Text>
-						<ColourButton label="Background colour" value={settings.bg ?? ''} fallback={themeById(settings.theme).base} onChange={(bg: string) => set({ bg })} />
-						<SliderRow label="Background strength" value={settings.bgStrength ?? 100} read="bgStrength" onChange={(bgStrength: number) => set({ bgStrength }).bgStrength} />
-						{settings.bg ? (
-							<Pressable style={[S.button, { marginTop: 10, marginHorizontal: 0 }]} onPress={() => set({ bg: '' })}>
-								<Text style={S.buttonText}>Use the theme's own colour</Text>
-							</Pressable>
-						) : null}
-					</View>
 					<Text style={S.sect}>Background picture</Text>
 					<View style={S.cardPad}>
 						<Text style={S.label}>Picture for the whole screen</Text>
@@ -1305,7 +461,7 @@ export default function SettingsScreen(props: { api: any }) {
 		)
 	}
 
-	if (where === 'main' && screen === 'edit') {
+	if (screen === 'edit') {
 		return (
 			<EditScreen
 				settings={settings}
@@ -1325,80 +481,103 @@ export default function SettingsScreen(props: { api: any }) {
 					set({ layout: removePiece(settings.layout, piece) })
 					setPiece('heading')
 				}}
-				onDone={() => save('preview')}
-				onGear={() => goSafely('choose')}
-				prompt={asking ? leavePrompt() : null}
+				onDone={() => setScreen('preview')}
 			/>
 		)
 	}
 
-	// ---- Settings: what do you want to edit? --------------------------------
-	if (screen === 'choose') {
-		const pick = (to: 'main' | 'login') => {
-			setWhere(to)
-			setScreen('preview')
-		}
+	if (screen === 'general') {
 		return (
 			<View style={S.page}>
-			{asking ? leavePrompt() : null}
-				<Header title="Settings" onBack={() => goSafely('preview')} action="Save" onAction={() => save('preview')} />
+				<Header title="Settings" onBack={() => setScreen('home')} />
 				<ScrollView contentContainerStyle={S.body}>
-					<Text style={S.sect}>What do you want to edit?</Text>
+					<Text style={S.sect}>Look</Text>
 					<View style={S.card}>
-						<Row title="Main page" sub="The welcome screen the plugin draws itself" onPress={() => pick('main')} last />
+						<SliderRow label="Strength" value={settings.strength} read="strength" onChange={(strength: number) => set({ strength }).strength} />
+						<SliderRow label="Brightness" value={settings.brightness} read="brightness" onChange={(brightness: number) => set({ brightness }).brightness} />
+						<SliderRow label="Darkness" value={settings.darkness} read="darkness" onChange={(darkness: number) => set({ darkness }).darkness} />
+						<SliderRow label="Grain" value={settings.grain} read="grain" onChange={(grain: number) => set({ grain }).grain} />
+						<SliderRow label="Vignette" value={settings.vignette} read="vignette" onChange={(vignette: number) => set({ vignette }).vignette} />
+					</View>
+
+					<Text style={S.sect}>Photo</Text>
+					<View style={S.card}>
+						<PhotoLink
+							value={settings.photo}
+							onSet={(link: string) => {
+								if (link) {
+									set({ photo: link })
+									log(`photo set by link: ${link.slice(0, 60)}`)
+								} else {
+									log('photo link: nothing pasted')
+								}
+							}}
+							onClear={() => set({ photo: '' })}
+						/>
+						<SliderRow label="Photo strength" value={settings.photoOpacity} read="photoOpacity" onChange={(photoOpacity: number) => set({ photoOpacity }).photoOpacity} />
+						<SliderRow label="Photo blur" value={settings.photoBlur} max={40} read="photoBlur" onChange={(photoBlur: number) => set({ photoBlur }).photoBlur} />
 					</View>
 
 					<Text style={S.sect}>This phone</Text>
 					<View style={S.card}>
-						<Row title="Copy log" sub="What the plugin has done" value="Copy" onPress={copyLog} last />
+						<Row title="Copy log" sub="What the plugin has done" value="Copy" onPress={copyLog} />
+						<Row title="Reload" sub="Picks up anything that needs a restart" value="Reload" onPress={() => reloadApp()} last />
 					</View>
 				</ScrollView>
 			</View>
 		)
 	}
 
-	// ---- Discord's own two screens: the same three tabs as the main page -----
-	if (where !== 'main') {
+	// ---- the main page: his look, the on/off row and the words --------------
+	if (screen === 'preview') {
 		return (
-			<ScreenPage
-				which={where}
-				screen={screen}
-				settings={settings}
-				set={set}
-				go={goSafely}
-				onBack={() => goSafely('choose')}
-				savedFlash={savedFlash}
-				onSave={() => save('preview')}
-				prompt={asking ? leavePrompt() : null}
-			/>
+			<View style={S.page}>
+				<Header title={themeById(settings.theme).name} onBack={() => setScreen('home')} />
+
+				<PhoneFrame>{preview}</PhoneFrame>
+
+				<View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+					<View style={S.card}>
+						<Row
+							title="Use on the sign-in screen"
+							sub={
+								settings.standIn
+									? "On. The phone will show this instead of Discord's screen."
+									: "Off. The phone still shows Discord's own screen."
+							}
+							value={settings.standIn ? 'On' : 'Off'}
+							onPress={() => set({ standIn: !settings.standIn })}
+							last
+						/>
+					</View>
+				</View>
+
+				<View style={S.tabBar}>
+					<Pressable style={S.tab} onPress={() => setScreen('themes')}>
+						<Text style={S.tabText}>Themes</Text>
+					</Pressable>
+					<Pressable style={S.tab} onPress={() => setScreen('custom')}>
+						<Text style={S.tabText}>Custom</Text>
+					</Pressable>
+					<Pressable style={S.tab} onPress={() => setScreen('edit')}>
+						<Text style={S.tabText}>Edit</Text>
+					</Pressable>
+				</View>
+			</View>
 		)
 	}
 
-	// ---- preview: the home screen -------------------------------------------
+	// ---- the landing: his two rows and the gear -------------------------------
 	return (
 		<View style={S.page}>
-			{asking ? leavePrompt() : null}
-			<Header title={themeById(settings.theme).name} sub={savedFlash ? 'Saved · Main page' : 'Main page'} onGear={() => setScreen('choose')} />
+			<Header title="Login Look" onGear={() => setScreen('general')} />
 
-			<PhoneFrame>{preview}</PhoneFrame>
-
-			<View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
-				<View style={S.card}>
-					<Row
-						title="Use on the sign-in screen"
-						sub={
-							settings.standIn
-								? 'On. The phone will show this instead of Discord\'s screen.'
-								: 'Off. The phone still shows Discord\'s own screen.'
-						}
-						value={settings.standIn ? 'On' : 'Off'}
-						onPress={() => set({ standIn: !settings.standIn })}
-						last
-					/>
+			<ScrollView contentContainerStyle={S.body}>
+				<View style={[S.card, S.menuRow]}>
+					<Row title="Main page" sub="Themes, colours and layout" onPress={() => setScreen('preview')} />
+					<Row title="Copy log" sub="What the plugin has done" value="Copy" onPress={copyLog} last />
 				</View>
-			</View>
-
-			<TabBar at={screen} go={setScreen} />
+			</ScrollView>
 		</View>
 	)
 }
@@ -1413,7 +592,7 @@ function snapTo(value: number, targets: number[]): number {
 	return value
 }
 
-function EditScreen({ settings, set, setItem, piece, setPiece, onAdd, onDelete, onDone, onGear, prompt }: any) {
+function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDone }: any) {
 	const win = useWindowDimensions()
 	const live = React.useRef<any>(null)
 	live.current = { settings, setItem, setPiece, win }
@@ -1480,8 +659,7 @@ function EditScreen({ settings, set, setItem, piece, setPiece, onAdd, onDelete, 
 
 	return (
 		<View style={S.page}>
-			{prompt ?? null}
-			<Header title="Edit" sub="Main page" onBack={onDone} onGear={onGear} action="Save" onAction={onDone} />
+			<Header title="Edit layout" onBack={onDone} action="Done" onAction={onDone} />
 
 			<PhoneFrame>
 				{(scale: number, size: { width: number; height: number }) => {
@@ -1515,7 +693,6 @@ function EditScreen({ settings, set, setItem, piece, setPiece, onAdd, onDelete, 
 					))}
 					<Chip label="+ Add" on={false} onPress={onAdd} />
 				</View>
-
 
 				{fit < 0.985 ? (
 					<Text style={{ color: C.muted, fontSize: 12, paddingHorizontal: 18, paddingTop: 4, paddingBottom: 2 }}>
@@ -1714,9 +891,6 @@ function EditScreen({ settings, set, setItem, piece, setPiece, onAdd, onDelete, 
 						</Pressable>
 						<Pressable style={S.button} onPress={() => setItem(piece, { visible: !item.visible })}>
 							<Text style={S.buttonText}>{item.visible ? 'Hide' : 'Show'}</Text>
-						</Pressable>
-						<Pressable style={S.button} onPress={() => setItem(piece, { ...widget(item.kind ?? 'text'), text: item.text, image: item.image, x: item.x, y: item.y })}>
-							<Text style={S.buttonText}>Reset</Text>
 						</Pressable>
 						{isWidget(piece) ? (
 							<Pressable style={S.button} onPress={onDelete}>

@@ -62,106 +62,6 @@ export type Piece = string
  *  sign-in screen would not be a sign-in screen without them. */
 export const BUILTIN: Piece[] = ['logo', 'heading', 'subtitle', 'register', 'login']
 
-/** One line of Discord's own screen, as he wants it: his words, his colour, his
- *  size, his fade. The key is the words Discord draws, so a line is found by what
- *  it says rather than by where it sits in the tree. */
-export interface ScreenText {
-	text: string
-	colour: string
-	size: number
-	opacity: number
-}
-
-/** A button on one of those screens: its fill, its label, its corners and height. */
-export interface ScreenButton {
-	fill: string
-	colour: string
-	radius: number
-	height: number
-}
-
-/** How one of Discord's own sign-in screens looks behind the form. */
-export interface ScreenLook {
-	/** The theme this screen wears, on its own: the welcome screen keeps its own. */
-	theme: string
-	/** His words for the lines on the screen, keyed by Discord's own words. */
-	words: Record<string, ScreenText>
-	/** The buttons on the screen, keyed the same way. */
-	buttons: Record<string, ScreenButton>
-	/** A picture behind this screen. Empty means the welcome screen's picture. */
-	photo: string
-	photoOpacity: number
-	photoBlur: number
-	/** A wash over the backdrop, so the form sits on the colour he wants. */
-	tint: string
-	tintOpacity: number
-	/** This screen's own background colour: the backdrop when there is no
-	 *  picture, and a wash over the picture when there is one. */
-	bg: string
-	bgOpacity: number
-	/** How strongly that colour lies over the backdrop. */
-	bgStrength: number
-	/** Pieces of his own on this screen. Discord's own lines are not in here. */
-	layout: Layout
-}
-
-/** The lines and buttons of each of Discord's two screens, as it draws them. */
-export const LOGIN_LINES = [
-	'Welcome back!',
-	"We're so excited to see you again!",
-	'Email or Phone Number',
-	'Password',
-	'Forgot your password?',
-	'Use a password manager?',
-	'or',
-	'Log In',
-	'Log in with Passkey',
-]
-
-/**
- * Discord's register screen, in its two shapes. The wording is what Discord
- * draws; a line he can see that is not listed can still be edited by typing its
- * words in the editor, because a line is found by the words on it.
- */
-/** The Phone / Email switch on both register shapes, as one line of its own. */
-export const SEGMENTS = 'Phone|Email'
-
-export const REGISTER_EMAIL_LINES = [
-	'Create an account',
-	'Enter phone or email',
-	SEGMENTS,
-	'Phone',
-	'Email',
-	'Next',
-]
-
-export const REGISTER_PHONE_LINES = [
-	'Create an account',
-	'Enter phone or email',
-	SEGMENTS,
-	'Phone',
-	'Phone Number',
-	'Next',
-]
-
-/** Kept for a screen that predates the two register shapes. */
-export const REGISTER_LINES = REGISTER_PHONE_LINES
-
-export const DefaultScreenLook: ScreenLook = {
-	theme: '',
-	words: {},
-	buttons: {},
-	photo: '',
-	photoOpacity: 60,
-	photoBlur: 0,
-	tint: '',
-	tintOpacity: 0,
-	bg: '',
-	bgOpacity: 100,
-	bgStrength: 100,
-	layout: {},
-}
-
 export interface Settings {
 	/** Draw the plugin's own screen in place of Discord's. */
 	standIn: boolean
@@ -178,18 +78,12 @@ export interface Settings {
 	shadow: number
 	/** A photo behind the sky. Empty means none. */
 	photo: string
-	/** The welcome screen's own background colour, over its picture. */
-	bg: string
-	bgStrength: number
 	/** A picture behind the logo, clipped to the logo's box. Empty means none. */
 	logoBackground: string
 	photoOpacity: number
 	/** Blur radius for the photo, 0 to 40. */
 	photoBlur: number
 	layout: Layout
-	/** Discord's own screens, each with its own backdrop and its own pieces. */
-	/** His look for the one screen the plugin dresses, if it ever does. */
-	screens: { login: ScreenLook }
 }
 
 const item = (kind: Kind, x: number, y: number, w: number, size: number, extra: Partial<Item> = {}): Item => ({
@@ -219,8 +113,6 @@ export const DefaultLayout: Layout = {
 }
 
 export const DefaultSettings: Settings = {
-	bg: '',
-	bgStrength: 100,
 	// Off until the user puts it on the real screen on purpose.
 	standIn: false,
 	theme: 'graphite',
@@ -238,7 +130,6 @@ export const DefaultSettings: Settings = {
 	photoOpacity: 55,
 	photoBlur: 0,
 	layout: DefaultLayout,
-	screens: { login: { ...DefaultScreenLook } },
 }
 
 /** Every piece in the order it is drawn and listed. */
@@ -315,43 +206,5 @@ export function readSettings(saved: any): Settings {
 		layout[key] = { ...widget(kind), ...raw, kind }
 	}
 	merged.layout = layout
-	const screens = (saved?.screens ?? {}) as any
-	// A screen's own pieces are read the same way the main page's are, so a piece
-	// saved before kinds existed still knows what it is.
-	const screenLayout = (raw: any): Layout => {
-		const out: Layout = {}
-		for (const key of Object.keys(raw ?? {})) {
-			if (!raw[key] || typeof raw[key] !== 'object') continue
-			const kind = kindOf(key, raw[key])
-			out[key] = { ...widget(kind), ...raw[key], kind }
-		}
-		return out
-	}
-	// A screen saved before the register split is the one both shapes start from,
-	// so a backdrop he set on it is not lost.
-	const older = screens.register ?? {}
-	// Each screen keeps its own backdrop, its own colour and its own pieces. The
-	// one shared register look that older builds saved is used only to seed a
-	// register screen that has never been saved itself, so clearing a picture on
-	// one screen can never pull another's back.
-	// Each screen keeps its own lines and buttons, entry by entry, so one can
-	// never be changed through another.
-	const ownLines = (raw: any) => {
-		const out: any = {}
-		for (const [key, entry] of Object.entries(raw?.words ?? {})) {
-			const one: any = { ...(entry as any) }
-			if (one.box) one.box = { ...one.box }
-			out[key] = one
-		}
-		return out
-	}
-	const ownButtons = (raw: any) => {
-		const out: any = {}
-		for (const [key, entry] of Object.entries(raw?.buttons ?? {})) out[key] = { ...(entry as any) }
-		return out
-	}
-	merged.screens = {
-		login: { ...DefaultScreenLook, ...(screens.login ?? {}), words: ownLines(screens.login), buttons: ownButtons(screens.login), layout: screenLayout(screens.login?.layout) },
-	}
 	return merged
 }
