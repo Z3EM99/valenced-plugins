@@ -189,6 +189,7 @@ export default plugin<{ jsonStorage: Settings }>({
 								const saidForm = React.useRef(false)
 								const saidLines = React.useRef(false)
 								const saidKey = React.useRef(false)
+								const saidDrawn = React.useRef(false)
 								const [handedBack, setHandedBack] = React.useState(false)
 								// Redraw when the settings change: a piece he removed must be gone
 								// from the screen he is looking at, not from the next one.
@@ -224,10 +225,14 @@ export default plugin<{ jsonStorage: Settings }>({
 									}
 
 									const form = holdsInput(tree, (ReactNative as any).TextInput)
-									if (form) pastWelcome = true
+									// A form is Discord's only when it carries the sign-in words: his own
+									// page can hold a field of its own, and treating that as the form
+									// handed every later screen back to Discord for the session.
+									const realForm = form && /password|email|phone|log\s*in|welcome back|forgot/i.test(textOf(tree))
+									if (realForm) pastWelcome = true
 
 									// Whether his screen stands in front of Discord's.
-									const standingIn = settings.standIn && !handedBack && !form && !pastWelcome
+									const standingIn = settings.standIn && !handedBack && !realForm && !pastWelcome
 
 									if (!standingIn && !saidWhy) {
 										saidWhy = true
@@ -289,6 +294,10 @@ export default plugin<{ jsonStorage: Settings }>({
 										attempt(kind, list, 0)
 									}
 
+									if (standingIn && !saidDrawn.current) {
+										saidDrawn.current = true
+										say(`plugin screen drawn: theme ${settings.theme}, ${Object.keys((settings.screens as any)?.login?.words ?? {}).length} lines, ${Object.keys((settings.screens as any)?.login?.buttons ?? {}).length} buttons`)
+									}
 									const pluginScreen = standingIn
 										? React.createElement(LookScreen, {
 												theme: themeById(settings.theme),
