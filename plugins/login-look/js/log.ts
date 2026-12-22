@@ -1,7 +1,7 @@
 import { ToastActionCreators } from '@valenced/discord/actions'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 
-const MAX_LINES = 200
+const MAX_LINES = 400
 const lines: string[] = []
 
 export function log(line: string): void {

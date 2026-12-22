@@ -188,6 +188,7 @@ export default plugin<{ jsonStorage: Settings }>({
 								const saidOnce = React.useRef(false)
 								const saidForm = React.useRef(false)
 								const saidLines = React.useRef(false)
+								const saidKey = React.useRef(false)
 								const [handedBack, setHandedBack] = React.useState(false)
 								// Redraw when the settings change: a piece he removed must be gone
 								// from the screen he is looking at, not from the next one.
@@ -315,7 +316,11 @@ export default plugin<{ jsonStorage: Settings }>({
 									// "forgot", "passkey" or "log in".
 									const isLogin = /welcome back|forgot|passkey|log\s*in|password/i.test(words)
 									const isRegister = !isLogin && /create an account|register|sign up|date of birth/i.test(words)
-									const which: 'login' | 'registerEmail' | 'registerPhone' = isLogin ? 'login' : 'registerEmail'
+									// Only a screen that is clearly a register one is treated as one;
+									// anything else is the Log In screen, which is the only screen he
+									// dresses now. Getting this wrong reads an empty look and draws
+									// his screen plain.
+									const which: 'login' | 'registerEmail' | 'registerPhone' = isRegister ? 'registerEmail' : 'login'
 									// What the plugin reads on the screen it is standing on, once, so a
 									// plain screen can be explained from his own log.
 									// Only when the screen is not his to dress: then the log says what
@@ -328,6 +333,15 @@ export default plugin<{ jsonStorage: Settings }>({
 										}
 									}
 									const look = (settings.screens as any)?.[which] ?? DefaultScreenLook
+									// The key it read and what was under it, so one log line settles
+									// whether his saved look is being found.
+									if (!saidKey.current) {
+										saidKey.current = true
+										const saved = (settings.screens as any)?.[which] ?? null
+										say(
+											`look for ${which}: ${saved ? `${Object.keys(saved.words ?? {}).length} lines, ${Object.keys(saved.buttons ?? {}).length} buttons, theme ${saved.theme || '(none)'}` : 'nothing saved; using the default look'}; keys saved: ${Object.keys((settings.screens as any) ?? {}).join(', ') || '(none)'}`,
+										)
+									}
 									// What the screen actually draws, once, so the log can name every
 									// line there is to edit on his build.
 									if (form && !saidLines.current) {
