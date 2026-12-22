@@ -610,65 +610,13 @@
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.4"
+        "latest": "1.0.2"
       },
       "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@1.0.0.zip",
-          "sha256": "e99082aac9574d2e02c0bd048edf8b179a60977c42bda70bc5d6662658f26544",
-          "size": 1496,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@1.0.1.zip",
-          "sha256": "3ad20905fc47596f0ceffdec05a0a232f01e4c1783cf189bdb92ef058f92b0ac",
-          "size": 1624,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
         "1.0.2": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@1.0.2.zip",
           "sha256": "958aa47c0fb77e9405626b70863379df917787bed67ff41a136a66efefe74afe",
           "size": 3147,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.3": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@1.0.3.zip",
-          "sha256": "0dbe8d075214ed3cf5beffe1e9cfb00b415888200994bb1a0cc1b222f2f9d5f8",
-          "size": 3482,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.4": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.free-appearance@1.0.4.zip",
-          "sha256": "98c942abe7b607d6e3792eb92f15c518e06ffaf67466a30336dc076bdfccd590",
-          "size": 3781,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
