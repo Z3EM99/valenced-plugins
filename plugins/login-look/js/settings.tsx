@@ -1351,8 +1351,7 @@ export default function SettingsScreen(props: { api: any }) {
 
 					<Text style={S.sect}>This phone</Text>
 					<View style={S.card}>
-						<Row title="Copy log" sub="What the plugin has done" value="Copy" onPress={copyLog} />
-						<Row title="Reload" sub="Picks up anything that needs a restart" value="Reload" onPress={() => reloadApp()} last />
+						<Row title="Copy log" sub="What the plugin has done" value="Copy" onPress={copyLog} last />
 					</View>
 				</ScrollView>
 			</View>

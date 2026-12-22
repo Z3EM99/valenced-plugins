@@ -296,7 +296,7 @@ export default plugin<{ jsonStorage: Settings }>({
 
 									if (standingIn && !saidDrawn.current) {
 										saidDrawn.current = true
-										say(`plugin screen drawn: theme ${settings.theme}, ${Object.keys((settings.screens as any)?.login?.words ?? {}).length} lines, ${Object.keys((settings.screens as any)?.login?.buttons ?? {}).length} buttons`)
+										say(`plugin screen mounted over the form at zIndex 40, elevation 40; drawn with theme ${settings.theme}, ${Object.keys((settings.screens as any)?.login?.words ?? {}).length} lines, ${Object.keys((settings.screens as any)?.login?.buttons ?? {}).length} buttons`)
 									}
 									const pluginScreen = standingIn
 										? React.createElement(LookScreen, {
@@ -395,7 +395,15 @@ export default plugin<{ jsonStorage: Settings }>({
 											{ style: { flex: 1 }, pointerEvents: standingIn ? 'none' : 'auto', testID: form ? 'login-look-form' : undefined },
 											dressed,
 										),
-										pluginScreen ? React.createElement(ReactNative.View, { style: StyleSheet.absoluteFillObject, testID: 'login-look-plugin' }, pluginScreen) : null,
+										// Above Discord's own view, not beside it: an absolute sibling paints
+										// over the form, but a raised elevation is what wins on the device.
+										pluginScreen
+											? React.createElement(
+													ReactNative.View,
+													{ style: [StyleSheet.absoluteFillObject, { zIndex: 40, elevation: 40 }], testID: 'login-look-plugin' },
+													pluginScreen,
+												)
+											: null,
 										// His own pieces on this screen, over Discord's form: the same
 										// drawing the preview shows, so what he placed is where he left it.
 										form && Object.keys(look.layout ?? {}).length
