@@ -188,7 +188,8 @@ export interface Settings {
 	photoBlur: number
 	layout: Layout
 	/** Discord's own screens, each with its own backdrop and its own pieces. */
-	screens: { login: ScreenLook; registerEmail: ScreenLook; registerPhone: ScreenLook }
+	/** His look for the one screen the plugin dresses, if it ever does. */
+	screens: { login: ScreenLook }
 }
 
 const item = (kind: Kind, x: number, y: number, w: number, size: number, extra: Partial<Item> = {}): Item => ({
@@ -237,7 +238,7 @@ export const DefaultSettings: Settings = {
 	photoOpacity: 55,
 	photoBlur: 0,
 	layout: DefaultLayout,
-	screens: { login: { ...DefaultScreenLook }, registerEmail: { ...DefaultScreenLook }, registerPhone: { ...DefaultScreenLook } },
+	screens: { login: { ...DefaultScreenLook } },
 }
 
 /** Every piece in the order it is drawn and listed. */
@@ -333,9 +334,8 @@ export function readSettings(saved: any): Settings {
 	// one shared register look that older builds saved is used only to seed a
 	// register screen that has never been saved itself, so clearing a picture on
 	// one screen can never pull another's back.
-	// Each screen gets its own lines and its own buttons: two screens that fell
-	// back to the same saved look used to share one object, so changing a field
-	// on one changed the other with it, size and all.
+	// Each screen keeps its own lines and buttons, entry by entry, so one can
+	// never be changed through another.
 	const ownLines = (raw: any) => {
 		const out: any = {}
 		for (const [key, entry] of Object.entries(raw?.words ?? {})) {
@@ -352,20 +352,6 @@ export function readSettings(saved: any): Settings {
 	}
 	merged.screens = {
 		login: { ...DefaultScreenLook, ...(screens.login ?? {}), words: ownLines(screens.login), buttons: ownButtons(screens.login), layout: screenLayout(screens.login?.layout) },
-		registerEmail: {
-			...DefaultScreenLook,
-			...(screens.registerEmail ?? older),
-			words: ownLines(screens.registerEmail ?? older),
-			buttons: ownButtons(screens.registerEmail ?? older),
-			layout: screenLayout((screens.registerEmail ?? older).layout),
-		},
-		registerPhone: {
-			...DefaultScreenLook,
-			...(screens.registerPhone ?? older),
-			words: ownLines(screens.registerPhone ?? older),
-			buttons: ownButtons(screens.registerPhone ?? older),
-			layout: screenLayout((screens.registerPhone ?? older).layout),
-		},
 	}
 	return merged
 }

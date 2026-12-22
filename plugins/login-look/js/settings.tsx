@@ -462,7 +462,7 @@ function ScreenCustom({ which, look, dress, settings }: any) {
 
 /** Edit, for one of Discord's screens: every line on it, and the button's shape. */
 function ScreenLines({ which, look, dress, line, setLine }: any) {
-	const known: string[] = which === 'login' ? LOGIN_LINES : which === 'registerEmail' ? REGISTER_EMAIL_LINES : REGISTER_PHONE_LINES
+	const known: string[] = LOGIN_LINES
 	// Anything he typed in himself stays on the row, after Discord's own words.
 	const extra = Object.keys(look.words ?? {}).filter((word) => !known.includes(word) && word !== SEGMENTS)
 	// The Phone / Email selector is a line of its own: the switch he picks with,
@@ -693,7 +693,7 @@ function ScreenPieces({ which, look, dress, piece, setPiece, onRemove }: any) {
 function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSave, prompt }: any) {
 	const look: any = (settings.screens as any)?.[which] ?? DefaultScreenLook
 	const dress = (patch: any) => set({ screens: { ...(settings.screens as any), [which]: { ...look, ...patch } } })
-	const lines: string[] = which === 'login' ? LOGIN_LINES : which === 'registerEmail' ? REGISTER_EMAIL_LINES : REGISTER_PHONE_LINES
+	const lines: string[] = LOGIN_LINES
 	const [chosen, setChosen] = React.useState('')
 	// A numbered line - the second box on the register screen - is a line of its
 	// own, and a line he has saved is one too, so the page opens on it.
@@ -707,7 +707,7 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 	const controls = React.useRef<any>(null)
 	const tapped = React.useRef(false)
 	const editing = screen === 'edit'
-	const name = which === 'login' ? 'Log In screen' : which === 'registerEmail' ? 'Register with email' : 'Register with phone number'
+	const name = 'Log In screen'
 
 	// His own pieces on this screen: the same drag the main page gives them.
 	const layout: any = look.layout ?? {}
@@ -875,7 +875,7 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 				title={page}
 				sub={
 					screen === 'preview'
-						? `${savedFlash ? 'Saved · ' : ''}Discord's own ${which === 'login' ? 'Log In' : which === 'registerEmail' ? 'Register, with email' : 'Register, with phone'}`
+						? `${savedFlash ? 'Saved · ' : ''}Discord's own Log In`
 						: name
 				}
 				onBack={screen === 'preview' ? onBack : () => go('preview')}
@@ -1065,7 +1065,7 @@ export default function SettingsScreen(props: { api: any }) {
 	// moves, whatever the storage layer does with the write.
 	const [settings, setLocal] = React.useState<Settings>(() => readSettings(saved))
 	// Which of the three the whole plugin is editing, and the page within it.
-	const [where, setWhere] = React.useState<'main' | 'login' | 'registerEmail' | 'registerPhone'>('main')
+	const [where, setWhere] = React.useState<'main' | 'login'>('main')
 	// The chooser is the first thing he sees, every time the settings open.
 	const [screen, setScreen] = React.useState<'preview' | 'choose' | 'themes' | 'custom' | 'edit'>('choose')
 	const [piece, setPiece] = React.useState<Piece>('heading')
@@ -1334,7 +1334,7 @@ export default function SettingsScreen(props: { api: any }) {
 
 	// ---- Settings: what do you want to edit? --------------------------------
 	if (screen === 'choose') {
-		const pick = (to: 'main' | 'login' | 'registerEmail' | 'registerPhone') => {
+		const pick = (to: 'main' | 'login') => {
 			setWhere(to)
 			setScreen('preview')
 		}

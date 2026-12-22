@@ -3,12 +3,10 @@ import { React, ReactNative } from '@valenced/react'
 import { insteadJSX } from '@valenced/react/jsx-runtime'
 import { VERSION, WELCOME_PATH } from './config'
 import { log, noteError } from './log'
-import { findTargets, go } from './nav'
 import { LookScreen } from './screen'
 import SettingsComponent from './settings'
 import { DefaultScreenLook, DefaultSettings, readSettings } from './store'
 import { onRedraw } from './redraw'
-import { dressTree, linesIn } from './screens'
 import { themeById } from './themes'
 import type { Settings } from './store'
 
@@ -92,8 +90,6 @@ let pastWelcome = false
 
 /** Which of Discord's screens he last asked for, so a form with no words of its
  *  own can still take the look he set for it. */
-let lastWanted: 'login' | 'registerEmail' | 'registerPhone' = 'login'
-let lastWordsSaid = ''
 
 /** Where the sign-in stack is right now, so a tap can tell whether it moved. */
 function snapshot(nav: any): string {
@@ -206,198 +202,26 @@ export default plugin<{ jsonStorage: Settings }>({
 
 								try {
 									const settings = currentSettings()
-									const { targets, names, source } = findTargets(props?.navigation)
-									// No screen has to be named for the plugin to stand in. His
-									// build names nothing at all, and requiring the two names was
-									// silently handing his screen back to Discord. The names are
-									// only needed for what a tap opens.
-									const named = Boolean(targets.login || targets.register)
-
+									// The plugin covers his own main page and nothing else. Discord's
+									// sign-in screen is left exactly as Discord draws it: no stand-in,
+									// no backdrop, no pieces, no dressing, nothing of his on it.
+									const tree: any = fn(props)
+									const form = holdsInput(tree, (ReactNative as any).TextInput)
+									if (form) return React.createElement(ReactNative.View, { style: { flex: 1 } }, tree)
+									if (!settings.standIn) return React.createElement(ReactNative.View, { style: { flex: 1 } }, tree)
 									if (!saidOnce.current) {
 										saidOnce.current = true
-										say(`sign-in screen drawn through ${name}; navigation ${props?.navigation ? 'present' : 'missing'}`)
-										say(`screens it names: ${names.length ? names.join(', ') : '(none)'}`)
-										say(`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}`)
-										say(`standing in: ${settings.standIn ? 'on' : 'off'}, theme ${settings.theme}`)
-										say(`standing in with the plugin screen${named ? '' : '; no sign-in screens are named, so a tap falls back to the Discord screen'}`)
+										say(`drawing his own page; theme ${settings.theme}`)
 									}
-
-									const form = holdsInput(tree, (ReactNative as any).TextInput)
-									// A form is Discord's only when it carries the sign-in words: his own
-									// page can hold a field of its own, and treating that as the form
-									// handed every later screen back to Discord for the session.
-									const realForm = form && /password|email|phone|log\s*in|welcome back|forgot/i.test(textOf(tree))
-									if (realForm) pastWelcome = true
-
-									// Whether his screen stands in front of Discord's.
-									const standingIn = settings.standIn && !handedBack && !realForm && !pastWelcome
-
-									if (!standingIn && !saidWhy) {
-										saidWhy = true
-										say(
-											handedBack
-												? 'handed the screen back to Discord; the plugin stays out until it is started again'
-												: form
-													? 'the sign-in form is on screen; his look is drawn behind it'
-													: pastWelcome
-														? 'he is past the welcome screen; leaving Discord to draw it'
-														: 'standing aside: the plugin screen is switched off',
-										)
-									}
-
-									/**
-									 * A tap has to open something. Discord's own button is tried
-									 * first, then the usual screen names, each checked by whether
-									 * the stack actually moved.
-									 */
-									const guesses: Record<string, string[]> = {
-										login: ['Login', 'LogIn', 'Log In', 'SignIn', 'Sign In'],
-										register: ['Register', 'SignUp', 'Sign Up', 'CreateAccount'],
-									}
-									const attempt = (kind: 'login' | 'register', list: string[], at: number) => {
-										// Once he is past the welcome, a guess must never move him again.
-										if (pastWelcome || at >= list.length) {
-											say(`nothing opened for ${kind}; standing down for this session`)
-											pastWelcome = true
-											setHandedBack(true)
-											return
-										}
-										const before = snapshot(props.navigation)
-										if (!go(props.navigation, list[at])) {
-											attempt(kind, list, at + 1)
-											return
-										}
-										setTimeout(() => {
-											if (pastWelcome) return
-											const after = snapshot(props.navigation)
-											if (after === before) attempt(kind, list, at + 1)
-										}, 800)
-									}
-									const press = (kind: 'login' | 'registerEmail' | 'registerPhone', target: string | undefined) => {
-										lastWanted = kind
-										const wantedFor = kind === 'login' ? /log\s*in|login|sign\s*in/i : /register|sign\s*up|create\s*account/i
-										const wanted = wantedFor
-										const own = findPress(tree, wanted)
-										say(`tapping ${kind}: ${own ? "found a button of Discord's to press" : "no button of Discord's in the tree"}`)
-										if (own) {
-											try {
-												own()
-												return
-											} catch (error) {
-												noteError(`pressing Discord's ${kind} button`, error)
-											}
-										}
-										const list = [target, ...guesses[kind]].filter((name): name is string => Boolean(name))
-										say(`screen names to try: ${list.join(', ') || '(none)'}`)
-										attempt(kind, list, 0)
-									}
-
-									const pluginScreen = standingIn
-										? React.createElement(LookScreen, {
-												theme: themeById(settings.theme),
-												settings,
-												onLogin: () => press('login', targets.login),
-												onRegister: () => press('register', targets.register),
-											})
-										: null
-
-									/**
-									 * One shape for every state, with Discord's own screen always in
-									 * the same place. Swapping the tree in and out remounts it, and a
-									 * remounted navigator drops him back to the app's first page
-									 * while he is sitting on the sign-in form. So the tree is always
-									 * drawn; his screen covers it when the plugin stands in, and his
-									 * look sits behind it when the form is on show.
-									 */
-									// Which of his two screens this is, and the look he set for it.
-									const words = textOf(tree)
-									// Discord's register screen comes in two shapes. Which one is on
-									// screen is decided by the words it draws: the phone shape asks
-									// for a phone number, the email shape for an email.
-									// The log-in words come first: Discord's own log-in screen carries a
-									// "Create an account" link, and a register screen never carries
-									// "forgot", "passkey" or "log in".
-									const isLogin = /welcome back|forgot|passkey|log\s*in|password/i.test(words)
-									const isRegister = !isLogin && /create an account|register|sign up|date of birth/i.test(words)
-									// Only a screen that is clearly a register one is treated as one;
-									// anything else is the Log In screen, which is the only screen he
-									// dresses now. Getting this wrong reads an empty look and draws
-									// his screen plain.
-									const which: 'login' | 'registerEmail' | 'registerPhone' = isRegister ? 'registerEmail' : 'login'
-									// What the plugin reads on the screen it is standing on, once, so a
-									// plain screen can be explained from his own log.
-									const look = (settings.screens as any)?.[which] ?? DefaultScreenLook
-									// What the screen actually draws, once, so the log can name every
-									// line there is to edit on his build.
-									if (form && !saidLines.current) {
-										saidLines.current = true
-										try {
-											const lines = linesIn(tree)
-											say(`lines on the ${which} screen: ${lines.length ? lines.join(' | ') : '(none found)'}`)
-										} catch (error) {
-											noteError('reading the lines of the form', error)
-										}
-									}
-									// He asked for the Log In screen to be left alone entirely: no stand-in,
-									// no backdrop, no dressing, nothing of his over Discord's form.
-									if (realForm) return tree
-									const dressed = tree
-									const behind: any = {
-										...settings,
-										// Its own backdrop only: a screen with no picture and no
-										// colour of its own shows the theme, never the welcome screen's.
-										photo: look.photo ?? '',
-										photoOpacity: look.photoOpacity ?? 100,
-										photoBlur: look.photoBlur ?? 0,
-										screenBg: look.bg ?? '',
-										bgStrength: look.bgStrength ?? 100,
-									}
-
 									return React.createElement(
 										ReactNative.View,
 										{ style: { flex: 1 } },
-										form && settings.standIn
-											? React.createElement(
-													ReactNative.View,
-													{ style: StyleSheet.absoluteFillObject, pointerEvents: 'none', testID: 'login-look-backdrop' },
-													React.createElement(LookScreen, {
-														theme: themeById(look.theme || settings.theme),
-														settings: backdropOnly(behind),
-														onLogin: () => {},
-														onRegister: () => {},
-													}),
-													look.tint ? React.createElement(ReactNative.View, { style: [StyleSheet.absoluteFillObject, { backgroundColor: look.tint, opacity: Math.max(0, Math.min(1, look.tintOpacity / 100)) }] }) : null,
-												)
-											: null,
-										React.createElement(
-											ReactNative.View,
-											{ style: { flex: 1 }, pointerEvents: standingIn ? 'none' : 'auto', testID: form ? 'login-look-form' : undefined },
-											dressed,
-										),
-										// Above Discord's own view, not beside it: an absolute sibling paints
-										// over the form, but a raised elevation is what wins on the device.
-										pluginScreen
-											? React.createElement(
-													ReactNative.View,
-													{ style: [StyleSheet.absoluteFillObject, { zIndex: 40, elevation: 40 }], testID: 'login-look-plugin' },
-													pluginScreen,
-												)
-											: null,
-										// His own pieces on this screen, over Discord's form: the same
-										// drawing the preview shows, so what he placed is where he left it.
-										form && Object.keys(look.layout ?? {}).length
-											? React.createElement(
-													ReactNative.View,
-													{ style: StyleSheet.absoluteFillObject, pointerEvents: 'none', testID: 'login-look-pieces' },
-													React.createElement(LookScreen, {
-														theme: themeById(look.theme || settings.theme),
-														settings: { ...settings, layout: look.layout },
-														onLogin: () => {},
-														onRegister: () => {},
-														bare: true,
-													}),
-												)
-											: null,
+										React.createElement(LookScreen, {
+											theme: themeById(settings.theme),
+											settings,
+											onLogin: () => {},
+											onRegister: () => {},
+										}),
 									)
 								} catch (error) {
 									// Our screen failing must never cost him Discord's own screen.
