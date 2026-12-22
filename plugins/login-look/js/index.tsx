@@ -1,6 +1,4 @@
-import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { React, ReactNative } from '@valenced/react'
-import { insteadJSX } from '@valenced/react/jsx-runtime'
 import { VERSION, WELCOME_PATH } from './config'
 import { log, noteError } from './log'
 import { LookScreen } from './screen'
@@ -113,10 +111,8 @@ function currentSettings(): Settings {
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: { load: true, default: DefaultSettings },
 
-	start({ cleanup, jsonStorage, logger }) {
+	start({ jsonStorage, logger }) {
 		storage = jsonStorage
-		// A start is a fresh session: nothing is past the welcome yet.
-		pastWelcome = false
 		const say = (message: string) => {
 			try {
 				logger.log(message)
@@ -125,154 +121,9 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 			log(message)
 		}
-
-		say(`Login Look ${VERSION} start called`)
-		say('waiting for the sign-in screen module; it only loads once that screen is shown')
-		let patched = false
-		let saidWhy = false
-
-		// If the module never arrives, say so out loud rather than leaving a log
-		// that looks like the plugin did nothing.
-		setTimeout(() => {
-			if (patched) return
-			say(
-				'the sign-in screen module has not loaded after 8s. That module only loads while the sign-in screen is showing, so this is expected while you are signed in and is not a fault',
-			)
-		}, 8000)
-
-		try {
-			cleanup(
-				getModuleWithImportedPath(WELCOME_PATH, (found: any) => {
-					if (patched) return
-					try {
-						if (typeof insteadJSX !== 'function') {
-							say('this build has no JSX patcher')
-							return
-						}
-
-						// Every function the module hands out is a candidate. Discord may draw the
-						// screen through `default`, through a named export, or through the module
-						// object read at render time, and patching one name is how a plugin ends
-						// up watching a component nobody draws: the patch is in place, the screen
-						// stays Discord's, and nothing throws.
-						const candidates: Array<{ name: string; fn: any }> = []
-						const consider = (name: string, fn: any) => {
-							if (typeof fn !== 'function') return
-							if ((fn as any).prototype?.isReactComponent) return
-							if (name !== 'module' && name !== 'default' && !/^[A-Z]/.test(name)) return
-							if (candidates.some(entry => entry.fn === fn)) return
-							candidates.push({ name, fn })
-						}
-						if (typeof found === 'function') consider('module', found)
-						if (found && typeof found === 'object') {
-							for (const key of Object.keys(found)) consider(key, (found as any)[key])
-						}
-						if (!candidates.length) {
-							say('the welcome module held no component')
-							return
-						}
-
-						// Counts draws through the patch, so a patch that never fires can be
-						// reported instead of leaving an unthemed screen and a silent log.
-						let drawn = 0
-						const undos: Array<() => boolean> = []
-
-						for (const { name, fn } of candidates) {
-							const Wrapped = (props: any) => {
-								// Our own hooks first: Discord's screen is called by hand below, and
-								// its hooks must not come before ours or the order shifts under us.
-								const saidOnce = React.useRef(false)
-								const saidForm = React.useRef(false)
-								const saidLines = React.useRef(false)
-								const saidKey = React.useRef(false)
-								const saidDrawn = React.useRef(false)
-								const [handedBack, setHandedBack] = React.useState(false)
-								// Redraw when the settings change: a piece he removed must be gone
-								// from the screen he is looking at, not from the next one.
-								const [, setTick] = React.useState(0)
-								React.useEffect(() => onRedraw(() => setTick((n: number) => n + 1)), [])
-								drawn += 1
-
-								let tree: any = null
-								try {
-									tree = fn(props)
-								} catch (error) {
-									noteError('drawing Discord screen', error)
-								}
-
-								try {
-									const settings = currentSettings()
-									// The plugin covers his own main page and nothing else. Discord's
-									// sign-in screen is left exactly as Discord draws it: no stand-in,
-									// no backdrop, no pieces, no dressing, nothing of his on it.
-									const tree: any = fn(props)
-									const form = holdsInput(tree, (ReactNative as any).TextInput)
-									if (form) return React.createElement(ReactNative.View, { style: { flex: 1 } }, tree)
-									if (!settings.standIn) return React.createElement(ReactNative.View, { style: { flex: 1 } }, tree)
-									if (!saidOnce.current) {
-										saidOnce.current = true
-										say(`drawing his own page; theme ${settings.theme}`)
-									}
-									return React.createElement(
-										ReactNative.View,
-										{ style: { flex: 1 } },
-										React.createElement(LookScreen, {
-											theme: themeById(settings.theme),
-											settings,
-											onLogin: () => {},
-											onRegister: () => {},
-										}),
-									)
-								} catch (error) {
-									// Our screen failing must never cost him Discord's own screen.
-									noteError('drawing the plugin screen', error)
-									return React.createElement(ReactNative.View, { style: { flex: 1 } }, tree)
-								}
-							}
-
-							try {
-								undos.push(insteadJSX(fn, ([, props, key]: any[], jsx: any) => jsx(Wrapped, props ?? {}, key)))
-							} catch (error) {
-								noteError(`patching ${name}`, error)
-							}
-
-							// And the module's own export is swapped, so a screen read from the
-							// module object at render time is the wrapped one as well.
-							if (found && typeof found === 'object' && (found as any)[name] === fn) {
-								try {
-									;(found as any)[name] = Wrapped
-								} catch {
-									// A frozen module: the JSX patch is the way in.
-								}
-							}
-						}
-
-						patched = true
-						cleanup(() => {
-							for (const undo of undos) {
-								try {
-									undo?.()
-								} catch {
-									// Nothing left to undo.
-								}
-							}
-						})
-						say(`watching the sign-in screen: patched ${candidates.map(c => c.name).join(', ')}`)
-
-						// A patch that never fires is the one failure that looks like nothing at
-						// all: the screen stays Discord's and no error is raised. Say it plainly.
-						setTimeout(() => {
-							if (drawn > 0) return
-							say(`the patch is in place on [${candidates.map(c => c.name).join(',')}] but nothing has drawn through it yet`)
-						}, 2500)
-					} catch (error) {
-						noteError('patch', error)
-					}
-				}),
-			)
-		} catch (error) {
-			noteError('start', error)
-		}
+		// Nothing of the plugin touches Discord's sign-in screen: no wrapper, no
+		// patch, no stand-in, no drawing over it. The plugin is the page he edits.
+		say(`Login Look ${VERSION} started; the sign-in screen is Discord's own`)
 	},
 
 	SettingsComponent,
