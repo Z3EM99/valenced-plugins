@@ -215,7 +215,9 @@ export default plugin<{ jsonStorage: Settings }>({
 										saidOnce.current = true
 										say(`sign-in screen drawn through ${name}; navigation ${props?.navigation ? 'present' : 'missing'}`)
 										say(`screens it names: ${names.length ? names.join(', ') : '(none)'}`)
-										say(`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}`)
+										say(
+											`sign-in screens: login ${targets.login ?? 'not found'}, register ${targets.register ?? 'not found'}; the finder searched ${(props?.navigation ? Object.keys(((props.navigation as any)?.getState?.()?.routeNames as any) ?? {}).join(', ') : '') || 'no route names'} and read ${names.length ? names.join(', ') : '(no names)'}`,
+										)
 										say(`standing in: ${settings.standIn ? 'on' : 'off'}, theme ${settings.theme}`)
 										say(`standing in with the plugin screen${named ? '' : '; no sign-in screens are named, so a tap falls back to the Discord screen'}`)
 									}
@@ -325,10 +327,6 @@ export default plugin<{ jsonStorage: Settings }>({
 											say(`words on this screen: ${seen}`)
 										}
 									}
-									// He asked for the Log In screen and the main page only. Discord's
-									// register screen is left exactly as Discord draws it: not stood
-									// in, not dressed, nothing of his put on it.
-									if (isRegister) return tree
 									const look = (settings.screens as any)?.[which] ?? DefaultScreenLook
 									// What the screen actually draws, once, so the log can name every
 									// line there is to edit on his build.

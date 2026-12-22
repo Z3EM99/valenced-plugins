@@ -788,7 +788,9 @@ function ScreenPage({ which, screen, settings, set, go, onBack, savedFlash, onSa
 					// width, a narrowed field had nowhere to go.
 					const entry: any = liveLines.current.look?.words?.[word] ?? {}
 					const shown = entry.w ? Math.max(20, Math.round((size.width * Math.min(100, Math.max(10, entry.w))) / 100)) : null
-					const room = box && box.width < size.width ? box : null
+					// Any measured box will do: the room is worked out from it and the width
+					// he set, so a field can be parked flush with either edge.
+					const room = box ?? null
 					// The offset is measured from the box the phone laid out, so the room is
 					// worked out from that box and the width he set, centred in it: flush to
 					// the screen's own edge on both sides, never short of it.

@@ -5,4 +5,4 @@
 /** Discord's first screen while signed out, found by module path. */
 export const WELCOME_PATH = 'modules/auth/native/components/Welcome.tsx'
 export const ID = 'com.z3em99.login-look'
-export const VERSION = '1.0.36'
+export const VERSION = '1.0.37'
