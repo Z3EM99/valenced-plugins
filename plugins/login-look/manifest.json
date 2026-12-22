@@ -5,7 +5,7 @@
 	"description": "A theme for the plugin's own welcome page: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.45",
+	"version": "1.0.46",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
