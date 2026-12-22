@@ -6,7 +6,7 @@ import { MARK } from './assets'
 import { ColourButton } from './colourpicker'
 import { availableShapes, cutFor, shapeCorners, svgParts } from './shapes'
 import { placeAt } from './layout'
-import { LookScreen } from './screen'
+import { FINISH_NAMES, LookScreen } from './screen'
 import { DefaultLayout, addWidget, isTextKind, isWidget, pieces, readSettings, removePiece } from './store'
 import { THEMES, themeById } from './themes'
 import type { Item, Kind, Piece, Settings } from './store'
@@ -60,6 +60,12 @@ const S = {
 	action: { color: C.accent, fontSize: 15, fontWeight: '600' },
 	gear: { color: C.text, fontSize: 20 },
 	menuRow: { marginTop: 10 },
+	swatchRow: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 6 },
+	swatchWrap: { alignItems: 'center', marginRight: 14, marginBottom: 6, opacity: 0.55 },
+	swatchOn: { opacity: 1 },
+	swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
+	swatchShape: { width: 34, height: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)', backgroundColor: '#3a3a3f' },
+	swatchText: { color: C.muted, fontSize: 11, marginTop: 4 },
 	chipRow: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 },
 	chip: { height: 34, paddingHorizontal: 15, borderRadius: 17, backgroundColor: C.card2, marginRight: 8, marginBottom: 8, justifyContent: 'center' },
 	chipOn: { backgroundColor: C.accent },
@@ -202,6 +208,65 @@ function Chip({ label, on, onPress }: any) {
 		<Pressable onPress={onPress} style={[S.chip, on && S.chipOn]}>
 			<Text style={[S.chipText, on && S.chipTextOn]}>{label}</Text>
 		</Pressable>
+	)
+}
+
+/**
+ * The palette he asked for: tap a button on his main page and the materials and
+ * the shapes it can wear appear under it, each one painting the button as he
+ * touches it. Nothing here is a form; every swatch is the thing itself.
+ */
+const SWATCH: Record<string, string> = {
+	solid: '#3a3a3f',
+	gold: '#d8b062',
+	silver: '#c2c9d2',
+	glass: 'rgba(255,255,255,0.28)',
+	neon: '#2ac6ff',
+	copper: '#c97a45',
+	obsidian: '#1c1e23',
+}
+
+const BUTTON_SHAPES: Array<[string, number]> = [
+	['Pill', 999],
+	['Rounded', 14],
+	['Square', 4],
+	['Capsule', 26],
+]
+
+function Palette({ item, onPick }: any) {
+	const material = item?.material ?? 'solid'
+	const radius = item?.radius ?? 14
+	return (
+		<View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 6 }}>
+			<Text style={S.sect}>Material</Text>
+			<View style={S.swatchRow}>
+				{FINISH_NAMES.map(([label, id]: [string, string]) => (
+					<Pressable
+						key={id}
+						accessibilityLabel={`Material ${label}`}
+						onPress={() => onPick({ material: id })}
+						style={[S.swatchWrap, material === id && S.swatchOn]}
+					>
+						<View style={[S.swatch, { backgroundColor: SWATCH[id] ?? '#3a3a3f' }]} />
+						<Text style={S.swatchText}>{label}</Text>
+					</Pressable>
+				))}
+			</View>
+			<Text style={S.sect}>Shape</Text>
+			<View style={S.swatchRow}>
+				{BUTTON_SHAPES.map(([label, value]: [string, number]) => (
+					<Pressable
+						key={label}
+						accessibilityLabel={`Shape ${label}`}
+						onPress={() => onPick({ radius: value })}
+						style={[S.swatchWrap, radius === value && S.swatchOn]}
+					>
+						<View style={[S.swatchShape, { borderRadius: value >= 999 ? 11 : Math.min(value, 11) }]} />
+						<Text style={S.swatchText}>{label}</Text>
+					</Pressable>
+				))}
+			</View>
+		</View>
 	)
 }
 
@@ -601,6 +666,8 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 	const scaleRef = React.useRef(1)
 	const boxesRef = React.useRef<any>({})
 	const [fit, setFit] = React.useState(1)
+	// The full list of materials and shapes, opened from the button's card.
+	const [finishes, setFinishes] = React.useState(false)
 
 	const handlers = React.useMemo(() => {
 		const make = (key: Piece) =>
@@ -652,6 +719,18 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 
 	const theme = themeById(settings.theme)
 	const mine = piece === 'login' ? 'login' : 'register'
+	const pickedItem = settings.layout[piece]
+	if (finishes) {
+		return (
+			<View style={S.page}>
+				<Header title="Themes" onBack={() => setFinishes(false)} action="Done" onAction={() => setFinishes(false)} />
+				<ScrollView contentContainerStyle={S.body}>
+					<Palette item={pickedItem} onPick={(patch: Partial<Item>) => setItem(piece, patch)} />
+				</ScrollView>
+			</View>
+		)
+	}
+
 	const item: Item = settings.layout[piece] ?? settings.layout.heading
 	const isText = isTextKind(item.kind)
 	const isButton = item.kind === 'button'
@@ -812,6 +891,16 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 						</View>
 					) : null}
 
+					{/* A button wears a finish as well as a colour: the full list is one
+					    tap away, and every choice paints the button as he picks it. */}
+					{isButton ? (
+						<View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
+							<Pressable onPress={() => setFinishes(true)} style={S.button} accessibilityLabel="Themes">
+								<Text style={S.buttonText}>Themes</Text>
+							</Pressable>
+						</View>
+					) : null}
+
 					{/* Every piece can be recoloured, the logo included. */}
 					<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
 						{isButton || isWidget(piece) || item.kind === 'logo' ? (
@@ -819,9 +908,11 @@ function EditScreen({ settings, setItem, piece, setPiece, onAdd, onDelete, onDon
 								label={isButton ? 'Background colour' : 'Fill colour'}
 								value={item.bg ?? ''}
 								fallback={isButton ? plainColour(mine === 'login' ? theme.loginBackground : theme.registerBackground) : 'transparent'}
-								onChange={(bg: string) => setItem(piece, { bg })}
+								// A colour of his own is a solid button: picking one takes the finish off.
+								onChange={(bg: string) => setItem(piece, isButton ? { bg, material: 'solid' } : { bg })}
 							/>
 						) : null}
+
 						{isWidget(piece) ? (
 							<>
 								<SliderRow

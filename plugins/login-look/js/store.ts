@@ -35,6 +35,10 @@ export interface Item {
 	opacity?: number
 	/** Background colour, or 'none'. */
 	bg?: string
+	/** A button's finish: 'solid' (his own colour), gold, silver, glass or neon. */
+	material?: string
+	/** A button's finish: 'solid' (his own colour), gold, silver, glass or neon. */
+	material?: string
 	/** A picture for this piece, by link. */
 	image?: string
 	/** A box he shapes himself: its height in dp, its corners, its fill and its

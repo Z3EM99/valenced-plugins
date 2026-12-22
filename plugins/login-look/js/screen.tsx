@@ -63,6 +63,8 @@ function Piece({
 	editing,
 	onHeight,
 	opacity,
+	onPick,
+	picked,
 	children,
 }: {
 	box: any
@@ -71,6 +73,9 @@ function Piece({
 	onHeight: (name: PieceName, height: number) => void
 	/** How solid this piece is drawn, 0 to 1. Every piece carries one. */
 	opacity?: number
+	/** A tap on the piece, for the main page: the palette follows what he touches. */
+	onPick?: (name: PieceName) => void
+	picked?: PieceName | null
 	children: any
 }) {
 	if (!box) return null
@@ -78,6 +83,7 @@ function Piece({
 	return (
 		<View
 			{...(editing ? editing.handlers[name] : {})}
+			{...(onPick ? { onStartShouldSetResponder: () => true, onResponderRelease: () => onPick(name) } : {})}
 			style={{
 				position: 'absolute',
 				left: box.cx - box.width / 2,
@@ -87,6 +93,12 @@ function Piece({
 			}}
 			onLayout={(event: any) => onHeight(name, event.nativeEvent.layout.height)}
 		>
+			{picked === name && !editing ? (
+				<View
+					pointerEvents="none"
+					style={{ position: 'absolute', left: -7, right: -7, top: -7, bottom: -7, borderWidth: 2, borderColor: '#3E7BFA', borderRadius: 8 }}
+				/>
+			) : null}
 			{editing ? (
 				<View
 					pointerEvents="none"
@@ -109,6 +121,56 @@ function Piece({
 	)
 }
 
+/**
+ * The button's finish, painted the way the sky is painted: a gradient over a
+ * plain colour, so a phone that ignores the gradient still draws a button with
+ * a label on it. 'solid' leaves the fill to his own colour, which is the default.
+ */
+const FINISHES: Record<string, { fill: string; flat: string; border: string }> = {
+	solid: { fill: '', flat: '', border: '' },
+	gold: {
+		fill: 'radial-gradient(120% 62% at 50% 0%, rgba(255,255,255,.55), rgba(255,255,255,0) 58%), linear-gradient(180deg, #f8e6b4 0%, #dcb569 20%, #a87a2e 54%, #f0dda3 78%, #8a6522 100%)',
+		flat: '#d8b062',
+		border: 'rgba(255,243,209,0.55)',
+	},
+	silver: {
+		fill: 'radial-gradient(120% 62% at 50% 0%, rgba(255,255,255,.6), rgba(255,255,255,0) 58%), linear-gradient(180deg, #f6f8fa 0%, #c9d0d8 20%, #8d96a2 54%, #e8ecf1 78%, #767f8b 100%)',
+		flat: '#c2c9d2',
+		border: 'rgba(255,255,255,0.5)',
+	},
+	glass: {
+		fill: 'radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.34), rgba(255,255,255,0) 62%), linear-gradient(180deg, rgba(255,255,255,.26) 0%, rgba(255,255,255,.05) 48%, rgba(255,255,255,.18) 100%)',
+		flat: 'rgba(255,255,255,0.12)',
+		border: 'rgba(255,255,255,0.42)',
+	},
+	neon: {
+		fill: 'radial-gradient(100% 60% at 50% 0%, rgba(190,255,255,.55), rgba(190,255,255,0) 60%), linear-gradient(180deg, #9dfbff 0%, #35d8ff 46%, #0a7bff 100%)',
+		flat: '#2ac6ff',
+		border: 'rgba(190,250,255,0.65)',
+	},
+	copper: {
+		fill: 'radial-gradient(120% 62% at 50% 0%, rgba(255,235,220,.5), rgba(255,235,220,0) 58%), linear-gradient(180deg, #f6c9a4 0%, #d98a55 22%, #a4552a 55%, #f0b98d 80%, #7d3d1c 100%)',
+		flat: '#c97a45',
+		border: 'rgba(255,225,205,0.5)',
+	},
+	obsidian: {
+		fill: 'radial-gradient(120% 60% at 50% 0%, rgba(255,255,255,.22), rgba(255,255,255,0) 60%), linear-gradient(180deg, #3a3d44 0%, #1c1e23 50%, #0d0e11 100%)',
+		flat: '#1c1e23',
+		border: 'rgba(255,255,255,0.28)',
+	},
+}
+
+/** The finishes the editor offers, in the order they are shown. */
+export const FINISH_NAMES: Array<[string, string]> = [
+	['Solid', 'solid'],
+	['Gold', 'gold'],
+	['Silver', 'silver'],
+	['Glass', 'glass'],
+	['Neon', 'neon'],
+	['Copper', 'copper'],
+	['Obsidian', 'obsidian'],
+]
+
 /** Opacity as the screen takes it: 0 to 1, never a value React Native refuses. */
 function clamp01(value: number): number {
 	if (!Number.isFinite(value)) return 1
@@ -122,12 +184,17 @@ export function LookScreen({
 	onRegister,
 	editing,
 	frame,
+	onPick,
+	picked,
 }: {
 	theme: Theme
 	settings: Settings
 	onLogin: () => void
 	onRegister: () => void
 	editing?: Editing
+	/** The main page lets a tap pick a piece; the editor drags them instead. */
+	onPick?: (name: PieceName) => void
+	picked?: PieceName | null
 	/** The box the screen is drawn in. The editor measures its own, so a frame
 	 *  drawn over a piece uses exactly the numbers the piece was placed with. */
 	frame?: { width: number; height: number }
@@ -302,27 +369,38 @@ export function LookScreen({
 
 		if (item.kind === 'button') {
 			const mine = item.action === 'login'
-			const fill = item.bg && item.bg !== 'none' ? item.bg : mine ? theme.loginBackground : theme.registerBackground
+			// A finish he picked paints over his colour; Solid leaves it alone.
+			const finish = FINISHES[item.material ?? 'solid'] ?? FINISHES.solid
+			const painted = Boolean(finish.fill)
+			const fill = painted
+				? finish.fill
+				: item.bg && item.bg !== 'none'
+					? item.bg
+					: mine
+						? theme.loginBackground
+						: theme.registerBackground
 			// A gradient is not a colour: `backgroundColor` drops it silently, which
 			// leaves a dark label sitting on nothing at all. The sky already shows
 			// how this build takes one, so the fill goes the same way.
-			const gradient = /gradient\(/i.test(String(fill))
+			const gradient = painted || /gradient\(/i.test(String(fill))
 			// Under the gradient, the first colour it names: if a phone ever ignores
 			// the gradient, the button is still a solid champagne (or platinum)
 			// instead of nothing, and the label keeps its contrast.
-			const flat = (() => {
-				const found = /#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)/.exec(String(fill))
-				return found ? found[0] : 'transparent'
-			})()
+			const flat = painted
+				? finish.flat
+				: (() => {
+						const found = /#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)/.exec(String(fill))
+						return found ? found[0] : 'transparent'
+					})()
 			return (
 				<Pressable
-					onPress={editing ? undefined : mine ? onLogin : onRegister}
+					onPress={editing || onPick ? undefined : mine ? onLogin : onRegister}
 					style={{
 						height: item.size * 3.4,
 						borderRadius: item.radius ?? 14,
 						...(gradient ? { experimental_backgroundImage: fill, backgroundColor: flat } : { backgroundColor: fill }),
 						borderWidth: 1,
-						borderColor: mine ? theme.loginBorder : theme.registerBorder,
+						borderColor: painted ? finish.border : mine ? theme.loginBorder : theme.registerBorder,
 						alignItems: 'center',
 						justifyContent: 'center',
 					}}
@@ -450,7 +528,7 @@ export function LookScreen({
 				{pieces(layout).map((key) => {
 					const item = layout[key]
 					return (
-						<Piece key={key} box={box[key]} name={key} editing={editing} onHeight={onHeight} opacity={item.opacity}>
+						<Piece key={key} box={box[key]} name={key} editing={editing} onHeight={onHeight} opacity={item.opacity} onPick={onPick} picked={picked}>
 							{drawPiece(key, item)}
 						</Piece>
 					)
