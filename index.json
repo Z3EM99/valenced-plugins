@@ -916,11 +916,11 @@
     },
     "com.z3em99.login-look": {
       "name": "Login Look",
-      "description": "A theme for the plugin's own welcome page: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words.",
+      "description": "Gives Discord's sign-in screen a theme of its own: twelve finished looks or a custom one, with every piece yours to place, recolour, fade, or swap for your own picture and words.",
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.46"
+        "latest": "1.0.47"
       },
       "versions": {
         "1.0.0": {
@@ -1535,6 +1535,22 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.login-look@1.0.46.zip",
           "sha256": "99aa4a054eeee54e7945deb4da35cbd9dcf01ff1870d7f3c5626bfe356f73dc1",
           "size": 95187,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            },
+            "valenced.api.hidden": {
+              "optional": true
+            }
+          }
+        },
+        "1.0.47": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.login-look@1.0.47.zip",
+          "sha256": "45557d22505bf268724860d2bffc963b8d83dad44364ff58ac850609473ae96f",
+          "size": 86369,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
