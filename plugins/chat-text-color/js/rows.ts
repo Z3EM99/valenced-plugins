@@ -3,9 +3,9 @@
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 import { Stores } from '@valenced/discord/flux'
-import { colourFor, hexFor } from './colour'
+import { colourFor, hexFor, toInt } from './colour'
 import { log } from './log'
-import { settings } from './store'
+import { personFor, settings } from './store'
 
 /** The row type that carries rendered message content. */
 const MESSAGE_ROW = 1
@@ -76,6 +76,25 @@ export function styleRow(row: Row | undefined): Row | undefined {
 
 	const current = settings()
 	const guildId = message.guildId ?? guildOfChannel(message.channelId)
+
+	// A person given a colour of their own keeps it in every chat, whatever the
+	// other settings say, because it is the one choice made for that person.
+	const person = message.authorId
+		? personFor(current, message.authorId)
+		: undefined
+	if (person) {
+		const own = toInt(person.colour)
+		if (own != null) {
+			seen++
+			if (message.textColor === own) return row
+			applied++
+			once(
+				`person ${person.id}`,
+				`row ${message.id ?? person.id}: ${person.colour} (that person's own colour)`,
+			)
+			return { ...row, message: { ...message, textColor: own } }
+		}
+	}
 
 	if (current.chats === 'servers' && !guildId) {
 		skipped++

@@ -10,9 +10,9 @@ import {
 	Modal,
 	PanResponder,
 	Pressable,
+	Text as RNText,
 	ScrollView,
 	StyleSheet,
-	Text as RNText,
 	TextInput,
 	View,
 } from 'react-native'
@@ -21,11 +21,19 @@ import { iconName } from './icons'
 import { swatchSize, wheelSize } from './layout'
 import { onColour, paintColour } from './live'
 import { copyLog, log } from './log'
-import { MAX_CYCLE, MIN_CYCLE, bind, update, useSettings } from './store'
+import {
+	bind,
+	MAX_CYCLE,
+	MIN_CYCLE,
+	personFor,
+	update,
+	useSettings,
+	withPerson,
+} from './store'
 import { WHEEL_URI } from './wheel'
-import type { ApplyTo, Chats, Mode, Settings } from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { ReactNode } from 'react'
+import type { ApplyTo, Chats, Mode, Person, Settings } from './store'
 
 /**
  * Valenced evaluates the plugin script at the preInit stage, where `components`
@@ -33,7 +41,6 @@ import type { ReactNode } from 'react'
  * resolved when the screen draws, not when the module is evaluated.
  */
 const design = () => (valenced as any).discord.design.Design
-
 
 const Page = (props: { children?: ReactNode }) => {
 	const RealPage = (valenced as any).components.Page
@@ -76,6 +83,12 @@ const QUICK: Array<[string, string]> = [
 ]
 
 const penIcon = iconName(['PaintbrushIcon', 'PencilIcon', 'PaintPaletteIcon'])
+const peopleIcon = iconName([
+	'UsersIcon',
+	'UserIcon',
+	'UserStatusIcon',
+	'PeopleIcon',
+])
 
 export default function SettingsComponent({
 	api,
@@ -99,10 +112,15 @@ export default function SettingsComponent({
 	}
 }
 
-function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) {
+function SettingsScreen({
+	api,
+}: {
+	api: PluginApi<{ jsonStorage: Settings }>
+}) {
 	if (api?.jsonStorage) bind(api.jsonStorage)
 	const settings = useSettings()
 	const [sheet, setSheet] = useState(false)
+	const [peopleSheet, setPeopleSheet] = useState(false)
 
 	return (
 		<Page>
@@ -123,7 +141,9 @@ function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) 
 								>
 									<Text
 										variant="body-sm/semibold"
-										color={settings.mode === mode ? 'text-default' : 'text-muted'}
+										color={
+											settings.mode === mode ? 'text-default' : 'text-muted'
+										}
 									>
 										{mode === 'solid' ? 'Solid' : 'Per message'}
 									</Text>
@@ -162,8 +182,9 @@ function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) 
 					<View style={styles.note}>
 						<Text variant="body-sm/medium" color="text-muted">
 							Discord draws a message in one colour, so Per message runs from
-							message to message. If Speech Bubbles is on, it sets the text colour
-							itself and this plugin will not show until its text colour is off.
+							message to message. If Speech Bubbles is on, it sets the text
+							colour itself and this plugin will not show until its text colour
+							is off.
 						</Text>
 					</View>
 
@@ -175,6 +196,23 @@ function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) 
 							onPress={copyLog}
 						/>
 					</TableRowGroup>
+
+					<TableRowGroup>
+						<TableRow
+							icon={
+								peopleIcon ? <TableRowAssetIcon name={peopleIcon} /> : undefined
+							}
+							label="Customise a colour for each person"
+							subLabel={
+								settings.people.length === 0
+									? 'None yet'
+									: settings.people.length === 1
+										? '1 person has their own colour'
+										: `${settings.people.length} people have their own colour`
+							}
+							onPress={() => setPeopleSheet(true)}
+						/>
+					</TableRowGroup>
 				</View>
 			</ScrollView>
 
@@ -183,6 +221,12 @@ function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) 
 				settings={settings}
 				onClose={() => setSheet(false)}
 			/>
+
+			<PeopleSheet
+				open={peopleSheet}
+				settings={settings}
+				onClose={() => setPeopleSheet(false)}
+			/>
 		</Page>
 	)
 }
@@ -190,9 +234,11 @@ function SettingsScreen({ api }: { api: PluginApi<{ jsonStorage: Settings }> }) 
 /** The account this phone is signed in as, so the preview is the user's own. */
 function profile(): { name: string; avatar?: string; initial: string } {
 	try {
-		const user = (Stores as unknown as {
-			UserStore?: { getCurrentUser?: () => any }
-		})?.UserStore?.getCurrentUser?.()
+		const user = (
+			Stores as unknown as {
+				UserStore?: { getCurrentUser?: () => any }
+			}
+		)?.UserStore?.getCurrentUser?.()
 		const name: string = user?.globalName || user?.username || 'You'
 		const hash: string | undefined = user?.avatar ?? undefined
 		const avatar =
@@ -213,9 +259,7 @@ function Preview({ settings }: { settings: Settings }) {
 	const solid = settings.mode === 'solid'
 	const lines = solid
 		? [settings.colour]
-		: [0, 1, 2].map(step =>
-				hueHex((step * 360) / Math.max(1, settings.cycle)),
-			)
+		: [0, 1, 2].map(step => hueHex((step * 360) / Math.max(1, settings.cycle)))
 	// The first line is the one a drag on the wheel repaints, straight onto its
 	// own view, so it changes while the finger is still moving.
 	const firstLine = useRef<any>(null)
@@ -252,7 +296,9 @@ function Preview({ settings }: { settings: Settings }) {
 							key={colour + index}
 							style={[styles.previewText, { color: colour, marginTop: 6 }]}
 						>
-							{index === 0 ? 'Yes, nine works for me.' : "I'll book the table then."}
+							{index === 0
+								? 'Yes, nine works for me.'
+								: "I'll book the table then."}
 						</RNText>
 					))}
 				</View>
@@ -292,7 +338,9 @@ function SolidColour({
 						<Pressable
 							key={hex}
 							accessibilityLabel={name}
-							onPress={() => update({ colour: shown, hue: hsl.hue, sat: hsl.sat })}
+							onPress={() =>
+								update({ colour: shown, hue: hsl.hue, sat: hsl.sat })
+							}
 							style={[
 								styles.swatch,
 								{
@@ -421,8 +469,8 @@ function CycleSettings({ settings }: { settings: Settings }) {
 			</View>
 			<Brightness settings={settings} />
 			<Text variant="body-sm/medium" color="text-muted">
-				Each message takes the next colour, and the wheel starts again after this
-				many messages.
+				Each message takes the next colour, and the wheel starts again after
+				this many messages.
 			</Text>
 		</View>
 	)
@@ -574,16 +622,27 @@ function ColourReadout({
 	)
 }
 
-function Wheel({ settings }: { settings: Settings }) {
-	const start = hexToHsl(settings.colour)
+function Wheel({
+	settings,
+	colour,
+	onChange,
+}: {
+	settings: Settings
+	/** The colour the wheel opens on, when it is not the page's own colour. */
+	colour?: string
+	/** Where a picked colour goes, when it is not the page's own colour. */
+	onChange?: (hex: string) => void
+}) {
+	const chosen = colour ?? settings.colour
+	const start = hexToHsl(chosen)
 	// The sheet opens on the brightness in use, which is the same number the
 	// settings screen shows: one control, one value, in both places.
-	const opened = Math.round(lightOf(settings))
+	const opened = Math.round(hexToHsl(chosen).light)
 	const [hue, setHue] = useState(start.hue)
 	const [sat, setSat] = useState(start.sat)
 	const [light, setLight] = useState(opened)
 	const [typing, setTyping] = useState(false)
-	const [draft, setDraft] = useState(settings.colour)
+	const [draft, setDraft] = useState(chosen)
 	const [sheetWidth, setSheetWidth] = useState(0)
 	// The ring is held back until the wheel has been measured, so it never shows
 	// in the corner for a frame.
@@ -603,7 +662,7 @@ function Wheel({ settings }: { settings: Settings }) {
 	}).current
 	const live = useRef({ hue: start.hue, sat: start.sat, light: opened })
 	const saveTimer = useRef<any>(null)
-	const pending = useRef(settings.colour)
+	const pending = useRef(chosen)
 	// Drag timing, so a drag can be checked on the phone itself.
 	const drag = useRef({ moves: 0, last: 0, worst: 0 })
 
@@ -627,12 +686,17 @@ function Wheel({ settings }: { settings: Settings }) {
 	}
 
 	/** Saves the colour once the finger has been still for a moment. */
+	const save = (hex: string) => {
+		if (onChange) onChange(hex)
+		else update({ colour: hex })
+	}
+
 	const saveSoon = (hex: string) => {
 		pending.current = hex
 		if (saveTimer.current) clearTimeout(saveTimer.current)
 		saveTimer.current = setTimeout(() => {
 			saveTimer.current = null
-			update({ colour: pending.current })
+			save(pending.current)
 		}, 160)
 	}
 
@@ -642,7 +706,7 @@ function Wheel({ settings }: { settings: Settings }) {
 			saveTimer.current = null
 		}
 		pending.current = hex
-		update({ colour: hex })
+		save(hex)
 	}
 
 	/** A colour from the slider or a typed code: the ring jumps, the readouts follow. */
@@ -722,9 +786,15 @@ function Wheel({ settings }: { settings: Settings }) {
 			onMoveShouldSetPanResponder: () => true,
 			onMoveShouldSetPanResponderCapture: () => true,
 			onPanResponderGrant: event =>
-				dragRef.current(event.nativeEvent.locationX, event.nativeEvent.locationY),
+				dragRef.current(
+					event.nativeEvent.locationX,
+					event.nativeEvent.locationY,
+				),
 			onPanResponderMove: event =>
-				dragRef.current(event.nativeEvent.locationX, event.nativeEvent.locationY),
+				dragRef.current(
+					event.nativeEvent.locationX,
+					event.nativeEvent.locationY,
+				),
 			onPanResponderRelease: () => finishRef.current(),
 			onPanResponderTerminate: () => finishRef.current(),
 		}),
@@ -763,7 +833,11 @@ function Wheel({ settings }: { settings: Settings }) {
 					/>
 				) : null}
 				{placed ? (
-					<View ref={ring} pointerEvents="none" style={[styles.marker, ringStyle]} />
+					<View
+						ref={ring}
+						pointerEvents="none"
+						style={[styles.marker, ringStyle]}
+					/>
 				) : null}
 			</View>
 
@@ -805,6 +879,526 @@ function Wheel({ settings }: { settings: Settings }) {
 	)
 }
 
+/** A person Discord already knows about, for the search. */
+interface KnownUser {
+	id: string
+	name: string
+	handle?: string
+	avatar?: string
+}
+
+/** The avatar URL for a Discord user, or nothing when they have none. */
+function avatarOf(user: any): string | undefined {
+	try {
+		const hash: string | undefined = user?.avatar ?? undefined
+		if (!hash || !user?.id) return undefined
+		return `https://cdn.discordapp.com/avatars/${user.id}/${hash}.${
+			hash.startsWith('a_') ? 'gif' : 'png'
+		}?size=64`
+	} catch {
+		return undefined
+	}
+}
+
+/** Everyone Discord has cached on this phone, friends first. */
+function knownUsers(): KnownUser[] {
+	try {
+		const stores = Stores as unknown as {
+			UserStore?: {
+				getCurrentUser?: () => any
+				getUsers?: () => Record<string, any>
+			}
+			RelationshipStore?: { getFriendIDs?: () => string[] }
+		}
+		const me = stores?.UserStore?.getCurrentUser?.()?.id
+		const all = stores?.UserStore?.getUsers?.() ?? {}
+		const friends = new Set<string>(
+			stores?.RelationshipStore?.getFriendIDs?.() ?? [],
+		)
+		const list: KnownUser[] = []
+		for (const user of Object.values(all)) {
+			const id: string | undefined = user?.id
+			if (!id || id === me || user?.bot) continue
+			const name: string = user?.globalName || user?.username || 'Unknown'
+			list.push({
+				id,
+				name,
+				handle: user?.username ? `@${user.username}` : undefined,
+				avatar: avatarOf(user),
+			})
+		}
+		list.sort((a, b) => {
+			const friend = Number(friends.has(b.id)) - Number(friends.has(a.id))
+			return friend !== 0 ? friend : a.name.localeCompare(b.name)
+		})
+		return list
+	} catch {
+		return []
+	}
+}
+
+/** One person in the search results, or one already given a colour. */
+function PersonLine({
+	user,
+	colour,
+	onPress,
+	onRemove,
+}: {
+	user: KnownUser
+	colour?: string
+	onPress: () => void
+	onRemove?: () => void
+}) {
+	return (
+		<Pressable
+			onPress={onPress}
+			style={styles.personRow}
+			accessibilityLabel={user.name}
+		>
+			{user.avatar ? (
+				<Image source={{ uri: user.avatar }} style={styles.personAvatar} />
+			) : (
+				<View style={[styles.personAvatar, styles.personInitial]}>
+					<RNText style={styles.personInitialText}>
+						{user.name.trim().charAt(0).toUpperCase() || '?'}
+					</RNText>
+				</View>
+			)}
+			<View style={styles.personText}>
+				<Text variant="body-md/medium" color="text-default">
+					{user.name}
+				</Text>
+				{user.handle ? (
+					<Text variant="body-sm/medium" color="text-muted">
+						{user.handle}
+					</Text>
+				) : null}
+			</View>
+			{colour ? (
+				<View style={[styles.personDot, { backgroundColor: colour }]} />
+			) : null}
+			{onRemove ? (
+				<Pressable
+					onPress={onRemove}
+					style={styles.personRemove}
+					accessibilityLabel={`Remove the colour for ${user.name}`}
+					hitSlop={10}
+				>
+					<RNText style={styles.personRemoveText}>✕</RNText>
+				</Pressable>
+			) : null}
+		</Pressable>
+	)
+}
+
+/** Asks before a colour comes off the list, so a tap does not lose it. */
+function RemoveColour({
+	name,
+	confirming,
+	onAsk,
+	onCancel,
+	onRemove,
+}: {
+	name: string
+	confirming: boolean
+	onAsk: () => void
+	onCancel: () => void
+	onRemove: () => void
+}) {
+	if (confirming) {
+		return (
+			<View style={styles.confirmBar}>
+				<Text variant="body-sm/medium" color="text-default">
+					Remove the colour for {name}?
+				</Text>
+				<View style={styles.confirmButtons}>
+					<Pressable
+						onPress={onCancel}
+						style={styles.confirmButton}
+						accessibilityLabel="Keep the colour"
+					>
+						<Text variant="body-sm/semibold" color="text-default">
+							Cancel
+						</Text>
+					</Pressable>
+					<Pressable
+						onPress={onRemove}
+						style={[styles.confirmButton, styles.confirmRemove]}
+						accessibilityLabel="Remove the colour"
+					>
+						<Text variant="body-sm/semibold" color="text-default">
+							Remove
+						</Text>
+					</Pressable>
+				</View>
+			</View>
+		)
+	}
+	return (
+		<Pressable
+			onPress={onAsk}
+			style={styles.removeButton}
+			accessibilityLabel="Remove the colour"
+		>
+			<Text variant="body-sm/semibold" color="text-muted">
+				Remove colour
+			</Text>
+		</Pressable>
+	)
+}
+
+/** The colour controls for one person, with a message of theirs on top. */
+function PersonColour({
+	settings,
+	person,
+	colour,
+	hasColour,
+	onChange,
+	confirming,
+	onAskRemove,
+	onCancelRemove,
+	onRemove,
+}: {
+	settings: Settings
+	person: { id: string; name: string }
+	colour: string
+	hasColour: boolean
+	onChange: (hex: string) => void
+	confirming: boolean
+	onAskRemove: () => void
+	onCancelRemove: () => void
+	onRemove: () => void
+}) {
+	const [rowWidth, setRowWidth] = useState(0)
+	const [wheelOpen, setWheelOpen] = useState(false)
+	const size = swatchSize(rowWidth, Dimensions.get('window').width)
+	const hsl = hexToHsl(colour)
+	const light = Math.round(hsl.light)
+	const chosen = colour.toUpperCase()
+
+	return (
+		<>
+			<View style={styles.preview}>
+				<View style={styles.previewRow}>
+					<View style={[styles.avatar, { backgroundColor: '#5865F2' }]}>
+						<RNText style={styles.avatarText}>
+							{person.name.trim().charAt(0).toUpperCase() || '?'}
+						</RNText>
+					</View>
+					<View style={styles.previewBody}>
+						<View style={styles.previewName}>
+							<RNText style={styles.name}>{person.name}</RNText>
+							<RNText style={styles.time}>Today at 11:24 PM</RNText>
+						</View>
+						<RNText style={[styles.previewText, { color: colour }]}>
+							This is how their messages look.
+						</RNText>
+					</View>
+				</View>
+			</View>
+
+			<View style={styles.sheetGroup}>
+				<Text variant="body-xs/semibold" color="text-muted">
+					COLOUR
+				</Text>
+				<View
+					style={styles.swatchRow}
+					onLayout={event => setRowWidth(event.nativeEvent.layout.width)}
+				>
+					{QUICK.map(([hex, name]) => {
+						const quick = hexToHsl(hex)
+						const shown = hueHex(quick.hue, quick.sat, light)
+						return (
+							<Pressable
+								key={hex}
+								accessibilityLabel={name}
+								onPress={() => onChange(shown)}
+								style={[
+									styles.swatch,
+									{
+										width: size,
+										height: size,
+										borderRadius: size / 2,
+										backgroundColor: shown,
+									},
+									shown.toUpperCase() === chosen && styles.swatchOn,
+								]}
+							/>
+						)
+					})}
+					<Pressable
+						accessibilityLabel="All colours"
+						onPress={() => setWheelOpen(open => !open)}
+						style={[
+							styles.wheelButton,
+							{ width: size, height: size, borderRadius: size / 2 },
+						]}
+					>
+						<Image
+							source={{ uri: WHEEL_URI }}
+							style={styles.wheelImage}
+							resizeMode="cover"
+						/>
+					</Pressable>
+				</View>
+				<View style={styles.brightness}>
+					<View style={styles.sliderHeader}>
+						<Text variant="body-sm/semibold" color="text-default">
+							Brightness
+						</Text>
+						<Text variant="body-sm/medium" color="text-muted">
+							{String(light)}
+						</Text>
+					</View>
+					<Slider
+						value={light}
+						step={1}
+						minimumValue={0}
+						maximumValue={100}
+						minValue={0}
+						maxValue={100}
+						onValueChange={(value: number) =>
+							onChange(hueHex(hsl.hue, hsl.sat, value))
+						}
+						onChange={(value: number) =>
+							onChange(hueHex(hsl.hue, hsl.sat, value))
+						}
+						accessibilityLabel="Brightness"
+					/>
+				</View>
+				<View style={styles.currentRow}>
+					<Text variant="body-sm/medium" color="text-muted">
+						Current colour
+					</Text>
+					<RNText style={styles.hexValue}>{chosen}</RNText>
+					<View style={[styles.hexChip, { backgroundColor: chosen }]} />
+				</View>
+				{wheelOpen ? (
+					<Wheel settings={settings} colour={colour} onChange={onChange} />
+				) : null}
+			</View>
+
+			<Text variant="body-sm/medium" color="text-muted">
+				{person.name} keeps this colour in DMs and servers, whatever Apply to
+				and Chats say.
+			</Text>
+
+			{hasColour ? (
+				<RemoveColour
+					name={person.name}
+					confirming={confirming}
+					onAsk={onAskRemove}
+					onCancel={onCancelRemove}
+					onRemove={onRemove}
+				/>
+			) : null}
+		</>
+	)
+}
+
+/** The sheet behind "Customise a colour for each person". */
+function PeopleSheet({
+	open,
+	settings,
+	onClose,
+}: {
+	open: boolean
+	settings: Settings
+	onClose: () => void
+}) {
+	const [query, setQuery] = useState('')
+	const [picked, setPicked] = useState<{ id: string; name: string } | null>(
+		null,
+	)
+	const [confirming, setConfirming] = useState<string | null>(null)
+
+	const close = () => {
+		setQuery('')
+		setPicked(null)
+		setConfirming(null)
+		onClose()
+	}
+
+	const back = () => {
+		setConfirming(null)
+		setPicked(null)
+	}
+
+	const remove = (id: string) => {
+		update({ people: settings.people.filter(person => person.id !== id) })
+		setConfirming(null)
+		setPicked(null)
+	}
+
+	const person = picked ? personFor(settings, picked.id) : undefined
+	const colour = person?.colour ?? settings.colour
+
+	const setColour = (hex: string) => {
+		if (!picked) return
+		const hsl = hexToHsl(hex)
+		const entry: Person = {
+			id: picked.id,
+			name: picked.name,
+			colour: hex.toUpperCase(),
+			hue: hsl.hue,
+			sat: hsl.sat,
+		}
+		update({ people: withPerson(settings.people, entry) })
+	}
+
+	const search = query.trim().toLowerCase()
+	const matches = search
+		? knownUsers()
+				.filter(user =>
+					`${user.name} ${user.handle ?? ''}`.toLowerCase().includes(search),
+				)
+				.slice(0, 30)
+		: []
+
+	return (
+		<Modal
+			visible={open}
+			transparent
+			animationType="slide"
+			statusBarTranslucent
+			onRequestClose={close}
+		>
+			<View style={styles.backdrop}>
+				<Pressable style={StyleSheet.absoluteFill} onPress={close} />
+				<View style={styles.sheet}>
+					<View style={styles.handle} />
+					{picked ? (
+						<>
+							<View style={styles.sheetHead}>
+								<Pressable onPress={back} accessibilityLabel="Back">
+									<Text variant="body-md/medium" color="text-muted">
+										Back
+									</Text>
+								</Pressable>
+								<Text variant="body-lg/semibold" color="text-default">
+									{picked.name}
+								</Text>
+								<Pressable onPress={close} accessibilityLabel="Done">
+									<Text variant="body-md/medium" color="text-muted">
+										Done
+									</Text>
+								</Pressable>
+							</View>
+							<ScrollView>
+								<PersonColour
+									settings={settings}
+									person={picked}
+									colour={colour}
+									hasColour={Boolean(person)}
+									onChange={setColour}
+									confirming={confirming === picked.id}
+									onAskRemove={() => setConfirming(picked.id)}
+									onCancelRemove={() => setConfirming(null)}
+									onRemove={() => remove(picked.id)}
+								/>
+							</ScrollView>
+						</>
+					) : (
+						<>
+							<View style={styles.sheetHead}>
+								<Text variant="body-lg/semibold" color="text-default">
+									People colours
+								</Text>
+								<Pressable onPress={close} accessibilityLabel="Done">
+									<Text variant="body-md/medium" color="text-muted">
+										Done
+									</Text>
+								</Pressable>
+							</View>
+							<ScrollView>
+								<TextInput
+									value={query}
+									onChangeText={setQuery}
+									placeholder="Search by name"
+									placeholderTextColor="#949ba4"
+									autoCapitalize="none"
+									autoCorrect={false}
+									style={styles.search}
+									accessibilityLabel="Search for a person"
+								/>
+								{settings.people.length > 0 ? (
+									<View style={styles.sheetGroup}>
+										<Text variant="body-xs/semibold" color="text-muted">
+											WITH A COLOUR OF THEIR OWN
+										</Text>
+										<View style={styles.card}>
+											{settings.people.map(entry => (
+												<PersonLine
+													key={entry.id}
+													user={{ id: entry.id, name: entry.name }}
+													colour={entry.colour}
+													onPress={() =>
+														setPicked({ id: entry.id, name: entry.name })
+													}
+													onRemove={() =>
+														setConfirming(
+															confirming === entry.id ? null : entry.id,
+														)
+													}
+												/>
+											))}
+										</View>
+										{confirming &&
+										settings.people.some(entry => entry.id === confirming) ? (
+											<RemoveColour
+												name={
+													settings.people.find(entry => entry.id === confirming)
+														?.name ?? 'this person'
+												}
+												confirming
+												onAsk={() => setConfirming(confirming)}
+												onCancel={() => setConfirming(null)}
+												onRemove={() => remove(confirming)}
+											/>
+										) : null}
+									</View>
+								) : null}
+
+								{search ? (
+									matches.length > 0 ? (
+										<View style={styles.sheetGroup}>
+											<Text variant="body-xs/semibold" color="text-muted">
+												PEOPLE
+											</Text>
+											<View style={styles.card}>
+												{matches.map(user => (
+													<PersonLine
+														key={user.id}
+														user={user}
+														colour={personFor(settings, user.id)?.colour}
+														onPress={() =>
+															setPicked({ id: user.id, name: user.name })
+														}
+													/>
+												))}
+											</View>
+										</View>
+									) : (
+										<Text variant="body-sm/medium" color="text-muted">
+											No one by that name is on this phone yet. People appear
+											here once you have a DM or a server in common open.
+										</Text>
+									)
+								) : (
+									<Text variant="body-sm/medium" color="text-muted">
+										Search for a person, tap them, then pick their colour. Their
+										messages keep it in DMs and servers.
+									</Text>
+								)}
+							</ScrollView>
+						</>
+					)}
+				</View>
+			</View>
+		</Modal>
+	)
+}
+
 function Choice({
 	title,
 	options,
@@ -823,7 +1417,11 @@ function Choice({
 			</Text>
 			<View style={styles.card}>
 				{options.map(([key, label, sub]) => (
-					<Pressable key={key} onPress={() => onPick(key)} style={styles.choiceRow}>
+					<Pressable
+						key={key}
+						onPress={() => onPick(key)}
+						style={styles.choiceRow}
+					>
 						<View style={styles.choiceText}>
 							<Text variant="body-md/medium" color="text-default">
 								{label}
@@ -918,7 +1516,12 @@ const styles: Record<string, any> = {
 		backgroundColor: 'rgba(255, 255, 255, 0.06)',
 	},
 	codeHint: { color: '#949ba4', fontSize: 13, flexShrink: 1 },
-	codeField: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+	codeField: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		marginTop: 12,
+	},
 	codeInput: {
 		flex: 1,
 		color: '#f2f3f5',
@@ -975,13 +1578,22 @@ const styles: Record<string, any> = {
 		justifyContent: 'center',
 	},
 	radioOn: { borderColor: '#5865f2' },
-	radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#5865f2' },
+	radioDot: {
+		width: 10,
+		height: 10,
+		borderRadius: 5,
+		backgroundColor: '#5865f2',
+	},
 	note: {
 		backgroundColor: 'rgba(255, 255, 255, 0.04)',
 		borderRadius: 12,
 		padding: 14,
 	},
-	backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.65)', justifyContent: 'flex-end' },
+	backdrop: {
+		flex: 1,
+		backgroundColor: 'rgba(0, 0, 0, 0.65)',
+		justifyContent: 'flex-end',
+	},
 	sheet: {
 		backgroundColor: '#2b2d31',
 		borderTopLeftRadius: 24,
@@ -1005,4 +1617,60 @@ const styles: Record<string, any> = {
 		justifyContent: 'space-between',
 		marginBottom: 12,
 	},
+	search: {
+		color: '#f2f3f5',
+		backgroundColor: 'rgba(255, 255, 255, 0.08)',
+		borderRadius: 12,
+		paddingHorizontal: 12,
+		paddingVertical: 10,
+		fontSize: 15,
+		marginBottom: 14,
+	},
+	sheetGroup: { gap: 8, marginBottom: 16 },
+	personRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 12,
+		paddingVertical: 7,
+	},
+	personAvatar: { width: 34, height: 34, borderRadius: 17 },
+	personInitial: {
+		backgroundColor: '#5865F2',
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	personInitialText: { color: '#ffffff', fontWeight: '700', fontSize: 14 },
+	personText: { flex: 1, gap: 1 },
+	personDot: {
+		width: 26,
+		height: 26,
+		borderRadius: 13,
+		borderWidth: 2,
+		borderColor: 'rgba(255, 255, 255, 0.9)',
+	},
+	personRemove: { paddingHorizontal: 6, paddingVertical: 2 },
+	personRemoveText: { color: '#949ba4', fontSize: 14, fontWeight: '700' },
+	removeButton: {
+		alignSelf: 'flex-start',
+		marginTop: 14,
+		paddingHorizontal: 14,
+		paddingVertical: 10,
+		borderRadius: 12,
+		backgroundColor: 'rgba(255, 255, 255, 0.06)',
+	},
+	confirmBar: {
+		marginTop: 10,
+		padding: 14,
+		borderRadius: 12,
+		backgroundColor: 'rgba(255, 255, 255, 0.06)',
+		gap: 10,
+	},
+	confirmButtons: { flexDirection: 'row', gap: 8, justifyContent: 'flex-end' },
+	confirmButton: {
+		paddingHorizontal: 14,
+		paddingVertical: 9,
+		borderRadius: 10,
+		backgroundColor: 'rgba(255, 255, 255, 0.1)',
+	},
+	confirmRemove: { backgroundColor: 'rgba(237, 66, 69, 0.9)' },
 }

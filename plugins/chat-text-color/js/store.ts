@@ -10,6 +10,19 @@ export type ApplyTo = 'all' | 'mine'
 /** Which chats the colour goes in. */
 export type Chats = 'all' | 'servers' | 'dms'
 
+/** One person with a colour of their own. */
+export interface Person {
+	/** The Discord user id, so the colour follows the person and not the name. */
+	id: string
+	/** The name to show in the list, kept so it reads right before Discord has them. */
+	name: string
+	/** The colour as #RRGGBB, with its brightness already in it. */
+	colour: string
+	/** The hue and saturation behind that colour, so brightness can move on its own. */
+	hue: number
+	sat: number
+}
+
 export interface Settings {
 	mode: Mode
 	/** The solid colour, as #RRGGBB. */
@@ -21,6 +34,8 @@ export interface Settings {
 	cycle: number
 	applyTo: ApplyTo
 	chats: Chats
+	/** People whose messages keep a colour of their own. */
+	people: Person[]
 }
 
 export const DEFAULTS: Settings = {
@@ -32,6 +47,7 @@ export const DEFAULTS: Settings = {
 	cycle: 12,
 	applyTo: 'all',
 	chats: 'all',
+	people: [],
 }
 
 export const MIN_CYCLE = 6
@@ -78,7 +94,63 @@ export function settings(): Settings {
 	const applyTo: ApplyTo = stored.applyTo === 'mine' ? 'mine' : 'all'
 	const chats: Chats =
 		stored.chats === 'servers' || stored.chats === 'dms' ? stored.chats : 'all'
-	return { mode, colour: settled, hue, sat, cycle, applyTo, chats }
+	return {
+		mode,
+		colour: settled,
+		hue,
+		sat,
+		cycle,
+		applyTo,
+		chats,
+		people: peopleOf(stored.people),
+	}
+}
+
+/** The people list, with anything broken or doubled dropped. */
+function peopleOf(stored: unknown): Person[] {
+	if (!Array.isArray(stored)) return []
+	const seen = new Set<string>()
+	const people: Person[] = []
+	for (const entry of stored) {
+		const person = entry as Partial<Person> | null
+		const id = typeof person?.id === 'string' ? person.id.trim() : ''
+		const colour =
+			typeof person?.colour === 'string' &&
+			/^#[0-9a-fA-F]{6}$/.test(person.colour)
+				? person.colour.toUpperCase()
+				: ''
+		if (!id || !colour || seen.has(id)) continue
+		seen.add(id)
+		const hsl = hexToHsl(colour)
+		const hue =
+			typeof person?.hue === 'number' && Number.isFinite(person.hue)
+				? ((person.hue % 360) + 360) % 360
+				: hsl.hue
+		const sat =
+			typeof person?.sat === 'number' && Number.isFinite(person.sat)
+				? Math.min(100, Math.max(0, person.sat))
+				: hsl.sat
+		const name =
+			typeof person?.name === 'string' && person.name.trim()
+				? person.name.trim()
+				: 'Someone'
+		people.push({ id, name, colour, hue, sat })
+	}
+	return people
+}
+
+/** The colour this person was given, if they have one. */
+export function personFor(settings: Settings, id: string): Person | undefined {
+	return settings.people.find(person => person.id === id)
+}
+
+/** Adds a person, or replaces the colour of one already on the list. */
+export function withPerson(people: Person[], person: Person): Person[] {
+	const at = people.findIndex(entry => entry.id === person.id)
+	if (at === -1) return [...people, person]
+	const next = people.slice()
+	next[at] = person
+	return next
 }
 
 /** Reads the settings and redraws when they change. */
