@@ -223,7 +223,7 @@
     },
     "com.z3em99.chat-text-color": {
       "name": "Custom Text Color",
-      "description": "Colours the text of messages in every chat, one colour or a rainbow that runs from message to message.",
+      "description": "Colours message text in every chat, with a custom colour for each person or a rainbow that runs from message to message.",
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
