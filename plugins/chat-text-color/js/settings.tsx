@@ -887,17 +887,52 @@ interface KnownUser {
 	avatar?: string
 }
 
-/** The avatar URL for a Discord user, or nothing when they have none. */
-function avatarOf(user: any): string | undefined {
+const CDN = 'https://cdn.discordapp.com'
+
+/** The avatar URL for a user id and avatar hash, in the shape the client uses. */
+function avatarUrl(id: string, hash?: string | null): string | undefined {
+	if (!id || !hash) return undefined
+	const ext = hash.startsWith('a_') ? 'gif' : 'png'
+	return `${CDN}/avatars/${id}/${hash}.${ext}?size=96`
+}
+
+/** A user as Discord holds them, for the fields the client fills in itself. */
+function cachedUser(id: string): any {
 	try {
-		const hash: string | undefined = user?.avatar ?? undefined
-		if (!hash || !user?.id) return undefined
-		return `https://cdn.discordapp.com/avatars/${user.id}/${hash}.${
-			hash.startsWith('a_') ? 'gif' : 'png'
-		}?size=64`
+		const users = (
+			Stores as unknown as {
+				UserStore?: { getUser?: (userId: string) => any }
+			}
+		)?.UserStore
+		return users?.getUser?.(id)
 	} catch {
 		return undefined
 	}
+}
+
+/** The avatar hash on a user record, whichever name this build gives it. */
+function hashOf(user: any): string | undefined {
+	const hash = user?.avatar ?? user?.avatarHash
+	return typeof hash === 'string' && hash ? hash : undefined
+}
+
+/**
+ * The picture for a person, from the hash the sheet holds or from the cache,
+ * and from the client's own avatar URL when the record can make one.
+ */
+function personAvatar(id: string, hash?: string): string | undefined {
+	const saved = avatarUrl(id, hash)
+	if (saved) return saved
+	const user = cachedUser(id)
+	try {
+		if (typeof user?.getAvatarURL === 'function') {
+			const url = user.getAvatarURL(undefined, 96, false)
+			if (typeof url === 'string' && url) return url
+		}
+	} catch {
+		// Fall back to the hash.
+	}
+	return avatarUrl(id, hashOf(user))
 }
 
 /** Everyone Discord has cached on this phone, friends first. */
@@ -924,7 +959,7 @@ function knownUsers(): KnownUser[] {
 				id,
 				name,
 				handle: user?.username ? `@${user.username}` : undefined,
-				avatar: avatarOf(user),
+				avatar: hashOf(user),
 			})
 		}
 		list.sort((a, b) => {
@@ -940,11 +975,14 @@ function knownUsers(): KnownUser[] {
 /** One person in the search results, or one already given a colour. */
 function PersonLine({
 	user,
+	avatar,
 	colour,
 	onPress,
 	onRemove,
 }: {
 	user: KnownUser
+	/** The picture to draw, already resolved for this person. */
+	avatar?: string
 	colour?: string
 	onPress: () => void
 	onRemove?: () => void
@@ -955,8 +993,8 @@ function PersonLine({
 			style={styles.personRow}
 			accessibilityLabel={user.name}
 		>
-			{user.avatar ? (
-				<Image source={{ uri: user.avatar }} style={styles.personAvatar} />
+			{avatar ? (
+				<Image source={{ uri: avatar }} style={styles.personAvatar} />
 			) : (
 				<View style={[styles.personAvatar, styles.personInitial]}>
 					<RNText style={styles.personInitialText}>
@@ -1051,6 +1089,7 @@ function RemoveColour({
 function PersonColour({
 	settings,
 	person,
+	avatar,
 	colour,
 	hasColour,
 	onChange,
@@ -1061,6 +1100,8 @@ function PersonColour({
 }: {
 	settings: Settings
 	person: { id: string; name: string }
+	/** Their picture, already resolved. */
+	avatar?: string
 	colour: string
 	hasColour: boolean
 	onChange: (hex: string) => void
@@ -1080,11 +1121,15 @@ function PersonColour({
 		<>
 			<View style={styles.preview}>
 				<View style={styles.previewRow}>
-					<View style={[styles.avatar, { backgroundColor: '#5865F2' }]}>
-						<RNText style={styles.avatarText}>
-							{person.name.trim().charAt(0).toUpperCase() || '?'}
-						</RNText>
-					</View>
+					{avatar ? (
+						<Image source={{ uri: avatar }} style={styles.avatarImage} />
+					) : (
+						<View style={[styles.avatar, { backgroundColor: '#5865F2' }]}>
+							<RNText style={styles.avatarText}>
+								{person.name.trim().charAt(0).toUpperCase() || '?'}
+							</RNText>
+						</View>
+					)}
 					<View style={styles.previewBody}>
 						<View style={styles.previewName}>
 							<RNText style={styles.name}>{person.name}</RNText>
@@ -1207,9 +1252,11 @@ function PeopleSheet({
 	onClose: () => void
 }) {
 	const [query, setQuery] = useState('')
-	const [picked, setPicked] = useState<{ id: string; name: string } | null>(
-		null,
-	)
+	const [picked, setPicked] = useState<{
+		id: string
+		name: string
+		avatar?: string
+	} | null>(null)
 	const [confirming, setConfirming] = useState<string | null>(null)
 
 	const close = () => {
@@ -1239,6 +1286,7 @@ function PeopleSheet({
 		const entry: Person = {
 			id: picked.id,
 			name: picked.name,
+			avatar: picked.avatar ?? person?.avatar,
 			colour: hex.toUpperCase(),
 			hue: hsl.hue,
 			sat: hsl.sat,
@@ -1288,6 +1336,7 @@ function PeopleSheet({
 								<PersonColour
 									settings={settings}
 									person={picked}
+									avatar={personAvatar(picked.id, picked.avatar)}
 									colour={colour}
 									hasColour={Boolean(person)}
 									onChange={setColour}
@@ -1331,9 +1380,14 @@ function PeopleSheet({
 												<PersonLine
 													key={entry.id}
 													user={{ id: entry.id, name: entry.name }}
+													avatar={personAvatar(entry.id, entry.avatar)}
 													colour={entry.colour}
 													onPress={() =>
-														setPicked({ id: entry.id, name: entry.name })
+														setPicked({
+															id: entry.id,
+															name: entry.name,
+															avatar: entry.avatar,
+														})
 													}
 													onRemove={() =>
 														setConfirming(
@@ -1370,9 +1424,14 @@ function PeopleSheet({
 													<PersonLine
 														key={user.id}
 														user={user}
+														avatar={personAvatar(user.id, user.avatar)}
 														colour={personFor(settings, user.id)?.colour}
 														onPress={() =>
-															setPicked({ id: user.id, name: user.name })
+															setPicked({
+																id: user.id,
+																name: user.name,
+																avatar: user.avatar,
+															})
 														}
 													/>
 												))}

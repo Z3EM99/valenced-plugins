@@ -16,6 +16,8 @@ export interface Person {
 	id: string
 	/** The name to show in the list, kept so it reads right before Discord has them. */
 	name: string
+	/** The avatar hash Discord gave them, so their picture shows in the list. */
+	avatar?: string
 	/** The colour as #RRGGBB, with its brightness already in it. */
 	colour: string
 	/** The hue and saturation behind that colour, so brightness can move on its own. */
@@ -134,7 +136,11 @@ function peopleOf(stored: unknown): Person[] {
 			typeof person?.name === 'string' && person.name.trim()
 				? person.name.trim()
 				: 'Someone'
-		people.push({ id, name, colour, hue, sat })
+		const avatar =
+			typeof person?.avatar === 'string' && person.avatar.trim()
+				? person.avatar.trim()
+				: undefined
+		people.push({ id, name, avatar, colour, hue, sat })
 	}
 	return people
 }
