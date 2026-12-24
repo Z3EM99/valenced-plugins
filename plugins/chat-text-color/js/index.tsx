@@ -25,7 +25,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Custom Text Color 1.0.12 started')
+		log('Custom Text Color 1.0.14 started')
 
 		cleanup(() => {
 			bind(null)
