@@ -13,6 +13,7 @@ import {
 	Text as RNText,
 	ScrollView,
 	StyleSheet,
+	Switch,
 	TextInput,
 	View,
 } from 'react-native'
@@ -27,13 +28,21 @@ import {
 	MIN_CYCLE,
 	personFor,
 	update,
+	updateUsernames,
 	useSettings,
 	withPerson,
 } from './store'
 import { WHEEL_URI } from './wheel'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { ReactNode } from 'react'
-import type { ApplyTo, Chats, Mode, Person, Settings } from './store'
+import type {
+	ApplyTo,
+	Chats,
+	Mode,
+	Person,
+	Settings,
+	UsernameWhere,
+} from './store'
 
 /**
  * Valenced evaluates the plugin script at the preInit stage, where `components`
@@ -121,6 +130,8 @@ function SettingsScreen({
 	const settings = useSettings()
 	const [sheet, setSheet] = useState(false)
 	const [peopleSheet, setPeopleSheet] = useState(false)
+	const [namesSheet, setNamesSheet] = useState(false)
+	const [namesPeople, setNamesPeople] = useState(false)
 
 	return (
 		<Page>
@@ -179,6 +190,12 @@ function SettingsScreen({
 						onPick={chats => update({ chats: chats as Chats })}
 					/>
 
+					<UsernameSection
+						settings={settings}
+						onOpenColours={() => setNamesSheet(true)}
+						onOpenPeople={() => setNamesPeople(true)}
+					/>
+
 					<View style={styles.note}>
 						<Text variant="body-sm/medium" color="text-muted">
 							Discord draws a message in one colour, so Per message runs from
@@ -222,10 +239,31 @@ function SettingsScreen({
 				onClose={() => setSheet(false)}
 			/>
 
+			<ColourSheet
+				open={namesSheet}
+				settings={settings}
+				colour={settings.usernames.colour}
+				onChange={hex =>
+					updateUsernames({
+						colour: hex,
+						hue: hexToHsl(hex).hue,
+						sat: hexToHsl(hex).sat,
+					})
+				}
+				onClose={() => setNamesSheet(false)}
+			/>
+
 			<PeopleSheet
 				open={peopleSheet}
 				settings={settings}
 				onClose={() => setPeopleSheet(false)}
+			/>
+
+			<PeopleSheet
+				open={namesPeople}
+				settings={settings}
+				target="username"
+				onClose={() => setNamesPeople(false)}
 			/>
 		</Page>
 	)
@@ -307,26 +345,29 @@ function Preview({ settings }: { settings: Settings }) {
 	)
 }
 
-function SolidColour({
-	settings,
+/** The quick colours, the wheel button and brightness, shared by both colour sections. */
+function ColourControls({
+	light,
+	chosen,
+	onPick,
+	onBrightness,
 	onOpen,
 }: {
-	settings: Settings
+	light: number
+	/** The colour in use, so its swatch is ringed. */
+	chosen: string
+	onPick: (hex: string, hue: number, sat: number) => void
+	onBrightness: (light: number) => void
 	onOpen: () => void
 }) {
 	const [rowWidth, setRowWidth] = useState(0)
 	const size = swatchSize(rowWidth, Dimensions.get('window').width)
-	// Brightness is the lightness of the colour in use, and every colour shown here
-	// is drawn at it, so a swatch shows the colour a tap would really give.
-	const light = Math.round(lightOf(settings))
+	// Every colour shown here is drawn at the brightness in use, so a swatch shows
+	// the colour a tap would really give.
 	const wash = wheelWash(light)
-	const chosen = settings.colour.toUpperCase()
 
 	return (
-		<View style={styles.group}>
-			<Text variant="body-xs/semibold" color="text-muted">
-				COLOUR
-			</Text>
+		<>
 			<View
 				style={styles.swatchRow}
 				onLayout={event => setRowWidth(event.nativeEvent.layout.width)}
@@ -338,9 +379,7 @@ function SolidColour({
 						<Pressable
 							key={hex}
 							accessibilityLabel={name}
-							onPress={() =>
-								update({ colour: shown, hue: hsl.hue, sat: hsl.sat })
-							}
+							onPress={() => onPick(shown, hsl.hue, hsl.sat)}
 							style={[
 								styles.swatch,
 								{
@@ -383,7 +422,54 @@ function SolidColour({
 					) : null}
 				</Pressable>
 			</View>
-			<Brightness settings={settings} />
+			<View style={styles.brightness}>
+				<View style={styles.sliderHeader}>
+					<Text variant="body-sm/semibold" color="text-default">
+						Brightness
+					</Text>
+					<Text variant="body-sm/medium" color="text-muted">
+						{String(light)}
+					</Text>
+				</View>
+				<Slider
+					value={light}
+					step={1}
+					minimumValue={0}
+					maximumValue={100}
+					minValue={0}
+					maxValue={100}
+					onValueChange={(value: number) => onBrightness(value)}
+					onChange={(value: number) => onBrightness(value)}
+					accessibilityLabel="Brightness"
+				/>
+			</View>
+		</>
+	)
+}
+
+function SolidColour({
+	settings,
+	onOpen,
+}: {
+	settings: Settings
+	onOpen: () => void
+}) {
+	// Brightness is the lightness of the colour in use.
+	const light = Math.round(lightOf(settings))
+	const chosen = settings.colour.toUpperCase()
+
+	return (
+		<View style={styles.group}>
+			<Text variant="body-xs/semibold" color="text-muted">
+				COLOUR
+			</Text>
+			<ColourControls
+				light={light}
+				chosen={chosen}
+				onPick={(hex, hue, sat) => update({ colour: hex, hue, sat })}
+				onBrightness={value => update({ colour: withLight(settings, value) })}
+				onOpen={onOpen}
+			/>
 			<View style={styles.currentRow}>
 				<Text variant="body-sm/medium" color="text-muted">
 					Current colour
@@ -395,12 +481,119 @@ function SolidColour({
 	)
 }
 
+/**
+ * The username colours: their own switch, their own colour and their own list of
+ * people, kept apart from the message text so one never changes the other.
+ */
+function UsernameSection({
+	settings,
+	onOpenColours,
+	onOpenPeople,
+}: {
+	settings: Settings
+	onOpenColours: () => void
+	onOpenPeople: () => void
+}) {
+	const names = settings.usernames
+	const hsl = hexToHsl(names.colour)
+	const light = Math.round(hsl.light)
+	const chosen = names.colour.toUpperCase()
+	const people = names.people.length
+
+	return (
+		<View style={styles.group}>
+			<Text variant="body-xs/semibold" color="text-muted">
+				USERNAMES
+			</Text>
+			<View style={styles.card}>
+				<View style={styles.switchRow}>
+					<View style={styles.choiceText}>
+						<Text variant="body-md/medium" color="text-default">
+							Colour usernames
+						</Text>
+						<Text variant="body-sm/medium" color="text-muted">
+							Names take a colour of their own in the chat list, the chat header
+							and on messages. Only you see it.
+						</Text>
+					</View>
+					<Switch
+						value={names.enabled}
+						onValueChange={(value: boolean) =>
+							updateUsernames({ enabled: value })
+						}
+						trackColor={{ false: '#3f4147', true: '#5865f2' }}
+						thumbColor="#ffffff"
+					/>
+				</View>
+			</View>
+
+			{names.enabled ? (
+				<>
+					<View style={styles.group}>
+						<Text variant="body-xs/semibold" color="text-muted">
+							NAME COLOUR
+						</Text>
+						<ColourControls
+							light={light}
+							chosen={chosen}
+							onPick={(hex, hue, sat) =>
+								updateUsernames({ colour: hex, hue, sat })
+							}
+							onBrightness={value =>
+								updateUsernames({
+									colour: hueHex(hsl.hue, hsl.sat, value),
+								})
+							}
+							onOpen={onOpenColours}
+						/>
+						<View style={styles.currentRow}>
+							<Text variant="body-sm/medium" color="text-muted">
+								Current colour
+							</Text>
+							<RNText style={styles.hexValue}>{chosen}</RNText>
+							<View style={[styles.hexChip, { backgroundColor: chosen }]} />
+						</View>
+					</View>
+
+					<Choice
+						title="WHERE"
+						options={[
+							['all', 'DMs and servers', 'Every name you see'],
+							['dms', 'DMs only', "Servers keep Discord's role colours"],
+						]}
+						value={names.where}
+						onPick={where => updateUsernames({ where: where as UsernameWhere })}
+					/>
+
+					<TableRowGroup>
+						<TableRow
+							icon={
+								peopleIcon ? <TableRowAssetIcon name={peopleIcon} /> : undefined
+							}
+							label="A colour for each person"
+							subLabel={
+								people === 0
+									? 'None yet'
+									: people === 1
+										? '1 person has a name colour'
+										: `${people} people have a name colour`
+							}
+							onPress={onOpenPeople}
+						/>
+					</TableRowGroup>
+				</>
+			) : null}
+		</View>
+	)
+}
+
 /** The colour in use, moved to another brightness without losing its hue. */
 function withLight(settings: Settings, light: number): string {
 	return hueHex(settings.hue, settings.sat, light)
 }
 
 /** Brightness, as a slider on the settings screen. One number for every mode. */
+/** Brightness on its own, for the per message mode, where no swatch row is shown. */
 function Brightness({ settings }: { settings: Settings }) {
 	const light = Math.round(lightOf(settings))
 	return (
@@ -421,18 +614,10 @@ function Brightness({ settings }: { settings: Settings }) {
 				minValue={0}
 				maxValue={100}
 				onValueChange={(value: number) =>
-					update({
-						colour: withLight(settings, value),
-						hue: settings.hue,
-						sat: settings.sat,
-					})
+					update({ colour: withLight(settings, value) })
 				}
 				onChange={(value: number) =>
-					update({
-						colour: withLight(settings, value),
-						hue: settings.hue,
-						sat: settings.sat,
-					})
+					update({ colour: withLight(settings, value) })
 				}
 				accessibilityLabel="Brightness"
 			/>
@@ -481,10 +666,16 @@ function ColourSheet({
 	open,
 	settings,
 	onClose,
+	colour,
+	onChange,
 }: {
 	open: boolean
 	settings: Settings
 	onClose: () => void
+	/** The colour to open on, when it is not the message text colour. */
+	colour?: string
+	/** Where a picked colour goes, when it is not the message text colour. */
+	onChange?: (hex: string) => void
 }) {
 	return (
 		<Modal
@@ -510,7 +701,9 @@ function ColourSheet({
 					</View>
 					<ScrollView style={styles.sheetScroll}>
 						{/* Rebuilt on each open, so it starts from the colour in use. */}
-						{open ? <Wheel settings={settings} /> : null}
+						{open ? (
+							<Wheel settings={settings} colour={colour} onChange={onChange} />
+						) : null}
 					</ScrollView>
 				</View>
 			</View>
@@ -538,6 +731,7 @@ function ColourReadout({
 	onDraft,
 	onApply,
 	onType,
+	paint = true,
 }: {
 	api: Readout
 	colour: string
@@ -546,6 +740,8 @@ function ColourReadout({
 	onDraft: (text: string) => void
 	onApply: () => void
 	onType: () => void
+	/** False when this wheel edits something other than the message text colour. */
+	paint?: boolean
 }) {
 	const [live, setLive] = useState<string | null>(null)
 	// 0 means no frame is waiting, so only ever one is in flight.
@@ -559,7 +755,7 @@ function ColourReadout({
 			frame.current = 0
 			const shown = next.current
 			setLive(shown)
-			paintColour(shown)
+			if (paint) paintColour(shown)
 		})
 	}
 	api.settle = () => {
@@ -865,6 +1061,7 @@ function Wheel({
 
 			<ColourReadout
 				api={readout}
+				paint={onChange == null}
 				colour={hex}
 				typing={typing}
 				draft={draft}
@@ -1097,6 +1294,9 @@ function PersonColour({
 	onAskRemove,
 	onCancelRemove,
 	onRemove,
+	previewText,
+	note,
+	colourName,
 }: {
 	settings: Settings
 	person: { id: string; name: string }
@@ -1109,6 +1309,12 @@ function PersonColour({
 	onAskRemove: () => void
 	onCancelRemove: () => void
 	onRemove: () => void
+	/** What the line under their name says. */
+	previewText: string
+	/** What the line under the controls says. */
+	note: string
+	/** Colours the name instead of the line under it. */
+	colourName?: boolean
 }) {
 	const [rowWidth, setRowWidth] = useState(0)
 	const [wheelOpen, setWheelOpen] = useState(false)
@@ -1132,11 +1338,20 @@ function PersonColour({
 					)}
 					<View style={styles.previewBody}>
 						<View style={styles.previewName}>
-							<RNText style={styles.name}>{person.name}</RNText>
+							<RNText
+								style={[styles.name, colourName ? { color: colour } : null]}
+							>
+								{person.name}
+							</RNText>
 							<RNText style={styles.time}>Today at 11:24 PM</RNText>
 						</View>
-						<RNText style={[styles.previewText, { color: colour }]}>
-							This is how their messages look.
+						<RNText
+							style={[
+								styles.previewText,
+								{ color: colourName ? '#dbdee1' : colour },
+							]}
+						>
+							{previewText}
 						</RNText>
 					</View>
 				</View>
@@ -1224,8 +1439,7 @@ function PersonColour({
 			</View>
 
 			<Text variant="body-sm/medium" color="text-muted">
-				{person.name} keeps this colour in DMs and servers, whatever Apply to
-				and Chats say.
+				{note}
 			</Text>
 
 			{hasColour ? (
@@ -1246,11 +1460,21 @@ function PeopleSheet({
 	open,
 	settings,
 	onClose,
+	target = 'text',
 }: {
 	open: boolean
 	settings: Settings
 	onClose: () => void
+	/** Which colours the sheet edits: the message text ones, or the username ones. */
+	target?: 'text' | 'username'
 }) {
+	const names = target === 'username'
+	const list = names ? settings.usernames.people : settings.people
+	const base = names ? settings.usernames.colour : settings.colour
+	const save = (people: Person[]) =>
+		names ? updateUsernames({ people }) : update({ people })
+	const find = (id: string) => list.find(entry => entry.id === id)
+
 	const [query, setQuery] = useState('')
 	const [picked, setPicked] = useState<{
 		id: string
@@ -1272,13 +1496,13 @@ function PeopleSheet({
 	}
 
 	const remove = (id: string) => {
-		update({ people: settings.people.filter(person => person.id !== id) })
+		save(list.filter(entry => entry.id !== id))
 		setConfirming(null)
 		setPicked(null)
 	}
 
-	const person = picked ? personFor(settings, picked.id) : undefined
-	const colour = person?.colour ?? settings.colour
+	const person = picked ? find(picked.id) : undefined
+	const colour = person?.colour ?? base
 
 	const setColour = (hex: string) => {
 		if (!picked) return
@@ -1291,7 +1515,7 @@ function PeopleSheet({
 			hue: hsl.hue,
 			sat: hsl.sat,
 		}
-		update({ people: withPerson(settings.people, entry) })
+		save(withPerson(list, entry))
 	}
 
 	const search = query.trim().toLowerCase()
@@ -1344,6 +1568,17 @@ function PeopleSheet({
 									onAskRemove={() => setConfirming(picked.id)}
 									onCancelRemove={() => setConfirming(null)}
 									onRemove={() => remove(picked.id)}
+									colourName={names}
+									previewText={
+										names
+											? 'This is how their name looks.'
+											: 'This is how their messages look.'
+									}
+									note={
+										names
+											? `${picked.name}'s name keeps this colour, whatever the one colour says.`
+											: `${picked.name} keeps this colour in DMs and servers, whatever Apply to and Chats say.`
+									}
 								/>
 							</ScrollView>
 						</>
@@ -1351,7 +1586,7 @@ function PeopleSheet({
 						<>
 							<View style={styles.sheetHead}>
 								<Text variant="body-lg/semibold" color="text-default">
-									People colours
+									{names ? 'Username colours' : 'People colours'}
 								</Text>
 								<Pressable onPress={close} accessibilityLabel="Done">
 									<Text variant="body-md/medium" color="text-muted">
@@ -1370,13 +1605,15 @@ function PeopleSheet({
 									style={styles.search}
 									accessibilityLabel="Search for a person"
 								/>
-								{settings.people.length > 0 ? (
+								{list.length > 0 ? (
 									<View style={styles.sheetGroup}>
 										<Text variant="body-xs/semibold" color="text-muted">
-											WITH A COLOUR OF THEIR OWN
+											{names
+												? 'WITH A NAME COLOUR'
+												: 'WITH A COLOUR OF THEIR OWN'}
 										</Text>
 										<View style={styles.card}>
-											{settings.people.map(entry => (
+											{list.map(entry => (
 												<PersonLine
 													key={entry.id}
 													user={{ id: entry.id, name: entry.name }}
@@ -1397,13 +1634,9 @@ function PeopleSheet({
 												/>
 											))}
 										</View>
-										{confirming &&
-										settings.people.some(entry => entry.id === confirming) ? (
+										{confirming && list.some(entry => entry.id === confirming) ? (
 											<RemoveColour
-												name={
-													settings.people.find(entry => entry.id === confirming)
-														?.name ?? 'this person'
-												}
+												name={find(confirming)?.name ?? 'this person'}
 												confirming
 												onAsk={() => setConfirming(confirming)}
 												onCancel={() => setConfirming(null)}
@@ -1425,7 +1658,7 @@ function PeopleSheet({
 														key={user.id}
 														user={user}
 														avatar={personAvatar(user.id, user.avatar)}
-														colour={personFor(settings, user.id)?.colour}
+														colour={find(user.id)?.colour}
 														onPress={() =>
 															setPicked({
 																id: user.id,
@@ -1445,8 +1678,9 @@ function PeopleSheet({
 									)
 								) : (
 									<Text variant="body-sm/medium" color="text-muted">
-										Search for a person, tap them, then pick their colour. Their
-										messages keep it in DMs and servers.
+										{names
+											? 'Search for a person, tap them, then pick the colour their name takes. Their name keeps it in the chat list, the chat header and on their messages.'
+											: 'Search for a person, tap them, then pick their colour. Their messages keep it in DMs and servers.'}
 									</Text>
 								)}
 							</ScrollView>
@@ -1627,6 +1861,7 @@ const styles: Record<string, any> = {
 		paddingVertical: 10,
 	},
 	choiceText: { flex: 1, gap: 2 },
+	switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 	radio: {
 		width: 20,
 		height: 20,
