@@ -264,13 +264,26 @@
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.13"
+        "latest": "1.0.14"
       },
       "versions": {
         "1.0.13": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.13.zip",
           "sha256": "dba59007cf0eba0e3ed439bf012b40fcd0c9a2f86601bff430a76d2961e21ce8",
           "size": 63616,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.14": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.14.zip",
+          "sha256": "535d585f2cbf8c28ec070a16da36f8cfd02a0fd9d2a668cff5489be0736f838b",
+          "size": 63626,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
