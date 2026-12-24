@@ -632,7 +632,7 @@ function PhotoCard({
 			/>
 			<PhotoRow
 				title="Bar background"
-				detail="Painted behind the message bar only, under the glass. It stops at the bar's edges."
+				detail="Painted behind the chat and under the message bar. It shows through the bar as well."
 				value={settings.chatImage}
 				onClear={() => {
 					record('log', 'cleared the chat background')
