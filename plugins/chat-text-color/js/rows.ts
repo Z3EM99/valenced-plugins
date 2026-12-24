@@ -18,7 +18,7 @@ interface RowMessage {
 	guildId?: string
 	channelId?: string
 	textColor?: number | null
-	usernameColor?: string | number | null
+	usernameColor?: number | string | null
 }
 
 interface Row {
@@ -153,13 +153,18 @@ export function styleRow(row: Row | undefined): Row | undefined {
 
 	let next = message
 
+	// The row is read by Discord's native renderer, which parses this field as an
+	// int: a "#RRGGBB" string there throws "Failed to parse literal as an int" and
+	// takes the whole message with it. So the colour goes on as the same numeric
+	// value textColor takes, and the log still shows the hex that was picked.
 	const name = usernameHexFor(current, message.authorId, Boolean(guildId))
-	if (name && message.usernameColor !== name) {
-		next = { ...next, usernameColor: name }
+	const nameValue = name ? toInt(name) : null
+	if (nameValue != null && message.usernameColor !== nameValue) {
+		next = { ...next, usernameColor: nameValue }
 		named++
 		once(
 			`name ${message.authorId ?? ''}`,
-			`row ${message.id ?? ''}: the name takes ${name}`,
+			`row ${message.id ?? ''}: the name takes ${name} (as ${nameValue})`,
 		)
 		if (named % SUMMARY_EVERY === 0) {
 			log(`names ${named}: coloured`)
