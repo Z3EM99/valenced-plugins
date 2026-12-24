@@ -5,7 +5,7 @@
   "description": "Colours the text of messages in every chat, and the names of the people you talk to, in colours only you see.",
   "author": "Z3EM_EGY",
   "icon": "PaintPaletteIcon",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "dependencies": {
     "valenced.api": {
       "version": ">=1"
