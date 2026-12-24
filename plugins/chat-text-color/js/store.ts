@@ -109,7 +109,13 @@ function announce(): void {
 	}
 }
 
+/**
+ * Points the store at the plugin's storage. Safe to call on every render: the
+ * same storage is left alone, and nothing here tells a screen to redraw. A
+ * screen only ever hears about a change from a tap or from the file loading.
+ */
 export function bind(next: unknown): void {
+	if (next === storage) return
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	storage = next as any
 	current = null
@@ -123,7 +129,6 @@ export function bind(next: unknown): void {
 	} catch {
 		// No storage to follow.
 	}
-	announce()
 }
 
 function colourOf(value: unknown, fallback: string): string {
