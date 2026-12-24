@@ -1,20 +1,16 @@
 {
-  "format": 1,
-  "id": "com.z3em99.liquid-chat",
-  "name": "Transparent Chat",
-  "description": "A transparent, frosted message bar, with strength, colour and fine tuning.",
-  "author": "Z3EM_EGY",
-  "icon": "SparklesIcon",
-  "version": "1.0.36",
-  "dependencies": {
-    "valenced.api": {
-      "version": ">=1"
+    "format": 1,
+    "id": "com.z3em99.liquid-chat",
+    "name": "Transparent Chat",
+    "description": "A transparent, frosted message bar, with strength, colour and fine tuning.",
+    "author": "Z3EM_EGY",
+    "icon": "SparklesIcon",
+    "version": "1.0.26",
+    "dependencies": {
+        "valenced.api": { "version": ">=1" },
+        "discord": { "version": ">=358.15" }
     },
-    "discord": {
-      "version": ">=358.15"
+    "dist": {
+        "script": "index.js"
     }
-  },
-  "dist": {
-    "script": "index.js"
-  }
 }
