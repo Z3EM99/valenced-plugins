@@ -26,6 +26,7 @@ import type { Settings } from './glass'
 let storage: JsonStorage<Settings>
 /** The same module can be matched twice; a patch must be applied once. */
 let stripPatched = false
+let chatPatched = false
 let replyPatched = false
 let actionsPatched = false
 /**
@@ -237,6 +238,45 @@ export default plugin<{ jsonStorage: Settings }>({
 		} catch (error) {
 			warn(`could not find the bottom strip: ${String(error)}`)
 		}
+
+		// The chat screen paints its own background behind the message list, so a
+		// see-through bar only ever showed that colour. It is the chat's panel
+		// colour plus a themed gradient, both of which the plugin can clear, which
+		// leaves whatever the app draws behind the screen showing through.
+		try {
+			cleanup(
+				getModules(withNamedDefault('ChatView'), exports => {
+					if (chatPatched) return
+					const chat = exports?.default ?? exports
+					if (typeof chat?.type !== 'function') return
+
+					try {
+						const hook = function (
+							this: unknown,
+							args: unknown[],
+							original: (...params: unknown[]) => unknown,
+						) {
+							const tree = Reflect.apply(original, this, args)
+							if (!settings().enabled) return tree
+							try {
+								return dressChat(tree as ReactNode)
+							} catch (error) {
+								warn(`could not clear the chat background: ${String(error)}`)
+								return tree
+							}
+						}
+
+						cleanup(instead(chat, 'type', hook as any))
+						chatPatched = true
+						say('Transparent Chat can clear the chat background')
+					} catch (error) {
+						warn(`could not patch the chat screen: ${String(error)}`)
+					}
+				}),
+			)
+		} catch (error) {
+			warn(`could not find the chat screen: ${String(error)}`)
+		}
 	},
 
 	SettingsComponent,
@@ -283,6 +323,90 @@ function clearBackgrounds(node: ReactNode): ReactNode {
 	if (!changed && children === props.children) return node
 
 	return cloneElement(element as ReactElement<any>, { ...patch, children })
+}
+
+/**
+ * Clears the chat screen's own background and, when a photo is set, paints it
+ * behind the message list. The screen paints a panel colour and a themed
+ * gradient; both go, so what the app draws behind the screen is what shows.
+ */
+function dressChat(node: ReactNode): ReactNode {
+	const cleared = clearChatFills(node, { logged: false })
+	const photo = settings().chatImage
+	return photo ? withChatPhoto(cleared, photo) : cleared
+}
+
+/**
+ * Walks the chat screen's tree and takes every fill off it, the gradient
+ * included. The first fill it finds is logged with its colour, so a log says
+ * what the chat panel was painted in on a real phone.
+ */
+function clearChatFills(
+	node: ReactNode,
+	state: { logged: boolean },
+): ReactNode {
+	if (Array.isArray(node)) {
+		let changed = false
+		const next = node.map(child => {
+			const out = clearChatFills(child as ReactNode, state)
+			if (out !== child) changed = true
+			return out
+		})
+		return changed ? next : node
+	}
+
+	if (!isValidElement(node)) return node
+
+	const element = node as ReactElement<Record<string, unknown>>
+	const props = element.props as Record<string, unknown> | undefined
+	if (!props) return node
+
+	const flat = flatten(props.style)
+	const patch: Record<string, unknown> = {}
+	if (typeof flat?.backgroundColor === 'string') {
+		if (!state.logged) {
+			state.logged = true
+			note(
+				`chat ${flat.backgroundColor}`,
+				'log',
+				`cleared the chat background (${flat.backgroundColor})`,
+			)
+		}
+		patch.style = [props.style, { backgroundColor: 'transparent' }]
+	}
+	if (Array.isArray(props.colors)) {
+		patch.colors = (props.colors as unknown[]).map(() => 'transparent')
+	}
+	if (Array.isArray(props.locations)) {
+		patch.locations = (props.locations as unknown[]).map(() => 0)
+	}
+
+	const children = clearChatFills(props.children as ReactNode, state)
+	const changed = Object.keys(patch).length > 0
+
+	if (!changed && children === props.children) return node
+
+	return cloneElement(element as ReactElement<any>, { ...patch, children })
+}
+
+/** Draws the chat photo behind the message list, at the root of the screen. */
+function withChatPhoto(node: ReactNode, uri: string): ReactNode {
+	if (!isValidElement(node)) return node
+	const element = node as ReactElement<{ children?: ReactNode }>
+	const children = element.props?.children
+	if (children == null) return node
+	const list = Array.isArray(children) ? children : [children]
+	return cloneElement(element, {
+		children: [
+			<Image
+				key="liquid-chat-chat-photo"
+				source={{ uri }}
+				style={photoStyle as any}
+				resizeMode="cover"
+			/>,
+			...list,
+		],
+	})
 }
 
 /**
