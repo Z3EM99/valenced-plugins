@@ -346,12 +346,71 @@ const photoStyle: ViewStyle = {
 	bottom: 0,
 }
 
-/** Walks the message bar's own render output and adds the glass to its box. */
+/** Which part of the composer carries the glass. */
+type Surface = 'bar' | 'band'
+
+/** What one walk of the composer found, and whether it dressed anything. */
+interface Pass {
+	mode: Surface
+	dressed: boolean
+}
+
+let dressedSurface: Surface | null = null
+let missingSurface = false
+
+/**
+ * Walks the message bar's own render output and adds the glass to it.
+ *
+ * The client has moved under this plugin once already. It used to draw a
+ * rounded input box that carried the whole bar; it now draws a flat band with
+ * the input inside child components. So the glass goes on whichever of the two
+ * the composer actually has, and every fill the client paints around it is
+ * cleared first: the glass only tints, so an opaque panel left in place is
+ * exactly what made the bar read black.
+ */
 function decorate(node: ReactNode): ReactNode {
+	const mode: Surface = containsInputBox(node) ? 'bar' : 'band'
+	const pass: Pass = { mode, dressed: false }
+	const strict = walkComposer(node, pass, false)
+	if (pass.dressed) {
+		noteSurface(mode)
+		return strict
+	}
+
+	// Nothing the composer used to draw is here any more. Take the outermost
+	// panel that still paints a fill, so the bar reads as glass whatever shape
+	// the client gives it next.
+	const loose: Pass = { mode: 'band', dressed: false }
+	const out = walkComposer(node, loose, true)
+	if (loose.dressed) noteSurface('band')
+	else noteMissing()
+	return out
+}
+
+/** Says once per launch where the glass landed, so a log shows it. */
+function noteSurface(mode: Surface) {
+	if (dressedSurface === mode) return
+	dressedSurface = mode
+	record(
+		'log',
+		mode === 'bar'
+			? 'the glass is on the input box'
+			: 'the glass is on the composer band',
+	)
+}
+
+/** Says once that the composer had nothing the plugin recognised. */
+function noteMissing() {
+	if (missingSurface) return
+	missingSurface = true
+	record('warn', 'no message bar was found to dress in this Discord build')
+}
+
+function walkComposer(node: ReactNode, pass: Pass, loose: boolean): ReactNode {
 	if (Array.isArray(node)) {
 		let changed = false
 		const next = node.map(child => {
-			const out = decorate(child as ReactNode)
+			const out = walkComposer(child as ReactNode, pass, loose)
 			if (out !== child) changed = true
 			return out
 		})
@@ -380,31 +439,60 @@ function decorate(node: ReactNode): ReactNode {
 		})
 	}
 
-	if (isMessageBar(props)) return dress(element)
+	const surface =
+		pass.mode === 'bar'
+			? isMessageBar(props)
+			: loose
+				? isFilledPanel(props)
+				: isComposerBand(props)
 
-	const children = decorate(props.children)
-	// The view the bar sits in keeps Discord's own chat-input colour, which is the
-	// unthemed band under the bar. Tinting it lets the glass read as one surface
-	// from the bar down to the edge of the input area.
-	const holdsBar = hasMessageBar(props.children)
-	const style = holdsBar ? [props.style, backdrop()] : props.style
+	if (surface) {
+		pass.dressed = true
+		return dress(element, pass.mode)
+	}
 
-	return children === props.children && !holdsBar
+	const children = walkComposer(props.children, pass, loose)
+	// Every wrapper the composer is drawn in keeps a fill of the client's own, and
+	// the band behind the bar is the one that reads black. Clearing it lets the
+	// chat show through; tinting it only ever tinted the client's colour.
+	const flat = flatten(props.style)
+	const clear = !!flat && typeof flat.backgroundColor === 'string'
+	const style = clear
+		? [props.style, { backgroundColor: 'transparent' }]
+		: props.style
+
+	return children === props.children && !clear
 		? node
 		: cloneElement(element, { style, children })
 }
 
-/** The tint the bar carries, at a low alpha, for the view it sits in. */
-function backdrop(): ViewStyle {
-	return { backgroundColor: buildGlass(settings()).veil.backgroundColor }
-}
-
-/** True when one of the direct children is the message bar itself. */
-function hasMessageBar(node: ReactNode): boolean {
-	if (Array.isArray(node)) return node.some(hasMessageBar)
+/** True when the composer draws a rounded input box somewhere inside it. */
+function containsInputBox(node: ReactNode): boolean {
+	if (Array.isArray(node)) return node.some(containsInputBox)
 	if (!isValidElement(node)) return false
 	const props = (node as ReactElement<BarProps>).props
-	return !!props && isMessageBar(props)
+	if (!props) return false
+	return isMessageBar(props) || containsInputBox(props.children)
+}
+
+/**
+ * The flat band the client paints under the bar: it carries the chat's own
+ * background colour and a hairline along its top edge, which is enough to know
+ * it without depending on the input box's shape.
+ */
+function isComposerBand(props: BarProps): boolean {
+	const flat = flatten(props.style)
+	if (!flat || typeof flat.backgroundColor !== 'string') return false
+	if (typeof flat.borderTopWidth === 'number') return true
+	return flat.overflow === 'hidden' && typeof flat.borderRadius === 'number'
+}
+
+/** Any panel in the composer that paints a fill of its own. */
+function isFilledPanel(props: BarProps): boolean {
+	const flat = flatten(props.style)
+	return (
+		!!flat && typeof flat.backgroundColor === 'string' && props.children != null
+	)
 }
 
 /**
@@ -466,12 +554,35 @@ function clearActionButtons(node: ReactNode): ReactNode {
 	return cloneElement(element, { ...patch, children } as any)
 }
 
-function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>) {
+function dress(
+	element: ReactElement<{ style?: unknown; children?: ReactNode }>,
+	mode: Surface,
+) {
 	const current = settings()
 	const glass = buildGlass(current)
+	// A band runs the full width of the screen, so its corners are the client's
+	// own: rounding them would cut the screen's edges. The input box keeps the
+	// glass's shape, which is what the Corner slider describes.
+	const box: ViewStyle =
+		mode === 'band'
+			? {
+					...glass.box,
+					borderRadius: 0,
+					borderWidth: 0,
+					borderColor: 'transparent',
+				}
+			: glass.box
+	// A band is not an input box, so its padding is left alone: pulling it in was
+	// what kept the box compact, and on the band it would squash the composer.
+	const content =
+		mode === 'band'
+			? clearBackgrounds(element.props.children)
+			: adjust(element.props.children)
 
 	return cloneElement(element, {
-		style: [element.props.style, glass.box],
+		// The client's fill goes first: it is opaque and the glass only tints, so
+		// leaving it in place is what made the bar read black.
+		style: [element.props.style, { backgroundColor: 'transparent' }, box],
 		children: [
 			// The photo behind the bar, inside its own rounded box: the area being
 			// edited gets the picture, the rest of the chat does not.
@@ -489,9 +600,7 @@ function dress(element: ReactElement<{ style?: unknown; children?: ReactNode }>)
 			),
 			<View key="liquid-chat-shade" pointerEvents="none" style={glass.shade} />,
 			<View key="liquid-chat-lift" pointerEvents="none" style={glass.lift} />,
-			<Fragment key="liquid-chat-content">
-				{adjust(element.props.children)}
-			</Fragment>,
+			<Fragment key="liquid-chat-content">{content}</Fragment>,
 			<View key="liquid-chat-veil" pointerEvents="none" style={glass.veil} />,
 			<View key="liquid-chat-glow" pointerEvents="none" style={glass.glow} />,
 			<View key="liquid-chat-lip" pointerEvents="none" style={glass.lip} />,
@@ -571,35 +680,23 @@ function isScrim(element: ReactElement<unknown>): boolean {
 interface BarProps {
 	style?: unknown
 	children?: ReactNode
-	collapsable?: boolean
-	onLayout?: unknown
-	onStartShouldSetResponder?: unknown
 }
 
 /**
- * The input box is the one view in the message bar that is a column, clips its
- * children and carries its own rounded background. Discord also marks it as a
- * responder target, which is the fallback when its styles are not plain objects.
+ * The input box: the one view in the message bar that clips its children and
+ * carries its own rounded, filled background. It used to be a column; the
+ * client draws it as a row now, so either direction counts and the rounded fill
+ * is what identifies it.
  */
 function isMessageBar(props: BarProps): boolean {
 	const flat = flatten(props.style)
-
-	if (flat) {
-		const looksLikeInputBox =
-			flat.flexDirection === 'column' &&
-			flat.overflow === 'hidden' &&
-			typeof flat.borderRadius === 'number' &&
-			typeof flat.borderWidth === 'number' &&
-			typeof flat.backgroundColor === 'string'
-
-		if (looksLikeInputBox) return true
-	}
-
+	if (!flat) return false
 	return (
-		props.collapsable === false &&
-		Array.isArray(props.style) &&
-		typeof props.onLayout === 'function' &&
-		'accessibilityElementsHidden' in props
+		(flat.flexDirection === 'column' || flat.flexDirection === 'row') &&
+		flat.overflow === 'hidden' &&
+		typeof flat.borderRadius === 'number' &&
+		typeof flat.borderWidth === 'number' &&
+		typeof flat.backgroundColor === 'string'
 	)
 }
 
