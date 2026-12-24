@@ -2,6 +2,8 @@
  * Part of Custom Text Color, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
+import { useEffect, useState } from 'react'
+import { hexToHsl } from './colour'
 
 /** One colour for every message, or a rainbow that walks the wheel message by message. */
 export type Mode = 'solid' | 'rainbow'
@@ -9,6 +11,8 @@ export type Mode = 'solid' | 'rainbow'
 export type ApplyTo = 'all' | 'mine'
 /** Which chats the colour goes in. */
 export type Chats = 'all' | 'servers' | 'dms'
+/** Where a username takes its colour: DMs only, or everywhere. */
+export type UsernameWhere = 'dms' | 'all'
 
 /** One person with a colour of their own. */
 export interface Person {
@@ -25,6 +29,19 @@ export interface Person {
 	sat: number
 }
 
+/** The username colours, which are their own choice and never touch message text. */
+export interface Usernames {
+	enabled: boolean
+	/** The colour every name takes, as #RRGGBB. */
+	colour: string
+	/** The hue and saturation behind that colour, so brightness can move on its own. */
+	hue: number
+	sat: number
+	where: UsernameWhere
+	/** People whose name keeps a colour of its own. */
+	people: Person[]
+}
+
 export interface Settings {
 	mode: Mode
 	/** The solid colour, as #RRGGBB. */
@@ -38,6 +55,7 @@ export interface Settings {
 	chats: Chats
 	/** People whose messages keep a colour of their own. */
 	people: Person[]
+	usernames: Usernames
 }
 
 export const DEFAULTS: Settings = {
@@ -50,65 +68,134 @@ export const DEFAULTS: Settings = {
 	applyTo: 'all',
 	chats: 'all',
 	people: [],
+	usernames: {
+		// Off until it is asked for, so nothing about the app changes on an update.
+		enabled: false,
+		colour: '#5DADEC',
+		hue: 207,
+		sat: 79,
+		where: 'all',
+		people: [],
+	},
 }
 
 export const MIN_CYCLE = 6
 export const MAX_CYCLE = 48
 
-import { hexToHsl } from './colour'
+const HEX = /^#[0-9a-fA-F]{6}$/
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+/** eslint-disable-next-line @typescript-eslint/no-explicit-any */
 let storage: any = null
+/**
+ * The settings as the screen has them right now.
+ *
+ * The storage object only tells its listeners about a change after the file has
+ * been written, so a tap used to sit unanswered for however long that write took.
+ * This copy is what the screens read: it moves the moment a control is tapped,
+ * and the file is written behind it.
+ */
+let current: Settings | null = null
+const listeners = new Set<() => void>()
+let writeTimer: any = null
+let waiting: Settings | null = null
+
+function announce(): void {
+	for (const listener of Array.from(listeners)) {
+		try {
+			listener()
+		} catch {
+			// A screen that is already gone must not stop the others.
+		}
+	}
+}
 
 export function bind(next: unknown): void {
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	storage = next as any
+	current = null
+	try {
+		// Mode 2 is a load from the file: take what the file says.
+		storage?.subscribe?.((_update: unknown, mode: number) => {
+			if (mode !== 2) return
+			current = null
+			announce()
+		})
+	} catch {
+		// No storage to follow.
+	}
+	announce()
+}
+
+function colourOf(value: unknown, fallback: string): string {
+	return typeof value === 'string' && HEX.test(value)
+		? value.toUpperCase()
+		: fallback
+}
+
+function hslOf(
+	colour: string,
+	hue: unknown,
+	sat: unknown,
+	trusted: boolean,
+): { hue: number; sat: number } {
+	const hsl = hexToHsl(colour)
+	return {
+		hue:
+			trusted && typeof hue === 'number' && Number.isFinite(hue)
+				? ((hue % 360) + 360) % 360
+				: hsl.hue,
+		sat:
+			trusted && typeof sat === 'number' && Number.isFinite(sat)
+				? Math.min(100, Math.max(0, sat))
+				: hsl.sat,
+	}
 }
 
 /** The stored settings, with anything missing or out of range put back. */
-export function settings(): Settings {
-	const stored = (storage?.cache ?? {}) as Partial<Settings>
-	const mode: Mode = stored.mode === 'rainbow' ? 'rainbow' : 'solid'
-	const colour =
-		typeof stored.colour === 'string' && /^#[0-9a-fA-F]{6}$/.test(stored.colour)
-			? stored.colour.toUpperCase()
-			: DEFAULTS.colour
+function normalise(stored: Partial<Settings> | null | undefined): Settings {
+	const raw = stored ?? {}
+	const mode: Mode = raw.mode === 'rainbow' ? 'rainbow' : 'solid'
+	const colour = colourOf(raw.colour, DEFAULTS.colour)
 	// The old default was a bright mint at lightness 65. Brightness is now the
 	// plugin's own control, so anyone still on that default moves to the middle.
 	const settled = colour === '#57F287' ? DEFAULTS.colour : colour
 	const cycle = Math.min(
 		MAX_CYCLE,
-		Math.max(MIN_CYCLE, Math.round(Number(stored.cycle) || DEFAULTS.cycle)),
+		Math.max(MIN_CYCLE, Math.round(Number(raw.cycle) || DEFAULTS.cycle)),
 	)
-	const hsl = hexToHsl(settled)
-	const hue =
-		colour === settled &&
-		typeof stored.hue === 'number' &&
-		Number.isFinite(stored.hue)
-			? ((stored.hue % 360) + 360) % 360
-			: hsl.hue
-	const sat =
-		colour === settled &&
-		typeof stored.sat === 'number' &&
-		Number.isFinite(stored.sat)
-			? Math.min(100, Math.max(0, stored.sat))
-			: hsl.sat
-	const applyTo: ApplyTo = stored.applyTo === 'mine' ? 'mine' : 'all'
+	const hsl = hslOf(settled, raw.hue, raw.sat, colour === settled)
+	const applyTo: ApplyTo = raw.applyTo === 'mine' ? 'mine' : 'all'
 	const chats: Chats =
-		stored.chats === 'servers' || stored.chats === 'dms' ? stored.chats : 'all'
+		raw.chats === 'servers' || raw.chats === 'dms' ? raw.chats : 'all'
 	return {
 		mode,
 		colour: settled,
-		hue,
-		sat,
+		hue: hsl.hue,
+		sat: hsl.sat,
 		cycle,
 		applyTo,
 		chats,
-		people: peopleOf(stored.people),
+		people: peopleOf(raw.people),
+		usernames: usernamesOf(raw.usernames),
 	}
 }
 
-/** The people list, with anything broken or doubled dropped. */
+/** The username colours, with anything broken put back. */
+function usernamesOf(stored: unknown): Usernames {
+	const raw = (stored ?? {}) as Partial<Usernames>
+	const colour = colourOf(raw.colour, DEFAULTS.usernames.colour)
+	const hsl = hslOf(colour, raw.hue, raw.sat, true)
+	return {
+		enabled: raw.enabled === true,
+		colour,
+		hue: hsl.hue,
+		sat: hsl.sat,
+		where: raw.where === 'dms' ? 'dms' : 'all',
+		people: peopleOf(raw.people),
+	}
+}
+
+/** A list of people, with anything broken or doubled dropped. */
 function peopleOf(stored: unknown): Person[] {
 	if (!Array.isArray(stored)) return []
 	const seen = new Set<string>()
@@ -117,21 +204,12 @@ function peopleOf(stored: unknown): Person[] {
 		const person = entry as Partial<Person> | null
 		const id = typeof person?.id === 'string' ? person.id.trim() : ''
 		const colour =
-			typeof person?.colour === 'string' &&
-			/^#[0-9a-fA-F]{6}$/.test(person.colour)
+			typeof person?.colour === 'string' && HEX.test(person.colour)
 				? person.colour.toUpperCase()
 				: ''
 		if (!id || !colour || seen.has(id)) continue
 		seen.add(id)
-		const hsl = hexToHsl(colour)
-		const hue =
-			typeof person?.hue === 'number' && Number.isFinite(person.hue)
-				? ((person.hue % 360) + 360) % 360
-				: hsl.hue
-		const sat =
-			typeof person?.sat === 'number' && Number.isFinite(person.sat)
-				? Math.min(100, Math.max(0, person.sat))
-				: hsl.sat
+		const hsl = hslOf(colour, person?.hue, person?.sat, true)
 		const name =
 			typeof person?.name === 'string' && person.name.trim()
 				? person.name.trim()
@@ -140,14 +218,72 @@ function peopleOf(stored: unknown): Person[] {
 			typeof person?.avatar === 'string' && person.avatar.trim()
 				? person.avatar.trim()
 				: undefined
-		people.push({ id, name, avatar, colour, hue, sat })
+		people.push({ id, name, avatar, colour, hue: hsl.hue, sat: hsl.sat })
 	}
 	return people
+}
+
+/** The stored settings, read once and kept until something changes. */
+export function settings(): Settings {
+	if (!current) current = normalise(storage?.cache)
+	return current
+}
+
+/** Writes the settings behind the screen, once the taps have settled. */
+function save(next: Settings): void {
+	waiting = next
+	if (writeTimer != null) return
+	writeTimer = setTimeout(() => {
+		writeTimer = null
+		const pending = waiting
+		waiting = null
+		if (pending) void storage?.set?.(pending, true)
+	}, 80)
+}
+
+export function update(patch: Partial<Settings>): void {
+	const next = normalise({ ...settings(), ...patch })
+	current = next
+	announce()
+	save(next)
+}
+
+/** The username colours, which never touch the message text settings. */
+export function updateUsernames(patch: Partial<Usernames>): void {
+	update({ usernames: { ...settings().usernames, ...patch } })
 }
 
 /** The colour this person was given, if they have one. */
 export function personFor(settings: Settings, id: string): Person | undefined {
 	return settings.people.find(person => person.id === id)
+}
+
+/** The colour this person's name was given, if they have one. */
+export function usernamePersonFor(
+	settings: Settings,
+	id: string,
+): Person | undefined {
+	return settings.usernames.people.find(person => person.id === id)
+}
+
+/**
+ * The colour a name should take, as #RRGGBB, or null when names stay Discord's
+ * own. A person with a colour of their own keeps it; everyone else takes the one
+ * colour, in the chats the setting allows.
+ */
+export function usernameHexFor(
+	settings: Settings,
+	personId: string | undefined,
+	inServer: boolean,
+): string | null {
+	const names = settings.usernames
+	if (!names.enabled) return null
+	if (inServer && names.where === 'dms') return null
+	if (personId) {
+		const person = usernamePersonFor(settings, personId)
+		if (person) return person.colour
+	}
+	return names.colour
 }
 
 /** Adds a person, or replaces the colour of one already on the list. */
@@ -159,12 +295,15 @@ export function withPerson(people: Person[], person: Person): Person[] {
 	return next
 }
 
-/** Reads the settings and redraws when they change. */
+/** Reads the settings and redraws when they change, on the tap itself. */
 export function useSettings(): Settings {
-	storage?.use?.()
+	const [, setTick] = useState(0)
+	useEffect(() => {
+		const listener = () => setTick(tick => tick + 1)
+		listeners.add(listener)
+		return () => {
+			listeners.delete(listener)
+		}
+	}, [])
 	return settings()
-}
-
-export function update(patch: Partial<Settings>): void {
-	void storage?.set?.({ ...settings(), ...patch }, true)
 }
