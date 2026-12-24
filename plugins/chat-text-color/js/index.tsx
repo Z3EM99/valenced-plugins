@@ -6,6 +6,7 @@ import { getModules } from '@valenced/modules/finders'
 import { withName } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
 import { log, noteError } from './log'
+import { patchDmHeader, patchDmList } from './names'
 import { resetCounts, styleRow } from './rows'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS } from './store'
@@ -24,7 +25,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Custom Text Color 1.0.6 started')
+		log('Custom Text Color 1.0.12 started')
 
 		cleanup(() => {
 			bind(null)
@@ -33,7 +34,8 @@ export default plugin<{ jsonStorage: Settings }>({
 
 		// Every row the chat list draws comes from here, threads included. The
 		// colour goes on the message the row carries, which is what the chat
-		// view paints its text with.
+		// view paints its text with, and on the same message's username colour,
+		// which is what it paints the author's name with.
 		cleanup(
 			getModules(withName<RowManager>('RowManager'), RowManager => {
 				const prototype = RowManager?.prototype
@@ -65,6 +67,10 @@ export default plugin<{ jsonStorage: Settings }>({
 				log('watching the chat rows')
 			}),
 		)
+
+		// The two places a name is drawn outside a message.
+		patchDmList(cleanup)
+		patchDmHeader(cleanup)
 	},
 	SettingsComponent,
 })
