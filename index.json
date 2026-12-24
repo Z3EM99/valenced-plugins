@@ -822,13 +822,13 @@
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.23"
+        "latest": "1.0.24"
       },
       "versions": {
-        "1.0.23": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.23.zip",
-          "sha256": "76cb523f40d5c85bc3ad6e167de3853d01f70b6719c0fd8af31bd74ce74f2b74",
-          "size": 8994,
+        "1.0.24": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.liquid-chat@1.0.24.zip",
+          "sha256": "6a1e2b9f3c1fda2326bc8de816c34339c2d6418537693a0d439070ceba07255b",
+          "size": 9158,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
