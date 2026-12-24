@@ -126,7 +126,10 @@ function SettingsScreen({
 }: {
 	api: PluginApi<{ jsonStorage: Settings }>
 }) {
-	if (api?.jsonStorage) bind(api.jsonStorage)
+	// Bound after the first draw, so drawing the screen never writes anything.
+	useEffect(() => {
+		if (api?.jsonStorage) bind(api.jsonStorage)
+	}, [api])
 	const settings = useSettings()
 	const [sheet, setSheet] = useState(false)
 	const [peopleSheet, setPeopleSheet] = useState(false)
