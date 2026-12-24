@@ -8,7 +8,15 @@ import { Fragment, cloneElement, isValidElement } from 'react'
 import { Image, Platform, View } from 'react-native'
 import { record } from './log'
 import SettingsComponent from './settings'
-import { DefaultSettings, buildGlass, buildReplyGlass, clamp, photoBlur, replyFor } from './glass'
+import {
+	DefaultSettings,
+	buildGlass,
+	buildReplyGlass,
+	clamp,
+	glassPresence,
+	photoBlur,
+	replyFor,
+} from './glass'
 import type { JsonStorage } from '@valenced/json-storage'
 import type { Filter, FilterGenerator } from '@valenced/modules/finders/filters'
 import type { FC, MemoExoticComponent, ReactElement, ReactNode } from 'react'
@@ -501,8 +509,34 @@ function isFilledPanel(props: BarProps): boolean {
  * black, so the surface carries a lift of its own: white on a dark theme, black
  * on a light one, at an alpha low enough to still see the chat through it.
  */
-function baseFill(): string {
-	return themeIsLight() ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.10)'
+function baseFill(current: Settings): string {
+	// The lift follows his Opacity, the same factor that sets the tint's alpha. At
+	// zero the bar paints nothing at all and the chat shows straight through it;
+	// as his opacity rises the lift rises with it, so the glass keeps a surface
+	// without ever inventing a colour he did not ask for.
+	const alpha = (themeIsLight() ? 0.3 : 0.6) * glassPresence(current)
+	return themeIsLight()
+		? `rgba(0, 0, 0, ${alpha.toFixed(3)})`
+		: `rgba(255, 255, 255, ${alpha.toFixed(3)})`
+}
+
+/** Folds the glass's layers over black, so a log shows what the eye actually sees. */
+function composed(layers: Array<string | undefined>): string {
+	let red = 0
+	let green = 0
+	let blue = 0
+	for (const layer of layers) {
+		const match = /^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([0-9.]+)\)$/.exec(
+			layer ?? '',
+		)
+		if (!match) continue
+		const alpha = Number(match[4])
+		red = Math.round(Number(match[1]) * alpha + red * (1 - alpha))
+		green = Math.round(Number(match[2]) * alpha + green * (1 - alpha))
+		blue = Math.round(Number(match[3]) * alpha + blue * (1 - alpha))
+	}
+	const hex = (value: number) => value.toString(16).padStart(2, '0')
+	return `#${hex(red)}${hex(green)}${hex(blue)}`
 }
 
 /** Whether Discord is on its light theme, as far as the plugin can tell. */
@@ -599,12 +633,22 @@ function dress(
 			? clearBackgrounds(element.props.children)
 			: adjust(element.props.children)
 	const found = typeof was === 'string' ? was : 'unfilled'
+	const base = mode === 'band' ? baseFill(current) : undefined
+	const tint = String(box.backgroundColor)
+	const painted = composed([
+		base,
+		String(glass.frost.backgroundColor),
+		String(glass.shade.backgroundColor),
+		String(glass.lift.backgroundColor),
+		tint,
+		String(glass.veil.backgroundColor),
+	])
 	note(
 		mode,
 		'log',
 		mode === 'band'
-			? `dressed the composer band (it was ${found}), glass ${String(box.backgroundColor)} over ${baseFill()}`
-			: `dressed the input box (it was ${found}), glass ${String(box.backgroundColor)}`,
+			? `dressed the composer band (it was ${found}), glass ${tint} over ${base}, reads ${painted} over black`
+			: `dressed the input box (it was ${found}), glass ${tint}, reads ${painted} over black`,
 	)
 
 	return cloneElement(element, {
@@ -615,11 +659,11 @@ function dress(
 			// The band is the surface the eye reads as the bar, and the chat behind
 			// it is the app's own background. On a black theme that is black, so the
 			// band carries a lift of its own before the glass tint goes on.
-			mode === 'band' ? (
+			mode === 'band' && base ? (
 				<View
 					key="liquid-chat-base"
 					pointerEvents="none"
-					style={{ ...(photoStyle as ViewStyle), backgroundColor: baseFill() }}
+					style={{ ...(photoStyle as ViewStyle), backgroundColor: base }}
 				/>
 			) : null,
 			// The photo behind the bar, inside its own rounded box: the area being
