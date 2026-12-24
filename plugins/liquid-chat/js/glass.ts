@@ -282,6 +282,16 @@ export interface Glass {
 	lip: ViewStyle
 }
 
+/**
+ * How present the glass is, 0 to 0.5: the alpha its tint is painted at. Every
+ * other layer of the surface is scaled by this, so a bar whose Opacity is zero
+ * paints nothing at all and the chat simply shows through it.
+ */
+export const glassPresence = (settings: Settings): number =>
+	(clamp(settings.strength, 0, 100) / 100) *
+	0.5 *
+	(clamp(settings.opacity, 0, 100) / 100)
+
 /** The Blur slider also smears the bar's own photo, the one real blur the platform gives us. */
 export const photoBlur = (blur: number): number =>
 	Math.round((clamp(blur, 0, 100) / 100) * 30)
@@ -295,8 +305,12 @@ export function buildGlass(settings: Settings): Glass {
 	// the surface carries no colour of its own at all. Darkness, Brightness and
 	// Shadow stay on their own sliders, because they are not the glass's colour:
 	// they darken, lift and cast a shadow whatever the tint is doing.
-	const highlightAlpha = (clamp(settings.highlight, 0, 100) / 100) * 0.45 * opacity
-	const borderAlpha = (clamp(settings.border, 0, 100) / 100) * 0.45 * opacity
+	// The sheen along the top edge and the hairline are the glass's own edges, so
+	// they follow the same presence as everything else: a bar set to fully clear
+	// has no edges either, and no faint line left where the glass used to be.
+	const edge = Math.min(1, strength * opacity * 2)
+	const highlightAlpha = (clamp(settings.highlight, 0, 100) / 100) * 0.45 * edge
+	const borderAlpha = (clamp(settings.border, 0, 100) / 100) * 0.45 * edge
 	const shadowAlpha = (clamp(settings.shadow, 0, 100) / 100) * 0.55
 	// The haze is the glass's own thickness, so Strength owns it. Blur is not in
 	// here at all: that slider only blurs the photos set behind the surfaces, so
@@ -307,11 +321,18 @@ export function buildGlass(settings: Settings): Glass {
 		0.65 * (0.299 * tint[0] + 0.587 * tint[1] + 0.114 * tint[2]),
 	)
 	const hazeRgb: [number, number, number] = [tintLuma, tintLuma, tintLuma]
-	const hazeAlpha = 0.06 + 0.18 * strength
-	const shadeAlpha = 0.55 * (clamp(settings.darkness, 0, 100) / 100)
+	// Every layer that paints the surface is scaled by how present the glass is,
+	// which is Strength times Opacity. That is the same factor the tint's own
+	// alpha comes from, so a bar whose tint resolves to zero alpha paints nothing
+	// at all: no haze, no shade and no lift left behind. Before this, the haze
+	// had a floor of its own, so a bar set to fully clear still came out grey,
+	// which is not what the sliders say.
+	const surface = strength * opacity
+	const hazeAlpha = 0.24 * surface
+	const shadeAlpha = 0.55 * (clamp(settings.darkness, 0, 100) / 100) * surface
 	// Brightness is the opposite lever: a white lift, off at zero so the glass
 	// only brightens when the slider is actually raised.
-	const liftAlpha = 0.4 * (clamp(settings.brightness, 0, 100) / 100)
+	const liftAlpha = 0.4 * (clamp(settings.brightness, 0, 100) / 100) * surface
 	const radius = clamp(settings.corner, 0, 28)
 
 	// The hairline has a colour of its own, and at zero it is gone: no width, no
