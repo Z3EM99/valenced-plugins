@@ -25,7 +25,7 @@
  */
 
 const PLUGIN_NAME = 'Local Names'
-let VERSION = '1.0.6'
+let VERSION = '1.0.7'
 
 /** The manifest's version arrives as a string or as Discord's { nums, label }. */
 function versionOf(manifest) {
@@ -821,15 +821,41 @@ function addMenuRow(menu, id) {
  * profile: the profile header re-renders when a keyboard opens, which closed the
  * sheet and lost what was being typed. A normal screen has no such problem.
  */
+/** The collectible ids this person already wears, read from their own profile. */
+function cosmeticsFrom(id) {
+	const out = {}
+	try {
+		const profile = safe(() => root().discord.flux.Stores.UserProfileStore.getUserProfile(id)) || {}
+		const user = safe(() => root().discord.flux.Stores.UserStore.getUser(id)) || {}
+		const sku = value => (value && (value.skuId || value.sku_id)) || undefined
+		const collectibles = Array.isArray(profile.collectibles) ? profile.collectibles : []
+		const byType = type => collectibles.find(item => item && item.type === type)
+		out.effect = sku(profile.profileEffect) || sku(byType(1))
+		out.nameplate = sku(profile.nameplate) || sku(user.collectibles && user.collectibles.nameplate) || sku(byType(2))
+		out.frame = sku(profile.profileFrame) || sku(byType(3))
+		out.decoration = sku(user.avatarDecoration || user.avatarDecorationData) || sku(byType(0))
+	} catch (error) {
+		log(`cosmetics: ${String(error)}`)
+	}
+	return out
+}
+
 function addFromMenu(id) {
 	try {
 		const info = userInfo(id)
+		const worn = cosmeticsFrom(id)
+		const filled = Object.keys(worn).filter(key => worn[key])
 		if (!personFor(id)) {
-			upsert(id, { name: info.name, nick: info.name })
-			toast('Added. Edit them in Settings > Valenced > Plugins > Local Names')
+			upsert(id, { name: info.name, nick: info.name, ...worn })
+			toast(
+				filled.length
+					? `Added with the ${filled.join(', ')} they wear. Edit in Settings > Valenced > Plugins > Local Names`
+					: 'Added. Edit them in Settings > Valenced > Plugins > Local Names',
+			)
 		} else {
 			toast('Edit them in Settings > Valenced > Plugins > Local Names')
 		}
+		if (filled.length) log(`menu row: ids from this profile - ${filled.map(k => `${k} ${worn[k]}`).join(', ')}`)
 	} catch (error) {
 		log(`menu row: ${String(error)}`)
 	}
@@ -1221,6 +1247,60 @@ function WheelPanel({ value, onPick, onClose }) {
 	)
 }
 
+/* ---------------------------------------------------------------- search --- */
+
+function currentUserId() {
+	return safe(() => root().discord.flux.Stores.UserStore.getCurrentUser().id)
+}
+
+/** People Discord already knows on this phone: friends first, then the user cache. */
+function searchUsers(needle) {
+	const out = []
+	const seen = new Set()
+	const me = currentUserId()
+	const lower = needle.toLowerCase()
+	const add = (id, user) => {
+		if (!id || seen.has(id) || id === me) return
+		seen.add(id)
+		out.push({
+			id,
+			name: (user && (user.globalName || user.global_name || user.username)) || id,
+			handle: user && user.username ? `@${user.username}` : undefined,
+			avatar: avatarUrlOf(id, user && user.avatar),
+		})
+	}
+	const matches = user => {
+		if (!user) return false
+		const name = `${user.globalName || user.global_name || ''} ${user.username || ''}`.toLowerCase()
+		return name.includes(lower)
+	}
+
+	try {
+		const friends = root().discord.flux.Stores.RelationshipStore.getFriendIDs() || []
+		for (const id of friends) {
+			if (out.length >= 25) return out
+			const user = safe(() => root().discord.flux.Stores.UserStore.getUser(id))
+			if (matches(user)) add(id, user)
+		}
+	} catch (error) {
+		log(`search friends: ${String(error)}`)
+	}
+
+	try {
+		const users = root().discord.flux.Stores.UserStore.getUsers() || {}
+		let scanned = 0
+		for (const id of Object.keys(users)) {
+			if (out.length >= 25 || scanned++ > 8000) break
+			const user = users[id]
+			if (matches(user)) add(id, user)
+		}
+	} catch (error) {
+		log(`search users: ${String(error)}`)
+	}
+
+	return out
+}
+
 /* -------------------------------------------------------------- settings --- */
 
 function SettingsPage() {
@@ -1241,6 +1321,8 @@ function SettingsPage() {
 		})
 
 	const needle = search.trim().toLowerCase()
+	const found = needle ? searchUsers(needle).filter(hit => !personFor(hit.id)) : []
+
 	const shown = now.users.filter(person =>
 		!needle ? true : String(person.name || '').toLowerCase().includes(needle) || String(person.id).includes(needle),
 	)
@@ -1285,7 +1367,7 @@ function SettingsPage() {
 					{ style: { padding: 12 } },
 					h(RN.TextInput, {
 						value: search,
-						placeholder: 'Search by name or id',
+						placeholder: 'Search a name, a username, or an id',
 						placeholderTextColor: C.muted,
 						onChangeText: setSearch,
 						style: { backgroundColor: '#111214', borderRadius: 8, color: C.text, paddingHorizontal: 10, paddingVertical: 8 },
@@ -1305,6 +1387,31 @@ function SettingsPage() {
 							})
 						}),
 			),
+			found.length
+				? h(
+						RN.View,
+						{ key: 'found' },
+						Title({ children: `Found in Discord (${found.length})`, sub: 'Tap a person to add them and edit them' }),
+						h(
+							Card,
+							null,
+							found.map((hit, i) =>
+								h(Row, {
+									key: hit.id,
+									label: hit.name,
+									sub: hit.handle || hit.id,
+									last: i === found.length - 1,
+									left: hit.avatar ? h(RN.Image, { source: { uri: hit.avatar }, style: { width: 32, height: 32, borderRadius: 16 } }) : null,
+									onPress: () => {
+										const worn = cosmeticsFrom(hit.id)
+										upsert(hit.id, { name: hit.name, nick: hit.name, ...worn })
+										setEditing(hit.id)
+									},
+								}),
+							),
+						),
+					)
+				: null,
 			Title({ children: 'What is working' }),
 			h(
 				Card,
