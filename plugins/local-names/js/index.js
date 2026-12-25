@@ -25,7 +25,7 @@
  */
 
 const PLUGIN_NAME = 'Local Names'
-let VERSION = '1.0.5'
+let VERSION = '1.0.6'
 
 /** The manifest's version arrives as a string or as Discord's { nums, label }. */
 function versionOf(manifest) {
@@ -972,6 +972,32 @@ function avatarUrlOf(id, hash) {
 	if (!hash || typeof hash !== 'string') return undefined
 	const ext = hash.startsWith('a_') ? 'gif' : 'png'
 	return `https://cdn.discordapp.com/avatars/${id}/${hash}.${ext}?size=128`
+}
+
+/**
+ * The half-typed values, kept outside React.
+ *
+ * The editor is a page now, so this matters less than it did when it was a
+ * sheet, but a page can still be re-rendered or remounted by the host: keeping
+ * the values here means what he has typed is never thrown away by that.
+ */
+let draft = null
+
+function draftFor(id, person) {
+	if (!draft || draft.id !== id) {
+		draft = {
+			id,
+			nick: (person && person.nick) || '',
+			colour: (person && person.colour) || '',
+			avatarUrl: (person && person.avatarUrl) || '',
+			bannerUrl: (person && person.bannerUrl) || '',
+			frame: (person && person.frame) || '',
+			decoration: (person && person.decoration) || '',
+			nameplate: (person && person.nameplate) || '',
+			effect: (person && person.effect) || '',
+		}
+	}
+	return draft
 }
 
 function EditorPage({ userId, onDone }) {
