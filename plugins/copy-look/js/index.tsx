@@ -1,23 +1,18 @@
 /**
  * Copy Look.
  *
- * Puts a Copy look button next to the name on any profile he opens. The button
- * only opens the sheet; the sheet only reads until Apply is pressed.
- *
- * The header it hooks is Discord's own UserProfilePrimaryInfo, which carries the
- * user being viewed, so the button always knows whose profile it sits on.
+ * The sheet opens from the ••• menu on any profile: the row sets the person, and
+ * the sheet itself is hosted on the profile header, the way it always was, so it
+ * still covers the profile it was opened from. The sheet only reads until Apply
+ * is pressed.
  */
-
 import { getModules } from '@valenced/modules/finders'
 import { createFilterGenerator } from '@valenced/modules/finders/filters'
 import { after } from '@valenced/patcher'
-import { cloneElement, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { currentUserId } from './look'
+import { cloneElement } from 'react'
 import SettingsComponent from './settings'
-import { CopySheetModal } from './sheet'
+import { copyLookHost, patchProfileMenu } from './sheet-host'
 import { DefaultSettings, type Settings, state } from './state'
-import { palette } from './theme'
 import type { ReactElement, ReactNode } from 'react'
 
 type Any = Record<string, any>
@@ -34,63 +29,18 @@ function isElement(node: unknown): node is ReactElement<Any> {
 	)
 }
 
-function findUser(node: ReactNode, depth = 0): Any | undefined {
-	if (depth > 8 || !isElement(node)) return undefined
-	const props = node.props as Any
-	if (props?.user && typeof props.user.id === 'string') return props.user
-
-	const children = props?.children
-	if (Array.isArray(children)) {
-		for (const child of children) {
-			const found = findUser(child, depth + 1)
-			if (found) return found
-		}
-		return undefined
-	}
-
-	return findUser(children, depth + 1)
-}
-
-function CopyLookButton({ userId }: { userId: string }) {
-	const [open, setOpen] = useState(false)
-
-	return (
-		<>
-			<Pressable
-				onPress={() => setOpen(true)}
-				style={({ pressed }) => [styles.button, pressed && styles.pressed]}
-				accessibilityRole="button"
-				accessibilityLabel="Copy look"
-				accessibilityHint="Opens a preview of this profile's look before anything is applied"
-			>
-				<Text style={styles.label}>Copy look</Text>
-			</Pressable>
-			<CopySheetModal
-				userId={open ? userId : null}
-				onClose={() => setOpen(false)}
-			/>
-		</>
-	)
-}
-
-function withButton(tree: ReactNode): ReactNode {
+/** Adds the host that draws the sheet, and nothing else: no button on the header. */
+function withHost(tree: ReactNode): ReactNode {
 	try {
-		const user = findUser(tree)
-		if (!user) return tree
-		if (user.id === currentUserId()) return tree
 		if (!isElement(tree)) return tree
-
 		const children = tree.props.children
-		if (children == null) return tree
-
-		return cloneElement(
-			tree,
-			undefined,
-			<View style={styles.row}>
-				<View style={styles.name}>{children}</View>
-				<CopyLookButton userId={user.id} />
-			</View>,
-		)
+		const list = Array.isArray(children)
+			? children.slice()
+			: children == null
+				? []
+				: [children]
+		list.push(copyLookHost())
+		return cloneElement(tree, undefined, ...list)
 	} catch {
 		return tree
 	}
@@ -117,6 +67,14 @@ export default plugin<{ jsonStorage: Settings }>({
 			return
 		}
 
+		const report = (line: string) => {
+			try {
+				plugin.reportError?.(`copy look: ${line}`)
+			} catch {
+				// Reporting is a convenience; never let it stop start().
+			}
+		}
+
 		try {
 			cleanup(
 				getModules(
@@ -131,31 +89,23 @@ export default plugin<{ jsonStorage: Settings }>({
 									: null
 						if (!key) return
 
-						cleanup(after(host, key, tree => withButton(tree)))
+						cleanup(after(host, key, tree => withHost(tree)))
+						report('host on the profile header')
 					},
 					{ returnNamespace: true, max: 1 },
 				),
 			)
 		} catch (error) {
-			plugin.reportError(`copy look button: ${String(error)}`)
+			report(`header: ${String(error)}`)
+		}
+
+		// The way in: a row in the profile ••• menu, like Profile Actions.
+		try {
+			patchProfileMenu(cleanup, report)
+		} catch (error) {
+			report(`menu: ${String(error)}`)
 		}
 	},
 
 	SettingsComponent,
-})
-
-const styles = StyleSheet.create({
-	row: { flexDirection: 'row', alignItems: 'center' },
-	name: { flex: 1 },
-	button: {
-		borderWidth: 1,
-		borderColor: palette.accent,
-		borderRadius: 999,
-		paddingHorizontal: 14,
-		paddingVertical: 6,
-		marginLeft: 10,
-		alignSelf: 'center',
-	},
-	pressed: { opacity: 0.65 },
-	label: { color: palette.accent, fontSize: 13, fontWeight: '600' },
 })
