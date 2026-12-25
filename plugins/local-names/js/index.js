@@ -25,7 +25,7 @@
  */
 
 const PLUGIN_NAME = 'Local Names'
-let VERSION = '1.0.8'
+let VERSION = '1.0.9'
 
 /** The manifest's version arrives as a string or as Discord's { nums, label }. */
 function versionOf(manifest) {
@@ -1021,10 +1021,19 @@ function userInfo(id) {
 	return { name: (person && person.name) || id, handle: undefined, avatar: undefined }
 }
 
-function avatarUrlOf(id, hash) {
+/** The biggest size the CDN serves, so nothing in here looks soft. */
+const IMAGE_SIZE = 1024
+
+function avatarUrlOf(id, hash, size = IMAGE_SIZE) {
 	if (!hash || typeof hash !== 'string') return undefined
 	const ext = hash.startsWith('a_') ? 'gif' : 'png'
-	return `https://cdn.discordapp.com/avatars/${id}/${hash}.${ext}?size=128`
+	return `https://cdn.discordapp.com/avatars/${id}/${hash}.${ext}?size=${size}`
+}
+
+function bannerUrlOf(id, hash, size = IMAGE_SIZE) {
+	if (!hash || typeof hash !== 'string') return undefined
+	const ext = hash.startsWith('a_') ? 'gif' : 'png'
+	return `https://cdn.discordapp.com/banners/${id}/${hash}.${ext}?size=${size}`
 }
 
 /**
@@ -1123,6 +1132,9 @@ function EditorPage({ userId, onDone }) {
 	const person = personFor(userId) || { id: userId }
 	const info = userInfo(userId)
 	const d = draftFor(userId, person)
+	const own = safe(() => root().discord.flux.Stores.UserStore.getUser(userId)) || {}
+	const previewPicture = (d.avatarUrl || '').trim() || avatarUrlOf(userId, own.avatar)
+	const previewBanner = (d.bannerUrl || '').trim() || bannerUrlOf(userId, own.banner)
 	const [nick, setNick] = React.useState(d.nick)
 	const [colour, setColour] = React.useState(d.colour)
 	const [hexText, setHexText] = React.useState(d.colour)
@@ -1256,7 +1268,30 @@ function EditorPage({ userId, onDone }) {
 					),
 				),
 			),
-			Title({ children: 'Picture and banner', sub: 'By link, the way the other plugins take images' }),
+			Title({ children: 'Picture and banner', sub: 'By link. The preview is the full size image Discord serves' }),
+			previewPicture || previewBanner
+				? h(
+						Card,
+						null,
+						h(
+							RN.View,
+							{ style: { padding: 12 } },
+							previewPicture
+								? h(RN.Image, {
+										source: { uri: previewPicture },
+										style: { width: 96, height: 96, borderRadius: 48, backgroundColor: '#111214' },
+									})
+								: null,
+							previewBanner
+								? h(RN.Image, {
+										source: { uri: previewBanner },
+										style: { width: '100%', height: 120, borderRadius: 8, marginTop: 12, backgroundColor: '#111214' },
+										resizeMode: 'cover',
+									})
+								: null,
+						),
+					)
+				: null,
 			h(
 				Card,
 				null,
