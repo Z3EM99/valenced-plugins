@@ -25,7 +25,7 @@
  */
 
 const PLUGIN_NAME = 'Local Names'
-let VERSION = '1.0.7'
+let VERSION = '1.0.8'
 
 /** The manifest's version arrives as a string or as Discord's { nums, label }. */
 function versionOf(manifest) {
@@ -934,6 +934,33 @@ function Button({ text, onPress, kind }) {
 	)
 }
 
+function CosmeticField({ label, hint, value, onChange, placeholder }) {
+	return h(
+		RN.View,
+		{ style: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.line } },
+		h(RN.Text, { style: { color: C.text, fontSize: 14 } }, label),
+		hint ? h(RN.Text, { style: { color: C.muted, fontSize: 12, marginTop: 2, marginBottom: 8 } }, hint) : null,
+		h(RN.TextInput, {
+			value,
+			placeholder,
+			placeholderTextColor: C.muted,
+			onChangeText: onChange,
+			style: { backgroundColor: '#111214', borderRadius: 8, color: C.text, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14 },
+		}),
+		h(
+			RN.View,
+			{ style: { flexDirection: 'row', marginTop: 8 } },
+			h(RN.View, { style: { marginRight: 8 } }, h(Button, {
+				text: 'Shop',
+				onPress: () => {
+					if (!openShop()) toast('The shop could not be opened from here')
+				},
+			})),
+			h(Button, { text: 'Paste id', onPress: () => pasteId(onChange) }),
+		),
+	)
+}
+
 function Field({ label, hint, value, onChange, placeholder }) {
 	return h(
 		RN.View,
@@ -998,6 +1025,71 @@ function avatarUrlOf(id, hash) {
 	if (!hash || typeof hash !== 'string') return undefined
 	const ext = hash.startsWith('a_') ? 'gif' : 'png'
 	return `https://cdn.discordapp.com/avatars/${id}/${hash}.${ext}?size=128`
+}
+
+/**
+ * Discord's collectibles shop. The client has no single documented entry point,
+ * so the openers are asked for by name and the first one that exists is used.
+ * Nothing is captured from the shop: it cannot hand an id back, so the field
+ * next to the button is where the id goes, and the note in the page says so.
+ */
+function openShop() {
+	const openers = [
+		'openCollectiblesShop',
+		'navigateToCollectiblesShop',
+		'showCollectiblesShop',
+		'openCollectiblesShopHome',
+	]
+	for (const name of openers) {
+		try {
+			const finders = root().modules.finders
+			const found = finders.lookupModule(finders.filters.withProps(name))[0]
+			const call = found && found[name]
+			if (typeof call !== 'function') continue
+			try {
+				call({})
+			} catch {
+				call()
+			}
+			return true
+		} catch {
+			// Try the next opener.
+		}
+	}
+	return false
+}
+
+/** The first id-looking number in whatever is on the clipboard. */
+function idFrom(text) {
+	if (typeof text !== 'string') return undefined
+	const match = text.match(/\d{15,25}/)
+	return match ? match[0] : undefined
+}
+
+function pasteId(onId) {
+	try {
+		const clipboard = root().externals.ReactNativeClipboard.Clipboard
+		const read = clipboard && clipboard.getString
+		if (typeof read !== 'function') {
+			toast('This build cannot read the clipboard; paste the id by hand')
+			return
+		}
+		const done = text => {
+			const id = idFrom(text)
+			if (id) {
+				onId(id)
+				toast('Id pasted')
+			} else {
+				toast('No id in the clipboard. Copy the item link in the shop first')
+			}
+		}
+		const result = read.call(clipboard)
+		if (result && typeof result.then === 'function') result.then(done).catch(() => toast('Could not read the clipboard'))
+		else done(result)
+	} catch (error) {
+		log(`paste: ${String(error)}`)
+		toast('Could not read the clipboard')
+	}
 }
 
 /**
@@ -1175,10 +1267,10 @@ function EditorPage({ userId, onDone }) {
 			h(
 				Card,
 				null,
-				h(Field, { label: 'Profile frame id', value: frame, onChange: setFrame, placeholder: 'frame id' }),
-				h(Field, { label: 'Avatar decoration id', value: decoration, onChange: setDecoration, placeholder: 'decoration id' }),
-				h(Field, { label: 'Nameplate id', value: nameplate, onChange: setNameplate, placeholder: 'nameplate id' }),
-				h(Field, { label: 'Profile effect id', value: effect, onChange: setEffect, placeholder: 'effect id' }),
+				h(CosmeticField, { label: 'Profile frame id', value: frame, onChange: keepIn('frame', setFrame), placeholder: 'frame id' }),
+				h(CosmeticField, { label: 'Avatar decoration id', value: decoration, onChange: keepIn('decoration', setDecoration), placeholder: 'decoration id' }),
+				h(CosmeticField, { label: 'Nameplate id', value: nameplate, onChange: keepIn('nameplate', setNameplate), placeholder: 'nameplate id' }),
+				h(CosmeticField, { label: 'Profile effect id', value: effect, onChange: keepIn('effect', setEffect), placeholder: 'effect id' }),
 			),
 			h(
 				RN.View,

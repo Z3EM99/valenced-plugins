@@ -5,7 +5,7 @@
 	"description": "A private name, colour, picture, banner, frame and other profile cosmetics for anyone, drawn on this phone only. Set from the ... menu on their profile.",
 	"author": "Z3EM_EGY",
 	"icon": "PencilIcon",
-	"version": "1.0.7",
+	"version": "1.0.8",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
