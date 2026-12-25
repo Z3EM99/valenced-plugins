@@ -340,9 +340,24 @@ function finders() {
 	return r.modules.finders
 }
 
+/** Slots already patched, so a module found twice is not patched twice. */
+const patchedSlots = new WeakMap()
+
+function alreadyPatched(host, key) {
+	const set = patchedSlots.get(host)
+	return !!(set && set.has(key))
+}
+
+function markPatched(host, key) {
+	const set = patchedSlots.get(host) || new Set()
+	set.add(key)
+	patchedSlots.set(host, set)
+}
+
 /** One resolver, paired before/after so the answer knows whose call it was. */
 function patchResolver(host, key, pick, kind, label, cleanup) {
 	if (!host || typeof host[key] !== 'function') return false
+	if (alreadyPatched(host, key)) return false
 	const stack = []
 	let before
 	let after
@@ -375,6 +390,7 @@ function patchResolver(host, key, pick, kind, label, cleanup) {
 		log(`${label}: could not hook (${String(error)})`)
 		return false
 	}
+	markPatched(host, key)
 	cleanup(() => {
 		safe(() => after && after())
 		safe(() => before && before())
@@ -436,9 +452,20 @@ function sweep(props, run, cleanup) {
 	}
 }
 
+function looksLikeUserUtils(mod) {
+	for (const host of [mod, mod && mod.default]) {
+		if (!host) continue
+		const named = typeof host.getName === 'function' || typeof host.getFormattedName === 'function'
+		const sibling = typeof host.nameFromUser === 'function' || typeof host.getUserTag === 'function' || typeof host.useName === 'function'
+		if (named && sibling) return true
+	}
+	return false
+}
+
 function installNames(cleanup) {
 	let count = 0
 	const run = mod => {
+		if (!mod) return
 		for (const host of [mod, mod && mod.default]) {
 			if (!host) continue
 			for (const key of NAME_KEYS) {
@@ -449,27 +476,51 @@ function installNames(cleanup) {
 				}
 			}
 		}
+		if (count > 0) hooks.names = `${count} resolver(s) hooked`
 	}
-	try {
-		if (!onPath('utils/UserUtils.tsx', run, cleanup)) {
-			hooks.names = 'no imported-path lookup; sweeping'
-			sweep('getFormattedName', run, cleanup)
+
+	let pathAnswered = false
+	for (const path of ['utils/UserUtils.tsx', 'utils/UserUtils']) {
+		try {
+			if (onPath(path, mod => {
+				pathAnswered = true
+				log(`names: ${path} answered with ${mod && typeof mod === 'object' ? Object.keys(mod).slice(0, 12).join(', ') : typeof mod}`)
+				run(mod)
+			}, cleanup)) {
+				break
+			}
+		} catch (error) {
+			log(`names: ${path} threw ${String(error)}`)
 		}
-		if (count > 0) {
-			hooks.names = `${count} resolver(s) hooked`
-			log(`names: ${count} hooked`)
-		} else if (!String(hooks.names).startsWith('no imported-path')) {
-			hooks.names = 'UserUtils did not answer yet'
-		}
-	} catch (error) {
-		hooks.names = `failed: ${String(error)}`
-		log(`names: ${String(error)}`)
 	}
+
+	// The imported path does not always answer on this build, so the props are
+	// swept as well: UserUtils is the module that carries getName *and*
+	// nameFromUser, which keeps the 26 unrelated getName modules out.
+	for (const prop of ['nameFromUser', 'getFormattedName', 'getUserTag']) {
+		sweep(prop, mod => {
+			if (looksLikeUserUtils(mod)) run(mod)
+		}, cleanup)
+	}
+
+	if (count === 0) {
+		hooks.names = pathAnswered ? 'the module answered but had no name resolver' : 'no name resolver found yet'
+		log(`names: nothing hooked (path answered: ${pathAnswered})`)
+	}
+}
+
+function looksLikeAvatarUtils(mod) {
+	for (const host of [mod, mod && mod.default]) {
+		if (!host) continue
+		if (typeof host.getUserAvatarSource === 'function' || typeof host.getUserAvatarURL === 'function') return true
+	}
+	return false
 }
 
 function installAvatars(cleanup) {
 	let count = 0
 	const run = mod => {
+		if (!mod) return
 		for (const host of [mod, mod && mod.default]) {
 			if (!host) continue
 			for (const key of AVATAR_URL_KEYS)
@@ -485,14 +536,33 @@ function installAvatars(cleanup) {
 					log(`avatar ${key}: ${String(error)}`)
 				}
 		}
+		if (count > 0) hooks.avatars = `${count} resolver(s) hooked`
 	}
-	try {
-		if (!onPath('utils/AvatarUtils.tsx', run, cleanup)) sweep('getUserAvatarSource', run, cleanup)
-		hooks.avatars = count > 0 ? `${count} resolver(s) hooked` : 'AvatarUtils did not answer yet'
-		if (count > 0) log(`avatars: ${count} hooked`)
-	} catch (error) {
-		hooks.avatars = `failed: ${String(error)}`
-		log(`avatars: ${String(error)}`)
+
+	let pathAnswered = false
+	for (const path of ['utils/AvatarUtils.tsx', 'utils/AvatarUtils']) {
+		try {
+			if (onPath(path, mod => {
+				pathAnswered = true
+				log(`avatars: ${path} answered`)
+				run(mod)
+			}, cleanup)) {
+				break
+			}
+		} catch (error) {
+			log(`avatars: ${path} threw ${String(error)}`)
+		}
+	}
+
+	for (const prop of ['getUserAvatarSource', 'getUserAvatarURL']) {
+		sweep(prop, mod => {
+			if (looksLikeAvatarUtils(mod)) run(mod)
+		}, cleanup)
+	}
+
+	if (count === 0) {
+		hooks.avatars = pathAnswered ? 'the module answered but had no picture resolver' : 'no picture resolver found yet'
+		log(`avatars: nothing hooked (path answered: ${pathAnswered})`)
 	}
 }
 
@@ -617,60 +687,82 @@ function applyProfile(profile, id) {
 	return copy || profile
 }
 
+const MENU_NAMES = ['UserProfileOverflowMenu', 'BotUserProfileOverflowMenu']
+
 function installMenu(cleanup) {
-	// The same shape Profile Actions uses on this build: the finder is asked for
-	// the namespace (returnNamespace), the component is its `default`, and the
-	// rows are added to the group above "Ignore". Without returnNamespace the
-	// callback is handed the component itself, `default` is undefined, and the
-	// row silently never appears - which is exactly what 1.0.1 did.
 	let hooked = 0
 	let rows = 0
-	for (const name of ['UserProfileOverflowMenu', 'BotUserProfileOverflowMenu']) {
+	const seen = new WeakSet()
+
+	// Profile Actions' injection, kept as it is: the finder is asked for the
+	// namespace, the component is its `default`, the rows go in the group above
+	// "Ignore", and the id comes from the menu's own props.
+	const apply = (module, source) => {
 		try {
-			const f = finders()
-			f.getModules(
-				f.filters.withName(name),
-				module => {
-					try {
-						const host = module
-						if (!host || typeof host.default !== 'function') {
-							const shape = host && typeof host === 'object' ? Object.keys(host).join(', ') : typeof host
-							log(`menu ${name}: no default export (got ${shape})`)
-							return
-						}
-						let lastProps
-						cleanup(patcher().before(host, 'default', args => {
-							lastProps = args && args[0]
-							return args
-						}))
-						cleanup(patcher().after(host, 'default', menu => {
-							const props = lastProps
-							lastProps = undefined
-							const id = (props && props.user && props.user.id) || (props && props.userId)
-							if (typeof id !== 'string') {
-								log(`menu ${name}: no user id on the menu props`)
-								return menu
-							}
-							const added = safe(() => addMenuRow(menu, id))
-							if (added) rows++
-							else log(`menu ${name}: no item groups found to add to`)
-							return menu
-						}))
-						hooked++
-						log(`menu ${name}: hooked`)
-					} catch (error) {
-						log(`menu ${name}: ${String(error)}`)
-					}
-				},
-				{ returnNamespace: true, max: 4 },
-			)
+			const host = module
+			if (!host || typeof host.default !== 'function') {
+				const shape = host && typeof host === 'object' ? Object.keys(host).slice(0, 10).join(', ') : typeof host
+				log(`menu: ${source} gave no default export (${shape})`)
+				return
+			}
+			if (seen.has(host)) return
+			seen.add(host)
+			let lastProps
+			cleanup(patcher().before(host, 'default', args => {
+				lastProps = args && args[0]
+				return args
+			}))
+			cleanup(patcher().after(host, 'default', menu => {
+				const props = lastProps
+				lastProps = undefined
+				const id = (props && props.user && props.user.id) || (props && props.userId)
+				if (typeof id !== 'string') {
+					log(`menu: no user id on the menu props (${props ? Object.keys(props).slice(0, 8).join(', ') : 'none'})`)
+					return menu
+				}
+				const added = safe(() => addMenuRow(menu, id))
+				if (added) rows++
+				else if (!rows) log('menu: the menu was drawn but no item group was found to add to')
+				return menu
+			}))
+			hooked++
+			log(`menu: hooked via ${source}`)
 		} catch (error) {
-			log(`menu ${name}: ${String(error)}`)
+			log(`menu: ${source} failed (${String(error)})`)
 		}
 	}
-	hooks.menu = hooked
-		? `${hooked} menu(s) hooked, ${rows} row(s) added so far`
-		: 'the profile menu was not found'
+
+	for (const name of MENU_NAMES) {
+		try {
+			finders().getModules(finders().filters.withName(name), module => apply(module, `withName(${name})`), { returnNamespace: true })
+		} catch (error) {
+			log(`menu: withName(${name}) threw ${String(error)}`)
+		}
+	}
+
+	// The export name still matches when the component is wrapped in memo().
+	try {
+		const filters = finders().filters
+		if (typeof filters.createFilterGenerator === 'function') {
+			const byName = filters.createFilterGenerator(
+				([name], _scope, exports) =>
+					(typeof exports.default === 'function' && exports.default.name === name) ||
+					(typeof exports.type === 'function' && exports.type.name === name),
+				([name]) => `z3em99.local-names.menu(${name})`,
+			)
+			for (const name of MENU_NAMES) {
+				try {
+					finders().getModules(byName(name), module => apply(module, `name(${name})`), { returnNamespace: true })
+				} catch (error) {
+					log(`menu: name(${name}) threw ${String(error)}`)
+				}
+			}
+		}
+	} catch (error) {
+		log(`menu: name matcher failed (${String(error)})`)
+	}
+
+	hooks.menu = hooked ? `${hooked} menu(s) hooked, ${rows} row(s) added so far` : 'the profile menu was not found'
 }
 
 function findGroups(menu) {
@@ -1199,6 +1291,30 @@ function SettingsPage() {
 
 /* ---------------------------------------------------------------- start --- */
 
+function isElement(node) {
+	const candidate = node
+	return typeof candidate === 'object' && candidate !== null && candidate.$$typeof !== undefined && typeof candidate.props === 'object'
+}
+
+function findUserInTree(node, depth = 0) {
+	if (depth > 8 || !isElement(node)) return undefined
+	const props = node.props
+	if (props && props.user && typeof props.user.id === 'string') return props.user
+	const children = props && props.children
+	if (Array.isArray(children)) {
+		for (const child of children) {
+			const found = findUserInTree(child, depth + 1)
+			if (found) return found
+		}
+		return undefined
+	}
+	return findUserInTree(children, depth + 1)
+}
+
+/**
+ * The profile header: a Local Names button beside the name, the same shape as
+ * Copy Look's button, plus the editor's host so the modal has somewhere to open.
+ */
 function installHost(cleanup) {
 	try {
 		const f = finders()
@@ -1225,17 +1341,41 @@ function installHost(cleanup) {
 							try {
 								const r = root()
 								if (!r.react.React.isValidElement(tree)) return tree
+								const user = findUserInTree(tree)
 								const children = tree.props && tree.props.children
-								const list = Array.isArray(children) ? children.slice() : children == null ? [] : [children]
+								const inner = user
+									? h(
+											RN.View,
+											{ style: { flexDirection: 'row', alignItems: 'center' } },
+											h(RN.View, { style: { flex: 1 } }, children),
+											h(
+												RN.Pressable,
+												{
+													onPress: () => openEditor(user.id),
+													style: {
+														borderWidth: 1,
+														borderColor: C.accent,
+														borderRadius: 999,
+														paddingHorizontal: 12,
+														paddingVertical: 5,
+														marginLeft: 8,
+													},
+												},
+												h(RN.Text, { style: { color: C.accent, fontSize: 13, fontWeight: '600' } }, 'Local Names'),
+											),
+										)
+									: children
+								const list = Array.isArray(inner) ? inner.slice() : inner == null ? [] : [inner]
 								list.push(h(EditorHost, { key: 'local-names-host' }))
 								return r.react.React.cloneElement(tree, undefined, ...list)
-							} catch {
+							} catch (error) {
+								log(`editor: header patch failed (${String(error)})`)
 								return tree
 							}
 						}),
 					)
-					hooks.editor = 'mounted on the profile header'
-					log('editor: mounted on the profile header')
+					hooks.editor = 'button on the profile header'
+					log('editor: button on the profile header')
 				} catch (error) {
 					hooks.editor = `failed: ${String(error)}`
 					log(`editor: ${String(error)}`)
