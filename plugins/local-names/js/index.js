@@ -25,7 +25,7 @@
  */
 
 const PLUGIN_NAME = 'Local Names'
-let VERSION = '1.0.9'
+let VERSION = '1.0.10'
 
 /** The manifest's version arrives as a string or as Discord's { nums, label }. */
 function versionOf(manifest) {
@@ -861,164 +861,257 @@ function addFromMenu(id) {
 	}
 }
 
-/* ------------------------------------------------------------ ui pieces --- */
+/* ------------------------------------------------------------------ look --- */
 
 const C = {
-	bg: '#000000',
-	card: '#1a1b1e',
-	line: '#2c2e33',
-	text: '#f2f3f5',
-	muted: '#8a8d93',
+	bg: '#08090b',
+	surface: '#121418',
+	surface2: '#191c21',
+	border: '#24282f',
+	field: '#0d0f12',
+	text: '#f2f4f7',
+	dim: '#b7bec7',
+	muted: '#7f8791',
 	accent: '#5865f2',
+	accentSoft: '#1b2040',
+	good: '#3ba55c',
+	warn: '#faa61a',
 	danger: '#ed4245',
+	chip: '#1d2128',
 }
+
+const SPACE = { xs: 6, sm: 10, md: 16, lg: 24, xl: 32 }
 
 function Screen({ children }) {
 	return h(RN.View, { style: { flex: 1, backgroundColor: C.bg } }, children)
 }
 
-function Title({ children, sub }) {
+function PageHeader({ title, subtitle, right }) {
 	return h(
 		RN.View,
-		{ style: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 8 } },
-		h(RN.Text, { style: { color: C.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6 } }, String(children).toUpperCase()),
-		sub ? h(RN.Text, { style: { color: C.muted, fontSize: 12, marginTop: 4 } }, sub) : null,
+		{ style: { paddingHorizontal: SPACE.lg, paddingTop: SPACE.lg, paddingBottom: SPACE.md } },
+		h(
+			RN.View,
+			{ style: { flexDirection: 'row', alignItems: 'flex-start' } },
+			h(
+				RN.View,
+				{ style: { flex: 1, paddingRight: SPACE.md } },
+				h(RN.Text, { style: { color: C.text, fontSize: 27, fontWeight: '700', letterSpacing: -0.5 } }, title),
+				subtitle
+					? h(RN.Text, { style: { color: C.muted, fontSize: 13, lineHeight: 19, marginTop: 6 } }, subtitle)
+					: null,
+			),
+			right || null,
+		),
+	)
+}
+
+function Pill({ text, on, onPress }) {
+	return h(
+		RN.Pressable,
+		{
+			onPress,
+			style: {
+				paddingHorizontal: 13,
+				paddingVertical: 7,
+				borderRadius: 999,
+				backgroundColor: on ? C.accentSoft : C.surface2,
+				borderWidth: 1,
+				borderColor: on ? '#2b3568' : C.border,
+			},
+		},
+		h(RN.Text, { style: { color: on ? '#a9b4ff' : C.muted, fontSize: 11, fontWeight: '700', letterSpacing: 0.9 } }, text),
+	)
+}
+
+function Section({ title, hint, right, children }) {
+	return h(
+		RN.View,
+		{ style: { marginTop: 26 } },
+		h(
+			RN.View,
+			{ style: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACE.lg, marginBottom: 9 } },
+			h(RN.Text, { style: { flex: 1, color: C.muted, fontSize: 11, fontWeight: '700', letterSpacing: 1.2 } }, String(title).toUpperCase()),
+			right || null,
+		),
+		hint
+			? h(
+					RN.View,
+					{ style: { paddingHorizontal: SPACE.lg, marginTop: -2, marginBottom: 10 } },
+					h(RN.Text, { style: { color: C.muted, fontSize: 12, lineHeight: 17 } }, hint),
+				)
+			: null,
+		children,
 	)
 }
 
 function Card({ children, style }) {
-	return h(RN.View, { style: [{ backgroundColor: C.card, borderRadius: 12, marginHorizontal: 12, overflow: 'hidden' }, style] }, children)
+	return h(
+		RN.View,
+		{
+			style: [
+				{
+					backgroundColor: C.surface,
+					borderRadius: 16,
+					borderWidth: 1,
+					borderColor: C.border,
+					marginHorizontal: SPACE.md,
+					overflow: 'hidden',
+				},
+				style,
+			],
+		},
+		children,
+	)
 }
 
-function Row({ label, sub, onPress, right, left, last }) {
+function Chip({ text, tone }) {
+	const bg = tone === 'accent' ? C.accentSoft : C.chip
+	const border = tone === 'accent' ? '#2b3568' : C.border
+	return h(
+		RN.View,
+		{ style: { backgroundColor: bg, borderRadius: 999, borderWidth: 1, borderColor: border, paddingHorizontal: 9, paddingVertical: 4 } },
+		h(RN.Text, { style: { color: tone === 'accent' ? '#a9b4ff' : C.dim, fontSize: 11, fontWeight: '600' } }, text),
+	)
+}
+
+function Button({ text, onPress, kind, style }) {
+	const primary = kind === 'primary'
+	const danger = kind === 'danger'
+	return h(
+		RN.Pressable,
+		{
+			onPress,
+			style: ({ pressed }) => [
+				{
+					height: 46,
+					borderRadius: 13,
+					alignItems: 'center',
+					justifyContent: 'center',
+					paddingHorizontal: SPACE.md,
+					backgroundColor: primary ? C.accent : 'transparent',
+					borderWidth: 1,
+					borderColor: primary ? C.accent : danger ? '#4a2427' : C.border,
+					opacity: pressed ? 0.7 : 1,
+				},
+				style,
+			],
+		},
+		h(RN.Text, { style: { color: primary ? '#ffffff' : danger ? C.danger : C.text, fontSize: 14.5, fontWeight: '600' } }, text),
+	)
+}
+
+function ListRow({ title, subtitle, left, right, chips, onPress, last, dense }) {
 	const body = h(
 		RN.View,
 		{
 			style: {
 				flexDirection: 'row',
 				alignItems: 'center',
-				paddingVertical: 12,
-				paddingHorizontal: 14,
+				paddingVertical: 14,
+				paddingHorizontal: SPACE.md,
 				borderBottomWidth: last ? 0 : 1,
-				borderBottomColor: C.line,
+				borderBottomColor: C.border,
 			},
 		},
 		left || null,
 		h(
 			RN.View,
-			{ style: { flex: 1, marginLeft: left ? 12 : 0 } },
-			h(RN.Text, { style: { color: C.text, fontSize: 15 } }, label),
-			sub ? h(RN.Text, { style: { color: C.muted, fontSize: 12, marginTop: 2 } }, sub) : null,
+			{ style: { flex: 1, marginLeft: left ? 14 : 0 } },
+			h(RN.Text, { style: { color: dense ? C.dim : C.text, fontSize: dense ? 13.5 : 15.5, fontWeight: dense ? '500' : '600', lineHeight: dense ? 19 : undefined } }, title),
+			subtitle ? h(RN.Text, { style: { color: C.muted, fontSize: dense ? 11 : 12.5, marginTop: dense ? 4 : 3 } }, subtitle) : null,
+			chips && chips.length
+				? h(
+						RN.View,
+						{ style: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8, gap: 6 } },
+						chips.map(text => h(Chip, { key: text, text })),
+					)
+				: null,
 		),
-		right || null,
+		right || (onPress ? h(RN.Text, { style: { color: C.muted, fontSize: 20, marginLeft: 10, marginTop: -2 } }, '\u203a') : null),
 	)
-	return onPress ? h(RN.Pressable, { onPress, style: ({ pressed }) => ({ opacity: pressed ? 0.6 : 1 }) }, body) : body
+	return onPress
+		? h(RN.Pressable, { onPress, style: ({ pressed }) => ({ opacity: pressed ? 0.65 : 1 }) }, body)
+		: body
 }
 
-function Button({ text, onPress, kind }) {
-	const bg = kind === 'primary' ? C.accent : kind === 'danger' ? C.danger : '#2b2d31'
-	return h(
-		RN.Pressable,
-		{
-			onPress,
-			style: ({ pressed }) => ({
-				backgroundColor: bg,
-				borderRadius: 8,
-				paddingVertical: 10,
-				paddingHorizontal: 14,
-				alignItems: 'center',
-				opacity: pressed ? 0.7 : 1,
-			}),
-		},
-		h(RN.Text, { style: { color: '#ffffff', fontSize: 14, fontWeight: '600' } }, text),
-	)
-}
-
-function CosmeticField({ label, hint, value, onChange, placeholder }) {
+function Input({ label, hint, value, onChange, placeholder, keyboard }) {
 	return h(
 		RN.View,
-		{ style: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.line } },
-		h(RN.Text, { style: { color: C.text, fontSize: 14 } }, label),
-		hint ? h(RN.Text, { style: { color: C.muted, fontSize: 12, marginTop: 2, marginBottom: 8 } }, hint) : null,
+		{ style: { paddingHorizontal: SPACE.md, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.border } },
+		h(RN.Text, { style: { color: C.dim, fontSize: 12, fontWeight: '600', letterSpacing: 0.4 } }, label),
+		hint ? h(RN.Text, { style: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: 3 } }, hint) : null,
 		h(RN.TextInput, {
 			value,
 			placeholder,
 			placeholderTextColor: C.muted,
 			onChangeText: onChange,
-			style: { backgroundColor: '#111214', borderRadius: 8, color: C.text, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14 },
-		}),
-		h(
-			RN.View,
-			{ style: { flexDirection: 'row', marginTop: 8 } },
-			h(RN.View, { style: { marginRight: 8 } }, h(Button, {
-				text: 'Shop',
-				onPress: () => {
-					if (!openShop()) toast('The shop could not be opened from here')
-				},
-			})),
-			h(Button, { text: 'Paste id', onPress: () => pasteId(onChange) }),
-		),
-	)
-}
-
-function Field({ label, hint, value, onChange, placeholder }) {
-	return h(
-		RN.View,
-		{ style: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.line } },
-		h(RN.Text, { style: { color: C.text, fontSize: 14 } }, label),
-		hint ? h(RN.Text, { style: { color: C.muted, fontSize: 12, marginTop: 2, marginBottom: 8 } }, hint) : null,
-		h(RN.TextInput, {
-			value,
-			placeholder,
-			placeholderTextColor: C.muted,
-			onChangeText: onChange,
+			keyboardType: keyboard,
 			style: {
-				backgroundColor: '#111214',
-				borderRadius: 8,
+				marginTop: 10,
+				height: 44,
+				borderRadius: 12,
+				backgroundColor: C.field,
+				borderWidth: 1,
+				borderColor: C.border,
 				color: C.text,
-				paddingHorizontal: 10,
-				paddingVertical: 8,
-				fontSize: 14,
+				paddingHorizontal: 12,
+				fontSize: 14.5,
 			},
 		}),
 	)
 }
 
-function Toggle({ label, sub, value, onValueChange, last }) {
+function ToggleRow({ label, sub, value, onValueChange, last }) {
 	return h(
 		RN.View,
 		{
 			style: {
 				flexDirection: 'row',
 				alignItems: 'center',
-				paddingVertical: 10,
-				paddingHorizontal: 14,
+				paddingVertical: 14,
+				paddingHorizontal: SPACE.md,
 				borderBottomWidth: last ? 0 : 1,
-				borderBottomColor: C.line,
+				borderBottomColor: C.border,
 			},
 		},
 		h(
 			RN.View,
-			{ style: { flex: 1, paddingRight: 12 } },
-			h(RN.Text, { style: { color: C.text, fontSize: 15 } }, label),
-			sub ? h(RN.Text, { style: { color: C.muted, fontSize: 12, marginTop: 2 } }, sub) : null,
+			{ style: { flex: 1, paddingRight: 14 } },
+			h(RN.Text, { style: { color: C.text, fontSize: 15.5, fontWeight: '600' } }, label),
+			sub ? h(RN.Text, { style: { color: C.muted, fontSize: 12.5, lineHeight: 17, marginTop: 3 } }, sub) : null,
 		),
 		h(RN.Switch, { value: !!value, onValueChange }),
 	)
 }
 
-/* ---------------------------------------------------------------- editor --- */
+function StatusRow({ label, value, ok, last }) {
+	const dot = ok === true ? C.good : ok === false ? C.warn : C.muted
+	return h(
+		RN.View,
+		{
+			style: {
+				flexDirection: 'row',
+				alignItems: 'flex-start',
+				paddingVertical: 12,
+				paddingHorizontal: SPACE.md,
+				borderBottomWidth: last ? 0 : 1,
+				borderBottomColor: C.border,
+			},
+		},
+		h(RN.View, { style: { width: 7, height: 7, borderRadius: 4, backgroundColor: dot, marginTop: 7, marginRight: 12 } }),
+		h(
+			RN.View,
+			{ style: { flex: 1 } },
+			h(RN.Text, { style: { color: C.dim, fontSize: 13.5, fontWeight: '600' } }, label),
+			h(RN.Text, { style: { color: C.muted, fontSize: 12, marginTop: 2, lineHeight: 16 } }, value),
+		),
+	)
+}
 
-function userInfo(id) {
-	const user = safe(() => root().discord.flux.Stores.UserStore.getUser(id))
-	if (user)
-		return {
-			name: user.globalName || user.global_name || user.username || id,
-			handle: user.username ? `@${user.username}` : undefined,
-			avatar: avatarUrlOf(id, user.avatar),
-		}
-	const person = personFor(id)
-	return { name: (person && person.name) || id, handle: undefined, avatar: undefined }
+function Avatar({ uri, size }) {
+	const box = { width: size, height: size, borderRadius: size / 2, backgroundColor: C.surface2 }
+	return uri ? h(RN.Image, { source: { uri }, style: box }) : h(RN.View, { style: box })
 }
 
 /** The biggest size the CDN serves, so nothing in here looks soft. */
@@ -1036,345 +1129,17 @@ function bannerUrlOf(id, hash, size = IMAGE_SIZE) {
 	return `https://cdn.discordapp.com/banners/${id}/${hash}.${ext}?size=${size}`
 }
 
-/**
- * Discord's collectibles shop. The client has no single documented entry point,
- * so the openers are asked for by name and the first one that exists is used.
- * Nothing is captured from the shop: it cannot hand an id back, so the field
- * next to the button is where the id goes, and the note in the page says so.
- */
-function openShop() {
-	const openers = [
-		'openCollectiblesShop',
-		'navigateToCollectiblesShop',
-		'showCollectiblesShop',
-		'openCollectiblesShopHome',
-	]
-	for (const name of openers) {
-		try {
-			const finders = root().modules.finders
-			const found = finders.lookupModule(finders.filters.withProps(name))[0]
-			const call = found && found[name]
-			if (typeof call !== 'function') continue
-			try {
-				call({})
-			} catch {
-				call()
-			}
-			return true
-		} catch {
-			// Try the next opener.
+function userInfo(id) {
+	const user = safe(() => root().discord.flux.Stores.UserStore.getUser(id))
+	if (user)
+		return {
+			name: user.globalName || user.global_name || user.username || id,
+			handle: user.username ? `@${user.username}` : undefined,
+			avatar: avatarUrlOf(id, user.avatar),
 		}
-	}
-	return false
+	const person = personFor(id)
+	return { name: (person && person.name) || id, handle: undefined, avatar: undefined }
 }
-
-/** The first id-looking number in whatever is on the clipboard. */
-function idFrom(text) {
-	if (typeof text !== 'string') return undefined
-	const match = text.match(/\d{15,25}/)
-	return match ? match[0] : undefined
-}
-
-function pasteId(onId) {
-	try {
-		const clipboard = root().externals.ReactNativeClipboard.Clipboard
-		const read = clipboard && clipboard.getString
-		if (typeof read !== 'function') {
-			toast('This build cannot read the clipboard; paste the id by hand')
-			return
-		}
-		const done = text => {
-			const id = idFrom(text)
-			if (id) {
-				onId(id)
-				toast('Id pasted')
-			} else {
-				toast('No id in the clipboard. Copy the item link in the shop first')
-			}
-		}
-		const result = read.call(clipboard)
-		if (result && typeof result.then === 'function') result.then(done).catch(() => toast('Could not read the clipboard'))
-		else done(result)
-	} catch (error) {
-		log(`paste: ${String(error)}`)
-		toast('Could not read the clipboard')
-	}
-}
-
-/**
- * The half-typed values, kept outside React.
- *
- * The editor is a page now, so this matters less than it did when it was a
- * sheet, but a page can still be re-rendered or remounted by the host: keeping
- * the values here means what he has typed is never thrown away by that.
- */
-let draft = null
-
-function draftFor(id, person) {
-	if (!draft || draft.id !== id) {
-		draft = {
-			id,
-			nick: (person && person.nick) || '',
-			colour: (person && person.colour) || '',
-			avatarUrl: (person && person.avatarUrl) || '',
-			bannerUrl: (person && person.bannerUrl) || '',
-			frame: (person && person.frame) || '',
-			decoration: (person && person.decoration) || '',
-			nameplate: (person && person.nameplate) || '',
-			effect: (person && person.effect) || '',
-		}
-	}
-	return draft
-}
-
-function EditorPage({ userId, onDone }) {
-	useStore()
-	const person = personFor(userId) || { id: userId }
-	const info = userInfo(userId)
-	const d = draftFor(userId, person)
-	const own = safe(() => root().discord.flux.Stores.UserStore.getUser(userId)) || {}
-	const previewPicture = (d.avatarUrl || '').trim() || avatarUrlOf(userId, own.avatar)
-	const previewBanner = (d.bannerUrl || '').trim() || bannerUrlOf(userId, own.banner)
-	const [nick, setNick] = React.useState(d.nick)
-	const [colour, setColour] = React.useState(d.colour)
-	const [hexText, setHexText] = React.useState(d.colour)
-	const [avatarUrl, setAvatarUrl] = React.useState(d.avatarUrl)
-	const [bannerUrl, setBannerUrl] = React.useState(d.bannerUrl)
-	const [frame, setFrame] = React.useState(d.frame)
-	const [decoration, setDecoration] = React.useState(d.decoration)
-	const [nameplate, setNameplate] = React.useState(d.nameplate)
-	const [effect, setEffect] = React.useState(d.effect)
-	const [wheelOpen, setWheelOpen] = React.useState(false)
-
-	const keepIn = (key, setter) => value => {
-		d[key] = value
-		setter(value)
-	}
-
-	const keep = () => {
-		upsert(userId, {
-			name: info.name,
-			nick: (d.nick || '').trim(),
-			colour: d.colour || '',
-			avatarUrl: (d.avatarUrl || '').trim(),
-			bannerUrl: (d.bannerUrl || '').trim(),
-			frame: (d.frame || '').trim(),
-			decoration: (d.decoration || '').trim(),
-			nameplate: (d.nameplate || '').trim(),
-			effect: (d.effect || '').trim(),
-		})
-		draft = null
-		toast('Saved')
-	}
-
-	return h(
-		Screen,
-		null,
-		h(
-			RN.View,
-			{
-				style: {
-					flexDirection: 'row',
-					alignItems: 'center',
-					padding: 14,
-					borderBottomWidth: 1,
-					borderBottomColor: C.line,
-				},
-			},
-			info.avatar ? h(RN.Image, { source: { uri: info.avatar }, style: { width: 38, height: 38, borderRadius: 19, marginRight: 10 } }) : null,
-			h(
-				RN.View,
-				{ style: { flex: 1 } },
-				h(RN.Text, { style: { color: C.text, fontSize: 17, fontWeight: '600' } }, info.name),
-				h(RN.Text, { style: { color: C.muted, fontSize: 12 } }, info.handle || userId),
-			),
-			h(
-				RN.Pressable,
-				{ onPress: onDone, style: { padding: 8 } },
-				h(RN.Text, { style: { color: C.accent, fontSize: 15, fontWeight: '600' } }, 'Done'),
-			),
-		),
-		h(
-			RN.ScrollView,
-			{ style: { flex: 1 }, contentContainerStyle: { paddingBottom: 48 } },
-			Title({ children: 'Name' }),
-			h(Card, null, h(Field, { label: 'Private nickname', hint: 'Only you see this name', value: nick, onChange: setNick, placeholder: 'Their name for you' })),
-			Title({ children: 'Colour' }),
-			h(
-				Card,
-				null,
-				h(
-					RN.View,
-					{ style: { padding: 14 } },
-					h(
-						RN.View,
-						{ style: { flexDirection: 'row', flexWrap: 'wrap' } },
-						QUICK.map(value =>
-							h(RN.Pressable, {
-								key: value,
-								onPress: () => {
-									d.colour = value
-									setColour(value)
-									setHexText(value)
-								},
-								style: {
-									width: 34,
-									height: 34,
-									borderRadius: 17,
-									backgroundColor: value,
-									borderWidth: colour === value ? 2 : 1,
-									borderColor: colour === value ? C.accent : C.line,
-									marginRight: 8,
-									marginBottom: 8,
-								},
-							}),
-						),
-					),
-					h(
-						RN.View,
-						{ style: { flexDirection: 'row', alignItems: 'center', marginTop: 4 } },
-						h(RN.TextInput, {
-							value: hexText,
-							placeholder: '#5865f2',
-							placeholderTextColor: C.muted,
-							onChangeText: text => {
-								setHexText(text)
-								const clean = text.trim().startsWith('#') ? text.trim() : `#${text.trim()}`
-								if (hexToInt(clean)) {
-									d.colour = clean.toLowerCase()
-									setColour(clean.toLowerCase())
-								}
-							},
-							style: {
-								flex: 1,
-								backgroundColor: '#111214',
-								borderRadius: 8,
-								color: C.text,
-								paddingHorizontal: 10,
-								paddingVertical: 8,
-								marginRight: 8,
-							},
-						}),
-						h(Button, { text: 'Wheel', onPress: () => setWheelOpen(true) }),
-						h(RN.View, { style: { width: 8 } }),
-						h(Button, {
-							text: 'None',
-							onPress: () => {
-								d.colour = ''
-								setColour('')
-								setHexText('')
-							},
-						}),
-					),
-				),
-			),
-			Title({ children: 'Picture and banner', sub: 'By link. The preview is the full size image Discord serves' }),
-			previewPicture || previewBanner
-				? h(
-						Card,
-						null,
-						h(
-							RN.View,
-							{ style: { padding: 12 } },
-							previewPicture
-								? h(RN.Image, {
-										source: { uri: previewPicture },
-										style: { width: 96, height: 96, borderRadius: 48, backgroundColor: '#111214' },
-									})
-								: null,
-							previewBanner
-								? h(RN.Image, {
-										source: { uri: previewBanner },
-										style: { width: '100%', height: 120, borderRadius: 8, marginTop: 12, backgroundColor: '#111214' },
-										resizeMode: 'cover',
-									})
-								: null,
-						),
-					)
-				: null,
-			h(
-				Card,
-				null,
-				h(Field, { label: 'Picture link', hint: 'https://... replaces their picture for you', value: avatarUrl, onChange: setAvatarUrl, placeholder: 'https://' }),
-				h(Field, { label: 'Banner link', hint: 'https://... replaces their banner for you', value: bannerUrl, onChange: setBannerUrl, placeholder: 'https://' }),
-			),
-			Title({ children: 'Profile cosmetics, for free', sub: 'Collectible ids. Nothing is bought or sent to Discord.' }),
-			h(
-				Card,
-				null,
-				h(CosmeticField, { label: 'Profile frame id', value: frame, onChange: keepIn('frame', setFrame), placeholder: 'frame id' }),
-				h(CosmeticField, { label: 'Avatar decoration id', value: decoration, onChange: keepIn('decoration', setDecoration), placeholder: 'decoration id' }),
-				h(CosmeticField, { label: 'Nameplate id', value: nameplate, onChange: keepIn('nameplate', setNameplate), placeholder: 'nameplate id' }),
-				h(CosmeticField, { label: 'Profile effect id', value: effect, onChange: keepIn('effect', setEffect), placeholder: 'effect id' }),
-			),
-			h(
-				RN.View,
-				{ style: { flexDirection: 'row', paddingHorizontal: 12, paddingTop: 18 } },
-				h(RN.View, { style: { flex: 1, marginRight: 8 } }, h(Button, { text: 'Save', kind: 'primary', onPress: keep })),
-				h(RN.View, { style: { flex: 1 } }, h(Button, {
-					text: 'Remove',
-					kind: 'danger',
-					onPress: () => {
-						remove(userId)
-						if (onDone) onDone()
-					},
-				})),
-			),
-		),
-		wheelOpen
-			? h(WheelPanel, {
-					value: colour,
-					onPick: hex => {
-						setColour(hex)
-						setHexText(hex)
-					},
-					onClose: () => setWheelOpen(false),
-				})
-			: null,
-	)
-}
-
-/** The colour wheel, inline in the page: no overlay, nothing to remount. */
-function WheelPanel({ value, onPick, onClose }) {
-	const size = 240
-	const pick = (x, y) => {
-		const dx = x - size / 2
-		const dy = y - size / 2
-		const radius = Math.min(1, Math.sqrt(dx * dx + dy * dy) / (size / 2))
-		let angle = (Math.atan2(dy, dx) * 180) / Math.PI
-		if (angle < 0) angle += 360
-		onPick(hsvToHex(angle, radius, 1))
-	}
-	const pan = React.useMemo(
-		() =>
-			RN.PanResponder.create({
-				onStartShouldSetPanResponder: () => true,
-				onMoveShouldSetPanResponder: () => true,
-				onPanResponderGrant: event => pick(event.nativeEvent.locationX, event.nativeEvent.locationY),
-				onPanResponderMove: event => pick(event.nativeEvent.locationX, event.nativeEvent.locationY),
-			}),
-		[],
-	)
-	return h(
-		RN.View,
-		{ style: { alignItems: 'center', paddingVertical: 12 } },
-		h(
-			RN.View,
-			{ ...pan.panHandlers, style: { width: size, height: size, borderRadius: size / 2, overflow: 'hidden' } },
-			h(RN.Image, { source: { uri: WHEEL_URI }, style: { width: size, height: size } }),
-		),
-		h(
-			RN.View,
-			{ style: { flexDirection: 'row', alignItems: 'center', marginTop: 10 } },
-			h(RN.View, {
-				style: { width: 30, height: 30, borderRadius: 15, backgroundColor: value || '#000000', borderWidth: 1, borderColor: C.line, marginRight: 12 },
-			}),
-			h(Button, { text: 'Close wheel', onPress: onClose }),
-		),
-	)
-}
-
-/* ---------------------------------------------------------------- search --- */
 
 function currentUserId() {
 	return safe(() => root().discord.flux.Stores.UserStore.getCurrentUser().id)
@@ -1428,7 +1193,461 @@ function searchUsers(needle) {
 	return out
 }
 
+function openShop() {
+	const openers = ['openCollectiblesShop', 'navigateToCollectiblesShop', 'showCollectiblesShop', 'openCollectiblesShopHome']
+	for (const name of openers) {
+		try {
+			const f = root().modules.finders
+			const found = f.lookupModule(f.filters.withProps(name))[0]
+			const call = found && found[name]
+			if (typeof call !== 'function') continue
+			try {
+				call({})
+			} catch {
+				call()
+			}
+			return true
+		} catch {
+			// Try the next opener.
+		}
+	}
+	return false
+}
+
+/** The first id-looking number in whatever is on the clipboard. */
+function idFrom(text) {
+	if (typeof text !== 'string') return undefined
+	const match = text.match(/\d{15,25}/)
+	return match ? match[0] : undefined
+}
+
+function pasteId(onId) {
+	try {
+		const clipboard = root().externals.ReactNativeClipboard.Clipboard
+		const read = clipboard && clipboard.getString
+		if (typeof read !== 'function') {
+			toast('This build cannot read the clipboard; paste the id by hand')
+			return
+		}
+		const done = text => {
+			const id = idFrom(text)
+			if (id) {
+				onId(id)
+				toast('Id pasted')
+			} else {
+				toast('No id in the clipboard. Copy the item link in the shop first')
+			}
+		}
+		const result = read.call(clipboard)
+		if (result && typeof result.then === 'function') result.then(done).catch(() => toast('Could not read the clipboard'))
+		else done(result)
+	} catch (error) {
+		log(`paste: ${String(error)}`)
+		toast('Could not read the clipboard')
+	}
+}
+
+/* ---------------------------------------------------------------- editor --- */
+
+/**
+ * The half-typed values, kept outside React, so a re-render or a remount never
+ * throws away what he has typed.
+ */
+let draft = null
+
+function draftFor(id, person) {
+	if (!draft || draft.id !== id) {
+		draft = {
+			id,
+			nick: (person && person.nick) || '',
+			colour: (person && person.colour) || '',
+			avatarUrl: (person && person.avatarUrl) || '',
+			bannerUrl: (person && person.bannerUrl) || '',
+			frame: (person && person.frame) || '',
+			decoration: (person && person.decoration) || '',
+			nameplate: (person && person.nameplate) || '',
+			effect: (person && person.effect) || '',
+		}
+	}
+	return draft
+}
+
+function chipsFor(person) {
+	const chips = []
+	if (person.nick) chips.push('nickname')
+	if (person.colour) chips.push('colour')
+	if (person.avatarUrl) chips.push('picture')
+	if (person.bannerUrl) chips.push('banner')
+	if (person.frame) chips.push('frame')
+	if (person.decoration) chips.push('decoration')
+	if (person.nameplate) chips.push('nameplate')
+	if (person.effect) chips.push('effect')
+	return chips
+}
+
+function SmallAction({ text, onPress }) {
+	return h(
+		RN.Pressable,
+		{
+			onPress,
+			style: ({ pressed }) => ({
+				height: 42,
+				paddingHorizontal: 13,
+				borderRadius: 11,
+				alignItems: 'center',
+				justifyContent: 'center',
+				backgroundColor: C.surface2,
+				borderWidth: 1,
+				borderColor: C.border,
+				opacity: pressed ? 0.7 : 1,
+			}),
+		},
+		h(RN.Text, { style: { color: C.dim, fontSize: 13, fontWeight: '600' } }, text),
+	)
+}
+
+function CosmeticField({ label, value, onChange, placeholder, last }) {
+	return h(
+		RN.View,
+		{ style: { paddingHorizontal: SPACE.md, paddingTop: 14, paddingBottom: last ? 16 : 12, borderBottomWidth: last ? 0 : 1, borderBottomColor: C.border } },
+		h(RN.Text, { style: { color: C.dim, fontSize: 12, fontWeight: '600', letterSpacing: 0.4 } }, label),
+		h(
+			RN.View,
+			{ style: { flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 8 } },
+			h(RN.TextInput, {
+				value,
+				placeholder,
+				placeholderTextColor: C.muted,
+				onChangeText: onChange,
+				style: {
+					flex: 1,
+					height: 42,
+					borderRadius: 11,
+					backgroundColor: C.field,
+					borderWidth: 1,
+					borderColor: C.border,
+					color: C.text,
+					paddingHorizontal: 12,
+					fontSize: 14,
+				},
+			}),
+			h(SmallAction, {
+				text: 'Shop',
+				onPress: () => {
+					if (!openShop()) toast('The shop could not be opened from here')
+				},
+			}),
+			h(SmallAction, { text: 'Paste', onPress: () => pasteId(onChange) }),
+		),
+	)
+}
+
+function EditorPage({ userId, onDone }) {
+	useStore()
+	const person = personFor(userId) || { id: userId }
+	const info = userInfo(userId)
+	const d = draftFor(userId, person)
+	const own = safe(() => root().discord.flux.Stores.UserStore.getUser(userId)) || {}
+	const previewPicture = (d.avatarUrl || '').trim() || avatarUrlOf(userId, own.avatar)
+	const previewBanner = (d.bannerUrl || '').trim() || bannerUrlOf(userId, own.banner)
+
+	const [nick, setNick] = React.useState(d.nick)
+	const [colour, setColour] = React.useState(d.colour)
+	const [hexText, setHexText] = React.useState(d.colour)
+	const [avatarUrl, setAvatarUrl] = React.useState(d.avatarUrl)
+	const [bannerUrl, setBannerUrl] = React.useState(d.bannerUrl)
+	const [frame, setFrame] = React.useState(d.frame)
+	const [decoration, setDecoration] = React.useState(d.decoration)
+	const [nameplate, setNameplate] = React.useState(d.nameplate)
+	const [effect, setEffect] = React.useState(d.effect)
+	const [wheelOpen, setWheelOpen] = React.useState(false)
+
+	const keepIn = (key, setter) => value => {
+		d[key] = value
+		setter(value)
+	}
+
+	const keep = () => {
+		upsert(userId, {
+			name: info.name,
+			nick: (d.nick || '').trim(),
+			colour: d.colour || '',
+			avatarUrl: (d.avatarUrl || '').trim(),
+			bannerUrl: (d.bannerUrl || '').trim(),
+			frame: (d.frame || '').trim(),
+			decoration: (d.decoration || '').trim(),
+			nameplate: (d.nameplate || '').trim(),
+			effect: (d.effect || '').trim(),
+		})
+		draft = null
+		toast('Saved')
+		onDone()
+	}
+
+	const chips = chipsFor(d)
+
+	return h(
+		Screen,
+		null,
+		h(
+			RN.View,
+			{
+				style: {
+					height: 54,
+					flexDirection: 'row',
+					alignItems: 'center',
+					paddingHorizontal: SPACE.md,
+					borderBottomWidth: 1,
+					borderBottomColor: C.border,
+					backgroundColor: C.bg,
+				},
+			},
+			h(
+				RN.Pressable,
+				{ onPress: onDone, style: { paddingVertical: 8, paddingRight: 12 } },
+				h(RN.Text, { style: { color: C.dim, fontSize: 15, fontWeight: '600' } }, '\u2039 Back'),
+			),
+			h(RN.Text, { style: { flex: 1, textAlign: 'center', color: C.text, fontSize: 16, fontWeight: '700' } }, 'Edit person'),
+			h(
+				RN.Pressable,
+				{ onPress: keep, style: { paddingVertical: 8, paddingLeft: 12 } },
+				h(RN.Text, { style: { color: C.accent, fontSize: 15, fontWeight: '700' } }, 'Save'),
+			),
+		),
+		h(
+			RN.ScrollView,
+			{ style: { flex: 1 }, contentContainerStyle: { paddingBottom: 48 }, keyboardShouldPersistTaps: 'handled' },
+			h(
+				RN.View,
+				{ style: { alignItems: 'center', paddingTop: SPACE.lg, paddingBottom: SPACE.sm } },
+				h(Avatar, { uri: previewPicture, size: 76 }),
+				h(RN.Text, { style: { color: C.text, fontSize: 22, fontWeight: '700', marginTop: 12, letterSpacing: -0.3 } }, info.name),
+				h(RN.Text, { style: { color: C.muted, fontSize: 12.5, marginTop: 3 } }, info.handle || userId),
+				chips.length
+					? h(
+							RN.View,
+							{ style: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 12, gap: 6, paddingHorizontal: SPACE.lg } },
+							chips.map(text => h(Chip, { key: text, text, tone: 'accent' })),
+						)
+					: null,
+			),
+			Section({
+				title: 'Name',
+				hint: 'Only you see this name. Their real profile is untouched.',
+				children: h(Card, null, h(Input, {
+					label: 'Private nickname',
+					value: nick,
+					onChange: keepIn('nick', setNick),
+					placeholder: 'Their name for you',
+				})),
+			}),
+			Section({
+				title: 'Colour',
+				children: h(
+					Card,
+					null,
+					h(
+						RN.View,
+						{ style: { padding: SPACE.md } },
+						h(
+							RN.View,
+							{ style: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 } },
+							h(RN.View, {
+								style: {
+									width: 42,
+									height: 42,
+									borderRadius: 21,
+									backgroundColor: colour || C.surface2,
+									borderWidth: 1,
+									borderColor: colour ? colour : C.border,
+								},
+							}),
+							h(
+								RN.View,
+								{ style: { flex: 1, marginLeft: 12 } },
+								h(RN.Text, { style: { color: C.text, fontSize: 15, fontWeight: '600' } }, colour || 'No colour of its own'),
+								h(RN.Text, { style: { color: C.muted, fontSize: 12, marginTop: 2 } }, 'Used for their name in chat'),
+							),
+							h(SmallAction, { text: wheelOpen ? 'Hide' : 'Wheel', onPress: () => setWheelOpen(!wheelOpen) }),
+						),
+						h(
+							RN.View,
+							{ style: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 } },
+							QUICK.map(value =>
+								h(RN.Pressable, {
+									key: value,
+									onPress: () => {
+										d.colour = value
+										setColour(value)
+										setHexText(value)
+									},
+									style: {
+										width: 34,
+										height: 34,
+										borderRadius: 17,
+										backgroundColor: value,
+										borderWidth: colour === value ? 3 : 1,
+										borderColor: colour === value ? C.text : C.border,
+									},
+								}),
+							),
+						),
+						h(
+							RN.View,
+							{ style: { flexDirection: 'row', alignItems: 'center', marginTop: 14, gap: 10 } },
+							h(RN.TextInput, {
+								value: hexText,
+								placeholder: '#5865f2',
+								placeholderTextColor: C.muted,
+								onChangeText: text => {
+									setHexText(text)
+									const clean = text.trim().startsWith('#') ? text.trim() : `#${text.trim()}`
+									if (hexToInt(clean)) {
+										d.colour = clean.toLowerCase()
+										setColour(clean.toLowerCase())
+									}
+								},
+								style: {
+									flex: 1,
+									height: 44,
+									borderRadius: 12,
+									backgroundColor: C.field,
+									borderWidth: 1,
+									borderColor: C.border,
+									color: C.text,
+									paddingHorizontal: 12,
+									fontSize: 14.5,
+								},
+							}),
+							h(Button, {
+								text: 'None',
+								style: { height: 44, paddingHorizontal: 16 },
+								onPress: () => {
+									d.colour = ''
+									setColour('')
+									setHexText('')
+								},
+							}),
+						),
+					),
+					wheelOpen
+						? h(WheelPanel, {
+								value: colour,
+								onPick: hex => {
+									d.colour = hex
+									setColour(hex)
+									setHexText(hex)
+								},
+							})
+						: null,
+				),
+			}),
+			Section({
+				title: 'Picture and banner',
+				hint: 'By link. The preview is the full-size image Discord serves.',
+				children: h(
+					Card,
+					null,
+					h(
+						RN.View,
+						{ style: { padding: SPACE.md } },
+						previewBanner
+							? h(RN.Image, {
+									source: { uri: previewBanner },
+									style: { width: '100%', height: 96, borderRadius: 12, backgroundColor: C.surface2, borderWidth: 1, borderColor: C.border },
+								})
+							: h(RN.View, { style: { width: '100%', height: 96, borderRadius: 12, backgroundColor: C.surface2, borderWidth: 1, borderColor: C.border } }),
+						h(
+							RN.View,
+							{ style: { flexDirection: 'row', alignItems: 'center', marginTop: 12 } },
+							h(Avatar, { uri: previewPicture, size: 48 }),
+							h(RN.Text, { style: { flex: 1, color: C.muted, fontSize: 12, marginLeft: 12, lineHeight: 17 } }, 'This is exactly what the plugin draws in Discord.'),
+						),
+					),
+					h(Input, {
+						label: 'Picture link',
+						value: avatarUrl,
+						onChange: keepIn('avatarUrl', setAvatarUrl),
+						placeholder: 'https://...',
+					}),
+					h(Input, {
+						label: 'Banner link',
+						value: bannerUrl,
+						onChange: keepIn('bannerUrl', setBannerUrl),
+						placeholder: 'https://...',
+					}),
+				),
+			}),
+			Section({
+				title: 'Cosmetics',
+				hint: 'Paste an id, or press Shop to browse Discord\u2019s shop. The shop cannot hand the id back, so copy the item link there and press Paste id. Nothing is bought or sent to Discord.',
+				children: h(
+					Card,
+					null,
+					h(CosmeticField, { label: 'Profile frame id', value: frame, onChange: keepIn('frame', setFrame), placeholder: 'frame id' }),
+					h(CosmeticField, { label: 'Avatar decoration id', value: decoration, onChange: keepIn('decoration', setDecoration), placeholder: 'decoration id' }),
+					h(CosmeticField, { label: 'Nameplate id', value: nameplate, onChange: keepIn('nameplate', setNameplate), placeholder: 'nameplate id' }),
+					h(CosmeticField, { label: 'Profile effect id', value: effect, onChange: keepIn('effect', setEffect), placeholder: 'effect id', last: true }),
+				),
+			}),
+			h(
+				RN.View,
+				{ style: { flexDirection: 'row', gap: 12, paddingHorizontal: SPACE.md, paddingTop: SPACE.lg } },
+				h(Button, { text: 'Save', kind: 'primary', style: { flex: 2 }, onPress: keep }),
+				h(Button, {
+					text: 'Remove',
+					kind: 'danger',
+					style: { flex: 1 },
+					onPress: () => {
+						remove(userId)
+						onDone()
+					},
+				}),
+			),
+		),
+	)
+}
+
+/** The colour wheel, inline in the page: no overlay, nothing to remount. */
+function WheelPanel({ value, onPick }) {
+	const size = 240
+	const pick = (x, y) => {
+		const dx = x - size / 2
+		const dy = y - size / 2
+		const radius = Math.min(1, Math.sqrt(dx * dx + dy * dy) / (size / 2))
+		let angle = (Math.atan2(dy, dx) * 180) / Math.PI
+		if (angle < 0) angle += 360
+		onPick(hsvToHex(angle, radius, 1))
+	}
+	const pan = React.useMemo(
+		() =>
+			RN.PanResponder.create({
+				onStartShouldSetPanResponder: () => true,
+				onMoveShouldSetPanResponder: () => true,
+				onPanResponderGrant: event => pick(event.nativeEvent.locationX, event.nativeEvent.locationY),
+				onPanResponderMove: event => pick(event.nativeEvent.locationX, event.nativeEvent.locationY),
+			}),
+		[],
+	)
+	return h(
+		RN.View,
+		{ style: { alignItems: 'center', paddingBottom: SPACE.md, borderTopWidth: 1, borderTopColor: C.border, paddingTop: SPACE.md } },
+		h(
+			RN.View,
+			{ ...pan.panHandlers, style: { width: size, height: size, borderRadius: size / 2, overflow: 'hidden' } },
+			h(RN.Image, { source: { uri: WHEEL_URI }, style: { width: size, height: size } }),
+		),
+		h(RN.Text, { style: { color: C.muted, fontSize: 12, marginTop: 10 } }, value ? `Picked ${value}` : 'Drag around the wheel'),
+	)
+}
+
 /* -------------------------------------------------------------- settings --- */
+
+function hookStatus(value) {
+	if (/hooked|row shown|in the plugin settings/i.test(String(value))) return true
+	if (/not|failed|no |did not/i.test(String(value))) return false
+	return undefined
+}
 
 function SettingsPage() {
 	useStore()
@@ -1436,8 +1655,6 @@ function SettingsPage() {
 	const [editing, setEditing] = React.useState(null)
 	const now = data()
 
-	// The editor is a page of its own inside this screen: no overlay, so a
-	// keyboard opening cannot close it or lose what is being typed.
 	if (editing)
 		return h(EditorPage, {
 			userId: editing,
@@ -1448,87 +1665,103 @@ function SettingsPage() {
 		})
 
 	const needle = search.trim().toLowerCase()
-	const found = needle ? searchUsers(needle).filter(hit => !personFor(hit.id)) : []
-
 	const shown = now.users.filter(person =>
 		!needle ? true : String(person.name || '').toLowerCase().includes(needle) || String(person.id).includes(needle),
 	)
+	const found = needle ? searchUsers(needle).filter(hit => !personFor(hit.id)) : []
+	const hookKeys = Object.keys(hooks)
 
 	return h(
 		Screen,
 		null,
 		h(
 			RN.ScrollView,
-			{ style: { flex: 1 }, contentContainerStyle: { paddingBottom: 48 }, keyboardShouldPersistTaps: 'handled' },
-			Title({ children: 'Local Names', sub: 'Change how one person is named and shown, for you only. Their real profile is untouched and nothing is sent to Discord.' }),
-			h(
-				RN.View,
-				{ style: { flexDirection: 'row', paddingHorizontal: 12, paddingBottom: 6 } },
-				h(RN.View, { style: { flex: 1, marginRight: 8 } }, h(Button, { text: 'Copy log', onPress: () => copyLogs() })),
-				h(RN.View, { style: { flex: 1 } }, h(Button, { text: 'Clear log', onPress: () => { entries.length = 0; notify() } })),
-			),
-			Title({ children: 'On or off' }),
-			h(Card, null, h(Toggle, {
-				label: 'Local Names',
-				sub: 'Off puts every name, colour and picture back the way Discord has them.',
-				value: now.enabled,
-				onValueChange: value => save({ enabled: value }),
-				last: true,
-			})),
-			Title({ children: 'What it changes' }),
-			h(
-				Card,
-				null,
-				h(Toggle, { label: 'Private nickname', sub: 'The name you see for them', value: now.parts.nick, onValueChange: v => patchParts({ nick: v }) }),
-				h(Toggle, { label: 'Name colour', sub: 'Their name in chat', value: now.parts.colour, onValueChange: v => patchParts({ colour: v }) }),
-				h(Toggle, { label: 'Picture', sub: 'Their profile picture', value: now.parts.avatar, onValueChange: v => patchParts({ avatar: v }) }),
-				h(Toggle, { label: 'Banner', sub: 'Their profile banner', value: now.parts.banner, onValueChange: v => patchParts({ banner: v }) }),
-				h(Toggle, { label: 'Frames and cosmetics', sub: 'Frame, decoration, nameplate, effect', value: now.parts.cosmetics, onValueChange: v => patchParts({ cosmetics: v }), last: true }),
-			),
-			Title({ children: `People (${now.users.length})` }),
-			h(
-				Card,
-				null,
-				h(
-					RN.View,
-					{ style: { padding: 12 } },
-					h(RN.TextInput, {
-						value: search,
-						placeholder: 'Search a name, a username, or an id',
-						placeholderTextColor: C.muted,
-						onChangeText: setSearch,
-						style: { backgroundColor: '#111214', borderRadius: 8, color: C.text, paddingHorizontal: 10, paddingVertical: 8 },
-					}),
+			{ style: { flex: 1 }, contentContainerStyle: { paddingBottom: 56 }, keyboardShouldPersistTaps: 'handled' },
+			h(PageHeader, {
+				title: 'Local Names',
+				subtitle: 'A private name, colour and look for anyone. Only you see it, and nothing is sent to Discord.',
+				right: h(Pill, {
+					text: now.enabled ? 'ON' : 'OFF',
+					on: now.enabled,
+					onPress: () => save({ enabled: !now.enabled }),
+				}),
+			}),
+			Section({
+				title: 'What it changes',
+				children: h(
+					Card,
+					null,
+					h(ToggleRow, { label: 'Private nickname', sub: 'The name you see for them', value: now.parts.nick, onValueChange: v => patchParts({ nick: v }) }),
+					h(ToggleRow, { label: 'Name colour', sub: 'Their name in chat', value: now.parts.colour, onValueChange: v => patchParts({ colour: v }) }),
+					h(ToggleRow, { label: 'Picture', sub: 'Their profile picture', value: now.parts.avatar, onValueChange: v => patchParts({ avatar: v }) }),
+					h(ToggleRow, { label: 'Banner', sub: 'Their profile banner', value: now.parts.banner, onValueChange: v => patchParts({ banner: v }) }),
+					h(ToggleRow, { label: 'Frames and cosmetics', sub: 'Frame, decoration, nameplate, effect', value: now.parts.cosmetics, onValueChange: v => patchParts({ cosmetics: v }), last: true }),
 				),
-				shown.length === 0
-					? h(Row, { label: 'Nobody yet', sub: 'Open a profile, press the menu, then Local Names.', last: true })
-					: shown.map((person, i) => {
-							const info = userInfo(person.id)
-							return h(Row, {
-								key: person.id,
-								label: info.name,
-								sub: describe(person),
-								last: i === shown.length - 1,
-								left: info.avatar ? h(RN.Image, { source: { uri: info.avatar }, style: { width: 32, height: 32, borderRadius: 16 } }) : null,
-								onPress: () => setEditing(person.id),
-							})
-						}),
-			),
-			found.length
-				? h(
+			}),
+			Section({
+				title: `People (${now.users.length})`,
+				children: h(
+					RN.View,
+					null,
+					h(
 						RN.View,
-						{ key: 'found' },
-						Title({ children: `Found in Discord (${found.length})`, sub: 'Tap a person to add them and edit them' }),
-						h(
+						{ style: { paddingHorizontal: SPACE.md, marginBottom: 10 } },
+						h(RN.TextInput, {
+							value: search,
+							placeholder: 'Search a name, a username, or an id',
+							placeholderTextColor: C.muted,
+							onChangeText: setSearch,
+							style: {
+								height: 44,
+								borderRadius: 12,
+								backgroundColor: C.surface,
+								borderWidth: 1,
+								borderColor: C.border,
+								color: C.text,
+								paddingHorizontal: 12,
+								fontSize: 14.5,
+							},
+						}),
+					),
+					h(
+						Card,
+						null,
+						shown.length
+							? shown.map((person, i) => {
+									const info = userInfo(person.id)
+									return h(ListRow, {
+										key: person.id,
+										title: person.nick || info.name,
+										subtitle: person.nick ? `${info.name}${info.handle ? ` · ${info.handle}` : ''}` : info.handle || person.id,
+										chips: chipsFor(person),
+										last: i === shown.length - 1,
+										left: h(Avatar, { uri: info.avatar, size: 44 }),
+										onPress: () => setEditing(person.id),
+									})
+								})
+							: h(ListRow, {
+									title: 'Nobody yet',
+									subtitle: 'Search below, or open a profile and use the menu.',
+									last: true,
+								}),
+					),
+				),
+			}),
+			found.length
+				? Section({
+						title: `Found in Discord (${found.length})`,
+						hint: 'Tap a person to add them and edit them.',
+						children: h(
 							Card,
 							null,
 							found.map((hit, i) =>
-								h(Row, {
+								h(ListRow, {
 									key: hit.id,
-									label: hit.name,
-									sub: hit.handle || hit.id,
+									title: hit.name,
+									subtitle: hit.handle || hit.id,
 									last: i === found.length - 1,
-									left: hit.avatar ? h(RN.Image, { source: { uri: hit.avatar }, style: { width: 32, height: 32, borderRadius: 16 } }) : null,
+									left: h(Avatar, { uri: hit.avatar, size: 44 }),
+									right: h(Chip, { text: 'Add', tone: 'accent' }),
 									onPress: () => {
 										const worn = cosmeticsFrom(hit.id)
 										upsert(hit.id, { name: hit.name, nick: hit.name, ...worn })
@@ -1537,28 +1770,58 @@ function SettingsPage() {
 								}),
 							),
 						),
-					)
+					})
 				: null,
-			Title({ children: 'What is working' }),
-			h(
-				Card,
-				null,
-				Object.keys(hooks).map((key, i, all) =>
-					h(Row, { key, label: key, sub: String(hooks[key]), last: i === all.length - 1 }),
+			Section({
+				title: 'Diagnostics',
+				right: h(
+					RN.View,
+					{ style: { flexDirection: 'row', gap: 8 } },
+					h(SmallAction, { text: 'Copy log', onPress: () => copyLogs() }),
+					h(SmallAction, {
+						text: 'Clear',
+						onPress: () => {
+							entries.length = 0
+							notify()
+						},
+					}),
 				),
-			),
-			Title({ children: 'Recent events' }),
-			h(
-				Card,
-				null,
-				entries.length === 0
-					? h(Row, { label: 'Nothing noted yet', sub: 'Events show up here as the plugin works.', last: true })
-					: entries
-							.slice()
-							.reverse()
-							.slice(0, 12)
-							.map((entry, i, all) => h(Row, { key: `${entry.at}-${i}`, label: entry.text, sub: clock(entry.at), last: i === all.length - 1 })),
-			),
+				children: h(
+					Card,
+					null,
+					hookKeys.map((key, i) =>
+						h(StatusRow, {
+							key,
+							label: key.charAt(0).toUpperCase() + key.slice(1),
+							value: String(hooks[key]),
+							ok: hookStatus(hooks[key]),
+							last: i === hookKeys.length - 1,
+						}),
+					),
+				),
+			}),
+			Section({
+				title: 'Events',
+				children: h(
+					Card,
+					null,
+					entries.length
+						? entries
+								.slice()
+								.reverse()
+								.slice(0, 8)
+								.map((entry, i, all) =>
+									h(ListRow, {
+										key: `${entry.at}-${i}`,
+										title: entry.text,
+										subtitle: clock(entry.at),
+										dense: true,
+										last: i === all.length - 1,
+									}),
+								)
+						: h(ListRow, { title: 'Nothing noted yet', subtitle: 'Events show up here as the plugin works.', dense: true, last: true }),
+				),
+			}),
 		),
 	)
 }
