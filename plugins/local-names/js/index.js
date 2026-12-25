@@ -618,7 +618,13 @@ function applyProfile(profile, id) {
 }
 
 function installMenu(cleanup) {
+	// The same shape Profile Actions uses on this build: the finder is asked for
+	// the namespace (returnNamespace), the component is its `default`, and the
+	// rows are added to the group above "Ignore". Without returnNamespace the
+	// callback is handed the component itself, `default` is undefined, and the
+	// row silently never appears - which is exactly what 1.0.1 did.
 	let hooked = 0
+	let rows = 0
 	for (const name of ['UserProfileOverflowMenu', 'BotUserProfileOverflowMenu']) {
 		try {
 			const f = finders()
@@ -626,31 +632,45 @@ function installMenu(cleanup) {
 				f.filters.withName(name),
 				module => {
 					try {
-						if (typeof module.default !== 'function') return
+						const host = module
+						if (!host || typeof host.default !== 'function') {
+							const shape = host && typeof host === 'object' ? Object.keys(host).join(', ') : typeof host
+							log(`menu ${name}: no default export (got ${shape})`)
+							return
+						}
 						let lastProps
-						cleanup(patcher().before(module, 'default', args => {
+						cleanup(patcher().before(host, 'default', args => {
 							lastProps = args && args[0]
 							return args
 						}))
-						cleanup(patcher().after(module, 'default', menu => {
+						cleanup(patcher().after(host, 'default', menu => {
 							const props = lastProps
 							lastProps = undefined
-							const id = props && props.user && props.user.id
-							if (typeof id !== 'string') return menu
-							return safe(() => addMenuRow(menu, id)) || menu
+							const id = (props && props.user && props.user.id) || (props && props.userId)
+							if (typeof id !== 'string') {
+								log(`menu ${name}: no user id on the menu props`)
+								return menu
+							}
+							const added = safe(() => addMenuRow(menu, id))
+							if (added) rows++
+							else log(`menu ${name}: no item groups found to add to`)
+							return menu
 						}))
 						hooked++
+						log(`menu ${name}: hooked`)
 					} catch (error) {
 						log(`menu ${name}: ${String(error)}`)
 					}
 				},
-				{ max: 4 },
+				{ returnNamespace: true, max: 4 },
 			)
 		} catch (error) {
 			log(`menu ${name}: ${String(error)}`)
 		}
 	}
-	hooks.menu = hooked ? `${hooked} menu(s) hooked` : 'the profile menu was not found'
+	hooks.menu = hooked
+		? `${hooked} menu(s) hooked, ${rows} row(s) added so far`
+		: 'the profile menu was not found'
 }
 
 function findGroups(menu) {
@@ -668,17 +688,17 @@ function findGroups(menu) {
 
 function addMenuRow(menu, id) {
 	const groups = findGroups(menu)
-	if (!groups) return menu
+	if (!groups) return false
 	const label = 'Local Names'
-	if (groups.some(group => group.some(item => item && item.label === label))) return menu
+	if (groups.some(group => group.some(item => item && item.label === label))) return false
 	const row = { label, action: () => openEditor(id) }
 	const at = groups.findIndex(group =>
 		group.some(item => item && typeof item.label === 'string' && /^ignore$/i.test(item.label.trim())),
 	)
 	const group = groups[at > 0 ? at - 1 : 0] || groups[0]
-	if (!group) return menu
+	if (!group) return false
 	group.push(row)
-	return menu
+	return true
 }
 
 /* ------------------------------------------------------------- the modal --- */
@@ -687,6 +707,12 @@ const editor = { id: null, listeners: new Set() }
 
 function openEditor(id) {
 	editor.id = id
+	if (editor.listeners.size === 0) {
+		// The profile header host is not mounted on this screen: say where to go
+		// instead of doing nothing.
+		toast('Open Settings > Valenced > Plugins > Local Names to edit this person')
+		return
+	}
 	for (const fn of [...editor.listeners]) safe(fn)
 }
 
