@@ -16,12 +16,14 @@
  * sees one node it does not recognise rather than a changed composer.
  */
 import { getModules } from '@valenced/modules/finders'
+import { withProps } from '@valenced/modules/finders/filters'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import {
 	createFilterGenerator,
 	FilterScopes,
 } from '@valenced/modules/finders/filters'
 import { after, instead } from '@valenced/patcher'
+import { StyleSheet, View } from 'react-native'
 import { cloneElement, createElement, isValidElement } from 'react'
 import { UndoChip } from './chip'
 import { ChipGuard } from './guard'
@@ -262,55 +264,78 @@ function withChip(node: ReactNode): ReactNode {
 }
 
 /**
- * The on/off control in the chat header, beside the search button and the date.
+ * The on/off control in the chat header, beside the name of the chat.
  *
- * The header is not inside the tree the message list returns, so it cannot be
- * reached by walking that: its own component is patched instead, and the button
- * is added to the row it draws. Which component that is depends on the build, so
- * the names are tried in turn, and a build that answers none of them simply has
- * no button there - the log says which happened.
+ * The header's title is drawn by Discord's own shared header module, the one Jump
+ * to Date puts its calendar button beside and Custom Text Color paints a name
+ * colour through: the module that carries `renderChannelTitle`. It is found the
+ * way those two find it, by those props rather than by a component name, and the
+ * title is drawn inside a row of ours with the control after it. A build that
+ * answers none of that simply has no control in the header, and the log says so.
  */
+function HeaderRow({ title }: { title: ReactNode }) {
+	return (
+		<View style={styles.headerRow}>
+			{title}
+			<UndoToggle variant="header" />
+		</View>
+	)
+}
+
 export function installHeaderToggle(cleanup: (fn: () => unknown) => unknown): void {
 	let done = false
-	const patch = (exports: Any) => {
-		if (done) return
-		const spot = patchable(exports)
-		if (!spot) return
-		try {
-			cleanup(
-				instead(spot.target, spot.key, function (
-					this: unknown,
-					args: unknown[],
-					original: (...params: unknown[]) => unknown,
-				) {
-					const tree = Reflect.apply(original, this, args)
-					try {
-						if (settings().placement !== 'header') return tree
-						if (!isValidElement(tree)) return tree
-						return addChild(tree as Any, 'undo-send-toggle')
-					} catch (error) {
-						noteError('header toggle', error)
-						return tree
+	try {
+		cleanup(
+			getModules(
+				withProps('renderChannelTitle', 'renderGroupDMIcon'),
+				(module: Any) => {
+					if (done) return
+					const host =
+						typeof module?.renderChannelTitle === 'function'
+							? module
+							: module?.default
+					if (typeof host?.renderChannelTitle !== 'function') {
+						log('the chat header module has no renderChannelTitle')
+						return
 					}
-				}),
-			)
-			done = true
-			log('the on/off control is ready for the chat header')
-		} catch (error) {
-			noteError('header toggle patch', error)
-		}
-	}
-
-	for (const name of HEADER_NAMES) {
-		try {
-			cleanup(getModules(withComponentNamed(name), patch))
-		} catch (error) {
-			noteError(`header lookup: ${name}`, error)
-		}
+					try {
+						cleanup(
+							instead(host, 'renderChannelTitle', function (
+								this: unknown,
+								args: unknown[],
+								original: (...params: unknown[]) => unknown,
+							) {
+								const tree = Reflect.apply(original, this, args)
+								try {
+									if (settings().placement !== 'header') return tree
+									// Only a chat has a name and options; other headers keep their layout.
+									if (typeof args?.[0] !== 'string') return tree
+									if (!isValidElement(tree)) return tree
+									return createElement(HeaderRow, {
+										key: 'undo-send-header',
+										title: tree as ReactNode,
+									})
+								} catch (error) {
+									noteError('header toggle', error)
+									return tree
+								}
+							}),
+						)
+						done = true
+						log('the on/off control is ready for the chat header')
+					} catch (error) {
+						noteError('header toggle patch', error)
+					}
+				},
+				{ max: 1 } as never,
+			),
+		)
+	} catch (error) {
+		noteError('header lookup', error)
 	}
 	if (!done && !saidNoHeader) {
 		saidNoHeader = true
-		log('no chat header answered to the names this plugin knows')
+		log('the chat header was not found, so no on/off control there')
 	}
 }
 
@@ -365,3 +390,11 @@ export function installChip(cleanup: (fn: () => unknown) => unknown): void {
 		noteError('chat lookup', error)
 	}
 }
+
+const styles = StyleSheet.create({
+	headerRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		flexShrink: 1,
+	},
+})

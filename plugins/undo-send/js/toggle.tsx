@@ -20,7 +20,7 @@ import { noteError } from './log'
 import { toggleChannel, useSettings } from './store'
 import { palette } from './theme'
 
-export function UndoToggle() {
+export function UndoToggle({ variant = 'bar' }: { variant?: 'bar' | 'header' }) {
 	const current = useSettings()
 	const channel = selectedChannelId()
 
@@ -29,7 +29,18 @@ export function UndoToggle() {
 
 	const on = !current.quiet.includes(channel)
 	// The bar's own icon grey, dimmed when the control is off.
-	const colour = on ? palette.icon : palette.off
+	// In the header the control is a twin of Jump to Date's calendar button: the
+	// same raised card, the same 26 point circle, the same ink. In the bar it is
+	// one of the bar's own icons. Both come from the same source, so the pair in
+	// the header matches by construction.
+	const inHeader = variant === 'header'
+	const colour = inHeader
+		? on
+			? palette.text
+			: palette.muted
+		: on
+			? palette.icon
+			: palette.off
 
 	const press = () => {
 		try {
@@ -45,19 +56,26 @@ export function UndoToggle() {
 		return (
 			<Pressable
 				onPress={press}
-				hitSlop={8}
+				hitSlop={inHeader ? 12 : 8}
 				accessibilityRole="switch"
 				accessibilityState={{ checked: on }}
 				accessibilityLabel={
 					on ? 'Undo Send is on in this chat' : 'Undo Send is off in this chat'
 				}
 				style={({ pressed }: { pressed: boolean }) => [
-					styles.button,
+					inHeader ? styles.headerButton : styles.button,
 					pressed ? styles.pressed : null,
 				]}
 			>
-				<View style={styles.mark}>
-					<Text style={[styles.glyph, { color: colour }]}>↺</Text>
+				<View style={inHeader ? styles.headerMark : styles.mark}>
+					<Text
+						style={[
+							inHeader ? styles.headerGlyph : styles.glyph,
+							{ color: colour },
+						]}
+					>
+						↺
+					</Text>
 					{on ? null : <View pointerEvents="none" style={styles.slash} />}
 				</View>
 			</Pressable>
@@ -69,6 +87,28 @@ export function UndoToggle() {
 }
 
 const styles = StyleSheet.create({
+	// Jump to Date's calendar button, copied: the raised card and the 26 circle.
+	headerButton: {
+		marginLeft: 8,
+		width: 26,
+		height: 26,
+		borderRadius: 13,
+		alignItems: 'center',
+		justifyContent: 'center',
+		backgroundColor: palette.card,
+		borderWidth: 1,
+		borderColor: palette.line,
+	},
+	headerMark: {
+		width: 17,
+		height: 17,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	headerGlyph: {
+		fontSize: 13,
+		lineHeight: 15,
+	},
 	button: {
 		alignItems: 'center',
 		justifyContent: 'center',
@@ -77,7 +117,7 @@ const styles = StyleSheet.create({
 		borderRadius: 16,
 	},
 	pressed: {
-		backgroundColor: '#3a3c42',
+		opacity: 0.6,
 	},
 	mark: {
 		width: 24,

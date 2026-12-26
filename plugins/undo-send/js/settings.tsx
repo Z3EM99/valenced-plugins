@@ -9,7 +9,7 @@
  * the log, under short headings.
  */
 import { useState } from 'react'
-import { StyleSheet, TextInput, Text as RNText, View } from 'react-native'
+import { ScrollView, StyleSheet, TextInput, Text as RNText, View } from 'react-native'
 import Page from '@valenced/components/Page'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
@@ -69,7 +69,10 @@ export default function SettingsComponent({
 
 	return (
 		<Page>
-			<Stack spacing={24}>
+			{/* The page is taller than a phone screen now, so it scrolls, and the
+			    last row - Copy log - clears the bottom edge. */}
+			<ScrollView contentContainerStyle={styles.page}>
+				<Stack spacing={24}>
 				<TableRowGroup title="The chip">
 					<TableSwitchRow
 						icon={undoIcon ? <TableRowAssetIcon name={undoIcon} /> : undefined}
@@ -126,7 +129,8 @@ export default function SettingsComponent({
 						onPress={copyLog}
 					/>
 				</TableRowGroup>
-			</Stack>
+				</Stack>
+			</ScrollView>
 		</Page>
 	)
 }
@@ -204,6 +208,9 @@ function WindowField({ window }: { window: number }) {
 }
 
 const styles = StyleSheet.create({
+	page: {
+		paddingBottom: 40,
+	},
 	field: {
 		flexDirection: 'row',
 		alignItems: 'center',
