@@ -3,11 +3,18 @@
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 
+/** Where the quick on/off control sits, or that it is not shown at all. */
+export type Placement = 'header' | 'bar' | 'off'
+
 export interface Settings {
 	/** The chip after a send. Off means nothing appears, and nothing is armed. */
 	chip: boolean
 	/** How many seconds the chip stays, and how long the undo is possible. */
 	window: number
+	/** Where the on/off control sits in the chat. */
+	placement: Placement
+	/** The chats where the control was switched off. Every other chat holds. */
+	quiet: string[]
 }
 
 /**
@@ -27,6 +34,15 @@ export const DEFAULTS: Settings = {
 	// Long enough to catch the message he did not mean to send, short enough
 	// that it is gone before he has moved on to reading the reply.
 	window: 5,
+	// The control in the chat starts hidden: it appears only once he picks a place
+	// for it on this page. The holding itself works out of the box, as before.
+	placement: 'off',
+	quiet: [],
+}
+
+/** Whether a value is one of the three places the control can sit. */
+export function isPlacement(value: unknown): value is Placement {
+	return value === 'header' || value === 'bar' || value === 'off'
 }
 
 /** Whether a number is a window this plugin will run with. */
@@ -56,7 +72,27 @@ export function settings(): Settings {
 	return {
 		chip: typeof saved.chip === 'boolean' ? saved.chip : DEFAULTS.chip,
 		window: isWindow(saved.window) ? saved.window : DEFAULTS.window,
+		placement: isPlacement(saved.placement) ? saved.placement : DEFAULTS.placement,
+		quiet: Array.isArray(saved.quiet)
+			? saved.quiet.filter((id): id is string => typeof id === 'string')
+			: [],
 	}
+}
+
+/** Whether a chat is one the control left holding. Every chat is, to begin with. */
+export function holdingIn(channelId: string): boolean {
+	if (!channelId) return true
+	return !settings().quiet.includes(channelId)
+}
+
+/** Turns the control over for one chat, and leaves every other chat alone. */
+export function toggleChannel(channelId: string): void {
+	if (!channelId) return
+	const quiet = settings().quiet
+	const next = quiet.includes(channelId)
+		? quiet.filter(id => id !== channelId)
+		: [...quiet, channelId]
+	update({ quiet: next })
 }
 
 /** Reads the settings and redraws when they change. */

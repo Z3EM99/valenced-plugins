@@ -79,6 +79,21 @@ export default function SettingsComponent({
 					/>
 				</TableRowGroup>
 
+				<TableRowGroup title="On/off control in the chat">
+					<TableRadioGroup
+						value={current.placement}
+						onChange={(value: string) => {
+							if (value === 'header' || value === 'bar' || value === 'off') {
+								update({ placement: value })
+							}
+						}}
+					>
+						<TableRadioRow label="By the search bar" value="header" />
+						<TableRadioRow label="In the chat bar" value="bar" />
+						<TableRadioRow label="Not shown" value="off" />
+					</TableRadioGroup>
+				</TableRowGroup>
+
 				<TableRowGroup title="Hold for">
 					<TableRadioGroup
 						value={typed ? CUSTOM : String(current.window)}

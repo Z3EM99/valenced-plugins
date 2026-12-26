@@ -8,7 +8,7 @@
  */
 import { installComposer } from './composer'
 import { log } from './log'
-import { installChip } from './mount'
+import { installActionsToggle, installChip, installHeaderToggle } from './mount'
 import { installSendWatch } from './send'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS } from './store'
@@ -21,7 +21,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Undo Send 1.0.5 started')
+		log('Undo Send 1.0.6 started')
 
 		cleanup(() => bind(null))
 
@@ -31,6 +31,8 @@ export default plugin<{ jsonStorage: Settings }>({
 		installComposer(cleanup)
 		installSendWatch(cleanup)
 		installChip(cleanup)
+		installHeaderToggle(cleanup)
+		installActionsToggle(cleanup)
 	},
 	SettingsComponent,
 })

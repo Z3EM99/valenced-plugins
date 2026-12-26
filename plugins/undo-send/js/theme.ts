@@ -11,6 +11,14 @@ export const palette = {
 	line: '#22222a',
 	text: '#d5d6da',
 	muted: '#82838b',
+	/** The app's normal text colour, for the control's on state. */
+	strong: '#dbdee1',
+	/** The dim grey Discord gives a control that is switched off. */
+	dim: '#6d6f78',
+	/** The grey Discord draws its own message-bar icons in. */
+	icon: '#b5bac1',
+	/** A bar control that is switched off. */
+	off: '#4e5058',
 	accent: '#f04a4a',
 	bad: '#eb5f5e',
 }

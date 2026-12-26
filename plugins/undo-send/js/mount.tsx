@@ -16,14 +16,17 @@
  * sees one node it does not recognise rather than a changed composer.
  */
 import { getModules } from '@valenced/modules/finders'
+import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import {
 	createFilterGenerator,
 	FilterScopes,
 } from '@valenced/modules/finders/filters'
-import { instead } from '@valenced/patcher'
+import { after, instead } from '@valenced/patcher'
 import { cloneElement, createElement, isValidElement } from 'react'
 import { UndoChip } from './chip'
 import { ChipGuard } from './guard'
+import { UndoToggle } from './toggle'
+import { settings } from './store'
 import { log, noteError } from './log'
 import type { Filter } from '@valenced/modules/finders/filters'
 import type { ReactNode } from 'react'
@@ -56,6 +59,8 @@ try {
 }
 let patched = false
 let saidNothing = false
+let saidNoHeader = false
+let saidNoActions = false
 
 /** A module whose component carries this name, however it was wrapped. */
 function withComponentNamed(name: string): Filter<{ Result: any; Scopes: any }> {
@@ -117,6 +122,114 @@ function isBar(node: unknown): boolean {
 }
 
 /**
+ * The row of buttons at the right end of the message bar, by the path Discord
+ * imports it from. This is the same hook the Translator plugin uses for the
+ * button it puts in the bar: the module is asked for by its own source path, and
+ * its component is patched so the row it draws gains one more button - the one
+ * that lands beside the emoji.
+ */
+const ACTIONS_PATH = 'modules/chat_input/native/action_buttons/ChatInputRightActions.tsx'
+
+/** The names a chat header carries in the builds this plugin has seen. */
+const HEADER_NAMES = ['ChannelHeader', 'ChatHeader', 'ChannelTitle', 'HeaderBar']
+
+/** Whether this element is the chat header, by the name its component carries. */
+function isHeader(node: unknown): boolean {
+	if (!isValidElement(node)) return false
+	const type = (node as Any).type
+	const name =
+		type?.displayName ?? type?.name ?? type?.type?.displayName ?? type?.type?.name
+	return typeof name === 'string' && HEADER_NAMES.includes(name)
+}
+
+/** The same element with one more child at its end. */
+function addChild(element: Any, key: string): Any {
+	const children = element.props?.children
+	const list = Array.isArray(children)
+		? [...children]
+		: children === undefined || children === null
+			? []
+			: [children]
+	list.push(createElement(UndoToggle, { key }))
+	return cloneElement(element as never, { children: list } as never)
+}
+
+/**
+ * The on/off control in the message bar, beside the emoji.
+ *
+ * The row of action buttons is reached by the path Discord imports it from, the
+ * same way the Translator plugin reaches it, and its component is patched so the
+ * row it draws carries one more button. The message bar itself is not touched,
+ * so a plugin that walks the chat still finds it where it expects it.
+ */
+export function installActionsToggle(cleanup: (fn: () => unknown) => unknown): void {
+	let done = false
+	try {
+		cleanup(
+			getModuleWithImportedPath(ACTIONS_PATH, (found: Any) => {
+				if (done) return
+				const component = found?.default ?? found
+				if (!component || typeof component.type !== 'function') return
+				try {
+					cleanup(
+						after(component, 'type', (element: Any) => {
+							try {
+								if (settings().placement !== 'bar') return element
+								if (!isValidElement(element)) return element
+								return addChild(element as Any, 'undo-send-toggle')
+							} catch (error) {
+								noteError('actions toggle', error)
+								return element
+							}
+						}),
+					)
+					done = true
+					log('the on/off control sits in the message bar')
+				} catch (error) {
+					noteError('actions toggle patch', error)
+				}
+			}),
+		)
+	} catch (error) {
+		noteError('actions toggle lookup', error)
+	}
+	if (!done && !saidNoActions) {
+		saidNoActions = true
+		log('the row at the right of the message bar was not found, so no on/off control there')
+	}
+}
+
+/**
+ * The chip, placed immediately before the message bar in whichever children
+ * list holds it. Nothing else in the tree is rebuilt.
+ */
+function withToggle(node: ReactNode): ReactNode {
+	const placement = settings().placement
+	if (placement === 'off') return node
+
+	if (Array.isArray(node)) {
+		let changed = false
+		const walked = node.map(child => {
+			const out = withToggle(child as ReactNode)
+			if (out !== child) changed = true
+			return out
+		})
+		return changed ? walked : node
+	}
+
+	if (!isValidElement(node)) return node
+
+	const element = node as Any
+
+	const children = element.props?.children
+	if (children === undefined || children === null) return node
+
+	const next = withToggle(children as ReactNode)
+	if (next === children) return node
+	return cloneElement(element as never, { children: next } as never)
+}
+
+/**
  * The chip, placed immediately before the message bar in whichever children
  * list holds it. Nothing else in the tree is rebuilt.
  */
@@ -148,6 +261,59 @@ function withChip(node: ReactNode): ReactNode {
 	return cloneElement(element as never, { children: next } as never)
 }
 
+/**
+ * The on/off control in the chat header, beside the search button and the date.
+ *
+ * The header is not inside the tree the message list returns, so it cannot be
+ * reached by walking that: its own component is patched instead, and the button
+ * is added to the row it draws. Which component that is depends on the build, so
+ * the names are tried in turn, and a build that answers none of them simply has
+ * no button there - the log says which happened.
+ */
+export function installHeaderToggle(cleanup: (fn: () => unknown) => unknown): void {
+	let done = false
+	const patch = (exports: Any) => {
+		if (done) return
+		const spot = patchable(exports)
+		if (!spot) return
+		try {
+			cleanup(
+				instead(spot.target, spot.key, function (
+					this: unknown,
+					args: unknown[],
+					original: (...params: unknown[]) => unknown,
+				) {
+					const tree = Reflect.apply(original, this, args)
+					try {
+						if (settings().placement !== 'header') return tree
+						if (!isValidElement(tree)) return tree
+						return addChild(tree as Any, 'undo-send-toggle')
+					} catch (error) {
+						noteError('header toggle', error)
+						return tree
+					}
+				}),
+			)
+			done = true
+			log('the on/off control is ready for the chat header')
+		} catch (error) {
+			noteError('header toggle patch', error)
+		}
+	}
+
+	for (const name of HEADER_NAMES) {
+		try {
+			cleanup(getModules(withComponentNamed(name), patch))
+		} catch (error) {
+			noteError(`header lookup: ${name}`, error)
+		}
+	}
+	if (!done && !saidNoHeader) {
+		saidNoHeader = true
+		log('no chat header answered to the names this plugin knows')
+	}
+}
+
 export function installChip(cleanup: (fn: () => unknown) => unknown): void {
 	try {
 		cleanup(
@@ -176,7 +342,7 @@ export function installChip(cleanup: (fn: () => unknown) => unknown): void {
 						) {
 							const tree = Reflect.apply(original, this, args)
 							try {
-								const next = withChip(tree as ReactNode)
+								const next = withToggle(withChip(tree as ReactNode))
 								if (next === tree && !saidNothing) {
 									saidNothing = true
 									log('the message bar was not in the chat tree, so no chip')
