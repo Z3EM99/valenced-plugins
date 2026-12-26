@@ -2475,7 +2475,7 @@
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.3"
+        "latest": "1.0.4"
       },
       "versions": {
         "1.0.0": {
@@ -2521,6 +2521,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-text-color@1.0.3.zip",
           "sha256": "01fe710be8cd36b7d5e0dcb2b0705bc25506b048bfefba095d3b48dd7169f3ea",
           "size": 3498,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.4": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-text-color@1.0.4.zip",
+          "sha256": "9ea1d85920414a6b2d9a3b299d0d536fa669d88a744775ef786dd3fdc8a1e48d",
+          "size": 5538,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
