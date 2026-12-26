@@ -26,10 +26,11 @@ import {
 	bind,
 	MAX_CYCLE,
 	MIN_CYCLE,
-	personFor,
 	update,
 	updateUsernames,
 	useSettings,
+	withBlockedDm,
+	withBlockedServer,
 	withPerson,
 } from './store'
 import { WHEEL_URI } from './wheel'
@@ -92,6 +93,13 @@ const QUICK: Array<[string, string]> = [
 ]
 
 const penIcon = iconName(['PaintbrushIcon', 'PencilIcon', 'PaintPaletteIcon'])
+const blockIcon = iconName([
+	'CircleSlashIcon',
+	'SlashIcon',
+	'NoEntryIcon',
+	'EyeSlashIcon',
+	'BanIcon',
+])
 const peopleIcon = iconName([
 	'UsersIcon',
 	'UserIcon',
@@ -135,6 +143,15 @@ function SettingsScreen({
 	const [peopleSheet, setPeopleSheet] = useState(false)
 	const [namesSheet, setNamesSheet] = useState(false)
 	const [namesPeople, setNamesPeople] = useState(false)
+	const [blacklist, setBlacklist] = useState(false)
+
+	// The blacklist is a page of its own: it can grow to every server he is in,
+	// and a list that long belongs on a screen that scrolls, not in a sheet.
+	if (blacklist) {
+		return (
+			<BlacklistPage settings={settings} onBack={() => setBlacklist(false)} />
+		)
+	}
 
 	return (
 		<Page>
@@ -231,6 +248,17 @@ function SettingsScreen({
 										: `${settings.people.length} people have their own colour`
 							}
 							onPress={() => setPeopleSheet(true)}
+						/>
+					</TableRowGroup>
+
+					<TableRowGroup>
+						<TableRow
+							icon={
+								blockIcon ? <TableRowAssetIcon name={blockIcon} /> : undefined
+							}
+							label="Blacklist"
+							subLabel={blacklistLabel(settings)}
+							onPress={() => setBlacklist(true)}
 						/>
 					</TableRowGroup>
 				</View>
@@ -1637,7 +1665,8 @@ function PeopleSheet({
 												/>
 											))}
 										</View>
-										{confirming && list.some(entry => entry.id === confirming) ? (
+										{confirming &&
+										list.some(entry => entry.id === confirming) ? (
 											<RemoveColour
 												name={find(confirming)?.name ?? 'this person'}
 												confirming
@@ -1692,6 +1721,377 @@ function PeopleSheet({
 				</View>
 			</View>
 		</Modal>
+	)
+}
+
+/** A server Discord already knows about, for the blacklist search. */
+interface KnownServer {
+	id: string
+	name: string
+	icon?: string
+	members?: number
+}
+
+/** Every server on this phone, by name. */
+function knownServers(): KnownServer[] {
+	try {
+		const store = (
+			Stores as unknown as {
+				GuildStore?: { getGuilds?: () => Record<string, any> }
+			}
+		)?.GuildStore
+		const all = store?.getGuilds?.() ?? {}
+		const list: KnownServer[] = []
+		for (const guild of Object.values(all)) {
+			const id: string | undefined = guild?.id
+			if (!id) continue
+			const members = Number(guild?.memberCount ?? guild?.member_count)
+			list.push({
+				id,
+				name:
+					typeof guild?.name === 'string' && guild.name
+						? guild.name
+						: 'A server',
+				icon:
+					typeof guild?.icon === 'string' && guild.icon
+						? guild.icon
+						: undefined,
+				members: Number.isFinite(members) && members > 0 ? members : undefined,
+			})
+		}
+		list.sort((a, b) => a.name.localeCompare(b.name))
+		return list
+	} catch {
+		return []
+	}
+}
+
+/** The icon URL for a server id and icon hash, in the shape the client uses. */
+function serverIconUrl(id: string, hash?: string): string | undefined {
+	if (!id || !hash) return undefined
+	return `${CDN}/icons/${id}/${hash}.png?size=96`
+}
+
+/** What the Blacklist row says it holds. */
+function blacklistLabel(settings: Settings): string {
+	const dms = settings.blockedDms.length
+	const servers = settings.blockedServers.length
+	if (dms === 0 && servers === 0) return 'None yet'
+	const parts: string[] = []
+	if (dms > 0) parts.push(dms === 1 ? '1 DM' : `${dms} DMs`)
+	if (servers > 0) parts.push(servers === 1 ? '1 server' : `${servers} servers`)
+	return `${parts.join(' and ')} keep Discord's own colour`
+}
+
+/** One DM on the blacklist, or one in the search results waiting to be added. */
+function BlockedPersonLine({
+	name,
+	handle,
+	avatar,
+	onAdd,
+	onRemove,
+}: {
+	name: string
+	handle?: string
+	avatar?: string
+	onAdd?: () => void
+	onRemove?: () => void
+}) {
+	return (
+		<View style={styles.personRow}>
+			{avatar ? (
+				<Image source={{ uri: avatar }} style={styles.personAvatar} />
+			) : (
+				<View style={[styles.personAvatar, styles.personInitial]}>
+					<RNText style={styles.personInitialText}>
+						{name.trim().charAt(0).toUpperCase() || '?'}
+					</RNText>
+				</View>
+			)}
+			<View style={styles.personText}>
+				<Text variant="body-md/medium" color="text-default">
+					{name}
+				</Text>
+				{handle ? (
+					<Text variant="body-sm/medium" color="text-muted">
+						{handle}
+					</Text>
+				) : null}
+			</View>
+			{onAdd ? (
+				<Pressable
+					onPress={onAdd}
+					style={styles.personAdd}
+					accessibilityLabel={`Leave ${name} out`}
+					hitSlop={10}
+				>
+					<RNText style={styles.personAddText}>+</RNText>
+				</Pressable>
+			) : null}
+			{onRemove ? (
+				<Pressable
+					onPress={onRemove}
+					style={styles.personRemove}
+					accessibilityLabel={`Take ${name} off the blacklist`}
+					hitSlop={10}
+				>
+					<RNText style={styles.personRemoveText}>✕</RNText>
+				</Pressable>
+			) : null}
+		</View>
+	)
+}
+
+/** One server on the blacklist, or one in the search results. */
+function BlockedServerLine({
+	name,
+	members,
+	icon,
+	onAdd,
+	onRemove,
+}: {
+	name: string
+	members?: number
+	icon?: string
+	onAdd?: () => void
+	onRemove?: () => void
+}) {
+	return (
+		<View style={styles.personRow}>
+			{icon ? (
+				<Image source={{ uri: icon }} style={styles.serverAvatar} />
+			) : (
+				<View style={[styles.serverAvatar, styles.personInitial]}>
+					<RNText style={styles.personInitialText}>
+						{name.trim().charAt(0).toUpperCase() || '?'}
+					</RNText>
+				</View>
+			)}
+			<View style={styles.personText}>
+				<Text variant="body-md/medium" color="text-default">
+					{name}
+				</Text>
+				{members ? (
+					<Text variant="body-sm/medium" color="text-muted">
+						{members === 1 ? '1 member' : `${members} members`}
+					</Text>
+				) : null}
+			</View>
+			{onAdd ? (
+				<Pressable
+					onPress={onAdd}
+					style={styles.personAdd}
+					accessibilityLabel={`Leave ${name} out`}
+					hitSlop={10}
+				>
+					<RNText style={styles.personAddText}>+</RNText>
+				</Pressable>
+			) : null}
+			{onRemove ? (
+				<Pressable
+					onPress={onRemove}
+					style={styles.personRemove}
+					accessibilityLabel={`Take ${name} off the blacklist`}
+					hitSlop={10}
+				>
+					<RNText style={styles.personRemoveText}>✕</RNText>
+				</Pressable>
+			) : null}
+		</View>
+	)
+}
+
+/**
+ * The chats left out of the colours: the DMs and servers already on the list,
+ * and a search over both to add one. Nothing here is recoloured.
+ */
+function BlacklistPage({
+	settings,
+	onBack,
+}: {
+	settings: Settings
+	onBack: () => void
+}) {
+	const [query, setQuery] = useState('')
+	const search = query.trim().toLowerCase()
+	const backIcon = iconName([
+		'ChevronLeftIcon',
+		'ArrowLeftIcon',
+		'ChevronSmallLeftIcon',
+	])
+
+	const addDm = (user: KnownUser) =>
+		update({
+			blockedDms: withBlockedDm(settings.blockedDms, {
+				id: user.id,
+				name: user.name,
+				avatar: user.avatar,
+			}),
+		})
+
+	const addServer = (server: KnownServer) =>
+		update({
+			blockedServers: withBlockedServer(settings.blockedServers, {
+				id: server.id,
+				name: server.name,
+				icon: server.icon,
+			}),
+		})
+
+	const people = search
+		? knownUsers()
+				.filter(user =>
+					`${user.name} ${user.handle ?? ''}`.toLowerCase().includes(search),
+				)
+				.filter(user => !settings.blockedDms.some(dm => dm.id === user.id))
+				.slice(0, 30)
+		: []
+	const servers = search
+		? knownServers()
+				.filter(server => server.name.toLowerCase().includes(search))
+				.filter(
+					server =>
+						!settings.blockedServers.some(item => item.id === server.id),
+				)
+				.slice(0, 30)
+		: []
+	const empty =
+		settings.blockedDms.length === 0 && settings.blockedServers.length === 0
+
+	return (
+		<Page>
+			<ScrollView>
+				<View style={styles.page}>
+					<TableRowGroup>
+						<TableRow
+							icon={
+								backIcon ? <TableRowAssetIcon name={backIcon} /> : undefined
+							}
+							label="Back"
+							onPress={onBack}
+						/>
+					</TableRowGroup>
+
+					<View style={styles.note}>
+						<Text variant="body-sm/medium" color="text-muted">
+							Nothing on this list is recoloured. Their messages and names stay
+							exactly as Discord draws them, whatever the colours above say.
+						</Text>
+					</View>
+
+					<TextInput
+						value={query}
+						onChangeText={setQuery}
+						placeholder="Search a DM or a server"
+						placeholderTextColor="#949ba4"
+						autoCapitalize="none"
+						autoCorrect={false}
+						style={styles.search}
+						accessibilityLabel="Search a DM or a server"
+					/>
+
+					{settings.blockedDms.length > 0 ? (
+						<View style={styles.group}>
+							<Text variant="body-xs/semibold" color="text-muted">
+								{`DMS · ${settings.blockedDms.length}`}
+							</Text>
+							<View style={styles.card}>
+								{settings.blockedDms.map(dm => (
+									<BlockedPersonLine
+										key={dm.id}
+										name={dm.name}
+										avatar={personAvatar(dm.id, dm.avatar)}
+										onRemove={() =>
+											update({
+												blockedDms: settings.blockedDms.filter(
+													item => item.id !== dm.id,
+												),
+											})
+										}
+									/>
+								))}
+							</View>
+						</View>
+					) : null}
+
+					{settings.blockedServers.length > 0 ? (
+						<View style={styles.group}>
+							<Text variant="body-xs/semibold" color="text-muted">
+								{`SERVERS · ${settings.blockedServers.length}`}
+							</Text>
+							<View style={styles.card}>
+								{settings.blockedServers.map(server => (
+									<BlockedServerLine
+										key={server.id}
+										name={server.name}
+										icon={serverIconUrl(server.id, server.icon)}
+										onRemove={() =>
+											update({
+												blockedServers: settings.blockedServers.filter(
+													item => item.id !== server.id,
+												),
+											})
+										}
+									/>
+								))}
+							</View>
+						</View>
+					) : null}
+
+					{search && people.length > 0 ? (
+						<View style={styles.group}>
+							<Text variant="body-xs/semibold" color="text-muted">
+								PEOPLE
+							</Text>
+							<View style={styles.card}>
+								{people.map(user => (
+									<BlockedPersonLine
+										key={user.id}
+										name={user.name}
+										handle={user.handle}
+										avatar={personAvatar(user.id, user.avatar)}
+										onAdd={() => addDm(user)}
+									/>
+								))}
+							</View>
+						</View>
+					) : null}
+
+					{search && servers.length > 0 ? (
+						<View style={styles.group}>
+							<Text variant="body-xs/semibold" color="text-muted">
+								SERVERS
+							</Text>
+							<View style={styles.card}>
+								{servers.map(server => (
+									<BlockedServerLine
+										key={server.id}
+										name={server.name}
+										members={server.members}
+										icon={serverIconUrl(server.id, server.icon)}
+										onAdd={() => addServer(server)}
+									/>
+								))}
+							</View>
+						</View>
+					) : null}
+
+					{search && people.length === 0 && servers.length === 0 ? (
+						<Text variant="body-sm/medium" color="text-muted">
+							No DM or server by that name is on this phone yet. A DM shows up
+							here once you have a chat with them, and a server once it is in
+							your server list.
+						</Text>
+					) : null}
+
+					{!search && empty ? (
+						<Text variant="body-sm/medium" color="text-muted">
+							Search for a DM or a server above, then tap + to leave it out.
+						</Text>
+					) : null}
+				</View>
+			</ScrollView>
+		</Page>
 	)
 }
 
@@ -1946,6 +2346,16 @@ const styles: Record<string, any> = {
 		borderColor: 'rgba(255, 255, 255, 0.9)',
 	},
 	personRemove: { paddingHorizontal: 6, paddingVertical: 2 },
+	personAdd: {
+		width: 28,
+		height: 28,
+		borderRadius: 14,
+		alignItems: 'center',
+		justifyContent: 'center',
+		backgroundColor: 'rgba(88, 101, 242, 0.22)',
+	},
+	personAddText: { color: '#a9b2ff', fontSize: 17, fontWeight: '700' },
+	serverAvatar: { width: 34, height: 34, borderRadius: 11 },
 	personRemoveText: { color: '#949ba4', fontSize: 14, fontWeight: '700' },
 	removeButton: {
 		alignSelf: 'flex-start',

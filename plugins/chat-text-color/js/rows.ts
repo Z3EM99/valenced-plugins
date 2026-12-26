@@ -5,7 +5,7 @@
 import { Stores } from '@valenced/discord/flux'
 import { colourFor, hexFor, toInt } from './colour'
 import { log } from './log'
-import { personFor, settings, usernameHexFor } from './store'
+import { isBlocked, personFor, settings, usernameHexFor } from './store'
 import type { Settings } from './store'
 
 /** The row type that carries rendered message content. */
@@ -44,7 +44,9 @@ function guildOfChannel(channelId: string | undefined): string | undefined {
 	try {
 		const channel = (
 			Stores.ChannelStore as unknown as {
-				getChannel(id: string): { guildId?: string; guild_id?: string } | undefined
+				getChannel(
+					id: string,
+				): { guildId?: string; guild_id?: string } | undefined
 			}
 		)?.getChannel?.(channelId)
 		return channel?.guildId ?? channel?.guild_id ?? undefined
@@ -108,7 +110,10 @@ function textColour(
 		const me = currentUserId()
 		if (!me || message.authorId !== me) {
 			skipped++
-			once('other', 'another person\'s message was left alone (Only my messages)')
+			once(
+				'other',
+				"another person's message was left alone (Only my messages)",
+			)
 			return null
 		}
 	}
@@ -150,6 +155,17 @@ export function styleRow(row: Row | undefined): Row | undefined {
 
 	const current = settings()
 	const guildId = message.guildId ?? guildOfChannel(message.channelId)
+
+	// A chat left out of the colours is drawn exactly as Discord draws it: no
+	// name colour and no text colour, whatever the other settings say.
+	if (isBlocked(current, message.authorId, guildId)) {
+		skipped++
+		once(
+			`blocked ${guildId ?? message.authorId ?? ''}`,
+			'a blacklisted chat was left alone',
+		)
+		return row
+	}
 
 	let next = message
 

@@ -29,6 +29,26 @@ export interface Person {
 	sat: number
 }
 
+/** One DM left out of the colours. */
+export interface BlockedDm {
+	/** The Discord user id, so the block follows the person and not the name. */
+	id: string
+	/** The name to show in the list, kept so it reads right before Discord has them. */
+	name: string
+	/** The avatar hash Discord gave them, so their picture shows in the list. */
+	avatar?: string
+}
+
+/** One server left out of the colours. */
+export interface BlockedServer {
+	/** The Discord server id. */
+	id: string
+	/** The server's name, kept so the list reads right before Discord has it. */
+	name: string
+	/** The icon hash Discord gave the server, so its picture shows in the list. */
+	icon?: string
+}
+
 /** The username colours, which are their own choice and never touch message text. */
 export interface Usernames {
 	enabled: boolean
@@ -55,6 +75,10 @@ export interface Settings {
 	chats: Chats
 	/** People whose messages keep a colour of their own. */
 	people: Person[]
+	/** DMs that keep Discord's own colour, whatever the settings say. */
+	blockedDms: BlockedDm[]
+	/** Servers that keep Discord's own colour, whatever the settings say. */
+	blockedServers: BlockedServer[]
 	usernames: Usernames
 }
 
@@ -68,6 +92,8 @@ export const DEFAULTS: Settings = {
 	applyTo: 'all',
 	chats: 'all',
 	people: [],
+	blockedDms: [],
+	blockedServers: [],
 	usernames: {
 		// Off until it is asked for, so nothing about the app changes on an update.
 		enabled: false,
@@ -181,6 +207,8 @@ function normalise(stored: Partial<Settings> | null | undefined): Settings {
 		applyTo,
 		chats,
 		people: peopleOf(raw.people),
+		blockedDms: blockedDmsOf(raw.blockedDms),
+		blockedServers: blockedServersOf(raw.blockedServers),
 		usernames: usernamesOf(raw.usernames),
 	}
 }
@@ -226,6 +254,99 @@ function peopleOf(stored: unknown): Person[] {
 		people.push({ id, name, avatar, colour, hue: hsl.hue, sat: hsl.sat })
 	}
 	return people
+}
+
+/** A list of DMs left out, with anything broken or doubled dropped. */
+function blockedDmsOf(stored: unknown): BlockedDm[] {
+	if (!Array.isArray(stored)) return []
+	const seen = new Set<string>()
+	const list: BlockedDm[] = []
+	for (const entry of stored) {
+		const dm = entry as Partial<BlockedDm> | null
+		const id = typeof dm?.id === 'string' ? dm.id.trim() : ''
+		if (!id || seen.has(id)) continue
+		seen.add(id)
+		list.push({
+			id,
+			name:
+				typeof dm?.name === 'string' && dm.name.trim()
+					? dm.name.trim()
+					: 'Someone',
+			avatar:
+				typeof dm?.avatar === 'string' && dm.avatar.trim()
+					? dm.avatar.trim()
+					: undefined,
+		})
+	}
+	return list
+}
+
+/** A list of servers left out, with anything broken or doubled dropped. */
+function blockedServersOf(stored: unknown): BlockedServer[] {
+	if (!Array.isArray(stored)) return []
+	const seen = new Set<string>()
+	const list: BlockedServer[] = []
+	for (const entry of stored) {
+		const server = entry as Partial<BlockedServer> | null
+		const id = typeof server?.id === 'string' ? server.id.trim() : ''
+		if (!id || seen.has(id)) continue
+		seen.add(id)
+		list.push({
+			id,
+			name:
+				typeof server?.name === 'string' && server.name.trim()
+					? server.name.trim()
+					: 'A server',
+			icon:
+				typeof server?.icon === 'string' && server.icon.trim()
+					? server.icon.trim()
+					: undefined,
+		})
+	}
+	return list
+}
+
+/**
+ * Whether a message keeps Discord's own colour because its chat is left out.
+ * The blacklist is the one setting nothing overrides, not even a colour given
+ * to that person, so a chat left out is never a surprise.
+ */
+export function isBlocked(
+	settings: Settings,
+	authorId: string | undefined,
+	guildId: string | undefined,
+): boolean {
+	if (
+		guildId &&
+		settings.blockedServers.some(server => server.id === guildId)
+	) {
+		return true
+	}
+	return Boolean(authorId && settings.blockedDms.some(dm => dm.id === authorId))
+}
+
+/** Adds a DM to the list, or replaces the entry already there. */
+export function withBlockedDm(
+	list: BlockedDm[],
+	entry: BlockedDm,
+): BlockedDm[] {
+	const at = list.findIndex(item => item.id === entry.id)
+	if (at === -1) return [...list, entry]
+	const next = list.slice()
+	next[at] = entry
+	return next
+}
+
+/** Adds a server to the list, or replaces the entry already there. */
+export function withBlockedServer(
+	list: BlockedServer[],
+	entry: BlockedServer,
+): BlockedServer[] {
+	const at = list.findIndex(item => item.id === entry.id)
+	if (at === -1) return [...list, entry]
+	const next = list.slice()
+	next[at] = entry
+	return next
 }
 
 /** The stored settings, read once and kept until something changes. */
