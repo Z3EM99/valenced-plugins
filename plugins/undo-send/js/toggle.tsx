@@ -17,7 +17,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { selectedChannelId } from './channel'
 import { noteError } from './log'
-import { toggleChannel, useSettings } from './store'
+import { toggleHolding, useSettings } from './store'
 import { palette } from './theme'
 
 export function UndoToggle({ variant = 'bar' }: { variant?: 'bar' | 'header' }) {
@@ -27,7 +27,7 @@ export function UndoToggle({ variant = 'bar' }: { variant?: 'bar' | 'header' }) 
 	// Without a chat there is nothing to switch, and the button would lie.
 	if (!channel) return null
 
-	const on = !current.quiet.includes(channel)
+	const on = current.on
 	// The bar's own icon grey, dimmed when the control is off.
 	// In the header the control is a twin of Jump to Date's calendar button: the
 	// same raised card, the same 26 point circle, the same ink. In the bar it is
@@ -44,7 +44,7 @@ export function UndoToggle({ variant = 'bar' }: { variant?: 'bar' | 'header' }) 
 
 	const press = () => {
 		try {
-			toggleChannel(channel)
+			toggleHolding()
 		} catch (error) {
 			noteError('toggle', error)
 		}

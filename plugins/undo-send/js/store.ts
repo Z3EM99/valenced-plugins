@@ -13,8 +13,8 @@ export interface Settings {
 	window: number
 	/** Where the on/off control sits in the chat. */
 	placement: Placement
-	/** The chats where the control was switched off. Every other chat holds. */
-	quiet: string[]
+	/** Whether the control is on. One state for every chat, not one per chat. */
+	on: boolean
 }
 
 /**
@@ -37,7 +37,7 @@ export const DEFAULTS: Settings = {
 	// The control in the chat starts hidden: it appears only once he picks a place
 	// for it on this page. The holding itself works out of the box, as before.
 	placement: 'off',
-	quiet: [],
+	on: true,
 }
 
 /** Whether a value is one of the three places the control can sit. */
@@ -73,26 +73,21 @@ export function settings(): Settings {
 		chip: typeof saved.chip === 'boolean' ? saved.chip : DEFAULTS.chip,
 		window: isWindow(saved.window) ? saved.window : DEFAULTS.window,
 		placement: isPlacement(saved.placement) ? saved.placement : DEFAULTS.placement,
-		quiet: Array.isArray(saved.quiet)
-			? saved.quiet.filter((id): id is string => typeof id === 'string')
-			: [],
+		on: typeof saved.on === 'boolean' ? saved.on : DEFAULTS.on,
 	}
 }
 
-/** Whether a chat is one the control left holding. Every chat is, to begin with. */
-export function holdingIn(channelId: string): boolean {
-	if (!channelId) return true
-	return !settings().quiet.includes(channelId)
+/**
+ * Whether a message is held. The control is one switch for the whole plugin: off
+ * in any chat is off everywhere, and on is on everywhere.
+ */
+export function holding(): boolean {
+	return settings().on
 }
 
-/** Turns the control over for one chat, and leaves every other chat alone. */
-export function toggleChannel(channelId: string): void {
-	if (!channelId) return
-	const quiet = settings().quiet
-	const next = quiet.includes(channelId)
-		? quiet.filter(id => id !== channelId)
-		: [...quiet, channelId]
-	update({ quiet: next })
+/** Flips the one switch, from wherever it was tapped. */
+export function toggleHolding(): void {
+	update({ on: !settings().on })
 }
 
 /** Reads the settings and redraws when they change. */

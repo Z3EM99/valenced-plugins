@@ -24,7 +24,7 @@ import { instead } from '@valenced/patcher'
 import { restoreText } from './composer'
 import { log, noteError } from './log'
 import { hold } from './pending'
-import { holdingIn, settings } from './store'
+import { holding, settings } from './store'
 
 type Any = Record<string, any>
 
@@ -56,8 +56,7 @@ export function installSendWatch(
 									original: (...params: Any[]) => Any,
 								) {
 									try {
-										const chat = typeof args?.[0] === 'string' ? args[0] : ''
-										if (settings().chip && holdingIn(chat)) {
+										if (settings().chip && holding()) {
 											return catchSend(this, args, original)
 										}
 									} catch (error) {
