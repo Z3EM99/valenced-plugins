@@ -73,12 +73,13 @@ export default function SettingsComponent({
 			    last row - Copy log - clears the bottom edge. */}
 			<ScrollView contentContainerStyle={styles.page}>
 				<Stack spacing={24}>
-				<TableRowGroup title="The chip">
+				{/* The one switch: the same state the in-chat control flips. */}
+				<TableRowGroup title="Undo Send">
 					<TableSwitchRow
 						icon={undoIcon ? <TableRowAssetIcon name={undoIcon} /> : undefined}
 						label="Hold a message before it sends"
-						value={current.chip}
-						onValueChange={(value: boolean) => update({ chip: value })}
+						value={current.on}
+						onValueChange={(value: boolean) => update({ on: value })}
 					/>
 				</TableRowGroup>
 
