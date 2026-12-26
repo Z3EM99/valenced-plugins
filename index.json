@@ -2519,6 +2519,30 @@
         }
       }
     },
+    "com.z3em99.search-everywhere": {
+      "name": "Search Everywhere",
+      "description": "One search box for every server and DM you are in. Tap a result and the chat opens on it.",
+      "author": "Z3EM_EGY",
+      "icon": "MagnifyingGlassIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.search-everywhere@1.0.0.zip",
+          "sha256": "cfaba7e2556a66f500e2ed79268927e6c2944f1a7ff8792effade8543775b83b",
+          "size": 383,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.server-drawer": {
       "name": "Server Drawer",
       "description": "Manage your Discord servers from a drawer above the YouBar.",
