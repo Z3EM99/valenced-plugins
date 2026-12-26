@@ -2937,6 +2937,30 @@
         }
       }
     },
+    "com.z3em99.undo-send": {
+      "name": "Undo Send",
+      "description": "A small chip after you send, with a few seconds to take the message back.",
+      "author": "Z3EM_EGY",
+      "icon": "TrashIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.undo-send@1.0.0.zip",
+          "sha256": "21f356a65e78f7f5e91a3a8a6db5864780b66d25f304d97ea138802ca57c197a",
+          "size": 4205,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.vr-status": {
       "name": "VR Status",
       "description": "Shows the VR headset on your presence, as if you were online from a Meta Quest.",
