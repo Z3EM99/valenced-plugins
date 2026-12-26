@@ -5,7 +5,7 @@
 import { Stores } from '@valenced/discord/flux'
 import { roleText } from './color'
 import { log } from './log'
-import { settings } from './store'
+import { isBlocked, settings } from './store'
 
 /** The row type that carries rendered message content. */
 const MESSAGE_ROW = 1
@@ -41,6 +41,7 @@ let seen = 0
 let coloured = 0
 let noMember = 0
 let noColour = 0
+let blocked = 0
 let detailed = 0
 let saidNoTextField = false
 
@@ -49,7 +50,9 @@ function guildOfChannel(channelId: string | undefined): string | undefined {
 	try {
 		const channel = (
 			Stores.ChannelStore as unknown as {
-				getChannel(id: string): { guildId?: string; guild_id?: string } | undefined
+				getChannel(
+					id: string,
+				): { guildId?: string; guild_id?: string } | undefined
 			}
 		)?.getChannel?.(channelId)
 		return channel?.guildId ?? channel?.guild_id ?? undefined
@@ -66,7 +69,9 @@ function colorFields(message: RowMessage): string {
 	const fields: string[] = []
 	for (const [key, value] of Object.entries(message)) {
 		if (!/colou?r/i.test(key)) continue
-		fields.push(`${key}=${typeof value === 'number' ? hex(value) : String(value)}`)
+		fields.push(
+			`${key}=${typeof value === 'number' ? hex(value) : String(value)}`,
+		)
 	}
 	return fields.length > 0 ? fields.join(' ') : 'none'
 }
@@ -78,13 +83,25 @@ function colorFields(message: RowMessage): string {
  */
 export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 	if (!row || row.type !== MESSAGE_ROW) return row
-	if (!settings().enabled) return row
+
+	const current = settings()
+	if (!current.enabled) return row
 
 	const message = row.message
 	if (!message?.authorId) return row
 
 	const guildId = message.guildId ?? guildOfChannel(message.channelId)
 	if (!guildId) return row
+
+	// A server or a member left out of the colours is drawn exactly as Discord
+	// draws it, before any colour is worked out for it.
+	if (isBlocked(current, message.authorId, guildId)) {
+		blocked++
+		if (blocked === 1) {
+			log('a blacklisted server or member was left alone')
+		}
+		return row
+	}
 
 	seen++
 
@@ -111,7 +128,9 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 		if (text.member) noColour++
 		else noMember++
 		if (seen % SUMMARY_EVERY === 0) {
-			log(`rows ${seen}: coloured ${coloured}, no member ${noMember}, no colour ${noColour}`)
+			log(
+				`rows ${seen}: coloured ${coloured}, no member ${noMember}, no colour ${noColour}`,
+			)
 		}
 		return row
 	}
@@ -126,7 +145,9 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 
 	coloured++
 	if (seen % SUMMARY_EVERY === 0) {
-		log(`rows ${seen}: coloured ${coloured}, no member ${noMember}, no colour ${noColour}`)
+		log(
+			`rows ${seen}: coloured ${coloured}, no member ${noMember}, no colour ${noColour}`,
+		)
 	}
 
 	if (message.textColor === text.color) return row
@@ -140,6 +161,7 @@ export function forgetNoted(): void {
 	coloured = 0
 	noMember = 0
 	noColour = 0
+	blocked = 0
 	detailed = 0
 	saidNoTextField = false
 }
