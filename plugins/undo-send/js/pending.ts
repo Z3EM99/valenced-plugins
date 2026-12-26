@@ -2,16 +2,23 @@
  * Part of Undo Send, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * The message that is being held.
+ * The messages that are being held.
  *
- * Nothing leaves while it is here. A send is caught on its way out and kept
- * for the window; when the window runs out it goes, and if he taps Undo in time
- * it never goes at all. One message at a time: a second send releases the first
- * immediately rather than quietly dropping it.
+ * Nothing leaves while a message is here. A send is caught on its way out and
+ * kept for the window; when the window runs out it goes, and if he taps Undo in
+ * time it never goes at all.
+ *
+ * More than one message can wait at once. Each one keeps its own window, its own
+ * Undo and its own line on the screen, and they leave in the order they were
+ * written: a message whose window has run out waits for the one written before
+ * it rather than overtaking it in the chat. A later send never shortens, restarts
+ * or cancels an earlier one.
  */
 import { log } from './log'
 
 export interface Hold {
+	/** Which message this is, so a chip's Undo reaches only its own message. */
+	id: string
 	/** The chat the message is going to. */
 	channelId: string
 	/** What it says, so Undo can put it back in the composer. */
@@ -20,14 +27,23 @@ export interface Hold {
 	preview: string
 	/** How long it is held, so the chip can count it down. */
 	windowMs: number
+	/** When the window started, so a redraw never restarts the count. */
+	startedAt: number
 	/** Let it go: this is what actually sends it. */
 	release: () => void
 	/** Take it back: the message never leaves and the text returns. */
 	restore: () => void
 }
 
-let current: Hold | null = null
-let timer: ReturnType<typeof setTimeout> | null = null
+/** A hold as it arrives; the queue gives it its id and its start time. */
+export type NewHold = Omit<Hold, 'id' | 'startedAt'>
+
+/** Oldest first: the order they were written is the order they go out in. */
+let queue: Hold[] = []
+let counter = 0
+const timers = new Map<string, ReturnType<typeof setTimeout>>()
+/** Messages whose window has ended and that are waiting their turn to go. */
+const ready = new Set<string>()
 const listeners = new Set<() => void>()
 
 function emit(): void {
@@ -47,52 +63,73 @@ export function subscribe(listener: () => void): () => void {
 	}
 }
 
-export function pending(): Hold | null {
-	return current
+/** Every message waiting right now, oldest first. */
+export function pending(): Hold[] {
+	return queue.slice()
 }
 
-function stop(): void {
-	if (timer !== null) {
+function stop(id: string): void {
+	const timer = timers.get(id)
+	if (timer !== undefined) {
 		clearTimeout(timer)
-		timer = null
+		timers.delete(id)
 	}
+}
+
+/**
+ * Lets go of every message at the front of the queue whose window has ended,
+ * and stops at the first one still waiting. That is what keeps the chat in the
+ * order he wrote in.
+ */
+function drain(): void {
+	let changed = false
+	while (queue.length > 0) {
+		const head = queue[0]
+		if (!ready.has(head.id)) break
+		queue = queue.slice(1)
+		ready.delete(head.id)
+		stop(head.id)
+		changed = true
+		log(`the ${Math.round(head.windowMs / 1000)}s window ended, sending`)
+		try {
+			head.release()
+		} catch {
+			// Its own failure path reports it.
+		}
+	}
+	if (changed) emit()
 }
 
 /** Catch a send and keep it for `windowMs`. */
-export function hold(next: Hold): void {
-	stop()
-	const previous = current
-	current = next
-	emit()
-	if (previous) {
-		// A second send must not swallow the first: the older message goes now.
-		log('a newer message arrived, so the one before it went straight out')
-		try {
-			previous.release()
-		} catch {
-			// Its own failure path reports it.
-		}
+export function hold(next: NewHold): Hold {
+	counter += 1
+	const held: Hold = {
+		...next,
+		id: `hold-${counter}`,
+		startedAt: Date.now(),
 	}
-	timer = setTimeout(() => {
-		timer = null
-		if (current !== next) return
-		current = null
-		emit()
-		log(`the ${Math.round(next.windowMs / 1000)}s window ended, sending`)
-		try {
-			next.release()
-		} catch {
-			// Its own failure path reports it.
+	queue = [...queue, held]
+	const timer = setTimeout(() => {
+		timers.delete(held.id)
+		ready.add(held.id)
+		if (queue[0] !== held) {
+			log('a message is waiting for the one written before it to go first')
 		}
-	}, next.windowMs)
+		drain()
+	}, held.windowMs)
+	timers.set(held.id, timer)
+	emit()
+	return held
 }
 
-/** Undo, if there is anything to undo. */
-export function takeBack(): boolean {
-	const held = current
-	if (!held) return false
-	stop()
-	current = null
+/** Undo one message, by id. Every other message stays exactly as it was. */
+export function takeBack(id: string): boolean {
+	const at = queue.findIndex(one => one.id === id)
+	if (at < 0) return false
+	const held = queue[at]
+	queue = queue.filter(one => one.id !== id)
+	ready.delete(id)
+	stop(id)
 	emit()
 	log('taken back before it went')
 	try {
@@ -100,12 +137,15 @@ export function takeBack(): boolean {
 	} catch {
 		// The restore path logs its own failures.
 	}
+	// Taking the front one back can free the next one to go.
+	drain()
 	return true
 }
 
 export function clear(): void {
-	stop()
-	if (!current) return
-	current = null
+	for (const id of [...timers.keys()]) stop(id)
+	ready.clear()
+	if (queue.length === 0) return
+	queue = []
 	emit()
 }

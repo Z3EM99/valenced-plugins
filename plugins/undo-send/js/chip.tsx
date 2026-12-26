@@ -2,18 +2,18 @@
  * Part of Undo Send, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * The chip itself: one card above the message bar, holding a preview of what he
- * just wrote and the seconds he has left to take it back.
+ * The chips: one card per held message, above the message bar.
  *
- * The preview is the point of the card now. Five seconds is long enough to read
- * the message over, so the words are there in the chat's own text colour, one
- * or two lines, cut with an ellipsis rather than growing the card. The line
- * under it is the countdown and the button.
+ * Each card carries the message he just wrote, the seconds he has left to take
+ * it back, and its own Undo. When more than one message is waiting they stack,
+ * oldest at the top and each new one under it, so the column reads the way the
+ * chat will: the message that goes first is the one on top. Every card counts
+ * its own window and its Undo reaches only its own message.
  *
- * It sits in the layout rather than over it: a strip drawn on top would cover
- * either the composer or the last message, and he asked for neither. It stands
- * clear of the composer by its own bottom margin, and the thin line along its
- * bottom edge is the window running out.
+ * They sit in the layout rather than over it: a strip drawn on top would cover
+ * either the composer or the last message, and he asked for neither. The stack
+ * stands clear of the composer by its own bottom margin, and the thin line along
+ * a card's bottom edge is that card's window running out.
  *
  * Everything here is built from names imported one at a time. A property read
  * like `Animated.View` is not safe in this build: both halves are import names,
@@ -30,79 +30,28 @@ import { pending, subscribe, takeBack } from './pending'
 import type { Hold } from './pending'
 import { metrics, palette } from './theme'
 
-/** How often the chip is redrawn while the window runs. */
+/** How often a chip is redrawn while its window runs. */
 const TICK_MS = 100
 
 export function UndoChip() {
-	const [held, setHeld] = useState<Hold | null>(pending)
-	const [left, setLeft] = useState(1)
+	const [held, setHeld] = useState<Hold[]>(pending)
 
 	useEffect(() => subscribe(() => setHeld(pending())), [])
 
-	const windowMs = held?.windowMs ?? 5000
-
-	// The window running out, drawn as the rail's width and the words' count.
-	useEffect(() => {
-		if (!held) return
-		const started = Date.now()
-		setLeft(1)
-		const tick = setInterval(() => {
-			const gone = (Date.now() - started) / windowMs
-			setLeft(gone >= 1 ? 0 : 1 - gone)
-			if (gone >= 1) clearInterval(tick)
-		}, TICK_MS)
-		return () => clearInterval(tick)
-	}, [held, windowMs])
-
-	if (!held) return null
-	// The window can outlive the chat he is looking at; the chip does not.
-	if (held.channelId !== selectedChannelId()) return null
-
-	const seconds = Math.max(1, Math.ceil((left * windowMs) / 1000))
-
-	const undo = () => {
-		try {
-			takeBack()
-		} catch (error) {
-			noteError('undo', error)
-		}
-	}
+	// The window can outlive the chat he is looking at; a chip does not. Every
+	// message waiting in this chat gets its card, oldest at the top.
+	const channel = selectedChannelId()
+	const shown = held.filter(one => one.channelId === channel)
+	if (shown.length === 0) return null
 
 	// A render that throws here would take the chat down with it, so the tree is
 	// built inside a guard: a failure leaves no chip and a line in the log.
 	try {
 		return (
 			<View style={styles.host} pointerEvents="box-none">
-				<View style={styles.chip}>
-					{held.preview ? (
-						<Text
-							style={styles.preview}
-							numberOfLines={2}
-							ellipsizeMode="tail"
-						>
-							{held.preview}
-						</Text>
-					) : null}
-					<View style={styles.row}>
-						<Text style={styles.label}>{`Sending in ${seconds}s`}</Text>
-						<Pressable
-							onPress={undo}
-							hitSlop={12}
-							accessibilityRole="button"
-							accessibilityLabel="Undo send"
-							style={({ pressed }: { pressed: boolean }) => [
-								styles.action,
-								pressed ? styles.pressed : null,
-							]}
-						>
-							<Text style={styles.actionText}>Undo</Text>
-						</Pressable>
-					</View>
-					<View
-						pointerEvents="none"
-						style={[styles.rail, { width: `${Math.round(left * 100)}%` }]}
-					/>
-				</View>
+				{shown.map((one, index) => (
+					<HeldChip key={one.id} hold={one} spaced={index > 0} />
+				))}
 			</View>
 		)
 	} catch (error) {
@@ -111,12 +60,72 @@ export function UndoChip() {
 	}
 }
 
+/** One held message: its preview, its countdown, its Undo. */
+function HeldChip({ hold, spaced }: { hold: Hold; spaced: boolean }) {
+	const [left, setLeft] = useState(1)
+
+	// The count runs from the moment this message was caught, so a card that
+	// arrives later never shortens or restarts an earlier one.
+	useEffect(() => {
+		const ends = hold.startedAt + hold.windowMs
+		const read = () => {
+			const remaining = ends - Date.now()
+			setLeft(remaining <= 0 ? 0 : remaining / hold.windowMs)
+		}
+		read()
+		const tick = setInterval(() => {
+			read()
+			if (Date.now() >= ends) clearInterval(tick)
+		}, TICK_MS)
+		return () => clearInterval(tick)
+	}, [hold.id, hold.startedAt, hold.windowMs])
+
+	const seconds = Math.max(1, Math.ceil((left * hold.windowMs) / 1000))
+
+	const undo = () => {
+		try {
+			takeBack(hold.id)
+		} catch (error) {
+			noteError('undo', error)
+		}
+	}
+
+	return (
+		<View style={spaced ? [styles.chip, styles.spaced] : styles.chip}>
+			{hold.preview ? (
+				<Text style={styles.preview} numberOfLines={2} ellipsizeMode="tail">
+					{hold.preview}
+				</Text>
+			) : null}
+			<View style={styles.row}>
+				<Text style={styles.label}>{`Sending in ${seconds}s`}</Text>
+				<Pressable
+					onPress={undo}
+					hitSlop={12}
+					accessibilityRole="button"
+					accessibilityLabel="Undo send"
+					style={({ pressed }: { pressed: boolean }) => [
+						styles.action,
+						pressed ? styles.pressed : null,
+					]}
+				>
+					<Text style={styles.actionText}>Undo</Text>
+				</Pressable>
+			</View>
+			<View
+				pointerEvents="none"
+				style={[styles.rail, { width: `${Math.round(left * 100)}%` }]}
+			/>
+		</View>
+	)
+}
+
 const styles = StyleSheet.create({
 	host: {
-		flexDirection: 'row',
-		justifyContent: 'flex-end',
+		flexDirection: 'column',
+		alignItems: 'flex-end',
 		paddingHorizontal: metrics.inset,
-		// Clear of the composer rather than tight against it: the card stands on
+		// Clear of the composer rather than tight against it: the stack stands on
 		// its own above the bar, and the gap is what makes that read.
 		paddingTop: metrics.room,
 		paddingBottom: metrics.lift,
@@ -132,6 +141,10 @@ const styles = StyleSheet.create({
 		borderWidth: 1,
 		borderColor: palette.line,
 		overflow: 'hidden',
+	},
+	// The gap between two waiting cards, so each one reads as its own message.
+	spaced: {
+		marginTop: metrics.stack,
 	},
 	preview: {
 		color: palette.text,

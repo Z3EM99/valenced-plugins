@@ -24,7 +24,9 @@ export const metrics = {
 	/** Above the chip, so it never touches the message above it. */
 	room: 6,
 	/** Below the chip, so it stands clear of the message bar instead of on it. */
-	lift: 16,
+	lift: 24,
+	/** Between two waiting chips, so a stack reads as separate messages. */
+	stack: 6,
 	/** The draining line's thickness. */
 	rail: 2,
 }
