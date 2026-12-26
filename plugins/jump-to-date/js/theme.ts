@@ -20,6 +20,9 @@ export const palette = {
 	accent: '#f04a4a',
 	onAccent: '#ffffff',
 	off: '#2b2b31',
+	/** The band behind the chosen row of a wheel, and its edge. */
+	band: '#1d1d25',
+	bandLine: '#2e2e38',
 	bad: '#eb5f5e',
 }
 
@@ -31,8 +34,10 @@ export const metrics = {
 	cardPad: 8,
 	/** The extra padding on each grid row, inside the card. */
 	rowPad: 2,
-	/** Between two day cells. */
+	/** Between two day cells, across and down. */
 	gap: 4,
+	/** Between two rows of days. */
+	rowGap: 2,
 	maxCell: 54,
 	radius: 26,
 }

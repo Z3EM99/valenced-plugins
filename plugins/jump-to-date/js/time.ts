@@ -98,6 +98,12 @@ export interface MonthGrid {
 	days: number
 }
 
+/** How many days a month has, leap years included. */
+export function daysInMonth(year: number, month: number): number {
+	// Day 0 of the next month is the last day of this one.
+	return new Date(year, month + 1, 0).getDate()
+}
+
 export function monthGrid(year: number, month: number, weekStart: number): MonthGrid {
 	const firstWeekday = new Date(year, month, 1).getDay()
 	// The last day of the month is day 0 of the next one.

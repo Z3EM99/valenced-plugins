@@ -19,7 +19,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Jump to Date 1.0.0 started')
+		log('Jump to Date 1.0.1 started')
 
 		cleanup(() => bind(null))
 
