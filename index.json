@@ -2530,8 +2530,8 @@
       "versions": {
         "1.0.0": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.search-everywhere@1.0.0.zip",
-          "sha256": "cfaba7e2556a66f500e2ed79268927e6c2944f1a7ff8792effade8543775b83b",
-          "size": 383,
+          "sha256": "e97b8491f86197c6c8ffeb2b05d1049dab648db81102369f501f47ed5d626165",
+          "size": 8465,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
