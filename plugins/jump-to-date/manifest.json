@@ -5,7 +5,7 @@
 	"description": "Open a calendar in any chat, pick a day, and land on that day's first message.",
 	"author": "Z3EM_EGY",
 	"icon": "ClockIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
