@@ -2525,7 +2525,7 @@
       "author": "Z3EM_EGY",
       "icon": "MagnifyingGlassIcon",
       "channels": {
-        "latest": "1.0.3"
+        "latest": "1.0.4"
       },
       "versions": {
         "1.0.0": {
@@ -2571,6 +2571,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.search-everywhere@1.0.3.zip",
           "sha256": "6bfd0b068ce2563598165a24325dd6eca61400f7de7cfc997623ff34fb90b5b5",
           "size": 9898,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.4": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.search-everywhere@1.0.4.zip",
+          "sha256": "dbff3b21891b38fa2f5bac94f0043d194eb154da590314a394608892468d3526",
+          "size": 10608,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
