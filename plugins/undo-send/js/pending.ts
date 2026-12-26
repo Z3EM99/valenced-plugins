@@ -16,6 +16,8 @@ export interface Hold {
 	channelId: string
 	/** What it says, so Undo can put it back in the composer. */
 	text: string
+	/** What the chip shows while it waits: the text, or what is attached. */
+	preview: string
 	/** How long it is held, so the chip can count it down. */
 	windowMs: number
 	/** Let it go: this is what actually sends it. */

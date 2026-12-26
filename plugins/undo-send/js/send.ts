@@ -87,6 +87,19 @@ function catchSend(
 	const channelId = typeof args?.[0] === 'string' ? args[0] : ''
 	const draft = args?.[1] && typeof args[1] === 'object' ? (args[1] as Any) : {}
 	const text = typeof draft.content === 'string' ? draft.content : ''
+	// What the chip shows him while the message waits. A message with no words
+	// still says what it is carrying, so an attachment is never a blank chip.
+	const files = Array.isArray(draft.attachmentsToUpload)
+		? draft.attachmentsToUpload.length
+		: 0
+	const preview =
+		text.trim().length > 0
+			? text
+			: files === 1
+				? 'One attachment'
+				: files > 1
+					? `${files} attachments`
+					: ''
 	// Without a chat there is nothing to hold against, and a send with no id to
 	// put back is not worth catching.
 	if (!channelId) return Reflect.apply(original, self, args)
@@ -97,6 +110,7 @@ function catchSend(
 		hold({
 			channelId,
 			text,
+			preview,
 			windowMs,
 			release: () => {
 				try {

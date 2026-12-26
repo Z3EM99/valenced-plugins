@@ -21,7 +21,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Undo Send 1.0.2 started')
+		log('Undo Send 1.0.3 started')
 
 		cleanup(() => bind(null))
 

@@ -2,13 +2,18 @@
  * Part of Undo Send, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * The chip itself: one line above the message bar, as wide as its words.
+ * The chip itself: one card above the message bar, holding a preview of what he
+ * just wrote and the seconds he has left to take it back.
  *
- * It sits in the layout rather than over it. A strip drawn on top would cover
- * either the composer or the last message, and he asked for neither; sitting in
- * the layout pushes the messages up by its own height for a few seconds and
- * then gives the space back. The thin line along its bottom edge is the window
- * running out, and the words count it down, so nothing here is a surprise.
+ * The preview is the point of the card now. Five seconds is long enough to read
+ * the message over, so the words are there in the chat's own text colour, one
+ * or two lines, cut with an ellipsis rather than growing the card. The line
+ * under it is the countdown and the button.
+ *
+ * It sits in the layout rather than over it: a strip drawn on top would cover
+ * either the composer or the last message, and he asked for neither. It stands
+ * clear of the composer by its own bottom margin, and the thin line along its
+ * bottom edge is the window running out.
  *
  * Everything here is built from names imported one at a time. A property read
  * like `Animated.View` is not safe in this build: both halves are import names,
@@ -69,19 +74,30 @@ export function UndoChip() {
 		return (
 			<View style={styles.host} pointerEvents="box-none">
 				<View style={styles.chip}>
-					<Text style={styles.label}>{`Sending in ${seconds}s`}</Text>
-					<Pressable
-						onPress={undo}
-						hitSlop={10}
-						accessibilityRole="button"
-						accessibilityLabel="Undo send"
-						style={({ pressed }: { pressed: boolean }) => [
-							styles.action,
-							pressed ? styles.pressed : null,
-						]}
-					>
-						<Text style={styles.actionText}>Undo</Text>
-					</Pressable>
+					{held.preview ? (
+						<Text
+							style={styles.preview}
+							numberOfLines={2}
+							ellipsizeMode="tail"
+						>
+							{held.preview}
+						</Text>
+					) : null}
+					<View style={styles.row}>
+						<Text style={styles.label}>{`Sending in ${seconds}s`}</Text>
+						<Pressable
+							onPress={undo}
+							hitSlop={12}
+							accessibilityRole="button"
+							accessibilityLabel="Undo send"
+							style={({ pressed }: { pressed: boolean }) => [
+								styles.action,
+								pressed ? styles.pressed : null,
+							]}
+						>
+							<Text style={styles.actionText}>Undo</Text>
+						</Pressable>
+					</View>
 					<View
 						pointerEvents="none"
 						style={[styles.rail, { width: `${Math.round(left * 100)}%` }]}
@@ -100,19 +116,34 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		justifyContent: 'flex-end',
 		paddingHorizontal: metrics.inset,
-		paddingVertical: metrics.room,
+		// Clear of the composer rather than tight against it: the card stands on
+		// its own above the bar, and the gap is what makes that read.
+		paddingTop: metrics.room,
+		paddingBottom: metrics.lift,
 	},
 	chip: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		height: metrics.height,
+		maxWidth: '86%',
 		paddingLeft: 12,
-		paddingRight: 2,
-		borderRadius: metrics.radius,
+		paddingRight: 4,
+		paddingTop: 9,
+		paddingBottom: 5,
+		borderRadius: 16,
 		backgroundColor: palette.card,
 		borderWidth: 1,
 		borderColor: palette.line,
 		overflow: 'hidden',
+	},
+	preview: {
+		color: palette.text,
+		fontSize: 13,
+		lineHeight: 18,
+		paddingRight: 8,
+	},
+	row: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		marginTop: 2,
 	},
 	label: {
 		color: palette.muted,
@@ -120,7 +151,6 @@ const styles = StyleSheet.create({
 		letterSpacing: 0.2,
 	},
 	action: {
-		marginLeft: 6,
 		paddingHorizontal: 10,
 		paddingVertical: 6,
 		borderRadius: 12,

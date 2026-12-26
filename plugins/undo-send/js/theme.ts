@@ -21,8 +21,10 @@ export const metrics = {
 	radius: 15,
 	/** Between the chip and the edge of the screen. */
 	inset: 12,
-	/** Above and below the chip, so it never touches the bar or a message. */
+	/** Above the chip, so it never touches the message above it. */
 	room: 6,
+	/** Below the chip, so it stands clear of the message bar instead of on it. */
+	lift: 16,
 	/** The draining line's thickness. */
 	rail: 2,
 }
