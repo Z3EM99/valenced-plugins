@@ -158,6 +158,19 @@ export function dmChannelIds(limit = 200): string[] {
 	return found.slice(0, limit)
 }
 
+/**
+ * The rows the Blocked DMs picker shows: one per DM or group DM, named the way
+ * a result row names it, so a chat is recognisable in both places.
+ */
+export function dmChoices(): { id: string; name: string }[] {
+	const rows: { id: string; name: string }[] = []
+	for (const id of dmChannelIds()) {
+		const { channel } = placeFor(null, id)
+		rows.push({ id, name: channel })
+	}
+	return rows
+}
+
 interface ChannelLike {
 	id?: string
 	name?: string
