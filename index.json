@@ -2987,8 +2987,8 @@
         },
         "1.0.4": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.undo-send@1.0.4.zip",
-          "sha256": "d2e658d1ab2ec63fcb701b7ead153c903b63a4144c56cc56d8b65d567e10376b",
-          "size": 5769,
+          "sha256": "5d1c89937716b5ed20d7cb03ee33567a4717a14b8a257aa40cc1d8a9b7ca59f4",
+          "size": 5881,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
