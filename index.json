@@ -3019,7 +3019,7 @@
       "author": "Z3EM_EGY",
       "icon": "TrashIcon",
       "channels": {
-        "latest": "1.0.7"
+        "latest": "1.0.8"
       },
       "versions": {
         "1.0.1": {
@@ -3104,6 +3104,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.undo-send@1.0.7.zip",
           "sha256": "eac50f35e9a71b4f53110179f0459fb584b2382e40a60f74b19d3a289fb5fc16",
           "size": 7135,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.8": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.undo-send@1.0.8.zip",
+          "sha256": "14871df67c7cf629d308c1d49006a015c46ac2ad6c7b62bd3e43299fff895a14",
+          "size": 7283,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
