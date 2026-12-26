@@ -24,7 +24,7 @@ export const metrics = {
 	/** Above the chip, so it never touches the message above it. */
 	room: 6,
 	/** Below the chip, so it stands clear of the message bar instead of on it. */
-	lift: 24,
+	lift: 34,
 	/** Between two waiting chips, so a stack reads as separate messages. */
 	stack: 6,
 	/** How tall the stack may grow before it scrolls instead of covering the chat. */
