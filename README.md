@@ -19,7 +19,7 @@ Valenced reads the plugin list from GitHub Pages and checks for updates at most 
 - A search button sits in the server list, directly under the chat icon, and opens the search sheet.
 - Type two letters and the search starts on its own; rows fill in as each server answers, with a count of what it has found so far. The sheet sits above the keyboard, so the results stay in view while typing.
 - Each row shows the server and channel (or the DM or group DM), the message with what you searched for picked out, and who sent it when. Tapping a row opens the chat on that message.
-- Settings are two switches, **Servers** and **DMs** - either one alone, or both - and **Copy log**.
+- Settings are two switches, **Servers** and **DMs** - either one alone, or both - a **Blocked servers** and **Blocked DMs** picker that leaves chosen servers and chats out of every search, and **Copy log**.
 
 ### Jump to Date
 
