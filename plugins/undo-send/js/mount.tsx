@@ -24,6 +24,7 @@ import { instead } from '@valenced/patcher'
 import { createElement } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { UndoChip } from './chip'
+import { ChipGuard } from './guard'
 import { log, noteError } from './log'
 import type { Filter } from '@valenced/modules/finders/filters'
 import type { ReactNode } from 'react'
@@ -46,11 +47,17 @@ function withComponentNamed(name: string): Filter<{ Result: any; Scopes: any }> 
 	return filter(name)
 }
 
-/** The chip and the bar, in one column. */
+/**
+ * The chip and the bar, in one column. The chip goes through the guard, so a
+ * throw in it costs the chip and nothing else: the bar's own tree is a sibling
+ * and is drawn whatever happens above it.
+ */
 function ChipHost({ tree }: { tree: ReactNode }) {
 	return (
 		<View style={styles.shell}>
-			<UndoChip />
+			<ChipGuard>
+				<UndoChip />
+			</ChipGuard>
 			{tree}
 		</View>
 	)
