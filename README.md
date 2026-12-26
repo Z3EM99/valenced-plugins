@@ -16,8 +16,8 @@ Valenced reads the plugin list from GitHub Pages and checks for updates at most 
 
 `com.z3em99.search-everywhere` - one search box for every server and DM you are in, and a tap to land on what it finds.
 
-- A magnifier beside the name of the chat opens the search sheet.
-- Type two letters and the search starts on its own; rows fill in as each server answers, with a count of what it has found so far.
+- A search button sits in the server list, directly under the chat icon, and opens the search sheet.
+- Type two letters and the search starts on its own; rows fill in as each server answers, with a count of what it has found so far. The sheet sits above the keyboard, so the results stay in view while typing.
 - Each row shows the server and channel (or the DM or group DM), the message with what you searched for picked out, and who sent it when. Tapping a row opens the chat on that message.
 - Settings are two switches, **Servers** and **DMs** - either one alone, or both - and **Copy log**.
 
