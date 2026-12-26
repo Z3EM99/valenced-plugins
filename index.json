@@ -898,13 +898,26 @@
       "author": "Z3EM_EGY",
       "icon": "ClockIcon",
       "channels": {
-        "latest": "1.0.0"
+        "latest": "1.0.1"
       },
       "versions": {
         "1.0.0": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.jump-to-date@1.0.0.zip",
           "sha256": "495adbedd50e9a72b831f47bb5cd3f77a26d20f67282ce43c02dc5c61b3420a1",
           "size": 6646,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.jump-to-date@1.0.1.zip",
+          "sha256": "8774d6bc353a179955e7998d0f9f1913fc640baef7a39db1aaef61bfb9e6f15b",
+          "size": 7646,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
