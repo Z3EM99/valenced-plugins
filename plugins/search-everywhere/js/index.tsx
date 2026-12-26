@@ -4,9 +4,9 @@
  * root.
  *
  * Search Everywhere: one box that searches every server and DM he is in. The
- * header carries the way in; the sheet does the searching.
+ * server list carries the way in; the sheet does the searching.
  */
-import { patchHeader } from './header'
+import { patchEntry } from './entry'
 import { log } from './log'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS } from './store'
@@ -19,15 +19,15 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Search Everywhere 1.0.0 started')
+		log('Search Everywhere 1.0.1 started')
 
 		cleanup(() => bind(null))
 
 		// Turning it on from the settings screen happens after the app has drawn
-		// itself, and the header is already mounted: a reload is the honest fix.
+		// itself, and the server list is already mounted: a reload is the honest fix.
 		if (plugin?.startedLate) plugin.requireReload?.()
 
-		patchHeader(cleanup)
+		patchEntry(cleanup)
 	},
 	SettingsComponent,
 })

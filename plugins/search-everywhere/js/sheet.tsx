@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
 	ActivityIndicator,
+	Keyboard,
 	Modal,
 	Pressable,
 	ScrollView,
@@ -103,6 +104,8 @@ export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => v
 	const [phase, setPhase] = useState<Phase>('idle')
 	const [note, setNote] = useState<string | null>(null)
 	const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+	/** How much of the screen the keyboard covers, so the sheet sits above it. */
+	const [keyboard, setKeyboard] = useState(0)
 
 	/** Which search the screen belongs to: a late answer to an old one is dropped. */
 	const runId = useRef(0)
@@ -112,6 +115,20 @@ export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => v
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 	/** The two labels per chat, read once rather than on every keystroke. */
 	const places = useRef(new Map<string, Where>())
+
+	// The sheet is a dialog of its own, so the window behind it does not shrink
+	// when the keyboard opens: the keyboard would simply cover the results. Its
+	// height is read here and the sheet is lifted by exactly that much.
+	useEffect(() => {
+		const show = Keyboard.addListener('keyboardDidShow', event => {
+			setKeyboard(event?.endCoordinates?.height ?? 0)
+		})
+		const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard(0))
+		return () => {
+			show.remove()
+			hide.remove()
+		}
+	}, [])
 
 	useEffect(() => {
 		if (!open) return
@@ -249,7 +266,9 @@ export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => v
 
 	const chats = new Set(hits.map(hit => hit.channelId)).size
 	const bothOff = !current.servers && !current.dms
-	const listHeight = Math.max(150, Math.round(height * metrics.share) - 210)
+	// The room the sheet has: the screen less whatever the keyboard covers.
+	const available = Math.max(240, height - keyboard)
+	const listHeight = Math.max(120, Math.round(available * metrics.share) - 200)
 
 	let status: string | null = null
 	if (note) status = note
@@ -276,10 +295,10 @@ export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => v
 			statusBarTranslucent
 			onRequestClose={onClose}
 		>
-			<View style={styles.root}>
+			<View style={[styles.root, keyboard > 0 ? { paddingBottom: keyboard } : null]}>
 				<Pressable style={styles.backdrop} onPress={onClose} />
 
-				<View style={styles.sheet}>
+				<View style={[styles.sheet, { maxHeight: available - 12 }]}>
 					<View style={styles.handle} />
 
 					<View style={styles.head}>
@@ -354,7 +373,7 @@ export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => v
 					) : null}
 
 					<ScrollView
-						style={{ maxHeight: listHeight }}
+						style={{ maxHeight: listHeight, flexShrink: 1 }}
 						contentContainerStyle={styles.list}
 						keyboardShouldPersistTaps="handled"
 						keyboardDismissMode="on-drag"
@@ -394,6 +413,7 @@ const styles = StyleSheet.create({
 	sheet: {
 		// Above the backdrop: a positioned sibling would otherwise paint over it.
 		zIndex: 1,
+		overflow: 'hidden',
 		backgroundColor: palette.sheet,
 		borderTopLeftRadius: metrics.radius,
 		borderTopRightRadius: metrics.radius,
