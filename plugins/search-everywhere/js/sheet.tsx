@@ -178,11 +178,11 @@ export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => v
 		setNote(null)
 		setProgress(null)
 		setPhase('searching')
-		log(
-			`search "${wanted}" in ${scopes.servers ? 'servers' : ''}${
-				scopes.servers && scopes.dms ? ' and ' : ''
-			}${scopes.dms ? 'DMs' : ''}`,
-		)
+		// The words he typed never reach the log, and neither does a message.
+		const where = `${scopes.servers ? 'servers' : ''}${
+			scopes.servers && scopes.dms ? ' and ' : ''
+		}${scopes.dms ? 'DMs' : ''}`
+		log(`search started: ${where}`)
 
 		try {
 			if (scopes.dms) {

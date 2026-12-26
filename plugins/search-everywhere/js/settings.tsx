@@ -13,6 +13,7 @@ import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { lookupGeneratedIconComponent } from '@valenced/utils/discord'
 import { useState } from 'react'
+import { ScrollView, StyleSheet } from 'react-native'
 import { copyLog } from './log'
 import { bind, blockDm, blockServer, update, useSettings } from './store'
 import { dmChoices, guildTargets } from './targets'
@@ -60,32 +61,36 @@ export default function SettingsComponent({
 				: dmChoices()
 		const blocked = new Set(view === 'servers' ? current.blockedServers : current.blockedDms)
 
+		// A picker can be as long as his server list, so it scrolls: the page
+		// itself does not, and a row past the screen would be unreachable.
 		return (
 			<Page>
-				<Stack spacing={24}>
-					<TableRowGroup>
-						<TableRow
-							icon={backIcon ? <TableRowAssetIcon name={backIcon} /> : undefined}
-							label="Back"
-							onPress={() => setView('main')}
-						/>
-					</TableRowGroup>
-
-					<TableRowGroup>
-						{list.map(item => (
-							<TableSwitchRow
-								key={item.id}
-								label={item.name}
-								value={blocked.has(item.id)}
-								onValueChange={value =>
-									view === 'servers'
-										? blockServer(item.id, value)
-										: blockDm(item.id, value)
-								}
+				<ScrollView contentContainerStyle={styles.page}>
+					<Stack spacing={24}>
+						<TableRowGroup>
+							<TableRow
+								icon={backIcon ? <TableRowAssetIcon name={backIcon} /> : undefined}
+								label="Back"
+								onPress={() => setView('main')}
 							/>
-						))}
-					</TableRowGroup>
-				</Stack>
+						</TableRowGroup>
+
+						<TableRowGroup>
+							{list.map(item => (
+								<TableSwitchRow
+									key={item.id}
+									label={item.name}
+									value={blocked.has(item.id)}
+									onValueChange={value =>
+										view === 'servers'
+											? blockServer(item.id, value)
+											: blockDm(item.id, value)
+									}
+								/>
+							))}
+						</TableRowGroup>
+					</Stack>
+				</ScrollView>
 			</Page>
 		)
 	}
@@ -130,3 +135,9 @@ export default function SettingsComponent({
 		</Page>
 	)
 }
+
+const styles = StyleSheet.create({
+	page: {
+		paddingBottom: 40,
+	},
+})

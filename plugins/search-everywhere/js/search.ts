@@ -30,14 +30,18 @@ interface Http {
 
 /** How many messages one request may bring back. */
 const PAGE = 25
-/** How many servers are asked at the same time. */
-const GUILD_BATCH = 4
+/** How many servers are asked at the same time. Two keeps Discord calm. */
+const GUILD_BATCH = 2
+/** The least time between two requests, however many are in flight. */
+const GAP_MS = 350
+/** How long a 429 stops every request, when Discord does not say. */
+const COOLDOWN_MS = 1500
 /** The most servers one search will ask, however many he is in. */
 export const MAX_GUILDS = 150
 /** The most DMs asked one at a time, when the single request is not there. */
 const MAX_DM_CHANNELS = 40
 /** How long a server search may run before it reports what it has. */
-export const BUDGET_MS = 25000
+export const BUDGET_MS = 30000
 const TIMEOUT_MS = 12000
 
 let cachedHttp: Http | undefined
@@ -140,6 +144,26 @@ function wait(ms: number): Promise<void> {
 	return new Promise(resolve => setTimeout(resolve, ms))
 }
 
+/**
+ * Space the requests out, and hold every one of them while Discord is asking
+ * for a pause. Without this the plugin trips the search limit, and the time it
+ * spends recovering is time it should have spent asking the other servers.
+ */
+let nextStart = 0
+let cooldownUntil = 0
+
+async function pace(): Promise<void> {
+	const now = Date.now()
+	const at = Math.max(now, nextStart, cooldownUntil)
+	nextStart = at + GAP_MS
+	if (at > now) await wait(at - now)
+}
+
+function coolDown(ms: number): void {
+	cooldownUntil = Math.max(cooldownUntil, Date.now() + ms)
+	log(`servers: pausing ${Math.round(ms / 100) / 10}s after a rate limit`)
+}
+
 /** What went wrong, in a line he can act on. */
 export function describeFailure(error: unknown): string {
 	const status = statusOf(error)
@@ -174,6 +198,7 @@ export async function searchGuild(guildId: string, query: string): Promise<Guild
 	if (!client?.get) return { hits: [], ok: false }
 
 	for (let attempt = 0; attempt < 2; attempt++) {
+		await pace()
 		try {
 			const answer = await withTimeout(
 				client.get({
@@ -190,17 +215,19 @@ export async function searchGuild(guildId: string, query: string): Promise<Guild
 			const body = answer?.body
 			return { hits: hitsFromGroups(body?.messages), ok: true }
 		} catch (error) {
-			const pause = statusOf(error) === 429 ? retryAfterMs(error) : null
-			if (pause !== null && attempt === 0) {
-				await wait(pause)
+			if (statusOf(error) === 429 && attempt === 0) {
+				coolDown(retryAfterMs(error) ?? COOLDOWN_MS)
 				continue
 			}
 			// A server the search cannot reach is not a failed search: Discord
 			// answers 403 for guilds with no index or no permission, and the
 			// others still count.
 			const status = statusOf(error)
-			if (status === 403 || status === 404) return { hits: [], ok: false }
-			noteError(`search ${guildId}`, error)
+			// Only the status is written: a server's own error text can echo the
+			// search, and the search is never logged.
+			if (status !== 403 && status !== 404) {
+				log(`search ${guildId} failed: ${status ?? 'no answer'}`)
+			}
 			return { hits: [], ok: false }
 		}
 	}
@@ -343,7 +370,9 @@ export async function searchChannel(channelId: string, query: string): Promise<G
 		return { hits: hitsFromGroups(answer?.body?.messages), ok: true }
 	} catch (error) {
 		const status = statusOf(error)
-		if (status !== 403 && status !== 404) noteError(`search ${channelId}`, error)
+		if (status !== 403 && status !== 404) {
+			log(`search ${channelId} failed: ${status ?? 'no answer'}`)
+		}
 		return { hits: [], ok: false }
 	}
 }

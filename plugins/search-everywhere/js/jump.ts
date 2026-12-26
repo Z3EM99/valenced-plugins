@@ -1,13 +1,17 @@
 /*
- * Part of Search Everywhere, which is free software under the GNU General Public
- * License, version 3 or later. See the LICENSE file at the repository root.
+ * Part of Search Everywhere, which is free software under the GNU General
+ * Public License, version 3 or later. See the LICENSE file at the repository
+ * root.
  *
  * Landing on a message.
  *
- * The app's own channel transitions are used, the same ones a tap on a message
- * link uses, so Discord loads the messages around the target and scrolls to it.
- * Which of them this build has is not documented anywhere the plugin can read,
- * so each is tried in turn and the one that worked is written to the log.
+ * A server channel and a DM are not opened the same way: the guild transition
+ * needs a server to open, and a DM has none, which is why a DM never opened
+ * through it. So a server channel takes the guild transition first, every chat
+ * takes the app's own "open this channel, then jump to this message" pair, and
+ * the last way out is Discord's own link scheme. Whichever one ran is written to
+ * the log, so a build that answers differently says so instead of doing
+ * nothing.
  */
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
@@ -22,15 +26,8 @@ export interface JumpResult {
 	how: string
 }
 
-/** The transitions worth asking for, in the order that puts the message first. */
-const TRANSITIONS = [
-	'transitionToGuild',
-	'transitionToChannel',
-	'selectChannel',
-	'navigateToChannel',
-	'openChannel',
-	'jumpToMessage',
-]
+/** How long the chat is given to open before the message is asked for. */
+const SETTLE_MS = 450
 
 function moduleWith(name: string): Any | undefined {
 	try {
@@ -41,28 +38,80 @@ function moduleWith(name: string): Any | undefined {
 	}
 }
 
-/** The arguments Discord's own calls take, most specific first. */
-function argumentsFor(name: string, channelId: string, guildId: string | null, messageId: string): unknown[][] {
-	const target = { channelId, messageId, guildId }
-	if (name === 'transitionToGuild' && guildId) {
-		return [[guildId, channelId, messageId], [target]]
+function watch(what: string, result: unknown): void {
+	const thenable = result as {
+		then?: unknown
+		catch?: (fn: (error: unknown) => void) => void
 	}
-	if (name === 'jumpToMessage') {
-		return [[messageId, channelId], [target]]
-	}
-	if (name === 'transitionToChannel') {
-		return [[channelId, messageId], [target], [{ channelId, messageId }]]
-	}
-	// The channel pickers are the ones most likely to take a single options
-	// object, so the object goes first for them.
-	return [[target], [channelId, messageId], [{ channelId, messageId }]]
+	if (typeof thenable?.then !== 'function' || typeof thenable.catch !== 'function') return
+	thenable.catch(error => noteError(`jump: ${what} (later)`, error))
 }
 
-/** A call that answers with a promise is watched, so a late refusal reaches the log. */
-function watch(name: string, result: unknown): void {
-	const thenable = result as { then?: unknown; catch?: (fn: (error: unknown) => void) => void }
-	if (typeof thenable?.then !== 'function' || typeof thenable.catch !== 'function') return
-	thenable.catch(error => noteError(`jump: ${name} (later)`, error))
+/** The app's own "go to this message" call, in the shapes builds give it. */
+function jumpCall(): ((channelId: string, messageId: string) => void) | undefined {
+	const holder = moduleWith('jumpToMessage')
+	const call = holder?.jumpToMessage
+	if (typeof call !== 'function') return undefined
+	return (channelId: string, messageId: string) => {
+		const shapes: unknown[][] = [
+			[{ channelId, messageId, flash: false, jumpType: 'INSTANT' }],
+			[{ channelId, messageId }],
+			[messageId, channelId],
+		]
+		for (const args of shapes) {
+			try {
+				watch('jumpToMessage', call(...args))
+				return
+			} catch {
+				// The next shape.
+			}
+		}
+	}
+}
+
+/** Opens the chat itself, for a build whose jump needs it open first. */
+function openCall(): ((channelId: string) => void) | undefined {
+	for (const name of ['transitionToChannel', 'selectChannel', 'openChannel']) {
+		const holder = moduleWith(name)
+		const call = holder?.[name]
+		if (typeof call !== 'function') continue
+		return (channelId: string) => {
+			try {
+				watch(name, call(channelId))
+			} catch (error) {
+				noteError(`jump: ${name}`, error)
+			}
+		}
+	}
+	return undefined
+}
+
+/** What this build actually offers, written once so a log says what ran. */
+let saidPaths = false
+
+function notePaths(guild: boolean, open: boolean, jump: boolean): void {
+	if (saidPaths) return
+	saidPaths = true
+	log(
+		`jump: guild transition ${guild ? 'yes' : 'no'}, channel transition ${
+			open ? 'yes' : 'no'
+		}, message jump ${jump ? 'yes' : 'no'}`,
+	)
+}
+
+/** Discord's own link scheme, for a build whose modules are all missing. */
+function openByLink(channelId: string, guildId: string | null, messageId: string): boolean {
+	const path = guildId
+		? `/channels/${guildId}/${channelId}/${messageId}`
+		: `/channels/@me/${channelId}/${messageId}`
+	try {
+		void Linking.openURL(`discord://-${path}`)
+		log('opened a message with the discord:// link')
+		return true
+	} catch (error) {
+		noteError('jump: link', error)
+		return false
+	}
 }
 
 /** Opens the chat on that message. Never throws: the caller is a button. */
@@ -71,42 +120,52 @@ export function jumpToMessage(
 	guildId: string | null,
 	messageId: string,
 ): JumpResult {
-	for (const name of TRANSITIONS) {
-		const holder = moduleWith(name)
-		const call = holder?.[name]
-		if (typeof call !== 'function') continue
+	const guildHolder = guildId ? moduleWith('transitionToGuild') : undefined
+	const guildCall =
+		typeof guildHolder?.transitionToGuild === 'function'
+			? (guildHolder.transitionToGuild as (...args: unknown[]) => unknown)
+			: undefined
+	const open = openCall()
+	const jump = jumpCall()
 
-		for (const args of argumentsFor(name, channelId, guildId, messageId)) {
+	notePaths(Boolean(guildCall), Boolean(open), Boolean(jump))
+
+	// A server channel can be opened by the guild transition, which also loads
+	// the messages around the target.
+	if (guildCall && guildId) {
+		for (const args of [
+			[guildId, channelId, messageId],
+			[{ guildId, channelId, messageId }],
+		]) {
 			try {
-				const result = call(...args)
-				watch(name, result)
-				log(`jumped with ${name}(${args.map(typeOf).join(', ')})`)
-				return { ok: true, how: name }
-			} catch (error) {
-				noteError(`jump: ${name}`, error)
+				watch('transitionToGuild', guildCall(...args))
+				log(`opened a server message with transitionToGuild(${args.length} args)`)
+				// Some builds open the channel without scrolling to the message.
+				if (jump) setTimeout(() => jump(channelId, messageId), SETTLE_MS)
+				return { ok: true, how: 'transitionToGuild' }
+			} catch {
+				// The next shape.
 			}
 		}
 	}
 
-	// Nothing in the app answered. Discord's own link scheme still knows how to
-	// open a message, so the chat at least opens on the right day.
-	const path = guildId
-		? `/channels/${guildId}/${channelId}/${messageId}`
-		: `/channels/@me/${channelId}/${messageId}`
-	try {
-		void Linking.openURL(`discord://-${path}`)
-		log(`jumped with the discord:// link for ${messageId}`)
-		return { ok: true, how: 'link' }
-	} catch (error) {
-		noteError('jump: link', error)
+	// A DM has no server to open, so the chat itself is opened first and the
+	// message asked for once it is there.
+	if (open && jump) {
+		open(channelId)
+		setTimeout(() => jump(channelId, messageId), SETTLE_MS)
+		log('opened a message with the channel transition and the message jump')
+		return { ok: true, how: 'channel+jump' }
 	}
+	if (open) {
+		open(channelId)
+		log('opened the chat; this build has no jump to a message')
+		return { ok: true, how: 'channel' }
+	}
+
+	// No module can open it here: Discord's link scheme still knows the way.
+	if (openByLink(channelId, guildId, messageId)) return { ok: true, how: 'link' }
 
 	log('nothing could open the message; the chat was not changed')
 	return { ok: false, how: 'none' }
-}
-
-function typeOf(value: unknown): string {
-	if (value === null) return 'null'
-	if (Array.isArray(value)) return 'array'
-	return typeof value
 }

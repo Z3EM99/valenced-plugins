@@ -19,7 +19,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Search Everywhere 1.0.3 started')
+		log('Search Everywhere 1.0.4 started')
 
 		cleanup(() => bind(null))
 
