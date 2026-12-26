@@ -5,7 +5,7 @@
 	"description": "One search box for every server and DM you are in. Tap a result and the chat opens on it.",
 	"author": "Z3EM_EGY",
 	"icon": "MagnifyingGlassIcon",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
