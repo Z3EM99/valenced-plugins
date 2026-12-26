@@ -27,7 +27,7 @@ import {
 import { badgeColor, initials, snippet, splitHighlight, timeLabel } from './format'
 import { jumpToMessage } from './jump'
 import { log, toast } from './log'
-import { capHits, mergeHits, tidy } from './results'
+import { capHits, keepUnblocked, mergeHits, tidy } from './results'
 import type { Hit } from './results'
 import { searchDms, searchServers } from './search'
 import { settings, useSettings } from './store'
@@ -186,15 +186,16 @@ export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => v
 
 		try {
 			if (scopes.dms) {
-				const dms = await searchDms(wanted)
+				const dms = await searchDms(wanted, scopes.blockedDms)
 				if (id !== runId.current) return
-				dmHits.current = dms.hits
+				dmHits.current = keepUnblocked(dms.hits, scopes.blockedDms)
 				publish()
 				if (!dms.ok) log('DMs: nothing came back')
 			}
 
 			if (scopes.servers) {
-				const targets = guildTargets()
+				const left = new Set(scopes.blockedServers)
+				const targets = guildTargets().filter(guild => !left.has(guild.id))
 				if (targets.length === 0) {
 					log('servers: none to ask')
 				} else {

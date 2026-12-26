@@ -4,15 +4,18 @@
  * root.
  *
  * The plugin's page, drawn with Discord's own settings rows so it follows
- * whatever theme the app is on: the two switches he asked for, and the log he
- * sends back when something does not work on his build. Nothing else is on it.
+ * whatever theme the app is on: the two switches, the two lists of chats left
+ * out of every search, and the log he sends back when something does not work
+ * on his build. Nothing else is on it.
  */
 import Page from '@valenced/components/Page'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { lookupGeneratedIconComponent } from '@valenced/utils/discord'
+import { useState } from 'react'
 import { copyLog } from './log'
-import { bind, update, useSettings } from './store'
+import { bind, blockDm, blockServer, update, useSettings } from './store'
+import { dmChoices, guildTargets } from './targets'
 import type { Settings } from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 
@@ -30,6 +33,13 @@ function iconName(names: string[]): string | undefined {
 	return undefined
 }
 
+/** What a row with a number on it reads as. */
+function counted(label: string, count: number): string {
+	return count > 0 ? `${label} (${count})` : label
+}
+
+type View = 'main' | 'servers' | 'dms'
+
 export default function SettingsComponent({
 	api,
 }: {
@@ -37,8 +47,48 @@ export default function SettingsComponent({
 }) {
 	if (api?.jsonStorage) bind(api.jsonStorage)
 	const current = useSettings()
+	const [view, setView] = useState<View>('main')
+
 	const serverIcon = iconName(['GlobeEarthIcon', 'GlobeIcon', 'ServerIcon'])
 	const dmIcon = iconName(['ChatBubbleIcon', 'MessageIcon', 'ChatIcon'])
+	const backIcon = iconName(['ChevronLeftIcon', 'ArrowLeftIcon', 'ChevronSmallLeftIcon'])
+
+	if (view === 'servers' || view === 'dms') {
+		const list =
+			view === 'servers'
+				? guildTargets().map(guild => ({ id: guild.id, name: guild.name }))
+				: dmChoices()
+		const blocked = new Set(view === 'servers' ? current.blockedServers : current.blockedDms)
+
+		return (
+			<Page>
+				<Stack spacing={24}>
+					<TableRowGroup>
+						<TableRow
+							icon={backIcon ? <TableRowAssetIcon name={backIcon} /> : undefined}
+							label="Back"
+							onPress={() => setView('main')}
+						/>
+					</TableRowGroup>
+
+					<TableRowGroup>
+						{list.map(item => (
+							<TableSwitchRow
+								key={item.id}
+								label={item.name}
+								value={blocked.has(item.id)}
+								onValueChange={value =>
+									view === 'servers'
+										? blockServer(item.id, value)
+										: blockDm(item.id, value)
+								}
+							/>
+						))}
+					</TableRowGroup>
+				</Stack>
+			</Page>
+		)
+	}
 
 	return (
 		<Page>
@@ -55,6 +105,17 @@ export default function SettingsComponent({
 						label="DMs"
 						value={current.dms}
 						onValueChange={value => update({ dms: value })}
+					/>
+				</TableRowGroup>
+
+				<TableRowGroup>
+					<TableRow
+						label={counted('Blocked servers', current.blockedServers.length)}
+						onPress={() => setView('servers')}
+					/>
+					<TableRow
+						label={counted('Blocked DMs', current.blockedDms.length)}
+						onPress={() => setView('dms')}
 					/>
 				</TableRowGroup>
 

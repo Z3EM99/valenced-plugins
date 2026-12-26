@@ -132,6 +132,13 @@ export function mergeHits(hits: Hit[], more: Hit[]): Hit[] {
 	return tidy([...hits, ...more])
 }
 
+/** Drops anything said in a chat he has left out of the search. */
+export function keepUnblocked(hits: Hit[], blocked: string[]): Hit[] {
+	if (blocked.length === 0) return hits
+	const out = new Set(blocked)
+	return hits.filter(hit => !out.has(hit.channelId))
+}
+
 export function capHits(hits: Hit[], max: number): Hit[] {
 	return hits.length > max ? hits.slice(0, max) : hits
 }

@@ -69,6 +69,11 @@ export function dmChannelIds(limit = 40): string[] {
 	}
 }
 
+/** The DMs and group DMs, by name, for the picker in the settings page. */
+export function dmChoices(limit = 200): Array<{ id: string; name: string }> {
+	return dmChannelIds(limit).map(id => ({ id, name: placeFor(null, id).channel }))
+}
+
 interface ChannelLike {
 	id?: string
 	name?: string

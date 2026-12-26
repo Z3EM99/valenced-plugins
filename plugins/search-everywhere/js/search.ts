@@ -268,7 +268,7 @@ export interface DmRun {
 }
 
 /** Every DM at once where this build has that endpoint. */
-export async function searchDms(query: string): Promise<DmRun> {
+export async function searchDms(query: string, blocked: string[] = []): Promise<DmRun> {
 	const client = http()
 	if (!client) return { hits: [], ok: false, how: 'none' }
 
@@ -304,7 +304,8 @@ export async function searchDms(query: string): Promise<DmRun> {
 
 	// The one request is not on this build: ask the most recent DMs, a few at a
 	// time, and say which way it went in the log.
-	const ids = dmChannelIds(MAX_DM_CHANNELS)
+	const left = new Set(blocked)
+	const ids = dmChannelIds(MAX_DM_CHANNELS).filter(id => !left.has(id))
 	if (ids.length === 0) return { hits: [], ok: false, how: 'none' }
 	log(`DMs: asking ${ids.length} chats one at a time`)
 
