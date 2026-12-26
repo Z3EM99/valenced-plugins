@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.search-everywhere",
+	"name": "Search Everywhere",
+	"description": "One search box for every server and DM you are in. Tap a result and the chat opens on it.",
+	"author": "Z3EM_EGY",
+	"icon": "MagnifyingGlassIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
