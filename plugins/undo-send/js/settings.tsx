@@ -73,13 +73,13 @@ export default function SettingsComponent({
 				<TableRowGroup title="The chip">
 					<TableSwitchRow
 						icon={undoIcon ? <TableRowAssetIcon name={undoIcon} /> : undefined}
-						label="Offer Undo after a send"
+						label="Hold a message before it sends"
 						value={current.chip}
 						onValueChange={(value: boolean) => update({ chip: value })}
 					/>
 				</TableRowGroup>
 
-				<TableRowGroup title="How long the chip stays">
+				<TableRowGroup title="Hold for">
 					<TableRadioGroup
 						value={typed ? CUSTOM : String(current.window)}
 						onChange={(value: string) => {

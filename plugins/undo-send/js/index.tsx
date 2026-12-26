@@ -2,10 +2,11 @@
  * Part of Undo Send, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * Undo Send: a chip after a message leaves, for as long as he set, and the
- * message gone again if he taps it. The send watch arms it and the message bar
- * draws it; the settings page says what Undo can and cannot do.
+ * Undo Send: a message is held on its way out for as long as he set, and only
+ * leaves when that window runs out. Undo takes it back before it ever goes, and
+ * the text returns to the composer.
  */
+import { installComposer } from './composer'
 import { log } from './log'
 import { installChip } from './mount'
 import { installSendWatch } from './send'
@@ -20,13 +21,14 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Undo Send 1.0.1 started')
+		log('Undo Send 1.0.2 started')
 
 		cleanup(() => bind(null))
 
-		// The watch goes in first, so the actions module is held before the chip
-		// can need it. Both are patches on modules that are already loaded by the
-		// time the plugin starts, so nothing here waits on a reload.
+		// The composer handle is read first, so an Undo can put the text back the
+		// moment the watch catches a send. All three are patches on modules that
+		// are already loaded when the plugin starts, so nothing waits on a reload.
+		installComposer(cleanup)
 		installSendWatch(cleanup)
 		installChip(cleanup)
 	},

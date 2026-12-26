@@ -2,28 +2,33 @@
  * Part of Undo Send, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * Where every message leaves the app.
+ * Where every message leaves the app, and where it is caught.
  *
  * A normal send, a reply, a message with an attachment and a forward all reach
- * Discord through the same action, `sendMessage`, which is also the module that
- * carries `deleteMessage`. So one patch sees every one of them, and the chip
- * undoes the message through the same module Discord's own delete button uses.
+ * Discord through the same action, `sendMessage`. Instead of letting it through
+ * and deleting afterwards, the call is held: the original action is kept and
+ * only called when the window runs out. Undo never lets it through at all, so
+ * nothing is ever deleted and nothing has to be unseen.
  *
- * Two paths are not here and the settings page says so plainly: slash and app
- * commands, which go out as an interaction rather than a message, and anything
- * he sends from another device.
+ * The action's promise is returned unresolved while the message waits, and it
+ * settles when the message really goes. On Undo it settles with nothing, which
+ * is the quiet answer: there is no message to hand back, and no error to show.
+ *
+ * Two paths are not here, and the settings page no longer claims otherwise:
+ * slash and app commands go out as an interaction rather than a message, and
+ * anything he sends from another device never passes through this phone.
  */
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
+import { restoreText } from './composer'
 import { log, noteError } from './log'
-import { arm } from './pending'
-import { sentMessageId } from './sent'
+import { hold } from './pending'
 import { settings } from './store'
 
 type Any = Record<string, any>
 
-/** The actions module, kept so the chip can call Discord's own delete. */
+/** The actions module, kept so a held message can be let go from anywhere. */
 let actions: Any | null = null
 
 export function messageActions(): Any | null {
@@ -40,9 +45,6 @@ export function installSendWatch(
 				(module: Any) => {
 					if (typeof module?.sendMessage !== 'function') return
 					actions = module
-					if (typeof module?.deleteMessage !== 'function') {
-						log('the send action was found, but not the delete beside it')
-					}
 					try {
 						cleanup(
 							instead(
@@ -53,16 +55,13 @@ export function installSendWatch(
 									args: Any[],
 									original: (...params: Any[]) => Any,
 								) {
-									// The result is handed back untouched: whatever was sent
-									// stays exactly as sent, and whatever the caller does with the
-									// promise it gets is still its own business.
-									const result = Reflect.apply(original, this, args)
 									try {
-										watchSend(args, result)
+										if (settings().chip) return catchSend(this, args, original)
 									} catch (error) {
 										noteError('send', error)
 									}
-									return result
+									// Anything the hold cannot handle goes out the way it always did.
+									return Reflect.apply(original, this, args)
 								},
 							),
 						)
@@ -79,32 +78,43 @@ export function installSendWatch(
 	}
 }
 
-/** Arms the chip once the send has an id to hold. */
-function watchSend(args: Any[], result: unknown): void {
-	const current = settings()
-	if (!current.chip) return
-
+/** Holds one send for the window, and hands back its promise. */
+function catchSend(
+	self: unknown,
+	args: Any[],
+	original: (...params: Any[]) => Any,
+): unknown {
 	const channelId = typeof args?.[0] === 'string' ? args[0] : ''
-	if (!channelId) return
 	const draft = args?.[1] && typeof args[1] === 'object' ? (args[1] as Any) : {}
+	const text = typeof draft.content === 'string' ? draft.content : ''
+	// Without a chat there is nothing to hold against, and a send with no id to
+	// put back is not worth catching.
+	if (!channelId) return Reflect.apply(original, self, args)
 
-	// The action answers with a promise on every build seen so far, but a build
-	// that answers with the message itself must not be left out.
-	if (result && typeof (result as Any).then === 'function') {
-		;(result as Promise<unknown>).then(
-			answer => hold(channelId, draft, answer),
-			error => noteError('send', error),
-		)
-		return
-	}
-	hold(channelId, draft, result)
-}
+	const windowMs = settings().window * 1000
 
-function hold(channelId: string, draft: Any, answer: unknown): void {
-	const messageId = sentMessageId(channelId, draft?.nonce, answer)
-	if (!messageId) {
-		log('a message went out, but nothing answered with its id')
-		return
-	}
-	arm(channelId, messageId, settings().window * 1000)
+	return new Promise<unknown>((resolve, reject) => {
+		hold({
+			channelId,
+			text,
+			windowMs,
+			release: () => {
+				try {
+					Promise.resolve(Reflect.apply(original, self, args)).then(
+						resolve,
+						reject,
+					)
+				} catch (error) {
+					noteError('send', error)
+					reject(error)
+				}
+			},
+			restore: () => {
+				if (!restoreText(text)) {
+					log('the message did not go, and its text could not be put back')
+				}
+				resolve(undefined)
+			},
+		})
+	})
 }

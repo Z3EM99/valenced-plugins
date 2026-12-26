@@ -2,27 +2,29 @@
  * Part of Undo Send, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * The one message the chip is offering to take back.
+ * The message that is being held.
  *
- * A send happens outside React, so the chip cannot be told about it through
- * props: the state lives here, and the chip subscribes to it. There is only
- * ever one pending message, because a second send is a second chance to make a
- * mistake and two chips would be two things to read in three seconds.
+ * Nothing leaves while it is here. A send is caught on its way out and kept
+ * for the window; when the window runs out it goes, and if he taps Undo in time
+ * it never goes at all. One message at a time: a second send releases the first
+ * immediately rather than quietly dropping it.
  */
 import { log } from './log'
 
-export type ChipState = 'armed' | 'removed' | 'failed'
-
-export interface Pending {
-	/** The chat the message went to, so the chip never offers the wrong one. */
+export interface Hold {
+	/** The chat the message is going to. */
 	channelId: string
-	messageId: string
-	/** How long the window was, so the rail drains over exactly that time. */
+	/** What it says, so Undo can put it back in the composer. */
+	text: string
+	/** How long it is held, so the chip can count it down. */
 	windowMs: number
-	state: ChipState
+	/** Let it go: this is what actually sends it. */
+	release: () => void
+	/** Take it back: the message never leaves and the text returns. */
+	restore: () => void
 }
 
-let current: Pending | null = null
+let current: Hold | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 const listeners = new Set<() => void>()
 
@@ -31,7 +33,7 @@ function emit(): void {
 		try {
 			listener()
 		} catch {
-			// A redraw that throws is not a failed undo.
+			// A redraw that throws is not a failed send.
 		}
 	}
 }
@@ -43,7 +45,7 @@ export function subscribe(listener: () => void): () => void {
 	}
 }
 
-export function pending(): Pending | null {
+export function pending(): Hold | null {
 	return current
 }
 
@@ -54,33 +56,49 @@ function stop(): void {
 	}
 }
 
-/** A message just went out: offer it for `windowMs`. */
-export function arm(
-	channelId: string,
-	messageId: string,
-	windowMs: number,
-): void {
+/** Catch a send and keep it for `windowMs`. */
+export function hold(next: Hold): void {
 	stop()
-	if (current) log('a newer message replaced the one the chip was holding')
-	current = { channelId, messageId, windowMs, state: 'armed' }
+	const previous = current
+	current = next
 	emit()
+	if (previous) {
+		// A second send must not swallow the first: the older message goes now.
+		log('a newer message arrived, so the one before it went straight out')
+		try {
+			previous.release()
+		} catch {
+			// Its own failure path reports it.
+		}
+	}
 	timer = setTimeout(() => {
 		timer = null
-		log(`the ${Math.round(windowMs / 1000)}s window closed`)
-		clear()
-	}, windowMs)
+		if (current !== next) return
+		current = null
+		emit()
+		log(`the ${Math.round(next.windowMs / 1000)}s window ended, sending`)
+		try {
+			next.release()
+		} catch {
+			// Its own failure path reports it.
+		}
+	}, next.windowMs)
 }
 
-/** The window ended one way or the other; the chip says which for a moment. */
-export function settle(state: ChipState, lingerMs: number): void {
-	if (!current) return
-	current = { ...current, state }
+/** Undo, if there is anything to undo. */
+export function takeBack(): boolean {
+	const held = current
+	if (!held) return false
 	stop()
+	current = null
 	emit()
-	timer = setTimeout(() => {
-		timer = null
-		clear()
-	}, lingerMs)
+	log('taken back before it went')
+	try {
+		held.restore()
+	} catch {
+		// The restore path logs its own failures.
+	}
+	return true
 }
 
 export function clear(): void {
