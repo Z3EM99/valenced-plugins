@@ -19,6 +19,13 @@ type Any = Record<string, any>
 
 interface Handle {
 	insertText?: (text: string) => void
+	/** Replaces whatever is in the box, in one step, on builds that offer it. */
+	setText?: (text: string) => void
+	clearText?: () => void
+	clear?: () => void
+	reset?: () => void
+	getText?: () => string
+	setNativeProps?: (props: { text?: string }) => void
 	focus?: () => void
 }
 
@@ -95,23 +102,71 @@ export function installComposer(cleanup: (fn: () => unknown) => unknown): void {
 	}
 }
 
-/** Puts the held text back into the composer. True when it went back. */
+/**
+ * Puts the held text back into the composer, replacing whatever is in the box.
+ *
+ * Undo means the message is not sent and its text is where he can edit it. If he
+ * typed something else after it, that draft is not merged with the message and
+ * not appended to it: the held text is what is left, because that is the message
+ * he is taking back. True when the text is there.
+ */
 export function restoreText(text: string): boolean {
 	const input = handle?.current
 	if (!input) {
 		log('no composer handle was found, so the text was not put back')
 		return false
 	}
+
+	// One call that replaces the contents, when the build has one.
 	try {
-		if (typeof input.insertText === 'function') {
-			input.insertText(text)
+		if (typeof input.setText === 'function') {
+			input.setText(text)
 			input.focus?.()
-			log('the text went back into the composer')
+			log('the composer was replaced with the held text')
 			return true
 		}
 	} catch (error) {
 		noteError('composer', error)
 	}
+
+	// Otherwise empty it first, then put the message in.
+	for (const name of ['clearText', 'clear', 'reset'] as const) {
+		try {
+			const empty = input[name]
+			if (typeof empty !== 'function') continue
+			empty.call(input)
+			if (typeof input.insertText === 'function') input.insertText(text)
+			input.focus?.()
+			log(`the composer was emptied with ${name}, then the held text went in`)
+			return true
+		} catch (error) {
+			noteError('composer', error)
+		}
+	}
+
+	try {
+		if (typeof input.setNativeProps === 'function') {
+			input.setNativeProps({ text })
+			input.focus?.()
+			log('the composer was replaced through setNativeProps')
+			return true
+		}
+	} catch (error) {
+		noteError('composer', error)
+	}
+
+	// Last resort: the old way, which adds the text rather than replacing it.
+	try {
+		if (typeof input.insertText === 'function') {
+			input.insertText(text)
+			input.focus?.()
+			log('this build gives no way to empty the composer, so the held text was added to it')
+			return true
+		}
+	} catch (error) {
+		noteError('composer', error)
+	}
+
 	log('the composer handle has no insertText, so the text was not put back')
 	return false
 }
