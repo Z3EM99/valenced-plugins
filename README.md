@@ -17,6 +17,7 @@ Valenced reads the plugin list from GitHub Pages and checks for updates at most 
 `com.z3em99.jump-to-date` - opens a calendar in the chat you are in, and lands you on the first message of the day you pick.
 
 - A calendar button sits beside the name of the chat in the header. Tapping it opens the month you are on.
+- Three small wheels at the top of the sheet, day, month and year, turn to any date in a moment; **Go** jumps to it, and the grid turns to match.
 - Pick any day and the chat opens on the first message sent that day. **Prev day** and **Next day** under the grid step one day at a time, and **Today** goes to today's first message.
 - Every day is tappable, including days with nothing in them: an empty day says "No messages on ..." rather than doing nothing, and a chat whose history you cannot read says so.
 - The day's first message is found with a single request to Discord, from the time every message ID already carries, so it works in chats Discord's own search cannot reach.
