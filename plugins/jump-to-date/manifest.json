@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.jump-to-date",
+	"name": "Jump to Date",
+	"description": "Open a calendar in any chat, pick a day, and land on that day's first message.",
+	"author": "Z3EM_EGY",
+	"icon": "ClockIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
