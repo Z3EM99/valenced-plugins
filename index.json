@@ -267,45 +267,6 @@
         "latest": "1.0.16"
       },
       "versions": {
-        "1.0.13": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.13.zip",
-          "sha256": "dba59007cf0eba0e3ed439bf012b40fcd0c9a2f86601bff430a76d2961e21ce8",
-          "size": 63616,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.14": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.14.zip",
-          "sha256": "535d585f2cbf8c28ec070a16da36f8cfd02a0fd9d2a668cff5489be0736f838b",
-          "size": 63626,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.15": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.15.zip",
-          "sha256": "908551b6f20eef6a0d7b1a7d94f0d8a0c1d857067e1941b7e2883d48099e6d53",
-          "size": 63648,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
         "1.0.16": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-text-color@1.0.16.zip",
           "sha256": "b7a7316b58b81245b09c6f494e9efb6ebd974b95baa57b680b525c6123729ab8",
@@ -2478,58 +2439,6 @@
         "latest": "1.0.4"
       },
       "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-text-color@1.0.0.zip",
-          "sha256": "0cd64304e759792c9c12630e717697becae66e14479d979a9ca9927adf6886dd",
-          "size": 2309,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-text-color@1.0.1.zip",
-          "sha256": "da3894ffb57e292e8c0e681b63256123948dd038ddfec2fc33e6925ec69554ca",
-          "size": 3498,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-text-color@1.0.2.zip",
-          "sha256": "7fb25fc6666023be070b917664b0ebb19d036f31b0e764ce2dd889b8db53e40b",
-          "size": 3496,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.3": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-text-color@1.0.3.zip",
-          "sha256": "01fe710be8cd36b7d5e0dcb2b0705bc25506b048bfefba095d3b48dd7169f3ea",
-          "size": 3498,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
         "1.0.4": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-text-color@1.0.4.zip",
           "sha256": "9ea1d85920414a6b2d9a3b299d0d536fa669d88a744775ef786dd3fdc8a1e48d",
