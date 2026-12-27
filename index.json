@@ -258,6 +258,30 @@
         }
       }
     },
+    "com.z3em99.chat-bubbles": {
+      "name": "Chat Bubbles",
+      "description": "A floating chat bubble that stays on screen over other apps. Proof of concept for a native overlay window.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.0.0.zip",
+          "sha256": "b125ceda96488c87eb307e2195054988086fb148065f55ff9a258ad5fea48948",
+          "size": 14266,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.chat-text-color": {
       "name": "Custom Text Color",
       "description": "Colours the text of messages in every chat, and the names of the people you talk to, in colours only you see.",
