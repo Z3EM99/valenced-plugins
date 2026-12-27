@@ -1,0 +1,24 @@
+{
+	"format": 1,
+	"id": "com.z3em99.chat-bubbles",
+	"name": "Chat Bubbles",
+	"description": "A floating chat bubble that stays on screen over other apps. Proof of concept for a native overlay window.",
+	"author": "Z3EM_EGY",
+	"icon": "SparklesIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js",
+		"android": {
+			"path": "plugin.jar",
+			"class": "com.z3em99.chatbubbles.ChatBubblesPlugin"
+		}
+	}
+}
