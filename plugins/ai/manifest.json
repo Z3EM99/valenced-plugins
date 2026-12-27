@@ -2,10 +2,10 @@
   "format": 1,
   "id": "com.z3em99.ai",
   "name": "AI",
-  "description": "Ask an AI about a message from the chat you are in. Bring your own key: Groq, Gemini or OpenRouter.",
+  "description": "Ask an AI about a message from the chat you are in. Bring your own key: Groq, Gemini, OpenAI, Cloudflare or OpenRouter.",
   "author": "Z3EM_EGY",
   "icon": "SparklesIcon",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "dependencies": {
     "valenced.api": {
       "version": ">=1"

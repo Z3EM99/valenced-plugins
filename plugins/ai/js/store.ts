@@ -3,7 +3,7 @@
  * version 3 or later. See the LICENSE file at the repository root.
  */
 
-export type Provider = 'groq' | 'gemini' | 'openrouter'
+export type Provider = 'groq' | 'gemini' | 'openai' | 'cloudflare' | 'openrouter'
 export type Language = 'auto' | 'en' | 'ar'
 export type Context = 'message' | 'above'
 
@@ -12,29 +12,37 @@ export interface Settings {
 	provider: Provider
 	/** His own key for that service. Kept on the phone, in the plugin's own storage. */
 	apiKey: string
+	/** Cloudflare asks for the account as well as the token. */
+	accountId: string
 	/** The model chosen for each provider, so switching back keeps the old choice. */
 	models: Record<Provider, string>
 	/** What language the answer comes back in. */
 	language: Language
 	/** How much of the chat travels with the message. */
 	context: Context
+	/** The AI row above the DM list. */
+	dmRow: boolean
 }
 
 export const DEFAULT_MODELS: Record<Provider, string> = {
 	groq: 'openai/gpt-oss-120b',
 	gemini: 'gemini-helium',
+	openai: 'gpt-6-luna',
+	cloudflare: '@cf/google/gemma-4-26b-a4b-it',
 	openrouter: 'z-ai/glm-5.3:free',
 }
 
 export const DEFAULTS: Settings = {
 	provider: 'groq',
 	apiKey: '',
+	accountId: '',
 	models: { ...DEFAULT_MODELS },
 	language: 'auto',
 	context: 'message',
+	dmRow: true,
 }
 
-const PROVIDERS: Provider[] = ['groq', 'gemini', 'openrouter']
+const PROVIDERS: Provider[] = ['groq', 'gemini', 'openai', 'cloudflare', 'openrouter']
 const LANGUAGES: Language[] = ['auto', 'en', 'ar']
 const CONTEXTS: Context[] = ['message', 'above']
 
@@ -53,9 +61,13 @@ export function settings(): Settings {
 			? (saved.provider as Provider)
 			: DEFAULTS.provider,
 		apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : DEFAULTS.apiKey,
+		accountId:
+			typeof saved.accountId === 'string' ? saved.accountId : DEFAULTS.accountId,
 		models: {
 			groq: text(models.groq) || DEFAULT_MODELS.groq,
 			gemini: text(models.gemini) || DEFAULT_MODELS.gemini,
+			openai: text(models.openai) || DEFAULT_MODELS.openai,
+			cloudflare: text(models.cloudflare) || DEFAULT_MODELS.cloudflare,
 			openrouter: text(models.openrouter) || DEFAULT_MODELS.openrouter,
 		},
 		language: LANGUAGES.includes(saved.language as Language)
@@ -64,6 +76,7 @@ export function settings(): Settings {
 		context: CONTEXTS.includes(saved.context as Context)
 			? (saved.context as Context)
 			: DEFAULTS.context,
+		dmRow: typeof saved.dmRow === 'boolean' ? saved.dmRow : DEFAULTS.dmRow,
 	}
 }
 

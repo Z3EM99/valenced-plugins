@@ -2,13 +2,15 @@
  * Part of AI, which is free software under the GNU General Public License,
  * version 3 or later. See the LICENSE file at the repository root.
  *
- * AI: a sparkle beside the message box, and an answer screen with a Copy
- * button. Three things are patched, and each one is wrapped so a build that
- * does not have it leaves the plugin running rather than half dead:
+ * AI: a sparkle beside the message box, an AI row above the DM list, and one
+ * answer screen with a Copy button. Every patch is wrapped, so a build that
+ * does not have one of these screens leaves the plugin running rather than half
+ * dead:
  *
  *   ChatInput              what is typed in the message box
  *   ChatInputContextBar    the message he is replying to
- *   ChatInputActions       the row of buttons, where the sparkle goes
+ *   ChatInputRightActions  the row of buttons, where the sparkle goes
+ *   MessagesHeader         the DM list, under which the AI row goes
  */
 import { getModules } from '@valenced/modules/finders'
 import {
@@ -18,6 +20,8 @@ import {
 import { instead } from '@valenced/patcher'
 import { Fragment, cloneElement, isValidElement } from 'react'
 import { scanComposer, scanReply } from './capture'
+import { installDmRow } from './dmrow'
+import { findModule } from './find'
 import { aiHost } from './host'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
@@ -28,17 +32,20 @@ import type { Settings } from './store'
 
 type Any = Record<string, any>
 
+const RIGHT_ACTIONS =
+	'modules/chat_input/native/action_buttons/ChatInputRightActions.tsx'
+
 let chatPatched = false
 let replyPatched = false
-let actionsPatched = false
+let buttonPatched = false
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: { load: true, default: DEFAULTS },
 
 	start({ cleanup, jsonStorage, logger }) {
 		bind(jsonStorage)
-		log('AI 1.0.0 started')
-		logger.log('AI 1.0.0 started')
+		log('AI 1.0.1 started')
+		logger.log('AI 1.0.1 started')
 
 		cleanup(() => bind(null))
 
@@ -107,46 +114,104 @@ export default plugin<{ jsonStorage: Settings }>({
 			noteError('finding ChatInputContextBar', error)
 		}
 
-		// The sparkle, in the row of buttons beside the message box.
-		try {
-			cleanup(
-				getModules(withNamedDefault('ChatInputActions'), (exports: Any) => {
-					if (actionsPatched) return
-					const Actions = exports?.default ?? exports
-					if (typeof Actions?.type !== 'function') return
-					try {
-						const hook = function (
-							this: unknown,
-							args: unknown[],
-							original: (...params: unknown[]) => unknown,
-						) {
-							const tree = Reflect.apply(original, this, args)
-							try {
-								return injectHost(tree as ReactNode)
-							} catch (error) {
-								noteError('placing the button', error)
-								return tree as ReactNode
-							}
-						}
-						cleanup(instead(Actions, 'type', hook as any))
-						actionsPatched = true
+		// The sparkle, in the row of buttons beside the message box. The path is
+		// the one the community plugins patch for the same row; the name is the
+		// fallback for a build that moved the file.
+		cleanup(
+			findModule(RIGHT_ACTIONS, ['ChatInputRightActions'], (mod: Any) => {
+				if (buttonPatched) return
+				try {
+					if (patchRender(cleanup, mod, injectHost)) {
+						buttonPatched = true
 						log('the sparkle is beside the message box')
-					} catch (error) {
-						noteError('patching ChatInputActions', error)
 					}
-				}),
-			)
-		} catch (error) {
-			noteError('finding ChatInputActions', error)
+				} catch (error) {
+					noteError('patching the action buttons', error)
+				}
+			}),
+		)
+
+		if (!buttonPatched) {
+			try {
+				cleanup(
+					getModules(withNamedDefault('ChatInputActions'), (exports: Any) => {
+						if (buttonPatched) return
+						const Actions = exports?.default ?? exports
+						if (typeof Actions?.type !== 'function') return
+						try {
+							const hook = function (
+								this: unknown,
+								args: unknown[],
+								original: (...params: unknown[]) => unknown,
+							) {
+								const tree = Reflect.apply(original, this, args)
+								try {
+									return injectHost(tree as ReactNode)
+								} catch (error) {
+									noteError('placing the button', error)
+									return tree as ReactNode
+								}
+							}
+							cleanup(instead(Actions, 'type', hook as any))
+							buttonPatched = true
+							log('the sparkle is beside the message box (by name)')
+						} catch (error) {
+							noteError('patching ChatInputActions', error)
+						}
+					}),
+				)
+			} catch (error) {
+				noteError('finding ChatInputActions', error)
+			}
 		}
 
-		probeDmList()
+		// The AI row above the DM list.
+		try {
+			installDmRow(cleanup)
+		} catch (error) {
+			noteError('finding the Messages header', error)
+		}
 
 		log('AI is ready')
 	},
 
 	SettingsComponent,
 })
+
+/** Wraps a component's render output, whichever way the module exports it. */
+function patchRender(
+	cleanup: (fn: () => unknown) => unknown,
+	mod: Any,
+	wrap: (output: ReactNode) => ReactNode,
+): boolean {
+	const target = mod?.default
+	const host =
+		typeof target?.type === 'function'
+			? { object: target, key: 'type' }
+			: typeof mod === 'function'
+				? { object: mod, key: 'default' }
+				: typeof target === 'function'
+					? { object: mod, key: 'default' }
+					: null
+	if (!host) return false
+
+	const hook = function (
+		this: unknown,
+		args: unknown[],
+		original: (...params: unknown[]) => unknown,
+	) {
+		const tree = Reflect.apply(original, this, args)
+		try {
+			return wrap(tree as ReactNode)
+		} catch (error) {
+			noteError('wrapping the render', error)
+			return tree as ReactNode
+		}
+	}
+
+	cleanup(instead(host.object, host.key, hook as any))
+	return true
+}
 
 /** Puts the button and its screen into the row of action buttons. */
 function injectHost(tree: ReactNode): ReactNode {
@@ -210,33 +275,4 @@ function withNamedDefault(name: string): Filter<{ Result: Any; Scopes: Any }> {
 		FilterScopes.Initialized,
 	) as unknown as (name: string) => Filter<{ Result: Any; Scopes: Any }>
 	return filter(name)
-}
-
-/**
- * A list of the DM list's possible names, logged and nothing else.
- *
- * The entry in the DM list he asked for needs the component Discord draws that
- * list with, and its name is not in the API the plugin can read. Guessing a
- * patch would risk the list itself, so this only reports which names exist: one
- * Copy log then says exactly what to hook in the next version.
- */
-const DM_LIST_NAMES = [
-	'DirectMessagesScreen',
-	'DirectMessagesList',
-	'PrivateChannelsScreen',
-	'ChannelListScreen',
-	'ChannelList',
-	'ChatsScreen',
-]
-
-function probeDmList(): void {
-	for (const name of DM_LIST_NAMES) {
-		try {
-			getModules(withName(name), () => {
-				log(`dm list: found a component named ${name}`)
-			})
-		} catch (error) {
-			noteError(`dm list ${name}`, error)
-		}
-	}
 }

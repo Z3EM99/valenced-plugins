@@ -23,7 +23,7 @@ import { palette, metrics } from './theme'
 import type { Context, Language, Provider } from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 
-const VERSION = '1.0.0'
+const VERSION = '1.0.1'
 
 const LANGUAGES: Array<[Language, string]> = [
 	['auto', 'Auto'],
@@ -53,6 +53,7 @@ export default function SettingsComponent({
 			<ModelsScreen
 				provider={current.provider}
 				keyText={current.apiKey}
+				accountId={current.accountId}
 				chosen={currentModel()}
 				onPick={model => {
 					update({ models: { ...current.models, [current.provider]: model } })
@@ -166,6 +167,25 @@ export default function SettingsComponent({
 						</Text>
 					</View>
 
+					{current.provider === 'cloudflare' ? (
+						<View style={styles.card}>
+							<Text style={styles.label}>Account ID</Text>
+							<TextInput
+								style={styles.input}
+								value={current.accountId}
+								onChangeText={value => update({ accountId: value.trim() })}
+								placeholder="The account ID from the Workers AI page"
+								placeholderTextColor={palette.dim}
+								autoCapitalize="none"
+								autoCorrect={false}
+							/>
+							<Text style={styles.hint}>
+								Workers AI takes the account ID with the token, both from the
+								Cloudflare dashboard.
+							</Text>
+						</View>
+					) : null}
+
 					<Pressable style={styles.card} onPress={() => setScreen('models')}>
 						<View style={styles.row}>
 							<Text style={styles.label}>Model</Text>
@@ -230,6 +250,35 @@ export default function SettingsComponent({
 					</View>
 
 					<View style={styles.card}>
+						<Text style={styles.label}>DM list</Text>
+						<View style={styles.pills}>
+							{[
+								[true, 'On'],
+								[false, 'Off'],
+							].map(([value, label]) => (
+								<Pressable
+									key={String(label)}
+									style={[styles.pill, current.dmRow === value ? styles.pillOn : null]}
+									onPress={() => update({ dmRow: value as boolean })}
+								>
+									<Text
+										style={[
+											styles.pillText,
+											current.dmRow === value ? styles.pillTextOn : null,
+										]}
+									>
+										{label as string}
+									</Text>
+								</Pressable>
+							))}
+						</View>
+						<Text style={styles.hint}>
+							An AI row above your DMs, like a chat of its own. Off keeps only the
+							sparkle in a chat.
+						</Text>
+					</View>
+
+					<View style={styles.card}>
 						<Pressable
 							style={styles.row}
 							onPress={() => {
@@ -259,12 +308,14 @@ export default function SettingsComponent({
 function ModelsScreen({
 	provider,
 	keyText,
+	accountId,
 	chosen,
 	onPick,
 	onBack,
 }: {
 	provider: Provider
 	keyText: string
+	accountId: string
 	chosen: string
 	onPick: (model: string) => void
 	onBack: () => void
@@ -285,7 +336,7 @@ function ModelsScreen({
 				live = false
 			}
 		}
-		listModels(provider, keyText)
+		listModels(provider, keyText, accountId)
 			.then(found => {
 				if (!live) return
 				setModels(found)
@@ -302,7 +353,7 @@ function ModelsScreen({
 			live = false
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [provider, keyText, attempt])
+	}, [provider, keyText, accountId, attempt])
 
 	return (
 		<Page>
@@ -381,9 +432,10 @@ const styles = StyleSheet.create({
 	row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 	spacer: { flex: 1 },
 	chevron: { color: palette.muted, fontSize: 18 },
-	pills: { flexDirection: 'row', gap: 7 },
+	pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
 	pill: {
-		flex: 1,
+		flexBasis: '30%',
+		flexGrow: 1,
 		paddingVertical: 9,
 		borderRadius: 10,
 		backgroundColor: 'rgba(255,255,255,0.08)',

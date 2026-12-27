@@ -20,20 +20,28 @@ import {
 import { quotedMessage, typedText } from './capture'
 import { messagesAbove } from './history'
 import { copyText, log, noteError, toast } from './log'
-import { ask, type AskInput } from './providers'
+import { ask, type AskInput, type FailureKind } from './providers'
 import { currentModel, settings } from './store'
 import { palette, metrics } from './theme'
 
-type Status = 'idle' | 'busy' | 'done' | 'error'
+type Status = 'idle' | 'busy' | 'done' | 'error' | 'retry'
 
 export interface AiSheetProps {
 	visible: boolean
 	onClose: () => void
 	/** Which chat is open, for the three messages above the quoted one. */
 	channelId: string | null
+	/** True when the sparkle in a chat opened it, which is when the quote and the
+	 *  message box are read. The DM list row opens it with nothing to read. */
+	fromComposer: boolean
 }
 
-export default function AiSheet({ visible, onClose, channelId }: AiSheetProps) {
+export default function AiSheet({
+	visible,
+	onClose,
+	channelId,
+	fromComposer,
+}: AiSheetProps) {
 	const [status, setStatus] = useState<Status>('idle')
 	const [answer, setAnswer] = useState('')
 	const [error, setError] = useState('')
@@ -52,8 +60,8 @@ export default function AiSheet({ visible, onClose, channelId }: AiSheetProps) {
 		setError('')
 		setDraft('')
 
-		const reply = quotedMessage()
-		const typed = typedText().trim()
+		const reply = fromComposer ? quotedMessage() : null
+		const typed = fromComposer ? typedText().trim() : ''
 		const nextQuote = reply ? { author: reply.author, content: reply.content } : null
 		setQuote(nextQuote)
 		setSource(
@@ -66,9 +74,10 @@ export default function AiSheet({ visible, onClose, channelId }: AiSheetProps) {
 						: 'Ask anything',
 		)
 
-		if (!current.apiKey.trim()) {
+		const problem = keyProblem(current)
+		if (problem) {
 			setStatus('error')
-			setError('No key yet. Add one in the plugin settings, then try again.')
+			setError(problem)
 			return
 		}
 		if (!nextQuote && !typed) {
@@ -92,9 +101,10 @@ export default function AiSheet({ visible, onClose, channelId }: AiSheetProps) {
 
 	async function run(input: AskInput & { messageId: string | null; channelId: string | null }) {
 		const current = settings()
-		if (!current.apiKey.trim()) {
+		const problem = keyProblem(current)
+		if (problem) {
 			setStatus('error')
-			setError('No key yet. Add one in the plugin settings, then try again.')
+			setError(problem)
 			return
 		}
 		setStatus('busy')
@@ -109,6 +119,7 @@ export default function AiSheet({ visible, onClose, channelId }: AiSheetProps) {
 		const ready: AskInput = {
 			provider: current.provider,
 			key: current.apiKey,
+			accountId: current.accountId,
 			model: currentModel(),
 			language: current.language,
 			quote: input.quote,
@@ -124,9 +135,11 @@ export default function AiSheet({ visible, onClose, channelId }: AiSheetProps) {
 			setStatus('done')
 			log(`answer: ${text.length} characters`)
 		} catch (failure) {
+			// The whole line goes to the log; the screen gets one short sentence.
 			noteError('ask', failure)
-			setError((failure as Error)?.message || 'The request failed.')
-			setStatus('error')
+			const kind = (failure as { kind?: FailureKind })?.kind
+			setError(shortFor(kind))
+			setStatus(kind === 'key' || kind === 'model' ? 'error' : 'retry')
 		}
 	}
 
@@ -137,6 +150,7 @@ export default function AiSheet({ visible, onClose, channelId }: AiSheetProps) {
 		void run({
 			provider: settings().provider,
 			key: settings().apiKey,
+			accountId: settings().accountId,
 			model: currentModel(),
 			language: settings().language,
 			quote,
@@ -208,6 +222,21 @@ export default function AiSheet({ visible, onClose, channelId }: AiSheetProps) {
 
 						{error ? <Text style={styles.error}>{error}</Text> : null}
 
+						{status === 'retry' ? (
+							<View style={styles.actions}>
+								<Pressable
+									style={[styles.button, styles.primary]}
+									onPress={() => {
+										const previous = lastAsk.current
+										if (!previous) return
+										void run(previous)
+									}}
+								>
+									<Text style={styles.primaryText}>Retry</Text>
+								</Pressable>
+							</View>
+						) : null}
+
 						{status === 'done' || answer ? (
 							<View style={styles.actions}>
 								<Pressable style={[styles.button, styles.primary]} onPress={copy}>
@@ -258,10 +287,37 @@ export default function AiSheet({ visible, onClose, channelId }: AiSheetProps) {
 	)
 }
 
+/** What the screen says about a failure. The long line stays in the log. */
+function shortFor(kind: FailureKind | undefined): string {
+	if (kind === 'busy') return 'Model busy, try again.'
+	if (kind === 'key') return 'Check the key in the settings.'
+	if (kind === 'model') return 'That model is not available. Pick another in the settings.'
+	if (kind === 'network') return 'No answer. Check the connection and try again.'
+	if (kind === 'empty') return 'Empty answer. Try again.'
+	return 'Something went wrong. Try again.'
+}
+
 function providerLabel(provider: string): string {
 	if (provider === 'gemini') return 'Gemini'
+	if (provider === 'openai') return 'OpenAI'
+	if (provider === 'cloudflare') return 'Cloudflare'
 	if (provider === 'openrouter') return 'OpenRouter'
 	return 'Groq'
+}
+
+/** What is missing before a request can go out, or an empty string. */
+function keyProblem(current: {
+	provider: string
+	apiKey: string
+	accountId: string
+}): string {
+	if (!current.apiKey.trim()) {
+		return 'No key yet. Add one in the plugin settings, then try again.'
+	}
+	if (current.provider === 'cloudflare' && !current.accountId.trim()) {
+		return 'Cloudflare needs the account ID too. Add it in the plugin settings.'
+	}
+	return ''
 }
 
 const styles = StyleSheet.create({
