@@ -5,6 +5,16 @@
 
 export type Provider = 'groq' | 'gemini' | 'openai' | 'cloudflare' | 'openrouter'
 export type Language = 'auto' | 'en' | 'ar'
+
+/** One line of the conversation, as it is stored. */
+export interface StoredMessage {
+	id: string
+	role: 'user' | 'ai'
+	text: string
+	at: number
+	quote?: { author: string; content: string }
+	failed?: boolean
+}
 export type Context = 'message' | 'above'
 
 export interface Settings {
@@ -22,6 +32,8 @@ export interface Settings {
 	context: Context
 	/** The AI row above the DM list. */
 	dmRow: boolean
+	/** The conversation, kept between sessions. */
+	thread: StoredMessage[]
 }
 
 export const DEFAULT_MODELS: Record<Provider, string> = {
@@ -40,6 +52,7 @@ export const DEFAULTS: Settings = {
 	language: 'auto',
 	context: 'message',
 	dmRow: true,
+	thread: [],
 }
 
 const PROVIDERS: Provider[] = ['groq', 'gemini', 'openai', 'cloudflare', 'openrouter']
@@ -77,6 +90,7 @@ export function settings(): Settings {
 			? (saved.context as Context)
 			: DEFAULTS.context,
 		dmRow: typeof saved.dmRow === 'boolean' ? saved.dmRow : DEFAULTS.dmRow,
+		thread: Array.isArray(saved.thread) ? saved.thread : DEFAULTS.thread,
 	}
 }
 

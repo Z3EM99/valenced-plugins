@@ -23,7 +23,7 @@ import { palette, metrics } from './theme'
 import type { Context, Language, Provider } from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 
-const VERSION = '1.0.1'
+const VERSION = '1.0.2'
 
 const LANGUAGES: Array<[Language, string]> = [
 	['auto', 'Auto'],
@@ -76,9 +76,9 @@ export default function SettingsComponent({
 					<View style={[styles.card, styles.intro]}>
 						<Text style={styles.label}>Ask AI about a message</Text>
 						<Text style={styles.hint}>
-							Reply to a message and tap the sparkle beside the message box to send
-							it, or type your own question. The answer opens in its own screen with
-							a Copy button.
+							The AI row above your DMs opens the chat. The sparkle beside a message
+							box opens it with the message you replied to, or what you typed, as the
+							first thing to answer.
 						</Text>
 					</View>
 

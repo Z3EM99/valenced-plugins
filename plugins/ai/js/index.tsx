@@ -44,8 +44,8 @@ export default plugin<{ jsonStorage: Settings }>({
 
 	start({ cleanup, jsonStorage, logger }) {
 		bind(jsonStorage)
-		log('AI 1.0.1 started')
-		logger.log('AI 1.0.1 started')
+		log('AI 1.0.2 started')
+		logger.log('AI 1.0.2 started')
 
 		cleanup(() => bind(null))
 

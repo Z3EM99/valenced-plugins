@@ -8,9 +8,10 @@
  */
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { quotedMessage, typedText } from './capture'
 import { selectedChannelId } from './channel'
-import { closeFrom, isOpenFor, openFrom, subscribe } from './open'
-import AiSheet from './sheet'
+import AiChat from './chat'
+import { closeFrom, isOpenFor, openFrom, seedFor, subscribe } from './open'
 import { palette } from './theme'
 import type { ReactElement } from 'react'
 
@@ -36,17 +37,24 @@ export function AiHost() {
 		<View style={styles.wrap}>
 			<Pressable
 				style={styles.button}
-				onPress={() => openFrom('composer')}
+				onPress={() => {
+					const reply = quotedMessage()
+					openFrom('composer', {
+						quote: reply ? { author: reply.author, content: reply.content } : undefined,
+						typed: typedText(),
+						messageId: reply?.id ?? null,
+						channelId: selectedChannelId(),
+					})
+				}}
 				accessibilityRole="button"
 				accessibilityLabel="Ask AI"
 			>
 				<Text style={styles.glyph}>✦</Text>
 			</Pressable>
-			<AiSheet
+			<AiChat
 				visible={open}
-				fromComposer
 				onClose={() => closeFrom('composer')}
-				channelId={selectedChannelId()}
+				seed={seedFor('composer')}
 			/>
 		</View>
 	)

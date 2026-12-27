@@ -129,6 +129,8 @@ export interface AskInput {
 	above: Array<{ author: string; content: string }>
 	/** What he typed, if anything. */
 	typed: string
+	/** The turns before this question, oldest first. */
+	history: Array<{ role: 'user' | 'assistant'; content: string }>
 }
 
 /** The user turn: the quote and the typed text, in the order a person reads it. */
@@ -173,7 +175,13 @@ export async function ask(input: AskInput): Promise<string> {
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({
 				systemInstruction: { parts: [{ text: system }] },
-				contents: [{ role: 'user', parts: [{ text: prompt }] }],
+				contents: [
+					...input.history.map(turn => ({
+						role: turn.role === 'user' ? 'user' : 'model',
+						parts: [{ text: turn.content }],
+					})),
+					{ role: 'user', parts: [{ text: prompt }] },
+				],
 				generationConfig: { temperature: 0.7, maxOutputTokens: 1024 },
 			}),
 		})
@@ -203,7 +211,13 @@ export async function ask(input: AskInput): Promise<string> {
 			body: JSON.stringify({
 				model: input.model,
 				instructions: system,
-				input: prompt,
+				input: [
+					...input.history.map(turn => ({
+						role: turn.role,
+						content: turn.content,
+					})),
+					{ role: 'user', content: prompt },
+				],
 				max_output_tokens: 1024,
 			}),
 		})
@@ -233,6 +247,7 @@ export async function ask(input: AskInput): Promise<string> {
 			body: JSON.stringify({
 				messages: [
 					{ role: 'system', content: system },
+					...input.history,
 					{ role: 'user', content: prompt },
 				],
 			}),
@@ -261,6 +276,7 @@ export async function ask(input: AskInput): Promise<string> {
 			model: input.model,
 			messages: [
 				{ role: 'system', content: system },
+				...input.history,
 				{ role: 'user', content: prompt },
 			],
 			temperature: 0.7,

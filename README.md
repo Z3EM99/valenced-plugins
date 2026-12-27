@@ -14,15 +14,15 @@ Valenced reads the plugin list from GitHub Pages and checks for updates at most 
 
 ### AI
 
-`com.z3em99.ai` - ask an AI about a message, from the chat you are in, with your own key.
+`com.z3em99.ai` - a chat with an AI, built like a DM, with your own key.
 
-- A sparkle sits beside the message box. Reply to a message and tap it, and that message goes to the AI; type your own question and tap it, and that goes instead.
-- An **AI** row sits above your DM list and opens the same screen, so it works without a chat open. Turn it off in the settings and only the sparkle stays.
-- The answer opens in its own screen: the message it is answering, the answer, **Copy** and **Regenerate**, and a field for a follow-up question.
-- Settings: **Provider** (Groq, Gemini, OpenAI, Cloudflare Workers AI or OpenRouter), **API key**, **Account ID** for Cloudflare, **Model** picked from the models that key can use, **Answer language** (Auto, English or Arabic), **Context** (the message alone, or the 3 above it), and the DM list row on or off.
+- The **AI** row above your DM list opens a full chat: header, conversation in bubbles, and the same message bar as a DM. The sparkle beside a message box opens the same chat, with the message you replied to (or what you typed) as the first thing to answer.
+- The conversation is kept on the phone, so it is still there when you come back. **+** in the header starts a new one.
+- Search in the header looks through everything said in the chat and takes you to the message.
+- Long-press a bubble for **Copy**, **Retry** and **Delete**. The last answer also carries Copy and Retry under it.
+- Settings: **Provider** (Groq, Gemini, OpenAI, Cloudflare Workers AI or OpenRouter), **API key**, **Account ID** for Cloudflare, **Model**, **Answer language** (Auto, English or Arabic), **Context** (the message alone, or the 3 above it), and the DM list row on or off.
 - **Copy log** and **Reload** sit at the bottom of the settings page.
-- The key is kept on the phone and goes only to the provider you pick.
-- A busy model says "Model busy, try again" with a **Retry** button; the long error stays in the log.
+- The key stays on the phone and goes only to the provider you pick. A busy model says "Model busy, try again." with a **Retry**; the long error stays in the log.
 
 ### Search Everywhere
 

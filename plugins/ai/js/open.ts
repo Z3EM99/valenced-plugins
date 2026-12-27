@@ -7,9 +7,12 @@
  * would stack on top of each other.
  */
 
+import type { Seed } from './chat'
+
 export type Owner = 'composer' | 'dm'
 
 let owner: Owner | null = null
+let seed: Seed | null = null
 const listeners = new Set<() => void>()
 
 function notify(): void {
@@ -22,14 +25,21 @@ function notify(): void {
 	}
 }
 
-export function openFrom(next: Owner): void {
+export function openFrom(next: Owner, nextSeed?: Seed): void {
 	owner = next
+	seed = nextSeed ?? null
 	notify()
+}
+
+/** What the chat was opened with, for the host that draws it. */
+export function seedFor(next: Owner): Seed | null {
+	return owner === next ? seed : null
 }
 
 export function closeFrom(next: Owner): void {
 	if (owner !== next) return
 	owner = null
+	seed = null
 	notify()
 }
 

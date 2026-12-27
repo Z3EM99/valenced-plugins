@@ -11,8 +11,8 @@ import { after } from '@valenced/patcher'
 import { Component, useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { findModule } from './find'
-import { closeFrom, isOpenFor, openFrom, subscribe } from './open'
-import AiSheet from './sheet'
+import AiChat from './chat'
+import { closeFrom, isOpenFor, openFrom, seedFor, subscribe } from './open'
 import { useSettings } from './store'
 import { log, noteError } from './log'
 import { palette } from './theme'
@@ -75,12 +75,7 @@ export function AiDmRow() {
 					</Text>
 				</View>
 			</Pressable>
-			<AiSheet
-				visible={open}
-				fromComposer={false}
-				onClose={() => closeFrom('dm')}
-				channelId={null}
-			/>
+			<AiChat visible={open} onClose={() => closeFrom('dm')} seed={seedFor('dm')} />
 		</>
 	)
 }
