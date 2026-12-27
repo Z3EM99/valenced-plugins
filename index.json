@@ -3,6 +3,30 @@
   "name": "Z3EM_EGY",
   "description": "Plugins made by Z3EM_EGY for Valenced.",
   "plugins": {
+    "com.z3em99.ai": {
+      "name": "AI",
+      "description": "Ask an AI about a message from the chat you are in. Bring your own key: Groq, Gemini or OpenRouter.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.ai@1.0.0.zip",
+          "sha256": "229cc7595718a2ab9ed0c3e39d50a67f7cb89b7af5515f75609fd5e3bf379b9e",
+          "size": 8988,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.apple-emojis": {
       "name": "Apple Emojis",
       "description": "Apple emoji font pack for Discord, on this phone only.",
