@@ -12,18 +12,6 @@ Valenced reads the plugin list from GitHub Pages and checks for updates at most 
 
 ## Plugins
 
-### AI
-
-`com.z3em99.ai` - a chat with an AI, built like a DM, with your own key.
-
-- The **AI** row above your DM list opens a full chat: header, conversation in bubbles, and the same message bar as a DM. The sparkle beside a message box opens the same chat, with the message you replied to (or what you typed) as the first thing to answer.
-- The conversation is kept on the phone, so it is still there when you come back. **+** in the header starts a new one.
-- Search in the header looks through everything said in the chat and takes you to the message.
-- Long-press a bubble for **Copy**, **Retry** and **Delete**. The last answer also carries Copy and Retry under it.
-- Settings: **Provider** (Groq, Gemini, OpenAI, Cloudflare Workers AI or OpenRouter), **API key**, **Account ID** for Cloudflare, **Model**, **Answer language** (Auto, English or Arabic), **Context** (the message alone, or the 3 above it), and the DM list row on or off.
-- **Copy log** and **Reload** sit at the bottom of the settings page.
-- The key stays on the phone and goes only to the provider you pick. A busy model says "Model busy, try again." with a **Retry**; the long error stays in the log.
-
 ### Search Everywhere
 
 `com.z3em99.search-everywhere` - one search box for every server and DM you are in, and a tap to land on what it finds.
