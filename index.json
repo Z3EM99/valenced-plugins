@@ -5,17 +5,30 @@
   "plugins": {
     "com.z3em99.ai": {
       "name": "AI",
-      "description": "Ask an AI about a message from the chat you are in. Bring your own key: Groq, Gemini or OpenRouter.",
+      "description": "Ask an AI about a message from the chat you are in. Bring your own key: Groq, Gemini, OpenAI, Cloudflare or OpenRouter.",
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.0"
+        "latest": "1.0.1"
       },
       "versions": {
         "1.0.0": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.ai@1.0.0.zip",
           "sha256": "229cc7595718a2ab9ed0c3e39d50a67f7cb89b7af5515f75609fd5e3bf379b9e",
           "size": 8988,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.ai@1.0.1.zip",
+          "sha256": "693d4b13db28587a3d5ea1c7ef558323d20f89b16e225e1106c7a200e2b2a919",
+          "size": 11872,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
