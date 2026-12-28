@@ -17,7 +17,7 @@ import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
 import { probeBadges } from './badgeprobe'
-import { BADGES, BOOST_ICONS, GIFT_IDS, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES } from './ported/data'
+import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES } from './ported/data'
 import {
 	dataVersion,
 	hasAnything,
@@ -109,15 +109,88 @@ function wrap(module: Any, key: string, build: (original: Any) => Any, where: st
 }
 
 /**
- * The badges as Discord's own list of them. Every one has to arrive with the picture Discord draws it with: a badge
- * with no picture is not skipped on screen, it is drawn as an empty slot, which reads as a transparent gap. So the
- * picture is attached here, from Discord's own badge catalogue that this plugin already carries, and a badge with no
- * picture at all is left out rather than sent empty.
+ * Discord's own badge directory, read once per version. It is the only place a badge's real id and its picture live:
+ * an id Discord does not know draws as an empty slot however good the picture is, which is what made every badge
+ * transparent until now.
  */
-function badgeEntry(id: string, description: string, picture: string | undefined): Any | undefined {
-	if (!picture || !picture.startsWith('https://')) return undefined
-	// Both fields, because builds differ over which one they read for a badge's picture
-	return { id, description, simple_icon_url: picture, simple_icon_raster_url: picture }
+let directoryCache: { version: number; entries: Any[]; } | null = null
+
+function directoryEntries(): Any[] {
+	if (directoryCache && directoryCache.version === dataVersion()) return directoryCache.entries
+	const entries: Any[] = []
+	try {
+		const store = findStore('BadgeDirectoryStore', ['getBadges'])
+		let list: Any[] | undefined
+		try {
+			const value = store?.getBadges?.(myId())
+			if (Array.isArray(value)) list = value
+		} catch {
+			// The next shape.
+		}
+		if (!list) {
+			const raw = store?.badges ?? store?.directory ?? store?.catalog
+			if (raw instanceof Map) list = [...raw.values()]
+			else if (raw && typeof raw === 'object') list = Object.values(raw)
+		}
+		if (Array.isArray(list)) entries.push(...list)
+	} catch (error) {
+		noteError('badge directory', error)
+	}
+	directoryCache = { version: dataVersion(), entries }
+	return entries
+}
+
+const normal = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** One entry of the directory by any of the names Discord may give it, or one of its tiers */
+function directoryBadge(names: string[], tierName?: string): Any | undefined {
+	const entries = directoryEntries()
+	const wanted = names.map(normal).filter(Boolean)
+	const tier = tierName ? normal(tierName) : undefined
+	const named = (entry: Any) => [entry?.name, entry?.description, entry?.label].map(normal)
+	for (const entry of entries) {
+		const entryNames = named(entry)
+		const matched = wanted.some(name => entryNames.some(entryName => entryName === name || (!!entryName && entryName.includes(name))))
+		if (!tier) {
+			if (matched) return entry
+			continue
+		}
+		const tiers: Any[] = Array.isArray(entry?.tiers) ? entry.tiers : []
+		for (const one of tiers) {
+			const tierNames = [one?.name, one?.label, one?.description].map(normal)
+			if (!tierNames.includes(tier)) continue
+			// A tier belongs to its entry, so the entry has to match too when there is one to match
+			if (!matched && wanted.length && !entryNames.some(entryName => wanted.some(name => !!entryName && entryName.includes(name)))) continue
+			return { ...one, badge_id: entry?.badge_id ?? entry?.id ?? one?.badge_id ?? one?.id, name: one?.name ?? tierName, description: one?.description ?? entry?.description }
+		}
+	}
+	return undefined
+}
+
+const firstWord = (value: string) => value.split(/[\s(]/)[0]
+
+/**
+ * One badge, as Discord draws it: the directory's own id and picture when the badge is in it, and nothing at all when
+ * the directory is readable and has no such badge. An id Discord does not know draws an empty slot, so a badge we
+ * cannot place is left out rather than sent to be drawn blank.
+ */
+function badgeEntry(names: string[], description: string, tierName?: string, fallbackId?: string, fallbackPicture?: string): Any | undefined {
+	const found = directoryBadge(names, tierName)
+	const id = found ? String(found.badge_id ?? found.id ?? '') : ''
+	const picture = (found ? found.simple_icon_url ?? found.simple_icon_raster_url ?? found.icon : fallbackPicture) as string | undefined
+	const readable = directoryEntries().length > 0
+	if (!found && readable) return undefined
+	if (!picture || !String(picture).startsWith('https://')) return undefined
+	const raster = (found?.simple_icon_raster_url ?? picture) as string
+	return {
+		id: id || fallbackId || names[0],
+		badge_id: id || undefined,
+		name: found?.name ?? description,
+		description: found?.description ?? description,
+		icon: '',
+		simple_icon_url: picture,
+		simple_icon_raster_url: raster,
+	}
 }
 
 function badgeList(profile: Profile): Any[] | undefined {
@@ -131,42 +204,46 @@ function badgeList(profile: Profile): Any[] | undefined {
 	// Picked from the library of pictures taken off real profiles
 	for (const badge of badges.chosen ?? []) {
 		if (typeof badge?.url !== 'string') continue
-		add(badgeEntry(badge.id, badge.description ?? badge.id, badge.url))
+		add({ id: badge.id, badge_id: badge.id, name: badge.description ?? badge.id, description: badge.description ?? badge.id, icon: badge.icon ?? '', simple_icon_url: badge.url, simple_icon_raster_url: badge.url })
 	}
 
-	// The flag badges, whose pictures are Discord's own
+	// The flag badges
 	if (typeof badges.flags === 'number' && badges.flags > 0) {
 		for (const flag of BADGES) {
 			if (!(badges.flags & flag.flag)) continue
-			const id = flag.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
-			add(badgeEntry(id, flag.label, flag.icon))
+			add(badgeEntry([flag.label], flag.label, undefined, `flag_${flag.flag}`, flag.icon))
 		}
 	}
 
 	if (typeof badges.nitroLevel === 'number' && badges.nitroLevel >= 0) {
-		const art = NITRO_LEVELS[badges.nitroLevel]?.icon
-		add(badgeEntry('premium', `Nitro ${badges.nitroLevel}`, art))
+		const level = NITRO_LEVELS[badges.nitroLevel]
+		const label = level?.label ?? `Nitro ${badges.nitroLevel}`
+		add(badgeEntry(['Nitro', label, firstWord(label)], label, firstWord(label), 'premium', level?.icon))
 	}
 	if (badges.oldName) {
-		add(badgeEntry('legacy_username', `Originally known as ${badges.oldName}`, SPECIAL_BADGES.oldname?.icon))
+		add(badgeEntry(['Old username', 'Legacy Username', 'Originally known as'], `Originally known as ${badges.oldName}`, undefined, 'legacy_username', SPECIAL_BADGES.oldname?.icon))
 	}
 	if (typeof badges.giftTier === 'number' && badges.giftTier >= 0) {
+		const tierName = GIFT_TIER_NAMES[badges.giftTier] ?? ''
 		const giftId = GIFT_IDS[badges.giftTier]
-		add(badgeEntry('gifting', `Gift tier ${badges.giftTier}`, giftId ? SPECIAL_BADGES[giftId]?.icon : undefined))
+		add(badgeEntry(['Gifting', 'Gift'], `Gift tier ${badges.giftTier}`, tierName, 'gifting', giftId ? SPECIAL_BADGES[giftId]?.icon : undefined))
 	}
 	if (typeof badges.boostMonths === 'number' && badges.boostMonths >= 0) {
-		add(badgeEntry('premium_guild_since', `Boosting for ${badges.boostMonths} months`, BOOST_ICONS[badges.boostMonths]))
+		const label = BOOST_LABELS[badges.boostMonths] ?? ''
+		add(badgeEntry(['Server Booster', 'Boosting', 'Boost'], `Boosting for ${badges.boostMonths} months`, label, 'premium_guild_since', BOOST_ICONS[badges.boostMonths]))
 	}
 
 	for (const id of badges.customIds ?? []) {
 		if (typeof id !== 'string' || !id) continue
-		add(badgeEntry(id, SPECIAL_BADGES[id]?.label ?? id, SPECIAL_BADGES[id]?.icon ?? settings().badgeArt?.[id]?.url))
+		const known = SPECIAL_BADGES[id]
+		const name = known?.label ?? id
+		add(badgeEntry([name, name.replace(/\s+[—-]\s+.*$/, '')], name, name.replace(/^.*[—-]\s+/, '') || undefined, id, known?.icon ?? settings().badgeArt?.[id]?.url))
 	}
 
 	for (const [key, tier] of Object.entries(badges.tiered ?? {})) {
-		const entry = TIERED_BADGES.find(badge => badge.key === key)
-		const art = entry?.tiers[tier]?.icon
-		add(badgeEntry(key, entry?.tiers[tier]?.label ?? `${key} ${tier}`, art))
+		const group = TIERED_BADGES.find(badge => badge.key === key)
+		const tierLabel = group?.tiers[tier]?.label ?? String(tier)
+		add(badgeEntry([group?.label ?? key], `${key} ${tierLabel}`, tierLabel, key, group?.tiers[tier]?.icon))
 	}
 
 	return list.length ? list : undefined
