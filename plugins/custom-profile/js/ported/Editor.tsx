@@ -21,7 +21,7 @@ import { ActivityIndicator, Image, PixelRatio, Pressable, ScrollView, Text as Pl
 
 import { getStore } from "../adapters/common";
 import { toastError } from "../adapters/hooks";
-import { choose, pickColor, pickDate, prompt } from "../adapters/dialogs";
+import { choose, confirmAction, pickColor, pickDate, prompt } from "../adapters/dialogs";
 import {
     AVATAR_DECORATIONS, BADGES, BOOST_ICONS, BOOST_LABELS, CollectibleType, type CustomProfileData, type DisplayNameStyles, getDecorationUrl,
     GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
@@ -316,7 +316,7 @@ function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; cur
                 <Image source={findAssetId("BookmarkIcon")} style={{ width: 13, height: 13, tintColor: semanticColorOf("ICON_DEFAULT", "INTERACTIVE_ICON_DEFAULT") }} />
                 <Text variant="text-xs/semibold" color="text-default">{p.name}</Text>
             </Pressable>
-            <Pressable onPress={() => update(presets.filter((_, j) => j !== i))} accessibilityLabel={t("Delete preset")} hitSlop={8} style={{ paddingHorizontal: 4 }}>
+            <Pressable onPress={() => confirmAction(t("Delete preset"), t("Delete"), () => update(presets.filter((_, j) => j !== i)), t("Cancel"))} accessibilityLabel={t("Delete preset")} hitSlop={8} style={{ paddingHorizontal: 4 }}>
                 <Text variant="text-xs/bold" color="text-muted">x</Text>
             </Pressable>
         </View>)}
@@ -885,7 +885,10 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone,
             return true;
         });
     }, [items, query]);
-    const shown = matches.slice(0, SHOWN);
+    const [visible, setVisible] = useState(SHOWN);
+    // A search starts again from the first ten
+    useEffect(() => setVisible(SHOWN), [query, items.length]);
+    const shown = matches.slice(0, visible);
     return <Stack spacing={10}>
         <SectionLabel>{`${label} (${items.length})`}</SectionLabel>
         <TextInput value={query} placeholder={t("Search")} onChange={setQuery} isClearable={true} />
@@ -901,6 +904,22 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone,
             }</Text>}
         {matches.length > shown.length
             ? <Text variant="text-xs/medium" color="text-muted">{`${shown.length} ${t("of")} ${matches.length}`}</Text>
+            : null}
+        {matches.length > SHOWN
+            ? <View style={styles.wrap}>
+                {matches.length > shown.length
+                    ? <Pill label={t("Show more")} active={false} onPress={() => setVisible(v => v + SHOWN)} />
+                    : null}
+                <Pressable
+                    disabled={visible <= SHOWN}
+                    onPress={() => setVisible(v => Math.max(SHOWN, v - SHOWN))}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: visible <= SHOWN }}
+                    style={[styles.pill, visible <= SHOWN && { opacity: 0.4 }]}
+                >
+                    <PlainText style={styles.pillLabel}>{t("Show less")}</PlainText>
+                </Pressable>
+            </View>
             : null}
     </Stack>;
 }
@@ -1115,7 +1134,8 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
             onClose();
         }
     };
-    const reset = () => {
+    const reset = () => confirmAction(t("Reset this profile?"), t("Reset"), () => resetNow(), t("Cancel"));
+    const resetNow = () => {
         try {
             const id = accountId || me;
             resetAccount(id);
