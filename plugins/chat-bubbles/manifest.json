@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "com.z3em99.chat-bubbles",
 	"name": "Floating Bubbles",
-	"description": "A floating chat bubble that stays on screen over other apps. Proof of concept for a native overlay window.",
+	"description": "A floating bubble over every app holding your most recent DM: tap it for the last messages and reply without opening Discord.",
 	"author": "Z3EM_EGY",
 	"icon": "SparklesIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
