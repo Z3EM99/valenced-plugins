@@ -417,7 +417,7 @@ const VoidPicker = remember(function VoidPicker({ tiered, set }: { tiered: Recor
             if (Object.keys(next).length) {
                 setIcons(next);
                 clearInterval(timer);
-            } else if (tries >= 8) {
+            } else if (tries >= 40) {
                 clearInterval(timer);
             }
         }, 700);
