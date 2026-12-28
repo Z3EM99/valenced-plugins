@@ -108,6 +108,8 @@ export interface Settings {
 	badgeArt: Record<string, BadgeArt>
 	/** The editor screen's own record, kept in the same document. */
 	ported?: PortedSaved
+	/** Whether the profile screen shows the custom look too. Off unless he turns it on. */
+	lookInEdit: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -116,6 +118,7 @@ export const DEFAULTS: Settings = {
 	presets: [],
 	badgeArt: {},
 	ported: { accounts: {}, enabled: {}, presets: {}, layouts: {} },
+	lookInEdit: false,
 }
 
 let storage: JsonStorage<Settings> | null = null
@@ -156,6 +159,7 @@ export function settings(): Settings {
 		badgeArt: { ...(cached?.badgeArt ?? {}) },
 		// The editor's own record lives in this document; a save that left it out would delete it
 		ported: (cached?.ported ?? DEFAULTS.ported) as PortedSaved,
+		lookInEdit: cached?.lookInEdit === true,
 	}
 }
 
@@ -187,6 +191,10 @@ export function save(next: Settings): void {
 
 export function saveProfile(profile: Profile): void {
 	save({ ...settings(), profile })
+}
+
+export function setLookInEdit(lookInEdit: boolean): void {
+	save({ ...settings(), lookInEdit })
 }
 
 export function setEnabled(enabled: boolean): void {
