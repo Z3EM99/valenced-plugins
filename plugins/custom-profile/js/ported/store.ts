@@ -9,7 +9,7 @@
 
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "../adapters/storage";
 
-import { drawnData, portedState, whenLoaded, writeSections, writeSection } from "../bridge";
+import { drawnData, portedState, readPorted, whenLoaded, writeSections, writeSection } from "../bridge";
 import { getStore } from "../adapters/common";
 import { log, noteError } from "../log";
 import type { BadgeLayout } from "./badges";
@@ -159,11 +159,32 @@ export function repair() {
  * The presets saved for an account. An older write could leave an index-keyed object where the list should be, so an
  * object is read as its values: the presets are in the document either way, and this is what makes them show up.
  */
+/** The lists written this session, for the moment between a save and the document showing it */
+const pendingPresets = new Map<string, SavedPreset[]>();
+
 export function presetsOf(id: string): SavedPreset[] {
+    // The account record is the one part of this document that survives a restart on his phone, so a preset is kept
+    // there as well as under its own section: the section is where Endcord PC keeps them, the record is what holds.
+    let kept: any = null;
+    try {
+        const record = (saved.accounts as any)?.[id];
+        if (record && Array.isArray(record.presets)) kept = plain(record.presets);
+    } catch {
+        kept = null;
+    }
+    if (Array.isArray(kept) && kept.length) {
+        pendingPresets.set(id, kept);
+        return kept;
+    }
     const value = plain(saved.presets?.[id] ?? []);
-    if (Array.isArray(value)) return value;
-    if (value && typeof value === "object") return Object.values(value) as SavedPreset[];
-    return [];
+    const list = Array.isArray(value) ? value : value && typeof value === "object" ? (Object.values(value) as SavedPreset[]) : [];
+    if (list.length) {
+        pendingPresets.set(id, list);
+        return list;
+    }
+    // A preset saved a moment ago, before the document answered with it: the screen shows the save either way
+    const pending = pendingPresets.get(id);
+    return pending && pending.length ? pending : list;
 }
 
 /** Which accounts the document actually holds presets for, for the read line in the log */
@@ -174,8 +195,18 @@ export function setPresets(id: string, list: SavedPreset[]) {
         // Only a list is ever stored: a value that is not one (an older build could leave a flag there) is dropped
         const safe = Array.isArray(list) ? plain(list) : [];
         if (!Array.isArray(list)) log(`presets: not a list (${typeof list}), storing an empty one`);
+        if (safe.length) pendingPresets.set(id, safe);
+        else pendingPresets.delete(id);
         const all = { ...plain(saved.presets ?? {}), [id]: safe };
         writeSection("presets", all);
+        // The same list goes into the account record, which is what still holds after the app is closed
+        try {
+            const ported = readPorted();
+            const record = { ...(ported.accounts?.[id] ?? {}), presets: safe };
+            writeSection("accounts", { ...ported.accounts, [id]: record });
+        } catch (error) {
+            noteError("presets: account record", error);
+        }
         // What the document holds now, not what it held a moment before the write
         const now = presetsOf(id).length;
         // The value itself, not just its length: a write that lands as the wrong shape says so here
