@@ -17,8 +17,26 @@ function stamp(): string {
 	return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
 }
 
+// The same line over and over (a missing icon asked for by every row) would push the
+// lines that matter out of a log this short, so a run of them is kept as one line
+let last = ''
+let repeats = 0
+
+function flushRepeats(): void {
+	if (!repeats) return
+	const index = lines.length - 1
+	if (index >= 0) lines[index] = `${lines[index]} (x${repeats + 1})`
+	repeats = 0
+}
+
 export function log(message: string): void {
 	try {
+		if (message === last) {
+			repeats++
+			return
+		}
+		flushRepeats()
+		last = message
 		lines.push(`${stamp()} ${message}`)
 		if (lines.length > MAX) lines.shift()
 	} catch {
@@ -29,6 +47,26 @@ export function log(message: string): void {
 export function noteError(where: string, error: unknown): void {
 	const message = error instanceof Error ? error.message : String(error)
 	log(`${where}: ${message}`)
+	// The frames name the call that threw, which the message alone never does
+	const stack = error instanceof Error ? error.stack : undefined
+	if (stack) {
+		for (const line of stack.split('\n').slice(1, 8)) {
+			const frame = line.trim()
+			if (frame) log(`  ${frame.startsWith('at ') ? frame : `at ${frame}`}`)
+		}
+	}
+}
+
+/**
+ * Runs the work one control does, so a throw names that control in the log and
+ * the screen it was tapped on stays up.
+ */
+export function attempt(where: string, run: () => void): void {
+	try {
+		run()
+	} catch (error) {
+		noteError(`tap ${where}`, error)
+	}
 }
 
 export function logText(): string {
