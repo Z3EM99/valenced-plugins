@@ -6,17 +6,38 @@
  * Valenced: getStore by name, and nothing for a module addressed by its source
  * path, which this build has no registry for.
  */
-import { getStore as fluxGetStore } from '@valenced/discord/flux'
+import { getStore as fluxGetStore, Stores } from '@valenced/discord/flux'
 import { useEffect, useState } from 'react'
 
 type Any = Record<string, any>
 
 export function getStore(name: string): Any | undefined {
+	// The flux map first: it is what the app itself reads, and it is the only
+	// one that is filled on every build.
 	try {
-		return (fluxGetStore as unknown as (store: string) => Any)(name) ?? undefined
+		const direct = (Stores as Any)?.[name]
+		if (direct) return direct
 	} catch {
-		return undefined
+		// Try the name lookup next.
 	}
+	try {
+		const found = (fluxGetStore as unknown as (store: string) => Any)(name)
+		if (found) return found
+	} catch {
+		// Nothing under that name.
+	}
+	// The editor asks for the auth store by name; where the flux map has no such
+	// store, the signed-in account is still the current user.
+	if (name === 'AuthenticationStore') {
+		try {
+			const user = (Stores as Any)?.UserStore?.getCurrentUser?.()
+			const id = typeof user?.id === 'string' ? user.id : undefined
+			if (id) return { getId: () => id }
+		} catch {
+			// No signed-in user to offer.
+		}
+	}
+	return undefined
 }
 
 export function moduleAt<T>(_path: string): T | undefined {

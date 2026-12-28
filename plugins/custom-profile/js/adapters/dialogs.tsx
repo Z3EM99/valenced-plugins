@@ -8,7 +8,7 @@
  * called with.
  */
 import { useEffect, useState } from 'react'
-import { Modal, Pressable, ScrollView, StyleSheet, TextInput, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, TextInput, Text, View } from 'react-native'
 
 type Any = Record<string, any>
 
@@ -126,8 +126,11 @@ export function DialogHost() {
 
 	const confirming = dialog.kind !== 'choose'
 
+	// Drawn as a sheet over the screen rather than with react-native's Modal:
+	// no plugin on this build uses Modal, and a plain absolute view cannot fail
+	// to mount the way an untested native component can.
 	return (
-		<Modal transparent visible animationType="fade" onRequestClose={close}>
+		<View style={s.overlay}>
 			<Pressable style={s.backdrop} onPress={close}>
 				<Pressable style={s.sheet} onPress={() => {}}>
 					<Text style={s.title}>{title}</Text>
@@ -195,11 +198,12 @@ export function DialogHost() {
 					</View>
 				</Pressable>
 			</Pressable>
-		</Modal>
+		</View>
 	)
 }
 
 const s = StyleSheet.create({
+	overlay: { ...StyleSheet.absoluteFillObject, zIndex: 50 },
 	backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'center', padding: 24 },
 	sheet: { backgroundColor: SHEET, borderRadius: 14, borderWidth: 1, borderColor: LINE, padding: 16 },
 	title: { color: TEXT, fontSize: 16, fontWeight: '700', marginBottom: 12 },
