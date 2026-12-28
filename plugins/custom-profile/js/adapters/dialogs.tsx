@@ -24,6 +24,31 @@ const SWATCHES = [
 	'#000000', '#2f3136', '#99aab5', '#ffffff',
 ]
 
+const MONTHS = [
+	'January', 'February', 'March', 'April', 'May', 'June',
+	'July', 'August', 'September', 'October', 'November', 'December',
+]
+
+/** The oldest year the picker offers: Discord did not exist before it, and nothing older is a real account */
+const FIRST_YEAR = 2000
+
+const pad2 = (value: number) => String(value).padStart(2, '0')
+
+const daysIn = (year: number, month: number) => new Date(year, month + 1, 0).getDate()
+
+/** A saved YYYY-MM-DD, or today: the picker always opens on a real date */
+function parseDate(value?: string): { year: number; month: number; day: number; } {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '')
+	if (match) {
+		const year = Number(match[1])
+		const month = Number(match[2]) - 1
+		const day = Number(match[3])
+		if (month >= 0 && month < 12 && day >= 1 && day <= daysIn(year, month)) return { year, month, day }
+	}
+	const now = new Date()
+	return { year: now.getFullYear(), month: now.getMonth(), day: now.getDate() }
+}
+
 interface ChooseOption {
 	label: string
 	value: string
@@ -77,6 +102,34 @@ function parseHex(value: string): number | undefined {
 	return Number.parseInt(clean, 16)
 }
 
+/** One column of the date sheet: its values, the chosen one lit, the rest one tap away */
+function DateColumn({ label, values, selected, format, onPick }: {
+	label: string
+	values: number[]
+	selected: number
+	format: (value: number) => string
+	onPick: (value: number) => void
+}) {
+	return (
+		<View style={s.column}>
+			<Text style={s.columnLabel}>{label}</Text>
+			<ScrollView style={s.columnList} contentContainerStyle={s.columnContent}>
+				{values.map(value => (
+					<Pressable
+						key={value}
+						style={[s.columnRow, value === selected && s.columnRowOn]}
+						onPress={() => onPick(value)}
+						accessibilityRole="button"
+						accessibilityState={{ selected: value === selected }}
+					>
+						<Text style={[s.columnText, value === selected && s.columnTextOn]}>{format(value)}</Text>
+					</Pressable>
+				))}
+			</ScrollView>
+		</View>
+	)
+}
+
 /** Draws whichever dialog is open. Mounted once by the screen that hosts the editor. */
 export function DialogHost() {
 	const [, bump] = useState(0)
@@ -90,10 +143,14 @@ export function DialogHost() {
 
 	const dialog = open
 	const [text, setText] = useState('')
+	// The date sheet picks from its own columns, so what it opens on is a date rather than a line of text
+	const [date, setDate] = useState(() => parseDate())
 	useEffect(() => {
 		if (!dialog) return
-		if (dialog.kind === 'date') setText(dialog.value ?? '')
-		else if (dialog.kind === 'color') setText(toHex(dialog.value))
+		if (dialog.kind === 'date') {
+			setDate(parseDate(dialog.value))
+			setText('')
+		} else if (dialog.kind === 'color') setText(toHex(dialog.value))
 		else setText('')
 	}, [dialog])
 
@@ -110,8 +167,9 @@ export function DialogHost() {
 			return
 		}
 		if (dialog.kind === 'date') {
-			const value = text.trim()
-			if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return
+			// A day past the end of a shorter month falls back to its last day, so OK always gives a real date
+			const day = Math.min(date.day, daysIn(date.year, date.month))
+			const value = `${date.year}-${pad2(date.month + 1)}-${pad2(day)}`
 			close()
 			dialog.onPick(value)
 			return
@@ -166,18 +224,38 @@ export function DialogHost() {
 						</View>
 					) : null}
 
-					{confirming ? (
+					{dialog.kind === 'date' ? (
+						<View style={s.columns}>
+							<DateColumn
+								label="Day"
+								values={Array.from({ length: daysIn(date.year, date.month) }, (_, i) => i + 1)}
+								selected={Math.min(date.day, daysIn(date.year, date.month))}
+								format={value => pad2(value)}
+								onPick={day => setDate(current => ({ ...current, day }))}
+							/>
+							<DateColumn
+								label="Month"
+								values={Array.from({ length: 12 }, (_, i) => i)}
+								selected={date.month}
+								format={value => MONTHS[value]}
+								onPick={month => setDate(current => ({ ...current, month }))}
+							/>
+							<DateColumn
+								label="Year"
+								values={Array.from({ length: new Date().getFullYear() - FIRST_YEAR + 1 }, (_, i) => new Date().getFullYear() - i)}
+								selected={date.year}
+								format={value => String(value)}
+								onPick={year => setDate(current => ({ ...current, year }))}
+							/>
+						</View>
+					) : null}
+
+					{dialog.kind === 'prompt' || dialog.kind === 'color' ? (
 						<TextInput
 							style={s.input}
 							value={text}
 							onChangeText={setText}
-							placeholder={
-								dialog.kind === 'date'
-									? 'YYYY-MM-DD'
-									: dialog.kind === 'color'
-										? '#5865f2'
-										: dialog.placeholder
-							}
+							placeholder={dialog.kind === 'color' ? '#5865f2' : dialog.placeholder}
 							placeholderTextColor={MUTED}
 							autoCapitalize="none"
 							autoCorrect={false}
@@ -220,6 +298,15 @@ const s = StyleSheet.create({
 		paddingHorizontal: 12,
 		fontSize: 15,
 	},
+	columns: { flexDirection: 'row', gap: 8 },
+	column: { flex: 1 },
+	columnLabel: { color: MUTED, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginBottom: 6, textAlign: 'center' },
+	columnList: { height: 180, borderRadius: 10, borderWidth: 1, borderColor: LINE, backgroundColor: '#111214' },
+	columnContent: { padding: 4 },
+	columnRow: { height: 32, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+	columnRowOn: { backgroundColor: BRAND },
+	columnText: { color: TEXT, fontSize: 14 },
+	columnTextOn: { color: '#ffffff', fontWeight: '700' },
 	swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 },
 	swatch: { width: 34, height: 34, borderRadius: 8, borderWidth: 1, borderColor: LINE },
 	buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 16 },
