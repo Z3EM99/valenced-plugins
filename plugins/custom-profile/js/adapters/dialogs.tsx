@@ -9,6 +9,7 @@
  */
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, TextInput, Text, View } from 'react-native'
+import { attempt } from '../log'
 
 type Any = Record<string, any>
 
@@ -163,7 +164,7 @@ export function DialogHost() {
 		if (dialog.kind === 'prompt') {
 			const value = text.trim()
 			close()
-			if (value) dialog.onSubmit(value)
+			if (value) attempt(`prompt ${dialog.title}`, () => (dialog as any).onSubmit(value))
 			return
 		}
 		if (dialog.kind === 'date') {
@@ -171,14 +172,14 @@ export function DialogHost() {
 			const day = Math.min(date.day, daysIn(date.year, date.month))
 			const value = `${date.year}-${pad2(date.month + 1)}-${pad2(day)}`
 			close()
-			dialog.onPick(value)
+			attempt(`date ${dialog.title}`, () => (dialog as any).onPick(value))
 			return
 		}
 		if (dialog.kind === 'color') {
 			const value = parseHex(text)
 			if (value === undefined) return
 			close()
-			dialog.onChange(value)
+			attempt('colour', () => (dialog as any).onChange(value))
 		}
 	}
 
@@ -200,7 +201,7 @@ export function DialogHost() {
 									style={s.option}
 									onPress={() => {
 										close()
-										dialog.onPick(option.value)
+										attempt(`choose ${dialog.title}`, () => (dialog as any).onPick(option.value))
 									}}
 								>
 									<Text style={s.optionText}>{option.label}</Text>
@@ -217,7 +218,7 @@ export function DialogHost() {
 									style={[s.swatch, { backgroundColor: swatch }]}
 									onPress={() => {
 										close()
-										dialog.onChange(parseHex(swatch) ?? dialog.value)
+										attempt('colour', () => (dialog as any).onChange(parseHex(swatch) ?? (dialog as any).value))
 									}}
 								/>
 							))}
