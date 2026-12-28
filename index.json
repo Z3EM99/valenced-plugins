@@ -259,7 +259,7 @@
       }
     },
     "com.z3em99.chat-bubbles": {
-      "name": "Chat Bubbles",
+      "name": "Floating Bubbles",
       "description": "A floating chat bubble that stays on screen over other apps. Proof of concept for a native overlay window.",
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
@@ -269,7 +269,7 @@
       "versions": {
         "1.0.0": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.0.0.zip",
-          "sha256": "a65d362cce9fcb86433d94bc1d9e95cf5bcbf0d9f06da32b72a74b19a4896f92",
+          "sha256": "9cfa21f63e521b595778805af64a70b5a1cb9cd225f9ded9ae7b912ee4659cca",
           "size": 14282,
           "dependencies": {
             "valenced.api": {
