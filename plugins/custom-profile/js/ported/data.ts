@@ -222,6 +222,23 @@ export const TIERED_BADGES: Array<{ key: string; label: string; tiers: BadgeTier
 ];
 
 /**
+ * The Void badge's tier pictures, read off Discord's own directory. They are carried here so the tier pills have their
+ * art the moment the screen draws, before the directory has answered.
+ */
+export const VOID_TIER_ART: Record<string, string> = {
+    eclipse: CDN + "/assets/content/c02b0163e8dc7c752b3f75d998af7098f172bd39d58c88776eac98007f2000e4.png",
+    meteorite: CDN + "/assets/content/046bd96084b2afee4e1e735fb56eab39f609e292356d9f3f8d771744ed498816.png",
+    comet: CDN + "/assets/content/3b049ffebe197e1ad6964812922bb9fb814409c29095045e876acf4e07d34ff8.png",
+    aurora: CDN + "/assets/content/ce62002ac0475430ca931747644c1b16c00c36527f6541287d1c7e124ad933e8.png",
+    protostar: CDN + "/assets/content/358a9cecb89eb975fd077f0dd7836b32629ae9e87693c15f633aa52e1cc987a2.png",
+    supergiant: CDN + "/assets/content/bc51ec16c329c6201ada2255090f47e982bf4a9176690ea4ef870a141f59badc.png",
+    nebula: CDN + "/assets/content/63aa67cb0dbdec72755b7473d3b6b8ab8b5b330182365d8dc6968aa107e61782.png",
+    magnetar: CDN + "/assets/content/7a002e639f51ac5ec123ae08ae1b96fe5af00021447c206f8a23cea24784d4f6.png",
+    supernova: CDN + "/assets/content/06e53bb6f903b2d29b67a0be1787cf025068a693b0283f065576bb5fa660f40a.png",
+    quasar: CDN + "/assets/content/c37d60e27c9b11153634f17d39ab4ea50fcdf5beeab85b3516bfe92c119f02e6.png",
+};
+
+/**
  * The Void badge's tiers, in the order Discord lists them. The pictures are not here: they come from Discord's own
  * badge directory when the badge is drawn, the same way every other badge's do.
  */
