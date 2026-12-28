@@ -817,15 +817,22 @@ export default function SettingsPage({ api }: { api: any }) {
 
 	// The bubble can be hidden from the panel or by the switch; this puts it back either way.
 	const bringBack = useCallback(async () => {
-		update({ bubble: true })
+		const hadOnlyUnread = values.onlyUnread
+		// A bring-back that leaves the bubble hidden would be worse than no button: the unread rule
+		// goes off with it, and the switch above follows so the page tells the truth.
+		update({ bubble: true, onlyUnread: false })
 		try {
 			const next = await showBubble()
 			setState(next)
-			log('asked for the bubble back by hand')
+			if (hadOnlyUnread) {
+				log('asked for the bubble back by hand; "show only with unread" is off now, so it stays on screen')
+			} else {
+				log('asked for the bubble back by hand')
+			}
 		} catch (error) {
 			noteError('bringing the bubble back', error)
 		}
-	}, [])
+	}, [values.onlyUnread])
 
 	const toggleBubble = useCallback(async (on: boolean) => {
 		setBusy(true)

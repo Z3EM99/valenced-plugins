@@ -381,6 +381,16 @@ export async function pushChatToNative(): Promise<void> {
 	}
 	if (typeof avatarUrl !== 'string') avatarUrl = ''
 
+	// His own picture as well, so his own messages carry one in the panel.
+	let myAvatarUrl = ''
+	try {
+		const me = userOf(currentUserId())
+		myAvatarUrl = me?.getAvatarURL?.(null, 128) ?? me?.getAvatarURL?.(undefined, 128) ?? ''
+	} catch (error) {
+		noteError('his own getAvatarURL', error)
+	}
+	if (typeof myAvatarUrl !== 'string') myAvatarUrl = ''
+
 	const sorted = newest.messages
 		.filter((message) => typeof message?.id === 'string')
 		.sort((a, b) => (newer(String(b.id), String(a.id)) ? -1 : 1))
@@ -419,7 +429,7 @@ export async function pushChatToNative(): Promise<void> {
 	// hundred messages, so an unchanged chat is not pushed at all: that keeps the bridge quiet and
 	// the panel from rebuilding itself for nothing.
 	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
-	const signature = `${channelId}|${channelName}|${avatarUrl}|${Math.min(unread, 99)}|${recent.length}|${newestId}`
+	const signature = `${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${Math.min(unread, 99)}|${recent.length}|${newestId}`
 	if (signature === lastPush) {
 		// One line when the pushes stop, one when they start again: not one every poll.
 		if (!pushPaused) {
@@ -439,6 +449,7 @@ export async function pushChatToNative(): Promise<void> {
 			channelId,
 			channelName,
 			avatarUrl,
+			myAvatarUrl,
 			newest: newestId,
 			unread: Math.min(unread, 99),
 			messages: recent
