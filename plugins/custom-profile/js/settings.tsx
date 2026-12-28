@@ -11,7 +11,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-nat
 import PortedEditorHost from './ported-host'
 import { copyLog } from './log'
 import { redraw } from './render'
-import { ensureBound, hasAnything, setLookInEdit, useSettings, type Profile } from './store'
+import { ensureBound, hasAnything, setLookInAccount, setLookInEdit, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -90,6 +90,24 @@ export default function SettingsScreen() {
 					/>
 					<View style={s.divider} />
 					<Row
+						title="Custom name in Account"
+						hint={
+							settings.lookInAccount
+								? 'On: Settings, Account shows your custom username.'
+								: 'Off: Settings, Account shows the real one.'
+						}
+						right={
+							<Switch
+								value={settings.lookInAccount}
+								onValueChange={next => {
+									setLookInAccount(next)
+									redraw()
+								}}
+							/>
+						}
+					/>
+					<View style={s.divider} />
+					<Row
 						title="Copy log"
 						hint={copied ? 'Copied to the clipboard' : 'What the plugin found and did.'}
 						onPress={() => {
@@ -100,7 +118,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.26</Text>
+				<Text style={s.foot}>Custom Profile 1.0.28</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
