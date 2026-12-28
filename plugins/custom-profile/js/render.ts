@@ -221,6 +221,7 @@ const surfaces: Record<string, string[]> = { jsx: [], avatar: [], banner: [], ba
 let surfacesModules = 0
 let surfacesSaid = false
 let surfacesWalked = false
+let rowSaid = false
 let sawAttach = false
 
 function collectSurfaces(exports: Any): void {
@@ -1204,9 +1205,16 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						next = { ...next, profile: fakeProfile(props.profile, profile) }
 					}
 					// The badge row: an element holding the badges of the account that is ours gets our list
-					if (Array.isArray(props.badges) && (mine(props.userId) || mine(props.user) || mine(props.id) || !props.userId)) {
+					if (Array.isArray(props.badges) && mine(props.userId)) {
 						const ours = badgeList(profile)
-						if (ours) next = { ...next, badges: ours }
+						if (ours) {
+							// Exactly his list, never the catalogue mixed in, and said once so the log shows what the row got
+							next = { ...next, badges: ours }
+							if (!rowSaid) {
+								rowSaid = true
+								log(`badge row: handed ${ours.length} badges for ${String(props.userId).slice(0, 20)}`)
+							}
+						}
 					}
 					// The catalogue the edit screen lists: ours are owned there, and a badge of ours never appears a
 					// second time as something to unlock
