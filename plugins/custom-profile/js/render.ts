@@ -16,6 +16,7 @@ import { Stores } from '@valenced/discord/flux'
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
+import { BADGES, BOOST_ICONS, GIFT_IDS, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES } from './ported/data'
 import {
 	dataVersion,
 	hasAnything,
@@ -107,43 +108,66 @@ function wrap(module: Any, key: string, build: (original: Any) => Any, where: st
 }
 
 /**
- * The badges as Discord's own list of them: each one needs an id and the
- * picture Discord draws it with. Ids are ours; the picture is Discord's, so a
- * badge it does not know is passed with its id and description only.
+ * The badges as Discord's own list of them. Every one has to arrive with the picture Discord draws it with: a badge
+ * with no picture is not skipped on screen, it is drawn as an empty slot, which reads as a transparent gap. So the
+ * picture is attached here, from Discord's own badge catalogue that this plugin already carries, and a badge with no
+ * picture at all is left out rather than sent empty.
  */
+function badgeEntry(id: string, description: string, picture: string | undefined): Any | undefined {
+	if (!picture || !picture.startsWith('https://')) return undefined
+	// Both fields, because builds differ over which one they read for a badge's picture
+	return { id, description, simple_icon_url: picture, simple_icon_raster_url: picture }
+}
+
 function badgeList(profile: Profile): Any[] | undefined {
 	const badges = profile.badges
 	if (!badges) return undefined
-	const chosen = badges.chosen ?? []
-	if (chosen.length) {
-		return chosen
-			.filter(badge => typeof badge?.url === 'string' && badge.url.startsWith('https://'))
-			.map(badge => ({
-				id: badge.id,
-				description: badge.description ?? badge.id,
-				icon: badge.icon ?? '',
-				simple_icon_url: badge.url,
-			}))
-	}
 	const list: Any[] = []
+	const add = (entry: Any | undefined) => {
+		if (entry) list.push(entry)
+	}
+
+	// Picked from the library of pictures taken off real profiles
+	for (const badge of badges.chosen ?? []) {
+		if (typeof badge?.url !== 'string') continue
+		add(badgeEntry(badge.id, badge.description ?? badge.id, badge.url))
+	}
+
+	// The flag badges, whose pictures are Discord's own
+	if (typeof badges.flags === 'number' && badges.flags > 0) {
+		for (const flag of BADGES) {
+			if (!(badges.flags & flag.flag)) continue
+			const id = flag.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+			add(badgeEntry(id, flag.label, flag.icon))
+		}
+	}
+
 	if (typeof badges.nitroLevel === 'number' && badges.nitroLevel >= 0) {
-		list.push({ id: 'premium', description: `Nitro ${badges.nitroLevel}` })
+		const art = NITRO_LEVELS[badges.nitroLevel]?.icon
+		add(badgeEntry('premium', `Nitro ${badges.nitroLevel}`, art))
 	}
 	if (badges.oldName) {
-		list.push({ id: 'legacy_username', description: `Originally known as ${badges.oldName}` })
+		add(badgeEntry('legacy_username', `Originally known as ${badges.oldName}`, SPECIAL_BADGES.oldname?.icon))
 	}
 	if (typeof badges.giftTier === 'number' && badges.giftTier >= 0) {
-		list.push({ id: 'gifting', description: `Gift tier ${badges.giftTier}` })
+		const giftId = GIFT_IDS[badges.giftTier]
+		add(badgeEntry('gifting', `Gift tier ${badges.giftTier}`, giftId ? SPECIAL_BADGES[giftId]?.icon : undefined))
 	}
 	if (typeof badges.boostMonths === 'number' && badges.boostMonths >= 0) {
-		list.push({ id: 'premium_guild_since', description: `Boosting for ${badges.boostMonths} months` })
+		add(badgeEntry('premium_guild_since', `Boosting for ${badges.boostMonths} months`, BOOST_ICONS[badges.boostMonths]))
 	}
+
 	for (const id of badges.customIds ?? []) {
-		if (typeof id === 'string' && id) list.push({ id, description: id })
+		if (typeof id !== 'string' || !id) continue
+		add(badgeEntry(id, SPECIAL_BADGES[id]?.label ?? id, SPECIAL_BADGES[id]?.icon ?? settings().badgeArt?.[id]?.url))
 	}
+
 	for (const [key, tier] of Object.entries(badges.tiered ?? {})) {
-		list.push({ id: key, description: `${key} ${tier}` })
+		const entry = TIERED_BADGES.find(badge => badge.key === key)
+		const art = entry?.tiers[tier]?.icon
+		add(badgeEntry(key, entry?.tiers[tier]?.label ?? `${key} ${tier}`, art))
 	}
+
 	return list.length ? list : undefined
 }
 
@@ -242,6 +266,38 @@ function isMe(id: unknown): boolean {
 
 /** The account's own record as Discord has it, kept so a guarded save can put the real values back */
 let realUser: Any | undefined
+
+/**
+ * Which screen is asking for the account record. Both the profile screen and the account screen in Settings read the
+ * same record, so the two switches can only be told apart by the caller: the stack is read for the frames that name
+ * them. When it says nothing, the profile switch decides and the account screen is never faked on a guess.
+ */
+function askingScreen(): 'account' | 'profile' | 'unknown' {
+	try {
+		const stack = String(new Error().stack ?? '')
+		const account = /account/i.test(stack)
+		const profile = /profile|editprofile/i.test(stack)
+		if (account && !profile) return 'account'
+		if (profile && !account) return 'profile'
+		return 'unknown'
+	} catch {
+		return 'unknown'
+	}
+}
+
+let saidScreen = ''
+function wantCustomHere(): boolean {
+	const { lookInEdit, lookInAccount } = settings()
+	const screen = askingScreen()
+	if (saidScreen !== screen) {
+		saidScreen = screen
+		log(`edit look: the screen asking is ${screen}`)
+	}
+	if (screen === 'account') return lookInAccount === true
+	// The profile screen, or a caller the stack cannot name: the profile switch decides, and the account screen is
+	// never faked without being named
+	return lookInEdit === true
+}
 
 // What Discord's account update has been called across builds
 const UPDATE_ACTIONS = ['updateUser', 'updateProfile', 'updateAccount', 'saveUserSettings', 'updateCurrentUser']
@@ -346,8 +402,7 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 						const user = original.call(this, ...rest)
 						if (user) realUser = user
 						try {
-							// Off unless he turned it on: the profile screen then shows the real account
-							if (settings().lookInEdit !== true) return user
+							if (!wantCustomHere()) return user
 							const profile = profileNow()
 							if (!profile || !user) return user
 							return fakeUser(user, profile)
