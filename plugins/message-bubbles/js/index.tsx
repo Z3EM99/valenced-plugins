@@ -31,6 +31,7 @@ import {
 	View,
 	createFilterGenerator,
 	getModules,
+	missingRuntime,
 	instead,
 	isValidElement,
 } from './runtime'
@@ -387,7 +388,18 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.3 started')
+		log('Message Bubbles 1.0.4 started')
+
+		try {
+			const missing = missingRuntime()
+			log(
+				missing.length > 0
+					? `runtime missing: ${missing.join(', ')}`
+					: 'runtime complete: react, views, finders, patcher and stores all resolved',
+			)
+		} catch (error) {
+			noteError('runtime check', error)
+		}
 
 		cleanup(() => {
 			bind(null)
