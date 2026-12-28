@@ -623,6 +623,40 @@ function probeKeyed(element: any, label: string, props: any): void {
 	log(`list element ${label} (x${count}): props ${keys.join(', ') || 'none'}`)
 }
 
+/** Whether an element is a virtualised list: it draws its rows through renderItem. */
+function isListElement(props: any): boolean {
+	if (!props || typeof props !== 'object') return false
+	if (typeof props.renderItem !== 'function') return false
+	return (
+		Array.isArray(props.data) ||
+		typeof props.getItem === 'function' ||
+		typeof props.getItemLayout === 'function' ||
+		typeof props.keyExtractor === 'function'
+	)
+}
+
+const wrappedLists = new WeakSet<object>()
+const listLines = new Set<string>()
+
+/** Wraps a list's renderItem so every row it returns goes through the dresser. */
+function wrapRenderItemFor(renderItem: any): any {
+	if (typeof renderItem !== 'function') return renderItem
+	if (wrappedLists.has(renderItem)) return renderItem
+
+	const wrapped = function (info: any, ...rest: any[]) {
+		const row = renderItem.call(this, info, ...rest)
+		try {
+			return walk(row, settings().avatar === 'inside', true).node
+		} catch (error) {
+			noteError('row', error)
+			return row
+		}
+	}
+	wrappedLists.add(wrapped)
+	;(wrapped as any).__messageBubblesRow = true
+	return wrapped
+}
+
 function dressElement(element: any): any {
 	if (!element || typeof element !== 'object') return element
 	const props = element.props
@@ -631,6 +665,41 @@ function dressElement(element: any): any {
 
 	const label = nameOf(element.type)
 	if (NEVER_DRESS.test(label)) return element
+
+	// A virtualised list draws its rows later, outside any tree that can be walked,
+	// so its renderItem is what gets wrapped. No component name needed.
+	if (isListElement(props)) {
+		const wrapped = wrapRenderItemFor(props.renderItem)
+		if (wrapped !== props.renderItem) {
+			const key = label
+			if (!listLines.has(key) && listLines.size < 4) {
+				listLines.add(key)
+				const count = Array.isArray(props.data) ? props.data.length : 'unknown'
+				log(`list hooked: ${label} with ${count} items`)
+			}
+			try {
+				return React.cloneElement(element, { ...props, renderItem: wrapped })
+			} catch (error) {
+				noteError('list clone', error)
+				return element
+			}
+		}
+		return element
+	}
+
+	if (/MessagesRenderer/i.test(label)) {
+		const key = `renderer ${label}`
+		if (!listLines.has(key) && listLines.size < 6) {
+			listLines.add(key)
+			let names: string[] = []
+			try {
+				names = Object.keys(props).slice(0, 18)
+			} catch {
+				names = []
+			}
+			log(`messages renderer props: ${names.join(', ') || 'none'}`)
+		}
+	}
 
 	const found = findMessage(props)
 	if (!found) return element
@@ -740,7 +809,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.11 started')
+		log('Message Bubbles 1.0.12 started')
 
 		try {
 			const missing = missingRuntime()
