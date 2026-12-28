@@ -608,6 +608,13 @@ function installEditLookGuard(undos: Array<(() => void) | null>): boolean {
  * yet, so the walk found nothing and every one of these was skipped for good. This runs again until all have attached.
  */
 const attached = new Set<string>()
+/** Lines worth saying once and never again, however many passes run */
+const said = new Set<string>()
+function sayOnce(key: string, line: string): void {
+	if (said.has(key)) return
+	said.add(key)
+	log(line)
+}
 
 function attachModulePatches(undos: Array<(() => void) | null>): number {
 	let holders: Record<string, { holder: Any; key: string; }> = {}
@@ -643,7 +650,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 			),
 		)
 	} else {
-		log('banner links: not found, the banner stays Discord\'s')
+		sayOnce('banner-missing', 'banner links: not found, the banner stays Discord\'s')
 	}
 
 	// The profile sheet draws the banner with a method of its own, keyed by the user it belongs to
@@ -669,7 +676,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				),
 			)
 		} else {
-			log('profile sheet banner: not found, that sheet keeps Discord\'s banner')
+			sayOnce('sheet-missing', 'profile sheet banner: not found, that sheet keeps Discord\'s banner')
 		}
 	} catch (error) {
 		noteError('find profile sheet banner', error)
@@ -743,7 +750,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 			}
 			log(`names: ${Object.keys(names).filter(key => typeof names[key] === 'function').slice(0, 6).join(', ')}`)
 		} else {
-			log('names: not found, names keep Discord\'s')
+			sayOnce('names-missing', 'names: not found, names keep Discord\'s')
 		}
 	} catch (error) {
 		noteError('names', error)
@@ -780,7 +787,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 			)
 			log('profile badges: useBadges wrapped')
 		} else {
-			log('profile badges: useBadges not found, the profile record carries them')
+			sayOnce('badges-missing', 'profile badges: useBadges not found, the profile record carries them')
 		}
 		const component = holders.ProfileBadge
 		const runtime = holders.jsx
@@ -841,7 +848,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 			)
 			log('badge picture: ProfileBadge wrapped')
 		} else {
-			log('badge picture: ProfileBadge not found')
+			sayOnce('badge-picture-missing', 'badge picture: ProfileBadge not found')
 		}
 		const ids = holders.resolveProfileBadgeId
 		if (ids) {
@@ -890,7 +897,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 			),
 		)
 	} else {
-		log('decoration links: not found, the decoration keeps Discord\'s picture')
+		sayOnce('decoration-missing', 'decoration links: not found, the decoration keeps Discord\'s picture')
 	}
 
 
@@ -1116,7 +1123,7 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		} catch (error) {
 			noteError('late patches', error)
 		}
-		if (missing > 0 && lateAttempts < 80) {
+		if (missing > 0 && lateAttempts < 24) {
 			lateTimer = setTimeout(runLate, lateAttempts < 12 ? 5000 : 20000)
 		}
 	}
