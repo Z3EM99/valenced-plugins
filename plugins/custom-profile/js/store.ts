@@ -139,7 +139,9 @@ let pending: JsonStorage<Settings> | null = null
 
 export function keepStorage(next: JsonStorage<Settings> | null): void {
 	pending = next
-	if (!next) storage = null
+	// Bound here and now: the newest document wins, and a later start replaces it. Waiting for the first screen to
+	// bind meant two sides could end up writing to two different documents.
+	if (next) storage = next
 }
 
 /** Lets go of one document, and only if it is still the one bound. */
