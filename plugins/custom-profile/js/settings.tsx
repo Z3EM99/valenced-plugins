@@ -100,7 +100,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.53</Text>
+				<Text style={s.foot}>Custom Profile 1.0.54</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
