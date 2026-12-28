@@ -23,6 +23,7 @@ let started = false
 
 const describeValue = (value: unknown): string => {
 	if (Array.isArray(value)) return `array(${value.length})`
+	if (value === undefined) return 'nothing'
 	if (value === null) return 'null'
 	if (typeof value === 'object') return `object(${Object.keys(value as Any).join('/')})`
 	return `${typeof value}:${String(value)}`
