@@ -7,6 +7,7 @@
  */
 
 import { t } from "../adapters/i18n";
+import { log, noteError } from "../log";
 import { findAssetId } from "../adapters/assets";
 import { showToast } from "../adapters/toasts";
 import { findByProps } from "../adapters/metro";
@@ -363,43 +364,148 @@ interface ShopCollectible {
 type ShopLists = Record<number, ShopCollectible[]>;
 const EMPTY_SHOP: ShopLists = { 0: [], 1: [], 2: [], 3: [] };
 
+/** Whatever the shop's answer holds that is one product: its skuId and the single item it is sold as */
+function productsIn(raw: any): ShopCollectible[] {
+    const root = raw?.body ?? raw;
+    const categories = Array.isArray(root?.categories) ? root.categories : Array.isArray(root) ? root : [];
+    const found: ShopCollectible[] = [];
+    const seen = new Set<string>();
+    for (const category of categories) {
+        const products = Array.isArray(category?.products) ? category.products
+            : Array.isArray(category?.skus) ? category.skus
+                : Array.isArray(category?.items) ? category.items : [];
+        for (const product of products) {
+            const skuId = typeof product?.sku_id === "string" ? product.sku_id
+                : typeof product?.skuId === "string" ? product.skuId
+                    : typeof product?.id === "string" ? product.id : undefined;
+            const items: any[] = Array.isArray(product?.items) ? product.items : [];
+            // A bundle holds several items, and each of those is also sold on its own
+            const item = items.length === 1 ? items[0] : items.find(one => one && typeof one.type === "number");
+            if (!skuId || !item || seen.has(skuId)) continue;
+            seen.add(skuId);
+            found.push({ skuId, name: typeof product?.name === "string" ? product.name : skuId, item });
+        }
+    }
+    return found;
+}
+
+/** What the shop screen has already fetched, when it has been opened on this run */
+function productsFromStore(): ShopCollectible[] {
+    try {
+        const store = getStore("CollectiblesCategoryStore");
+        const products = store?.products;
+        const all: any[] = products instanceof Map ? [...products.values()] : Object.values(products ?? {});
+        const found: ShopCollectible[] = [];
+        const seen = new Set<string>();
+        for (const product of all) {
+            const items: any[] = Array.isArray(product?.items) ? product.items : [];
+            const item = items.length === 1 ? items[0] : items.find(one => one && typeof one.type === "number");
+            const skuId = typeof product?.skuId === "string" ? product.skuId : undefined;
+            if (!skuId || !item || seen.has(skuId)) continue;
+            seen.add(skuId);
+            found.push({ skuId, name: typeof product.name === "string" ? product.name : skuId, item });
+        }
+        return found;
+    } catch {
+        return [];
+    }
+}
+
+/** The shop's own picture for one item, from the helper Discord builds those pictures with */
+let pictureHelper: any = null;
+function shopPicture(item: any): string | undefined {
+    try {
+        if (pictureHelper === null) pictureHelper = findByProps("getCollectiblesItemAssetUrl") ?? false;
+        const build = pictureHelper?.getCollectiblesItemAssetUrl;
+        if (typeof build !== "function") return undefined;
+        for (const candidate of [item, item?.asset]) {
+            if (!candidate) continue;
+            try {
+                const url = build(candidate);
+                if (typeof url === "string" && url.startsWith("https://") && !url.includes("undefined") && !url.includes("null")) return url;
+            } catch {
+                // The next shape.
+            }
+        }
+    } catch {
+        // The tiles fall back to the cdn.
+    }
+    return undefined;
+}
+
 // Discord draws a decoration, profile effect, frame or nameplate only when its skuId is a shop product it can look up,
 // so the choices come from its own shop catalog, as on Endcord PC: every one it sells, always current, in the user's
-// language, with previews
+// language, with previews. The shop is read through its own fetch, not through the shop screen's store: a build where
+// that store cannot be found by name would otherwise offer only what this plugin was written with.
 function useShopCollectibles() {
-    const store = getStore("CollectiblesCategoryStore");
-    const fetchedAt = FluxUtils.useStateFromStores(store ? [store] : [], () => store?.lastSuccessfulFetch);
-    const fetchError = FluxUtils.useStateFromStores(store ? [store] : [], () => store?.lastErrorTimestamp);
+    const [products, setProducts] = useState<ShopCollectible[]>([]);
+    const [loading, setLoading] = useState(true);
     const [failed, setFailed] = useState(false);
-    const [openedAt] = useState(Date.now);
 
     useEffect(() => {
-        if (!store) return void setFailed(true);
-        // Not the products already there: a profile on screen makes Discord look up its own items alone, which isn't
-        // the catalog
-        if (store.lastSuccessfulFetch || store.isFetchingCategories) return;
+        let alive = true;
+        const fromStore = productsFromStore();
+        if (fromStore.length) {
+            setProducts(fromStore);
+            setLoading(false);
+            return;
+        }
         const fetchCategories = findByProps("fetchCollectiblesCategories")?.fetchCollectiblesCategories;
-        if (typeof fetchCategories !== "function") return void setFailed(true);
-        Promise.resolve().then(() => fetchCategories({})).catch(() => setFailed(true));
+        if (typeof fetchCategories !== "function") {
+            log("shop: this build has no fetchCollectiblesCategories");
+            setFailed(true);
+            setLoading(false);
+            return;
+        }
+        const read = async () => {
+            try {
+                return productsIn(await fetchCategories({}));
+            } catch {
+                // Some builds want the options the shop screen passes
+                return productsIn(await fetchCategories({ variantsReturnStyle: 1, includeBundles: true }));
+            }
+        };
+        Promise.resolve()
+            .then(read)
+            .then(found => {
+                if (!alive) return;
+                if (found.length) setProducts(found);
+                else {
+                    log("shop: the answer held no products this build reads");
+                    setFailed(true);
+                }
+            })
+            .catch(error => {
+                if (!alive) return;
+                noteError("shop: fetch", error);
+                setFailed(true);
+            })
+            .finally(() => {
+                if (alive) setLoading(false);
+            });
+        return () => {
+            alive = false;
+        };
     }, []);
 
     const byType = useMemo(() => {
         const lists: ShopLists = { 0: [], 1: [], 2: [], 3: [] };
-        const seen = new Set<string>();
-        const products = store?.products;
-        const all: any[] = products instanceof Map ? [...products.values()] : Object.values(products ?? {});
-        for (const product of all) {
-            // Bundles hold several items; each of those is also sold on its own
-            const item = product?.items?.length === 1 ? product.items[0] : null;
-            if (!item || !Object.prototype.hasOwnProperty.call(lists, item.type) || typeof product.skuId !== "string" || seen.has(product.skuId)) continue;
-            seen.add(product.skuId);
-            lists[item.type].push({ skuId: product.skuId, name: typeof product.name === "string" ? product.name : product.skuId, item });
+        for (const product of products) {
+            const type = product.item?.type;
+            if (!Object.prototype.hasOwnProperty.call(lists, type)) continue;
+            lists[type].push(product);
         }
         return lists;
-    }, [fetchedAt]);
+    }, [products]);
 
-    const gaveUp = failed || !fetchedAt && fetchError >= openedAt;
-    return { byType: fetchedAt || gaveUp ? byType : EMPTY_SHOP, loading: !fetchedAt && !gaveUp, failed: gaveUp };
+    useEffect(() => {
+        if (!products.length) return;
+        log(`shop: ${products.length} products read: ${byType[CollectibleType.AVATAR_DECORATION].length} decorations, `
+            + `${byType[CollectibleType.PROFILE_EFFECT].length} effects, ${byType[CollectibleType.PROFILE_FRAME].length} frames, `
+            + `${byType[CollectibleType.NAMEPLATE].length} nameplates`);
+    }, [products]);
+
+    return { byType, loading, failed, total: products.length };
 }
 
 interface GridItem {
@@ -524,7 +630,7 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone 
 }) {
     const styles = useStyles();
     return <Stack spacing={10}>
-        <SectionLabel>{label}</SectionLabel>
+        <SectionLabel>{`${label} (${items.length})`}</SectionLabel>
         <View style={styles.wrap}>
             <Pill label={t("None")} active={!selected} onPress={onNone} />
         </View>
@@ -536,9 +642,9 @@ const DecorationPicker = remember(function DecorationPicker({ selected, shop, se
     // The shop's decorations, then the ones it no longer sells that Endcord still knows, as on Endcord PC
     const items = useMemo(() => {
         const seen = new Set<string>();
-        return [...shop.map(dec => ({ id: dec.skuId, label: dec.name })), ...AVATAR_DECORATIONS]
+        return [...shop.map(dec => ({ id: dec.skuId, label: dec.name, item: dec.item })), ...AVATAR_DECORATIONS]
             .filter(dec => !seen.has(dec.id) && !!seen.add(dec.id))
-            .map(dec => ({ id: dec.id, name: dec.label, thumbnail: shopThumbnail(getDecorationUrl(dec.id), thumbSizes().decoration, thumbSizes().decoration) }));
+            .map(dec => ({ id: dec.id, name: dec.label, thumbnail: shopThumbnail(shopPicture((dec as any).item) ?? getDecorationUrl(dec.id), thumbSizes().decoration, thumbSizes().decoration) }));
     }, [shop]);
     const pick = useCallback((id: string) => set("decorationAsset", selected === id ? undefined : id), [selected, set]);
     return <ShopSection label={t("Avatar decoration")} items={items} tile={DECORATION_TILE} selected={selected} fit="contain" named={false}
@@ -761,6 +867,9 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
                 {stage >= 2 && (data.nitroLevel ?? -1) >= 0 && <DateField label={t("Nitro date")} value={data.nitroSince ?? ""} onChange={v => set("nitroSince", v || undefined)} />}
                 {stage >= 3 && <>
                     <Divider />
+                    {shop.loading && <Text variant="text-xs/medium" color="text-muted">{t("Reading the Discord shop…")}</Text>}
+                    {shop.failed && <Text variant="text-xs/medium" color="text-muted">{t("The Discord shop could not be read here, so these lists hold the items this plugin knows.")}</Text>}
+                    {!shop.loading && !shop.failed && <Text variant="text-xs/medium" color="text-muted">{t("From the Discord shop")}: {shop.total}</Text>}
                     <DecorationPicker selected={data.decorationAsset} shop={shop.byType[CollectibleType.AVATAR_DECORATION]} set={set} />
                 </>}
                 {stage >= 4 && <>
@@ -772,8 +881,6 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
                     <FramePicker selected={data.profileFrameId} shop={shop.byType[CollectibleType.PROFILE_FRAME]} set={set} />
                     <Divider />
                     <NameplatePicker selected={data.nameplate?.skuId} shop={shop.byType[CollectibleType.NAMEPLATE]} set={set} />
-                    {shop.loading && <Text variant="text-xs/medium" color="text-muted">{t("Loading the Discord shop…")}</Text>}
-                    {shop.failed && <Text variant="text-xs/medium" color="text-muted">{t("Couldn't load the Discord shop. Close this window and try again.")}</Text>}
                     <Divider />
                     <NameStylePicker value={data.displayNameStyles} previewName={previewName} set={set} />
                 </>}
