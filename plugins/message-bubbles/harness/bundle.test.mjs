@@ -126,26 +126,69 @@ function makeWorld({ currentUser = 'me', roleColour = null, registry = true, row
 	sandbox.globalThis = sandbox
 
 	vm.createContext(sandbox)
-	vm.runInContext(code, sandbox)
+	// The client loads the script and takes its value as the module's exports.
+	const completion = vm.runInContext(code, sandbox)
+	const exported = completion?.default ?? null
 
-	const storage = { cache: { ...config.jsonStorage.default } }
-	config.start({ cleanup: fn => cleanups.push(fn), jsonStorage: storage })
+	const storage = { cache: { ...(exported?.jsonStorage?.default ?? {}) } }
+	exported?.start?.({ cleanup: fn => cleanups.push(fn), jsonStorage: storage })
 
-	return { sandbox, config, storage, modules, cleanups, original, originalRow }
+	return {
+		sandbox,
+		completion,
+		exported,
+		config: exported,
+		storage,
+		modules,
+		cleanups,
+		original,
+		originalRow,
+	}
 }
 
 /* ------------------------------------------------------------------ run --- */
 
-check('the bundle registers a plugin called Message Bubbles', () => {
-	const { config } = makeWorld()
-	assert.equal(typeof config, 'object')
-	assert.equal(config.jsonStorage.load, true)
-	assert.equal(typeof config.SettingsComponent, 'function')
+check('the script\u2019s value is the exports object the client reads', () => {
+	const { completion } = makeWorld()
+	assert.ok(completion, 'the script returned nothing, which is what the client rejected')
+	assert.equal(typeof completion, 'object')
+	assert.equal(Array.isArray(completion), false)
+	assert.notEqual(typeof completion, 'function')
+})
+
+check('the plugin options are on default, as a plain object', () => {
+	const { exported } = makeWorld()
+	assert.ok(exported, 'no default export, so the client has no plugin options')
+	assert.equal(typeof exported, 'object')
+	assert.equal(Array.isArray(exported), false)
+	assert.notEqual(typeof exported, 'function')
+})
+
+check('the exported options carry the same keys a live plugin exposes', () => {
+	// Custom Text Color, live on his phone at 1.0.16, exports exactly these on
+	// default: start, SettingsComponent and jsonStorage.
+	const { exported } = makeWorld()
+	assert.equal(typeof exported.start, 'function')
+	assert.equal(typeof exported.SettingsComponent, 'function')
+	assert.equal(typeof exported.jsonStorage, 'object')
+	assert.equal(exported.jsonStorage.load, true)
+	assert.equal(typeof exported.jsonStorage.default, 'object')
+})
+
+check('the exported options match the live plugin key for key', () => {
+	// Loaded the live Custom Text Color 1.0.16 bundle the same way and its
+	// default carries exactly these three keys, nothing else.
+	const { exported } = makeWorld()
+	assert.deepEqual(Object.keys(exported).sort(), [
+		'SettingsComponent',
+		'jsonStorage',
+		'start',
+	])
 })
 
 check('start does not throw and reports what it found', () => {
-	const { config } = makeWorld()
-	assert.equal(typeof config.start, 'function')
+	const { exported } = makeWorld()
+	assert.equal(typeof exported.start, 'function')
 })
 
 check('a message component is found and wrapped', () => {
@@ -274,8 +317,8 @@ check('stop runs its cleanups without throwing', () => {
 })
 
 check('with no message component found the plugin still starts', () => {
-	const { config, cleanups } = makeWorld({ registry: false })
-	assert.equal(typeof config.start, 'function')
+	const { exported, cleanups } = makeWorld({ registry: false })
+	assert.equal(typeof exported.start, 'function')
 	for (const fn of cleanups) fn()
 })
 
