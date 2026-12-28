@@ -5,7 +5,7 @@
 	"description": "Draws a bubble around each message, in a colour you pick or the colour of the person's top role, with its own radius, transparency and border.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.4",
+	"version": "1.0.5",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
