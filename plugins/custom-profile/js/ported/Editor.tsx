@@ -268,12 +268,7 @@ let presetsTraced = false;
 
 function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; currentData: CustomProfileData; onLoad: (data: CustomProfileData) => void; }) {
     // The first section drawn inside the editor, so the first two lines of a log say how far the screen got
-    if (!presetsTraced) log("render: presets bar");
     const styles = useStyles();
-    if (!presetsTraced) {
-        presetsTraced = true;
-        log("render: presets styles");
-    }
     // The account the presets belong to. The screen can draw before the signed-in id is known, and a preset saved under
     // "" is one that is not there when the id arrives: the signed-in account answers instead.
     const owner = accountId || myId() || "";
@@ -676,6 +671,8 @@ function readShop(): Promise<ShopCollectible[]> {
 // An answer with no products is as useless as a failed one, so both are retried
 export const shouldRetryShop = (_failed: boolean, products: number): boolean => products === 0;
 
+let shopSaid = false;
+
 function useShopCollectibles() {
     const cached = shopCatalogue;
     const [products, setProducts] = useState<ShopCollectible[]>(cached?.products ?? []);
@@ -1060,7 +1057,6 @@ let editorTraced = false;
 export default function CustomProfileEditor({ onClose }: { onClose: () => void; }) {
     if (!editorTraced) {
         editorTraced = true;
-        log("render: editor");
     }
     const me = myId() ?? "";
     const accounts = useAccounts();
