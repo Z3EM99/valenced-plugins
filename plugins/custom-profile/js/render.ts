@@ -13,7 +13,7 @@
  * off. Copy log says which of them attached.
  */
 import { Stores } from '@valenced/discord/flux'
-import { getModules, lookupModule } from '@valenced/modules/finders'
+import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
@@ -112,15 +112,50 @@ function wrap(module: Any, key: string, build: (original: Any) => Any, where: st
  * One pass over every module, for the ones a prop filter cannot see: a hook or a component exported as a module's
  * default, a helper nested under one, or a class found by its name. Returns where each was found, and which key on it.
  */
+/**
+ * Every module the registry has, synchronously. The callback form of getModules answers after an event loop, so a scan
+ * that used it read nothing and returned before a single module arrived: that is why the surfaces block counted zero
+ * modules and why the badge hook and the element creator were never found on his phone.
+ */
+function walkAll(visit: (exports: Any) => void): number {
+	let looked = 0
+	const see = (exports: Any) => {
+		looked++
+		if (surfacesSaid) return
+		collectSurfaces(exports)
+	}
+	try {
+		const gen = (lookupModules as Any)?.(withProps()) as any
+		if (gen && typeof gen[Symbol.iterator] === 'function') {
+			for (const entry of gen) {
+				const exports = Array.isArray(entry) ? entry[0] : entry
+				try {
+					see(exports)
+					visit(exports)
+				} catch {
+					// One module that cannot be read says nothing about the rest.
+				}
+			}
+			return looked
+		}
+	} catch (error) {
+		noteError('walk modules', error)
+	}
+	// Last resort: the callback form, which answers later than this returns
+	try {
+		getModules(withProps(), (exports: Any) => { try { see(exports); visit(exports) } catch { } }, { max: 12000 })
+	} catch (error) {
+		noteError('walk modules (callback)', error)
+	}
+	return looked
+}
+
 function findHolders(wanted: string[]): Record<string, { holder: Any; key: string; }> {
 	const found: Record<string, { holder: Any; key: string; }> = {}
 	const left = new Set(wanted)
 	if (!left.size) return found
 	try {
-		getModules(
-			withProps(),
-			(exports: Any) => {
-				if (!surfacesSaid) collectSurfaces(exports)
+		walkAll((exports: Any) => {
 				if (!left.size) return
 				try {
 					if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return
@@ -142,9 +177,7 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 				} catch {
 					// One module that cannot be read says nothing about the rest.
 				}
-			},
-			{ max: 12000 },
-		)
+		})
 	} catch (error) {
 		noteError('find modules', error)
 	}
@@ -205,9 +238,7 @@ function saySurfaces(): void {
 function findBadgeHook(): { holder: Any; key: string; } | null {
 	let found: { holder: Any; key: string; } | null = null
 	try {
-		getModules(
-			withProps(),
-			(exports: Any) => {
+		walkAll((exports: Any) => {
 				if (found || !exports || typeof exports !== 'object') return
 				try {
 					for (const [key, value] of Object.entries(exports)) {
@@ -228,9 +259,7 @@ function findBadgeHook(): { holder: Any; key: string; } | null {
 				} catch {
 					// One module that cannot be read says nothing about the rest.
 				}
-			},
-			{ max: 12000 },
-		)
+		})
 	} catch (error) {
 		noteError('find badge hook', error)
 	}
@@ -327,8 +356,8 @@ function badgeEntry(names: string[], description: string, tierName?: string, fal
 	const found = directoryBadge(names, tierName)
 	const id = found ? String(found.badge_id ?? found.id ?? '') : ''
 	const picture = (found ? found.simple_icon_url ?? found.simple_icon_raster_url ?? found.icon : fallbackPicture) as string | undefined
-	const readable = directoryEntries().length > 0
-	if (!found && readable) return undefined
+	// A badge Discord's directory does not carry is kept with our own id and picture rather than dropped: dropping it
+	// made the row show fewer badges than he picked, and took its picture out of the editor with it.
 	if (!picture || !String(picture).startsWith('https://')) return undefined
 	const raster = (found?.simple_icon_raster_url ?? picture) as string
 	// Discord builds a badge's picture from its icon hash where it has one, and an empty hash draws the placeholder
@@ -439,6 +468,12 @@ function fakeUser(user: Any, profile: Profile): Any {
 		overrides.displayName = profile.globalName
 	}
 	if (profile.avatar) overrides.avatar = profile.avatar
+	// The sheet opened from a server draws the banner from the profile's own user copy, not from the profile record:
+	// without the marker there it has nothing to draw, which is why the self sheet showed a banner and that one did not
+	if (profile.banner) {
+		overrides.banner = CUSTOM_BANNER
+		overrides.premiumType = 2
+	}
 	// The nameplate is drawn from the user record, not from the profile: the member list, the DM list and the sheet all
 	// read it from there, so it goes on the record itself.
 	const decoration = profile.cosmetics?.decoration
@@ -1110,7 +1145,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				original =>
 					function (this: Any, options: Any, ...rest: unknown[]) {
 						const profile = profileNow()
-						const asset = profile?.cosmetics?.decorationHash
+						const asset = profile?.cosmetics?.decorationHash || profile?.cosmetics?.decoration
 						const id = options?.userId ?? options?.user?.id ?? options?.id
 						if (asset && (id === undefined || isMe(id))) {
 							return `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${asset.startsWith('a_') ? 'animated' : 'static'}`
@@ -1120,6 +1155,27 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				'decoration links',
 			),
 		)
+		// The ring around the avatar is asked for as a source on some screens and as a link on others
+		const ringKey = 'getAvatarDecorationSource'
+		if (typeof (decorations as Any)[ringKey] === 'function') {
+			undos.push(
+				wrap(
+					decorations,
+					ringKey,
+					original =>
+						function (this: Any, options: Any, ...rest: unknown[]) {
+							const profile = profileNow()
+							const asset = profile?.cosmetics?.decorationHash || profile?.cosmetics?.decoration
+							const id = options?.userId ?? options?.user?.id ?? options?.id
+							if (asset && (id === undefined || isMe(id))) {
+								return { uri: `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${asset.startsWith('a_') ? 'animated' : 'static'}` }
+							}
+							return original.call(this, options, ...rest)
+						},
+					'decoration sources',
+				),
+			)
+		}
 	} else {
 		sayOnce('decoration-missing', 'decoration links: not found, the decoration keeps Discord\'s picture')
 	}
