@@ -20,7 +20,6 @@ import {
 	dataVersion,
 	hasAnything,
 	myId,
-	rememberBadge,
 	settings,
 	type Profile,
 } from './store'
@@ -148,31 +147,6 @@ function badgeList(profile: Profile): Any[] | undefined {
 	return list.length ? list : undefined
 }
 
-/**
- * Keeps the picture of every badge the client has already been given. Discord
- * puts the link on the badge itself, so this is how the picker gets art without
- * any asset registry.
- */
-function collectBadges(record: Any): void {
-	try {
-		const list = record?.badges
-		if (!Array.isArray(list)) return
-		for (const badge of list) {
-			const id = badge?.id
-			const url = badge?.simple_icon_url
-			if (typeof id === 'string' && typeof url === 'string' && url.startsWith('https://')) {
-				rememberBadge(id, {
-					description: typeof badge.description === 'string' ? badge.description : undefined,
-					url,
-					icon: typeof badge.icon === 'string' ? badge.icon : undefined,
-				})
-			}
-		}
-	} catch {
-		// A profile without badges is the normal case.
-	}
-}
-
 /** The user Discord is asked for: the name and avatar come from the profile. */
 function fakeUser(user: Any, profile: Profile): Any {
 	if (!user || typeof user !== 'object') return user
@@ -286,7 +260,6 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 				original =>
 					function (this: Any, id: string, ...rest: unknown[]) {
 						const record = original.call(this, id, ...rest)
-						collectBadges(record)
 						const profile = profileNow()
 						if (!profile || !isMe(id) || !record) return record
 						try {
@@ -369,43 +342,6 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		}
 		log('patches removed')
 	})
-}
-
-/**
- * Fills the badge library from profiles the client already holds, so the chips
- * carry real badge pictures the first time the screen is opened instead of
- * waiting for him to browse. His own profile is read first.
- */
-export function seedBadgeLibrary(limit = 40): void {
-	try {
-		const store = (Stores as Any)?.UserProfileStore
-		const users = (Stores as Any)?.UserStore
-		if (!store?.getUserProfile) return
-		const ids: string[] = []
-		const mine = myId()
-		if (mine) ids.push(mine)
-		try {
-			const all = users?.getUsers?.()
-			if (all && typeof all === 'object') {
-				for (const id of Object.keys(all)) {
-					if (ids.length >= limit) break
-					if (!ids.includes(id)) ids.push(id)
-				}
-			}
-		} catch {
-			// Without a user map, his own profile is still read below.
-		}
-		for (const id of ids) {
-			try {
-				collectBadges(store.getUserProfile(id))
-			} catch {
-				// One profile that will not load does not stop the rest.
-			}
-		}
-		log(`badges: library seeded from ${ids.length} profiles`)
-	} catch (error) {
-		noteError('seed badges', error)
-	}
 }
 
 /** Makes Discord draw the signed-in user again after a save. */

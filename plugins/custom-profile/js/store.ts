@@ -39,6 +39,8 @@ export interface Badges {
 	boostMonths?: number
 	/** Extra badge ids, as Discord's own badge list names them. */
 	customIds?: string[]
+	/** Discord's own bitfield for the badges that are flags rather than items. */
+	flags?: number
 	/** Tiered badges by name, for the ones that have levels. */
 	tiered?: Record<string, number>
 }
@@ -74,6 +76,10 @@ export interface Profile {
 	color2?: number
 	/** Shown as the account's age, YYYY-MM-DD. */
 	createdAt?: string
+	/** Whether the profile is drawn as a Nitro one, which allows a gradient. */
+	nitro?: boolean
+	/** When the Nitro badge says the account subscribed, YYYY-MM-DD. */
+	nitroSince?: string
 	/** Local display only: never drawn from anyone else's profile, never sent anywhere. */
 	email?: string
 	phone?: string
@@ -86,12 +92,22 @@ export interface Preset {
 	profile: Profile
 }
 
+/** What the editor screen keeps, per account: its profile, whether it is on, its presets and its badge layout. */
+export interface PortedSaved {
+	accounts?: Record<string, any>
+	enabled?: Record<string, boolean>
+	presets?: Record<string, any>
+	layouts?: Record<string, any>
+}
+
 export interface Settings {
 	enabled: boolean
 	profile: Profile
 	presets: Preset[]
 	/** Badge pictures collected from profiles as they are read. */
 	badgeArt: Record<string, BadgeArt>
+	/** The editor screen's own record, kept in the same document. */
+	ported?: PortedSaved
 }
 
 export const DEFAULTS: Settings = {
@@ -99,6 +115,7 @@ export const DEFAULTS: Settings = {
 	profile: {},
 	presets: [],
 	badgeArt: {},
+	ported: { accounts: {}, enabled: {}, presets: {}, layouts: {} },
 }
 
 let storage: JsonStorage<Settings> | null = null

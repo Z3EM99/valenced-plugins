@@ -8,8 +8,9 @@
  */
 import { log } from './log'
 import { installProbe } from './probe'
-import { installRenderPatches, seedBadgeLibrary } from './render'
+import { installRenderPatches } from './render'
 import SettingsScreen from './settings'
+import { bindPorted } from './bridge'
 import { bind, DEFAULTS, type Settings } from './store'
 
 export default plugin<{ jsonStorage: Settings }>({
@@ -19,15 +20,17 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Custom Profile 1.0.6 started')
-		cleanup(() => bind(null))
+		bindPorted(jsonStorage)
+		log('Custom Profile 1.0.7 started')
+		cleanup(() => {
+			bind(null)
+			bindPorted(null)
+		})
 
 		if (plugin?.startedLate) plugin.requireReload?.()
 
 		installRenderPatches(cleanup)
 		installProbe(cleanup)
-		// Discord has enough to do right after it starts.
-		setTimeout(() => seedBadgeLibrary(), 5000)
 	},
 	SettingsComponent: SettingsScreen,
 })

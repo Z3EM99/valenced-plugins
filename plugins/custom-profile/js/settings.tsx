@@ -6,7 +6,7 @@
  * profile off without losing it, and Copy log. The editor takes over the whole
  * screen while it is open, so nothing else has to know how to host it.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
 	Pressable,
 	ScrollView,
@@ -15,19 +15,11 @@ import {
 	Text,
 	View,
 } from 'react-native'
-import Editor from './editor'
+import PortedEditorHost from './ported-host'
 import { copyLog, log } from './log'
 import { runProbe } from './probe'
-import { redraw, seedBadgeLibrary } from './render'
-import {
-	addPreset,
-	hasAnything,
-	removePreset,
-	saveProfile,
-	setEnabled,
-	useSettings,
-	type Profile,
-} from './store'
+import { redraw } from './render'
+import { hasAnything, setEnabled, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -61,45 +53,9 @@ export default function SettingsScreen() {
 	const settings = useSettings()
 	const [editing, setEditing] = useState(false)
 	const [copied, setCopied] = useState(false)
-	const [, bump] = useState(0)
-
-	// Fills the badge pictures from profiles Discord already holds, so the
-	// chips have real art the first time the editor opens.
-	useEffect(() => {
-		seedBadgeLibrary()
-		bump(1)
-	}, [])
-
-	const onSave = (profile: Profile) => {
-		saveProfile(profile)
-		log(`saved: ${Object.keys(profile).join(', ') || 'nothing'}`)
-		setEditing(false)
-		redraw()
-	}
 
 	if (editing) {
-		return (
-			<Editor
-				profile={settings.profile}
-				presets={settings.presets}
-				badgeArt={settings.badgeArt}
-				onSave={onSave}
-				onRepair={() => {
-					saveProfile(settings.profile)
-					redraw()
-					log('repair: profile applied again')
-				}}
-				onSavePreset={(name, profile) => {
-					addPreset(name, profile)
-					log(`preset saved: ${name}`)
-				}}
-				onDeletePreset={index => {
-					removePreset(index)
-					log(`preset ${index} deleted`)
-				}}
-				onClose={() => setEditing(false)}
-			/>
-		)
+		return <PortedEditorHost onClose={() => setEditing(false)} />
 	}
 
 	const filled = hasAnything(settings.profile)
@@ -155,7 +111,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.6</Text>
+				<Text style={s.foot}>Custom Profile 1.0.7</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
