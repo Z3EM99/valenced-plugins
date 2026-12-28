@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.custom-profile",
+	"name": "Custom Profile",
+	"description": "Set your own name, avatar, banner, bio, colours and pronouns. Only you see the changes.",
+	"author": "Z3EM_EGY",
+	"icon": "UserCircleIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": "*"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
