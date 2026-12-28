@@ -24,7 +24,7 @@ import {
 	TextInput,
 	View,
 } from './runtime'
-import { normaliseHex, radiusPx, withTransparency } from './bubble'
+import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
 import { copyLog } from './log'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
@@ -335,58 +335,69 @@ function localAccount(): { name: string; avatar: string | null } {
 
 function BubblePreview({ current }: { current: Settings }) {
 	const me = localAccount()
-	const mine = withTransparency(current.mine, current.fill)
-	const mineBorder = current.borderOn
-		? withTransparency(current.mine, current.border)
-		: 'transparent'
-	const otherColour =
-		current.mode === 'role' ? '#5865F2' : current.others
-	const theirs = withTransparency(otherColour, current.fill)
-	const theirsBorder = current.borderOn
-		? withTransparency(otherColour, current.border)
-		: 'transparent'
+	const inside = current.avatar === 'inside'
 
-	const bubble = (colour: string, border: string, text: string) =>
+	const bubble = (fill: string, border: string, children: any) =>
 		React.createElement(
 			View,
 			{
 				style: {
-					backgroundColor: colour,
-					borderColor: border,
+					backgroundColor: withTransparency(fill, current.fill),
+					borderColor: current.borderOn
+						? withTransparency(border, current.border)
+						: 'transparent',
 					borderWidth: current.borderOn ? 1 : 0,
 					borderRadius: radiusPx(current.radius),
 					paddingHorizontal: 10,
 					paddingVertical: 6,
 					alignSelf: current.width === 'full' ? 'stretch' : 'flex-start',
 					marginTop: 2,
+					flexDirection: 'row',
+					alignItems: 'center',
+					gap: 6,
 				},
 			},
-			React.createElement(Text, { style: st.previewText }, text),
+			children,
 		)
 
 	const line = (
 		name: string,
 		avatar: any,
-		colour: string,
-		border: string,
+		fill: string,
 		text: string,
-	) =>
-		React.createElement(
+	) => {
+		const border = borderColourFor(current, fill)
+		const head = React.createElement(
+			View,
+			{ style: st.previewHead },
+			React.createElement(Text, { style: st.previewName }, name),
+			React.createElement(Text, { style: st.previewTime }, 'Today at 9:12 PM'),
+		)
+		const textEl = React.createElement(Text, { style: st.previewText }, text)
+
+		if (inside) {
+			return React.createElement(
+				View,
+				{ style: st.previewRow },
+				React.createElement(
+					View,
+					{ style: { flex: 1 } },
+					head,
+					bubble(fill, border, [avatar, textEl]),
+				),
+			)
+		}
+
+		return React.createElement(
 			View,
 			{ style: st.previewRow },
 			avatar,
-			React.createElement(
-				View,
-				{ style: { flex: 1 } },
-				React.createElement(
-					View,
-					{ style: st.previewHead },
-					React.createElement(Text, { style: st.previewName }, name),
-					React.createElement(Text, { style: st.previewTime }, 'Today at 9:12 PM'),
-				),
-				bubble(colour, border, text),
-			),
+			React.createElement(View, { style: { flex: 1 } }, head, bubble(fill, border, textEl)),
 		)
+	}
+
+	const otherFill = current.mode === 'role' ? '#5865F2' : current.others
+	const myFill = current.mode === 'role' ? '#B18CFF' : current.mine
 
 	return React.createElement(
 		View,
@@ -399,19 +410,20 @@ function BubblePreview({ current }: { current: Settings }) {
 						style: { width: 24, height: 24, borderRadius: 12 },
 					})
 				: React.createElement(View, {
-						style: [st.avatar, { width: 24, height: 24, borderRadius: 12, backgroundColor: current.mine }],
+						style: [
+							st.avatar,
+							{
+								width: 24,
+								height: 24,
+								borderRadius: 12,
+								backgroundColor: myFill,
+							},
+						],
 					}),
-			mine,
-			mineBorder,
+			myFill,
 			'Are we still on for tonight?',
 		),
-		line(
-			'user',
-			stockAvatar(24),
-			theirs,
-			theirsBorder,
-			'Yes, nine works for me.',
-		),
+		line('user', stockAvatar(24), otherFill, 'Yes, nine works for me.'),
 	)
 }
 
@@ -553,7 +565,9 @@ function BlacklistPage({
 export default function SettingsScreen() {
 	const [current, setCurrent] = React.useState<Settings>(() => settings())
 	const [page, setPage] = React.useState<'main' | 'blacklist'>('main')
-	const [picking, setPicking] = React.useState<null | 'mine' | 'others'>(null)
+	const [picking, setPicking] = React.useState<null | 'mine' | 'others' | 'border'>(
+		null,
+	)
 
 	const apply = React.useCallback((patch: Partial<Settings>) => {
 		setCurrent(update(patch))
@@ -562,7 +576,7 @@ export default function SettingsScreen() {
 	const colourRow = (
 		label: string,
 		value: string,
-		which: 'mine' | 'others',
+		which: 'mine' | 'others' | 'border',
 		first?: boolean,
 	) =>
 		React.createElement(
@@ -586,22 +600,6 @@ export default function SettingsScreen() {
 			onChange: apply,
 		})
 	}
-
-	const roleRow = React.createElement(
-		Row,
-		{ label: 'Everyone else' },
-		React.createElement(
-			View,
-			{ style: { alignItems: 'flex-end' } },
-			React.createElement(Text, { style: st.value }, 'Role colour'),
-			React.createElement(
-				Text,
-				{ style: st.hint },
-				`No role takes ${current.others.toUpperCase()}`,
-			),
-		),
-		React.createElement(View, { style: [st.swatch, { backgroundColor: current.others }] }),
-	)
 
 	return React.createElement(
 		View,
@@ -628,10 +626,10 @@ export default function SettingsScreen() {
 						onChange: mode => apply({ mode }),
 					}),
 				),
-				colourRow('My bubbles', current.mine, 'mine'),
-				current.mode === 'role'
-					? roleRow
-					: colourRow('Everyone else', current.others, 'others'),
+				current.mode === 'custom' ? colourRow('My bubbles', current.mine, 'mine') : null,
+				current.mode === 'custom'
+					? colourRow('Everyone else', current.others, 'others')
+					: null,
 				React.createElement(Slider, {
 					label: 'Radius',
 					value: current.radius,
@@ -656,6 +654,21 @@ export default function SettingsScreen() {
 							})
 						: null,
 				}),
+				React.createElement(
+					Row,
+					{ label: 'Border source' },
+					React.createElement(Segmented<'custom' | 'role'>, {
+						options: [
+							{ key: 'custom', label: 'Custom' },
+							{ key: 'role', label: 'Role' },
+						],
+						value: current.borderMode,
+						onChange: borderMode => apply({ borderMode }),
+					}),
+				),
+				current.borderOn && current.borderMode === 'custom'
+					? colourRow('Border colour', current.borderColour, 'border')
+					: null,
 				React.createElement(
 					Row,
 					{ label: 'Width' },
@@ -722,11 +735,18 @@ export default function SettingsScreen() {
 		),
 		React.createElement(ColourWheel, {
 			visible: picking !== null,
-			colour: picking === 'mine' ? current.mine : current.others,
+			colour:
+				picking === 'mine'
+					? current.mine
+					: picking === 'border'
+						? current.borderColour
+						: current.others,
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
-				apply(picking === 'mine' ? { mine: clean } : { others: clean })
+				if (picking === 'mine') apply({ mine: clean })
+				else if (picking === 'border') apply({ borderColour: clean })
+				else apply({ others: clean })
 			},
 			onClose: () => setPicking(null),
 		}),
