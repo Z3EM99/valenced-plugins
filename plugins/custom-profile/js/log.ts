@@ -6,7 +6,7 @@
  * plugin did: which of Discord's modules it found, which of them it could not,
  * and anything that threw. Without it a profile that does not show is a guess.
  */
-import { Clipboard } from '@react-native-clipboard/clipboard'
+import { Clipboard } from '@valenced/externals/react-native-clipboard'
 
 const MAX = 250
 const lines: string[] = []

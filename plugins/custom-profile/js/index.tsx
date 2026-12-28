@@ -18,7 +18,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Custom Profile 1.0.1 started')
+		log('Custom Profile 1.0.2 started')
 		cleanup(() => bind(null))
 
 		if (plugin?.startedLate) plugin.requireReload?.()

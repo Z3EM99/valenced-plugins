@@ -121,7 +121,7 @@ export default function SettingsScreen() {
 					<Row title="Copy log" hint="What the plugin found and did." onPress={copyLog} />
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.1</Text>
+				<Text style={s.foot}>Custom Profile 1.0.2</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items. Nothing leaves this phone.
 				</Text>

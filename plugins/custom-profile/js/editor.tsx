@@ -6,7 +6,7 @@
  * Save at the bottom. Nothing is written until Save is pressed; the preview
  * follows the draft, so what is on screen is what will be saved.
  */
-import { Clipboard } from '@react-native-clipboard/clipboard'
+import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { useMemo, useState } from 'react'
 import {
 	Image,
