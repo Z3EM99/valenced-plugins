@@ -2,23 +2,15 @@
  * Part of Custom Profile, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * The plugin's own screen: the row that opens the editor, a switch to turn the
- * profile off without losing it, and Copy log. The editor takes over the whole
- * screen while it is open, so nothing else has to know how to host it.
+ * The plugin's own screen: the row that opens the editor, and Copy log. The
+ * editor takes over the whole screen while it is open, so nothing else has to
+ * know how to host it.
  */
 import { useState, type ReactNode } from 'react'
-import {
-	Pressable,
-	ScrollView,
-	StyleSheet,
-	Switch,
-	Text,
-	View,
-} from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import PortedEditorHost from './ported-host'
-import { copyLog, log } from './log'
-import { redraw } from './render'
-import { ensureBound, hasAnything, setEnabled, useSettings, type Profile } from './store'
+import { copyLog } from './log'
+import { ensureBound, hasAnything, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -76,16 +68,6 @@ export default function SettingsScreen() {
 						hint={summary}
 						onPress={() => setEditing(true)}
 					/>
-					
-					<Row
-						title="Run probe"
-						hint="Reads what this Discord build has for badges and the shop, and copies it."
-						onPress={() => {
-							const lines = runProbe()
-							log(`probe run: ${lines} lines`)
-							copyLog()
-						}}
-					/>
 					<View style={s.divider} />
 					<Row
 						title="Copy log"
@@ -98,7 +80,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.18</Text>
+				<Text style={s.foot}>Custom Profile 1.0.20</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
