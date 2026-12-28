@@ -555,14 +555,17 @@ function useShopCollectibles() {
         }
         const read = async () => {
             const attempts: any[] = [{}, { variantsReturnStyle: 1, includeBundles: true }, { includeBundles: true }];
+            const holder = findByProps("fetchCollectiblesCategories");
             let raw: any;
             let lastError: unknown;
             for (const options of attempts) {
                 try {
-                    raw = await fetchCategories(options);
+                    // Called on its own module: a method taken off a store and called bare loses `this` and throws
+                    raw = await fetchCategories.call(holder, options);
                     break;
                 } catch (error) {
                     lastError = error;
+                    log(`shop: call ${JSON.stringify(options)} threw ${(error as any)?.name ?? typeof error}: ${(error as any)?.message ?? String(error)}`);
                 }
             }
             if (raw === undefined) throw lastError ?? new Error("the shop did not answer");
@@ -893,6 +896,10 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
             setSaving(true);
             const id = accountId || me;
             if (!id) throw new Error("No account is logged in");
+            // One save, traced: what the screen holds, what it writes, and what the document and the drawing side then
+            // read back. A save that lands nowhere names its break in this one line.
+            const keys = Object.keys(data).filter(key => (data as any)[key] !== undefined);
+            log(`save: screen holds ${keys.length} fields: ${keys.join(", ") || "none"} for ${id}`);
             saveAccount(id, { ...data });
             showToast(t("Profile Saved"), findAssetId("CheckmarkLargeIcon"));
             // Only the signed-in account can post its own profile; the others share theirs when they're signed in
