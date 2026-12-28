@@ -17,7 +17,7 @@ import { getModules, lookupModule, lookupModules } from '@valenced/modules/finde
 import { withName, withProps } from '@valenced/modules/finders/filters'
 import { dataToProfile, projectToProfile, signedInId } from './bridge'
 import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
-import { applyLayout, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
+import { applyLayout, badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
@@ -928,7 +928,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 	let holders: Record<string, { holder: Any; key: string; }> = {}
 	// One pass over the registry for what a prop filter cannot see: the banner helper, the profile sheet's own class,
 	// the names module, and the two pieces the badge row is drawn from.
-	holders = findHolders(['getUserBannerURL', 'getUserAvatarURL', 'getUserAvatarSource', 'getAvatarDecorationURL', 'getAvatarDecorationSource', 'DisplayProfile', 'useName', 'getGlobalName', 'getUserTag', 'useBadges', 'ProfileBadge', 'resolveProfileBadgeId', 'jsx'])
+	holders = findHolders(['getUserBannerURL', 'getUserAvatarURL', 'getUserAvatarSource', 'getAvatarDecorationURL', 'getAvatarDecorationSource', 'setPendingBadgeDisplayOrder', 'DisplayProfile', 'useName', 'getGlobalName', 'getUserTag', 'useBadges', 'ProfileBadge', 'resolveProfileBadgeId', 'jsx'])
 
 	// Banners: the profile record says there is one, and this is the helper that turns it into a link
 	let banners: Any | undefined
@@ -1063,6 +1063,45 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 		noteError('names', error)
 	}
 
+	// Discord's own reorder and hide calls: the order it works out is kept here, and our ids never reach its servers
+	try {
+		const orderModule = holders.setPendingBadgeDisplayOrder ?? lookupModule(withProps('setPendingBadgeDisplayOrder', 'setPendingBadgeVisibility'))[0]
+		if (orderModule && !attached.has('badge order')) {
+			attached.add('badge order')
+			const holder = (holders.setPendingBadgeDisplayOrder?.holder ?? orderModule) as Any
+			const orderKey = holders.setPendingBadgeDisplayOrder?.key ?? 'setPendingBadgeDisplayOrder'
+			if (typeof holder?.[orderKey] === 'function') {
+				undos.push(
+					wrap(
+						holder,
+						orderKey,
+						original =>
+							function (this: Any, order: Any, ...rest: unknown[]) {
+								if (!Array.isArray(order)) return original.call(this, order, ...rest)
+								try {
+									const id = myId()
+									const keys = order
+										.map((entry: Any) => String(entry?.id ?? entry?.badge_id ?? ''))
+										.filter((value: string) => value.startsWith(PROFILE_BADGE_PREFIX))
+										.map((value: string) => value.slice(PROFILE_BADGE_PREFIX.length))
+									if (id && keys.length) saveLayout(id, { ...layoutOf(id), order: order.map((entry: Any) => badgeTypeId(String(entry?.id ?? entry?.badge_id ?? '').replace(PROFILE_BADGE_PREFIX, ''))) })
+								} catch (error) {
+									noteError('badge order', error)
+								}
+								// Discord only gets the badges it knows, in the order they now have
+								const kept = order.filter((entry: Any) => !String(entry?.id ?? entry?.badge_id ?? '').startsWith(PROFILE_BADGE_PREFIX))
+								return original.call(this, kept, ...rest)
+							},
+						'badge order',
+					),
+				)
+				log('badge panel: reorder kept on this device')
+			}
+		}
+	} catch (error) {
+		noteError('find badge order', error)
+	}
+
 	// The badge row: Discord asks useBadges for a profile's badges and draws each from its icon hash. A badge of ours
 	// carries its own picture, so the list is answered here and the picture handed to the component.
 	try {
@@ -1149,6 +1188,21 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						const ours = badgeList(profile)
 						if (ours) next = { ...next, badges: ours }
 					}
+					// The catalogue the edit screen lists: ours are owned there, and a badge of ours never appears a
+					// second time as something to unlock
+					if (Array.isArray(props.catalogBadges) && (mine(props.userId) || !props.userId)) {
+						const ours = badgeList(profile) ?? []
+						const ourNames = new Set(ours.map(entry => String(entry.name ?? entry.description ?? '').toLowerCase()))
+						const kept = props.catalogBadges.filter((item: Any) => {
+							if (!item || typeof item !== 'object') return true
+							if (String(item.badge_id ?? item.id ?? '').startsWith(PROFILE_BADGE_PREFIX)) return false
+							const name = String(item.name ?? item.description ?? '').toLowerCase()
+							// A real badge he does not own that we stand in for is dropped rather than offered twice
+							if (item.owned === false && ourNames.has(name)) return false
+							return true
+						})
+						next = { ...next, catalogBadges: [...kept, ...ours] }
+					}
 					// The ring around the avatar: the element carries the decoration it was given, so it is given ours
 					const worn = profile.cosmetics?.decoration
 					if (worn && (props.avatarDecoration || props.avatarDecorationData)) {
@@ -1178,7 +1232,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					// The element goes out as it was.
 				}
 			}
-			for (const key of ['jsx', 'jsxs']) {
+			for (const key of ['jsx', 'jsxs', 'jsxDEV']) {
 				if (typeof runtime.holder?.[key] !== 'function') continue
 				undos.push(
 					wrap(
