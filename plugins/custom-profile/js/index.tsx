@@ -13,18 +13,18 @@
  * keeps a reference to its storage document, schedules two small things for
  * after the pass, and returns.
  */
-import { bindPorted, projectToProfile } from './bridge'
+import { bindPorted, projectToProfile, unbindPorted } from './bridge'
 import { log, noteError } from './log'
 import { installRenderPatches } from './render'
 import SettingsScreen from './settings'
-import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
+import { DEFAULTS, ensureBound, keepStorage, releaseStorage, type Settings } from './store'
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {
 		load: true,
 		default: DEFAULTS,
 	},
-	start({ cleanup, jsonStorage, plugin }) {
+	start({ cleanup, jsonStorage }) {
 		try {
 			keepStorage(jsonStorage)
 			// A reference, not a read: the drawing side was only ever bound when the settings screen was opened, so
@@ -32,21 +32,14 @@ export default plugin<{ jsonStorage: Settings }>({
 			ensureBound()
 			bindPorted(jsonStorage)
 			cleanup(() => {
-				keepStorage(null)
-				bindPorted(null)
+				// Only this start's own document is let go: a reload starts the plugin again with a new one, and the
+				// old instance's cleanup used to clear the new binding, which left every read empty
+				releaseStorage(jsonStorage)
+				unbindPorted(jsonStorage)
 			})
 		} catch (error) {
 			noteError('start: storage', error)
 		}
-
-		// After the start pass, never during it.
-		setTimeout(() => {
-			try {
-				if (plugin?.startedLate) plugin.requireReload?.()
-			} catch (error) {
-				noteError('start: reload', error)
-			}
-		}, 0)
 
 		setTimeout(() => {
 			try {
@@ -62,7 +55,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		}, 1000)
 
-		log('Custom Profile 1.0.37 started')
+		log('Custom Profile 1.0.38 started')
 	},
 	SettingsComponent: SettingsScreen,
 })
