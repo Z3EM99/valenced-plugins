@@ -226,7 +226,21 @@ function presetsUnder(id: string): SavedPreset[] {
     return [];
 }
 
+let readTraced = 0
 export function presetsOf(id: string): SavedPreset[] {
+    // One line that names the expression, the keys it tried and what it got, so the next log settles this for good
+    try {
+        const recordKeys = Object.keys(plain(saved.accounts ?? {}))
+        const sectionKeys = Object.keys(plain(saved.presets ?? {}))
+        const byId = (plain(saved.presets ?? {}) as any)?.[id]
+        const record = recordKeys.includes(id) ? (plain(saved.accounts ?? {}) as any)?.[id] : undefined
+        if (readTraced < 6) {
+            readTraced++
+            log(`presets read: id=${typeof id}:${String(id).slice(0, 24) || "empty"} -> ${presetsUnder(id).length}; accounts keys: ${recordKeys.join(",") || "none"}; presets keys: ${sectionKeys.join(",") || "none"}; record.presets: ${Array.isArray(record?.presets) ? `array(${record.presets.length})` : String(record?.presets)}; presets[id]: ${Array.isArray(byId) ? `array(${byId.length})` : String(byId)}`)
+        }
+    } catch (error) {
+        noteError("presets read trace", error)
+    }
     // The screen's id and the id the record is stored under can differ: the signed-in account is not always the one the
     // editor was handed. The document holds the list either way, so it is looked for by its fields, not by one id.
     const direct = presetsUnder(id);
