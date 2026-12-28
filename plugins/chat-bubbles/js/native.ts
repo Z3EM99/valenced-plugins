@@ -5,9 +5,15 @@ export const ID = 'com.z3em99.chat-bubbles'
 export interface Snapshot {
 	enabled: boolean
 	window: boolean
+	panel: boolean
 	permission: boolean
 	package: string
 	type: number
+	unread: number
+	channel: string
+	channelId: string
+	sizeDp: number
+	badge: boolean
 	error: string | null
 }
 
@@ -36,9 +42,12 @@ export async function call<T>(method: string, args: unknown[] = []): Promise<T> 
 }
 
 export const getState = (): Promise<Snapshot> => call<Snapshot>('state')
-export const setEnabled = (on: boolean): Promise<Snapshot> =>
-	call<Snapshot>('setEnabled', [on])
-export const openOverlaySettings = (): Promise<null> =>
-	call<null>('openOverlaySettings')
+export const setEnabled = (on: boolean): Promise<Snapshot> => call<Snapshot>('setEnabled', [on])
+export const openOverlaySettings = (): Promise<null> => call<null>('openOverlaySettings')
 export const getLog = (): Promise<string> => call<string>('log')
 export const clearLog = (): Promise<null> => call<null>('clearLog')
+export const pushChat = (payload: string): Promise<Snapshot> => call<Snapshot>('pushChat', [payload])
+export const takeSend = (): Promise<string | null> => call<string | null>('takeSend')
+export const setOptions = (options: Record<string, unknown>): Promise<Snapshot> =>
+	call<Snapshot>('setOptions', [JSON.stringify(options)])
+export const closePanel = (): Promise<null> => call<null>('closePanel')
