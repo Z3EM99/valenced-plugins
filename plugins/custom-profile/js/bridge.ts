@@ -21,6 +21,13 @@ import { hasAnything, saveProfile, settings, type PortedSaved, type Profile } fr
 let storage: JsonStorage<any> | null = null
 let started = false
 
+const describeValue = (value: unknown): string => {
+	if (Array.isArray(value)) return `array(${value.length})`
+	if (value === null) return 'null'
+	if (typeof value === 'object') return `object(${Object.keys(value as Any).join('/')})`
+	return `${typeof value}:${String(value)}`
+}
+
 const EMPTY: Required<PortedSaved> = { accounts: {}, enabled: {}, presets: {}, layouts: {} }
 
 /** Keeps the document for later. Reading it waits until a screen is opened. */
@@ -117,7 +124,14 @@ export function writeSections(sections: Partial<Required<PortedSaved>>): void {
 }
 
 function writeSectionsNow(sections: Partial<Required<PortedSaved>>): void {
+	if (!storage) {
+		// A write with nothing bound used to return as if it had worked
+		log(`write: ${Object.keys(sections).join(',')} dropped, no document is bound`)
+		return
+	}
+	const presetsIn = Object.prototype.hasOwnProperty.call(sections, 'presets')
 	const next = { ...readPorted(), ...sections }
+	if (presetsIn) log(`write: presets -> handing the document ${describeValue((sections as any).presets?.[Object.keys((sections as any).presets ?? {})[0]])}`)
 	try {
 		// A document that has not finished loading is written to only after it has: a merge into an unloaded document
 		// can land on top of nothing and take the saved profile with it. A loaded one is written to right here, because
@@ -129,7 +143,17 @@ function writeSectionsNow(sections: Partial<Required<PortedSaved>>): void {
 			const loaded = Promise.resolve((storage as any)?.get?.()).catch(() => undefined)
 			write = loaded.then(() => (storage as any)?.set?.({ ported: next }))
 		}
-		Promise.resolve(write).catch(error => noteError('save: write', error))
+		Promise.resolve(write)
+			.then(() => {
+				if (!presetsIn) return
+				const cache: any = (storage as any)?.cache
+				const key = Object.keys((sections as any).presets ?? {})[0]
+				log(`write: presets -> document holds ${describeValue(cache?.ported?.presets?.[key])}`)
+			})
+			.catch(error => {
+				if (presetsIn) log(`write: presets -> the document refused the write: ${(error as any)?.message ?? String(error)}`)
+				noteError('save: write', error)
+			})
 	} catch (error) {
 		noteError('save: write', error)
 		// A profile that cannot be stored still applies until the app closes.
