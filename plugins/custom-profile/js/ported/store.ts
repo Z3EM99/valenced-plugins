@@ -9,6 +9,7 @@
 
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "../adapters/storage";
 
+import { writeSection } from "../bridge";
 import { getStore } from "../adapters/common";
 import type { BadgeLayout } from "./badges";
 import { type CustomProfileData, hasAnyCustomData, type SavedPreset } from "./data";
@@ -89,8 +90,12 @@ export function currentSharable(): { id: string; data: CustomProfileData | null;
 export const accountData = (id: string): CustomProfileData => plain(accounts[id] ?? {});
 
 export function saveAccount(id: string, data: CustomProfileData) {
-    saved.accounts = { ...plain(saved.accounts ?? {}), [id]: plain(data) };
-    saved.enabled = { ...plain(saved.enabled ?? {}), [id]: true };
+    // Written through the document's own writer rather than by assigning to the reader above: the write, the copy in
+    // memory and the projection onto the drawn profile all happen in one place, and the log says it landed.
+    const accounts = { ...plain(saved.accounts ?? {}), [id]: plain(data) };
+    const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
+    writeSection("accounts", accounts);
+    writeSection("enabled", enabled);
     syncFromStorage();
     onChange();
 }
@@ -100,8 +105,8 @@ export function resetAccount(id: string) {
     const nextEnabled = plain(saved.enabled ?? {});
     delete nextAccounts[id];
     delete nextEnabled[id];
-    saved.accounts = nextAccounts;
-    saved.enabled = nextEnabled;
+    writeSection("accounts", nextAccounts);
+    writeSection("enabled", nextEnabled);
     syncFromStorage();
     onChange();
 }
@@ -115,7 +120,7 @@ export function repair() {
 export const presetsOf = (id: string): SavedPreset[] => plain(saved.presets?.[id] ?? []);
 
 export function setPresets(id: string, list: SavedPreset[]) {
-    saved.presets = { ...plain(saved.presets ?? {}), [id]: plain(list) };
+    writeSection("presets", { ...plain(saved.presets ?? {}), [id]: plain(list) });
 }
 
 export const layoutOf = (id: string | undefined): BadgeLayout => (id && plain(saved.layouts?.[id])) || {};
