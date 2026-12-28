@@ -212,6 +212,15 @@ function fakeProfile(record: Any, profile: Profile): Any {
 		}
 	}
 
+	// The profile carries its own copy of the user, and some screens draw the name from that copy
+	if (record.user) {
+		try {
+			overrides.user = fakeUser(record.user, profile)
+		} catch {
+			// The record without it is still a profile.
+		}
+	}
+
 	const fake = withOverrides(record, overrides)
 	profileCache.set(record, { version: dataVersion(), fake })
 	return fake
