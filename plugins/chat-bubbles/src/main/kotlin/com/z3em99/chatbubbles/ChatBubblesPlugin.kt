@@ -130,11 +130,12 @@ val chatBubbles = plugin {
 
 private val MENTION = Regex("@[\\w.\\-]+")
 
-internal data class EmojiChoice(
-    val char: String,
-    val token: String,
+/** One row of the panel's conversation list. */
+internal data class DmRow(
+    val id: String,
     val name: String,
-    val url: String,
+    val avatarUrl: String,
+    val unread: Int,
 )
 
 internal data class ChatMessage(
@@ -221,9 +222,10 @@ internal object Overlay {
 
     // The script pings on every poll. Silence means Discord is gone, and a bubble that can never
     // update again is worse than no bubble, so it closes itself and comes back with the script.
-    private val emojiChoices = ArrayList<EmojiChoice>()
-    private var emojiWindow: WindowManager? = null
-    private var emojiView: View? = null
+    private val dms = ArrayList<DmRow>()
+    private var dmListWindow: WindowManager? = null
+    private var dmListView: View? = null
+    private var pendingPick = ""
     private var lastScriptPing = 0L
     private var scriptGone = false
     private var watchdog: Runnable? = null
@@ -360,30 +362,36 @@ internal object Overlay {
         return snapshot()
     }
 
-    /** The emoji the panel offers: Discord's own recent ones, his servers' custom ones, a short set. */
-    fun setEmojis(json: String?): Map<String, Any?> {
+    /** The conversations the panel's list offers, newest activity first. */
+    fun setDms(json: String?): Map<String, Any?> {
         if (json == null || json.isEmpty()) return snapshot()
         try {
             val array = JSONArray(json)
-            emojiChoices.clear()
+            dms.clear()
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
-                val token = item.optString("token", "")
-                if (token.isEmpty()) continue
-                emojiChoices.add(
-                    EmojiChoice(
-                        char = item.optString("char", ""),
-                        token = token,
-                        name = item.optString("name", ""),
-                        url = item.optString("url", ""),
+                val id = item.optString("id", "")
+                if (id.isEmpty()) continue
+                dms.add(
+                    DmRow(
+                        id = id,
+                        name = item.optString("name", "Direct message"),
+                        avatarUrl = item.optString("avatarUrl", ""),
+                        unread = item.optInt("unread", 0),
                     ),
                 )
             }
-            note("emoji ready in the panel: ${emojiChoices.size}")
         } catch (t: Throwable) {
-            note("the emoji list could not be read: ${t.javaClass.simpleName}: ${t.message}")
+            note("the DM list could not be read: ${t.javaClass.simpleName}: ${t.message}")
         }
         return snapshot()
+    }
+
+    /** The conversation he picked from the list, taken once by the script. */
+    fun takePickedChannel(): String? {
+        val picked = pendingPick
+        pendingPick = ""
+        return picked.ifEmpty { null }
     }
 
     /** Size and badge, as the settings page sets them. */
@@ -1513,12 +1521,12 @@ internal object Overlay {
                     note("reply handed to the script")
                 },
                 onHide = { askToHide() },
+                onList = { toggleDmList() },
                 onClose = { closePanel("the X in the panel") },
                 onDrag = { dx, dy -> movePanel(dx, dy) },
                 onDragEnd = { rememberPanelNow() },
                 onPicture = { panelView?.show(chat, avatar, myAvatar) },
                 onFocus = { want -> panelFocus(want) },
-                onEmoji = { toggleEmojiPicker() },
                 style = panelStyle,
             )
             view.setAvatarCache(avatarCache)
@@ -1575,99 +1583,122 @@ internal object Overlay {
         }
     }
 
-    /** The emoji grid: a strip of tappable cells over the app, closed by tapping the button again. */
-    private fun toggleEmojiPicker() {
-        if (emojiView != null) {
-            closeEmojiPicker()
+    /**
+     * The conversation list: every DM he has, in the panel's own glass, newest first. Tapping a row
+     * picks that conversation; the panel stays on it until he picks another.
+     */
+    private fun toggleDmList() {
+        if (dmListView != null) {
+            closeDmList()
             return
         }
         val context = appContext ?: activity?.applicationContext ?: return
         val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
-        if (emojiChoices.isEmpty()) {
-            note("the emoji list is empty; nothing to offer yet")
-            return
-        }
         val density = context.resources.displayMetrics.density
         val metrics = context.resources.displayMetrics
-        val columns = 8
-        val cell = (38 * density).toInt()
+        val rowHeight = (46 * density).toInt()
 
-        val grid = LinearLayout(context)
-        grid.orientation = LinearLayout.VERTICAL
-        grid.setPadding(cell / 6, cell / 6, cell / 6, cell / 6)
-        grid.setBackgroundColor(0xF21E1F24.toInt())
+        val list = LinearLayout(context)
+        list.orientation = LinearLayout.VERTICAL
+        list.setPadding(rowHeight / 6, rowHeight / 6, rowHeight / 6, rowHeight / 6)
+        list.setBackgroundColor(0xF21E1F24.toInt())
 
-        var row: LinearLayout? = null
-        for ((index, choice) in emojiChoices.withIndex()) {
-            if (index % columns == 0) {
-                val fresh = LinearLayout(context)
-                fresh.orientation = LinearLayout.HORIZONTAL
-                grid.addView(fresh, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, cell))
-                row = fresh
-            }
-            val cellView: View = if (choice.char.isNotEmpty()) {
-                TextView(context).apply {
-                    text = choice.char
-                    textSize = 20f
-                    gravity = Gravity.CENTER
-                }
-            } else {
-                ImageView(context).apply {
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    val url = choice.url
-                    if (url.isNotEmpty()) {
-                        Thread {
-                            val bitmap = avatarCache[url] ?: download(url)
-                            if (bitmap != null) {
-                                remember(url, bitmap)
-                                post { setImageBitmap(bitmap) }
-                            }
-                        }.start()
+        if (dms.isEmpty()) {
+            val empty = TextView(context)
+            empty.text = "No conversations yet"
+            empty.setTextColor(0xFFB9BBC4.toInt())
+            empty.textSize = 13f
+            empty.setPadding(rowHeight / 4, rowHeight / 4, rowHeight / 4, rowHeight / 4)
+            list.addView(empty)
+        }
+
+        for (row in dms) {
+            val line = LinearLayout(context)
+            line.orientation = LinearLayout.HORIZONTAL
+            line.gravity = Gravity.CENTER_VERTICAL
+            line.setPadding(rowHeight / 5, rowHeight / 8, rowHeight / 5, rowHeight / 8)
+
+            val face = AvatarView(context)
+            face.setPicture(avatarCache[row.avatarUrl])
+            if (row.avatarUrl.isNotEmpty() && avatarCache[row.avatarUrl] == null) {
+                val url = row.avatarUrl
+                Thread {
+                    val bitmap = avatarCache[url] ?: download(url)
+                    if (bitmap != null) {
+                        remember(url, bitmap)
+                        main.post { face.setPicture(bitmap) }
                     }
+                }.start()
+            }
+            val side = (30 * density).toInt()
+            val faceParams = LinearLayout.LayoutParams(side, side)
+            faceParams.rightMargin = (10 * density).toInt()
+            line.addView(face, faceParams)
+
+            val name = TextView(context)
+            name.text = row.name
+            name.setTextColor(0xFFF2F3F5.toInt())
+            name.textSize = 14f
+            name.maxLines = 1
+            line.addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+            if (row.unread > 0) {
+                val badge = TextView(context)
+                badge.text = if (row.unread > 99) "99+" else row.unread.toString()
+                badge.setTextColor(0xFFFFFFFF.toInt())
+                badge.textSize = 11f
+                badge.gravity = Gravity.CENTER
+                badge.setPadding((7 * density).toInt(), 0, (7 * density).toInt(), 0)
+                badge.background = GradientDrawable().apply {
+                    cornerRadius = 10f * density
+                    setColor(0xFFF23F43.toInt())
                 }
+                line.addView(
+                    badge,
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (20 * density).toInt()),
+                )
             }
-            cellView.setOnClickListener {
-                panelView?.insertEmoji(choice.token)
-                note("emoji put in the field: ${choice.name.ifEmpty { "unicode" }}")
-                closeEmojiPicker()
+
+            line.setOnClickListener {
+                pendingPick = row.id
+                note("he picked a conversation")
+                closeDmList()
             }
-            row?.addView(cellView, LinearLayout.LayoutParams(cell, cell))
+            list.addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowHeight))
         }
 
         val scroll = ScrollView(context)
-        scroll.addView(grid)
-        val height = minOf((metrics.heightPixels * 0.42f).toInt(), cell * 6)
+        scroll.addView(list)
         val layout = WindowManager.LayoutParams(
-            minOf(metrics.widthPixels - (16 * density).toInt(), cell * columns + cell / 3),
-            height,
+            minOf(metrics.widthPixels - (16 * density).toInt(), (320 * density).toInt()),
+            minOf((metrics.heightPixels * 0.55f).toInt(), rowHeight * 8),
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         )
-        layout.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        layout.y = (12 * density).toInt()
+        layout.gravity = Gravity.CENTER
         try {
             windowManager.addView(scroll, layout)
-            emojiWindow = windowManager
-            emojiView = scroll
-            note("emoji picker open with ${emojiChoices.size} emoji")
+            dmListWindow = windowManager
+            dmListView = scroll
+            note("the DM list is open with ${dms.size} conversations")
         } catch (t: Throwable) {
-            note("the emoji picker did not open: ${t.javaClass.simpleName}: ${t.message}")
+            note("the DM list did not open: ${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
-    private fun closeEmojiPicker() {
-        val view = emojiView
-        val windowManager = emojiWindow
-        emojiView = null
-        emojiWindow = null
+    private fun closeDmList() {
+        val view = dmListView
+        val windowManager = dmListWindow
+        dmListView = null
+        dmListWindow = null
         if (view == null || windowManager == null) return
         try {
             windowManager.removeView(view)
         } catch (t: Throwable) {
-            note("emoji picker removeView failed: ${t.javaClass.simpleName}: ${t.message}")
+            note("DM list removeView failed: ${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
@@ -1679,7 +1710,7 @@ internal object Overlay {
             panelParams = null
             panelWindow = null
             panelOpen = false
-            closeEmojiPicker()
+            closeDmList()
             if (view == null || windowManager == null) return@post
             try {
                 windowManager.removeView(view)
@@ -2124,12 +2155,12 @@ internal class PanelView(
 	context: Context,
 	private val onSend: (String) -> Unit,
 	private val onHide: () -> Unit,
+	private val onList: () -> Unit = {},
 	private val onClose: () -> Unit,
 	private val onDrag: (Int, Int) -> Unit = { _, _ -> },
 	private val onDragEnd: () -> Unit = {},
 	private val onPicture: () -> Unit = {},
 	private val onFocus: (Boolean) -> Unit = {},
-	private val onEmoji: () -> Unit = {},
 	private var style: PanelStyle = PanelStyle(),
 ) : LinearLayout(context) {
 	private val density = context.resources.displayMetrics.density
@@ -2203,6 +2234,25 @@ internal class PanelView(
 			name.maxLines = 1
 			title = name
 			header.addView(name, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+			val chats = TextView(context)
+			chats.text = "Chats"
+			chats.setTextColor(style.text)
+			chats.textSize = 12f
+			chats.setPadding(
+				(10 * density).toInt(),
+				(8 * density).toInt(),
+				(10 * density).toInt(),
+				(8 * density).toInt(),
+			)
+			chats.background = GradientDrawable().apply {
+				cornerRadius = 12f * density
+				setColor(0x33FFFFFF)
+			}
+			chats.setOnClickListener { onList() }
+			val chatsParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+			chatsParams.rightMargin = (6 * density).toInt()
+			header.addView(chats, chatsParams)
 
 			if (style.showHide) {
 				val hide = TextView(context)
@@ -2332,14 +2382,6 @@ internal class PanelView(
 		input.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
 			if (!hasFocus) onFocus(false)
 		}
-		val emojiButton = TextView(context)
-		emojiButton.text = "\uD83D\uDE0A"
-		emojiButton.textSize = 20f
-		emojiButton.gravity = Gravity.CENTER
-		emojiButton.setPadding((6 * density).toInt(), 0, (6 * density).toInt(), 0)
-		emojiButton.setOnClickListener { onEmoji() }
-		row.addView(emojiButton, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-
 		field = input
 		row.addView(input, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
@@ -2375,16 +2417,6 @@ internal class PanelView(
 		val noteParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
 		noteParams.topMargin = (6 * density).toInt()
 		addView(note, noteParams)
-	}
-
-	/** Puts an emoji into the message where the cursor is, leaving the rest of the text alone. */
-	fun insertEmoji(text: String) {
-		val input = field ?: return
-		val editable = input.text ?: return
-		val start = input.selectionStart.coerceIn(0, editable.length)
-		val end = input.selectionEnd.coerceIn(0, editable.length)
-		editable.replace(minOf(start, end), maxOf(start, end), text)
-		input.setSelection(minOf(start, end) + text.length)
 	}
 
 	/** The window is focusable again: take the field and bring the keyboard up. */
