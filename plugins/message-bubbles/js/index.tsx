@@ -387,7 +387,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.2 started')
+		log('Message Bubbles 1.0.3 started')
 
 		cleanup(() => {
 			bind(null)
