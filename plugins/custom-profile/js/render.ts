@@ -217,6 +217,14 @@ function fakeProfile(record: Any, profile: Profile): Any {
 	return fake
 }
 
+// Said once per run, so the log shows the patches being used without a line per draw
+let answered = false
+function noteAnswered(where: string, id: string): void {
+	if (answered) return
+	answered = true
+	log(`draw: ${where} answered for ${id} with the custom profile`)
+}
+
 /** Whether the id passed to a lookup is the signed-in account. */
 function isMe(id: unknown): boolean {
 	const mine = myId()
@@ -238,6 +246,7 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 						const profile = profileNow()
 						if (!profile || !isMe(id) || !user) return user
 						try {
+							noteAnswered('user', id)
 							return fakeUser(user, profile)
 						} catch (error) {
 							noteError('draw user', error)
@@ -263,6 +272,7 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 						const profile = profileNow()
 						if (!profile || !isMe(id) || !record) return record
 						try {
+							noteAnswered('profile', id)
 							return fakeProfile(record, profile)
 						} catch (error) {
 							noteError('draw profile', error)
