@@ -10,6 +10,7 @@
 
 import assert from 'node:assert/strict'
 import {
+	borderColourFor,
 	bubbleColour,
 	bubbleStyle,
 	decide,
@@ -124,8 +125,13 @@ check('Role mode: everyone else takes their top role colour', () => {
 	)
 	assert.equal(
 		bubbleColour(current, { roleColour: '#23A55A' }, true),
+		'#23A55A',
+		'the user\u2019s own bubbles take their own top role colour too',
+	)
+	assert.equal(
+		bubbleColour(current, { roleColour: null }, true),
 		'#7C5CFF',
-		'the user\u2019s own bubbles keep their own colour in Role mode',
+		'with no coloured role the user falls back to My bubbles',
 	)
 })
 
@@ -186,6 +192,31 @@ check('bubbleStyle carries the fill and the border at their own transparency', (
 	assert.equal(style.borderRadius, 16)
 })
 
+check('the border follows the bubble colour by default', () => {
+	assert.equal(borderColourFor({ ...base }, '#7C5CFF'), '#7C5CFF')
+})
+
+check('a border colour of its own is used when Custom is chosen', () => {
+	const current = { ...base, borderMode: 'custom', borderColour: '#23A55A' }
+	assert.equal(borderColourFor(current, '#7C5CFF'), '#23A55A')
+})
+
+check('a broken border colour falls back to the bubble colour', () => {
+	const current = { ...base, borderMode: 'custom', borderColour: 'nope' }
+	assert.equal(borderColourFor(current, '#7C5CFF'), '#7C5CFF')
+})
+
+check('no border means no colour to paint', () => {
+	assert.equal(borderColourFor({ ...base, borderOn: false }, '#7C5CFF'), 'transparent')
+})
+
+check('a custom border colour reaches the style at the border transparency', () => {
+	const current = { ...base, borderMode: 'custom', borderColour: '#23A55A', border: 45 }
+	const style = bubbleStyle(current, '#7C5CFF')
+	assert.equal(style.borderColor, 'rgba(35,165,90,0.55)')
+	assert.equal(style.backgroundColor, 'rgba(124,92,255,0.8)')
+})
+
 check('turning the border off leaves no line at all', () => {
 	const style = bubbleStyle({ ...base, borderOn: false }, '#7C5CFF')
 	assert.equal(style.borderWidth, 0)
@@ -222,6 +253,8 @@ check('the defaults are what the approved design shows', () => {
 		fill: 20,
 		border: 45,
 		borderOn: true,
+		borderMode: 'role',
+		borderColour: '#FFFFFF',
 		width: 'fit',
 		avatar: 'outside',
 		chats: 'both',
