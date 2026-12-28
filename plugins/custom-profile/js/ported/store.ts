@@ -9,7 +9,7 @@
 
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "../adapters/storage";
 
-import { drawnData, portedLoaded, portedState, readPorted, whenLoaded, writeSections, writeSection } from "../bridge";
+import { drawnData, loadPorted, portedLoaded, portedState, readPorted, whenLoaded, writeSections, writeSection } from "../bridge";
 import { getStore } from "../adapters/common";
 import { log, noteError } from "../log";
 import type { BadgeLayout } from "./badges";
@@ -228,6 +228,13 @@ function presetsUnder(id: string): SavedPreset[] {
 
 let readTraced = 0
 export function presetsOf(id: string): SavedPreset[] {
+    // A handle whose load has not resolved yet reads an empty document: it is asked to read, and the list saved this
+    // session answers in the meantime instead of an empty one
+    if (!portedLoaded()) {
+        loadPorted()
+        const pending = pendingPresets.get(id)
+        if (pending && pending.length) return pending
+    }
     // One line that names the expression, the keys it tried and what it got, so the next log settles this for good
     try {
         const recordKeys = Object.keys(plain(saved.accounts ?? {}))
