@@ -1,6 +1,6 @@
 import { log, noteError } from './log'
-import { canSend, clearUnread, flushPendingSend, pushChatToNative, resolveSendPath, startCall } from './chat'
-import { closePanel, getState, setAppState, setOptions, setSendAvailable, takeCallRequest, takeHideRequest } from './native'
+import { canSend, clearUnread, flushPendingSend, pushChatToNative, resolveSendPath } from './chat'
+import { closePanel, getState, setAppState, setOptions, setSendAvailable, takeHideRequest } from './native'
 import { AppState } from 'react-native'
 import Settings from './settings'
 import { settings, update } from './store'
@@ -84,7 +84,6 @@ export default plugin({
 			if (stopped) return
 			try {
 				await flushPendingSend()
-				if (await takeCallRequest()) startCall()
 				if (!settings().stayOpen) {
 					const state = await getState()
 					if (state.panel) await closePanelAfterSend()
