@@ -211,6 +211,8 @@ function startPortedNow(): void {
 }
 
 /** Copies the signed-in account's saved profile into the shape the drawing code reads. */
+let projectSaid = false
+
 export function projectToProfile(): void {
 	// An unread document is not an empty profile: wait for it rather than drawing nothing and saving that
 	if (!portedLoaded()) {
@@ -224,12 +226,21 @@ export function projectToProfile(): void {
 	}
 	const ported = readPorted()
 	const data = ported.accounts[id]
-	const next = data && ported.enabled[id] ? dataToProfile(data) : {}
-	const fields = Object.keys(next).length
 	const current = settings().profile
+	// A record that is there but carries no flag is not a look to throw away: only an explicit false clears it
+	if (!data && hasAnything(current)) {
+		// A record that could not be read is not an empty look: the saved one stays until the document answers
+		log('project: no record read for this account, the saved look stays')
+		return
+	}
+	const next = data && ported.enabled[id] !== false ? dataToProfile(data) : {}
+	const fields = Object.keys(next).length
 	if (JSON.stringify(current) === JSON.stringify(next)) return
 	saveProfile(next)
-	log(`project: drew ${fields} fields`)
+	if (!projectSaid) {
+		projectSaid = true
+		log(`project: drew ${fields} fields`)
+	}
 	redraw()
 }
 
