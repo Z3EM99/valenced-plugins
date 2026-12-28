@@ -9,10 +9,10 @@
 import { useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import PortedEditorHost from './ported-host'
-import { probeAccountActions, probeBadges } from './badgeprobe'
+import { probeBadges } from './badgeprobe'
 import { copyLog } from './log'
 import { redraw } from './render'
-import { ensureBound, hasAnything, setLookInAccount, setLookInEdit, useSettings, type Profile } from './store'
+import { ensureBound, hasAnything, setLookInEdit, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -48,8 +48,6 @@ export default function SettingsScreen() {
 	ensureBound()
 	// The directory is only read here if it answered nothing at start
 	probeBadges(true)
-	// Read-only: what this build calls its account update, for the two switches' guard
-	probeAccountActions()
 	const settings = useSettings()
 	const [editing, setEditing] = useState(false)
 	const [copied, setCopied] = useState(false)
@@ -95,24 +93,6 @@ export default function SettingsScreen() {
 					/>
 					<View style={s.divider} />
 					<Row
-						title="Custom name in Account"
-						hint={
-							settings.lookInAccount
-								? 'On: Settings, Account shows your custom username.'
-								: 'Off: Settings, Account shows the real one.'
-						}
-						right={
-							<Switch
-								value={settings.lookInAccount}
-								onValueChange={next => {
-									setLookInAccount(next)
-									redraw()
-								}}
-							/>
-						}
-					/>
-					<View style={s.divider} />
-					<Row
 						title="Copy log"
 						hint={copied ? 'Copied to the clipboard' : 'What the plugin found and did.'}
 						onPress={() => {
@@ -123,7 +103,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.33</Text>
+				<Text style={s.foot}>Custom Profile 1.0.34</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
