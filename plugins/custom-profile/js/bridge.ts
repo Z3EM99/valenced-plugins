@@ -28,6 +28,11 @@ export function bindPorted(next: JsonStorage<any> | null): void {
 	storage = next
 }
 
+/** Lets go of one document, and only if it is still the one bound: a reload hands over a new one first. */
+export function unbindPorted(which: JsonStorage<any> | null): void {
+	if (storage === which) storage = null
+}
+
 /**
  * The signed-in account, the only one this build draws over. Discord does not always hand out the same id for it: the
  * auth store and the user record can each carry a different one on a build like this, so an id that already has a
