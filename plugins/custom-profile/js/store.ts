@@ -173,6 +173,11 @@ export function useSettings(): Settings {
 	return settings()
 }
 
+/** Bumped when something drawn has changed without a save, such as the badge directory arriving. */
+export function bumpVersion(): void {
+	version++
+}
+
 /** Bumped on every save; anything cached against the old number is stale. */
 export function dataVersion(): number {
 	return version
@@ -180,9 +185,20 @@ export function dataVersion(): number {
 
 export function save(next: Settings): void {
 	try {
-		// Merged, never replaced: the same document holds the editor's record under `ported`
+		// Merged, never replaced: the same document holds the editor's record under `ported`, and that section is
+		// written by the editor alone. Sending it from here would put back whatever this side last read, so a screen
+		// saving a name and a screen saving badges could each wipe the other. The document keeps what it holds.
 		ensureBound()
-		void storage?.set?.(next)
+		const { ported: _editorRecord, ...mine } = next as Settings & { ported?: unknown }
+		// Nothing is written over a document that has not loaded yet
+		const target = storage as any
+		if (target && target.loaded !== true) {
+			void Promise.resolve(target.get?.())
+				.then(() => target.set?.(mine))
+				.catch(() => undefined)
+		} else {
+			void storage?.set?.(mine)
+		}
 	} catch {
 		// A profile that cannot be stored still applies until the app closes.
 	}
