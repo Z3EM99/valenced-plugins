@@ -11,11 +11,15 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.LinearGradient
 import android.graphics.PixelFormat
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.ColorFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -204,11 +208,8 @@ internal object Overlay {
                 if (wanted != sizeDp) {
                     sizeDp = wanted
                     note("bubble size set to ${sizeDp.toInt()} dp")
-                    val act = activity
-                    if (act != null && bubbleView != null) {
-                        removeBubble("size changed")
-                        main.postDelayed({ if (enabled) addBubble(act) }, 120)
-                    }
+                    // Resized where it stands: no remove and re-add, so it neither moves nor flickers.
+                    main.post { resizeBubble() }
                 }
             }
             if (root.has("opacity")) {
@@ -311,10 +312,8 @@ internal object Overlay {
     private fun addBubble(act: Activity) {
         main.post {
             val context = appContext ?: act.applicationContext
-            if (bubbleView != null) {
-                note("bubble is already on screen")
-                return@post
-            }
+            // Quiet on purpose: this runs on every poll, and a line each time buries the log.
+            if (bubbleView != null) return@post
 
             if (!Settings.canDrawOverlays(context)) {
                 lastError = "Display over other apps is not allowed for ${context.packageName}"
@@ -363,6 +362,26 @@ internal object Overlay {
                 note(lastError ?: "")
                 Log.w(TAG, "addView failed", t)
             }
+        }
+    }
+
+    /** Gives the window a new size without moving it off the spot the user put it on. */
+    private fun resizeBubble() {
+        val view = bubbleView ?: return
+        val windowManager = bubbleWindow ?: return
+        val layout = bubbleParams ?: return
+        val context = appContext ?: return
+        val size = (sizeDp * context.resources.displayMetrics.density).toInt()
+        val metrics = context.resources.displayMetrics
+        layout.width = size
+        layout.height = size
+        layout.x = layout.x.coerceIn(0, (metrics.widthPixels - size).coerceAtLeast(0))
+        layout.y = layout.y.coerceIn(0, (metrics.heightPixels - size).coerceAtLeast(0))
+        try {
+            windowManager.updateViewLayout(view, layout)
+            view.invalidate()
+        } catch (t: Throwable) {
+            note("resize failed: ${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
@@ -425,6 +444,32 @@ internal object Overlay {
         var dragged = false
 
         view.setOnTouchListener { touched, event ->
+            // With the panel open the bubble holds still: a tap closes the panel, a drag does nothing.
+            if (panelOpen) {
+                return@setOnTouchListener when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        dragged = false
+                        touched.isPressed = true
+                        true
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        if (abs(event.rawX - downRawX) > slop || abs(event.rawY - downRawY) > slop) dragged = true
+                        true
+                    }
+
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        touched.isPressed = false
+                        if (!dragged) closePanel("bubble tapped while the panel was open")
+                        true
+                    }
+
+                    else -> false
+                }
+            }
+
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = layout.x
@@ -441,8 +486,9 @@ internal object Overlay {
                     val dy = (event.rawY - downRawY).toInt()
                     if (!dragged && (abs(dx) > slop || abs(dy) > slop)) dragged = true
                     if (dragged) {
-                        layout.x = startX + dx
-                        layout.y = startY + dy
+                        val metrics = touched.context.resources.displayMetrics
+                        layout.x = (startX + dx).coerceIn(0, (metrics.widthPixels - layout.width).coerceAtLeast(0))
+                        layout.y = (startY + dy).coerceIn(0, (metrics.heightPixels - layout.height).coerceAtLeast(0))
                         try {
                             windowManager.updateViewLayout(touched, layout)
                         } catch (t: Throwable) {
@@ -497,7 +543,18 @@ internal object Overlay {
             val metrics = context.resources.displayMetrics
             val density = metrics.density
             val width = (metrics.widthPixels - 32 * density).toInt().coerceAtMost((340 * density).toInt())
-            val height = (metrics.heightPixels * 0.55f).toInt()
+            val bubbleSize = (sizeDp * density).toInt()
+            val gap = (10 * density).toInt()
+            val keyboard = (metrics.heightPixels * 0.32f).toInt()
+            val bubbleTop = bubbleParams?.y ?: 0
+            val bubbleBottom = bubbleTop + bubbleSize
+            val roomBelow = metrics.heightPixels - keyboard - bubbleBottom - gap
+            val roomAbove = bubbleTop - gap
+            val desired = (metrics.heightPixels * 0.45f).toInt()
+            val smallest = (metrics.heightPixels * 0.28f).toInt()
+            // Sit on the side with more room, and never overlap the bubble.
+            val below = roomBelow >= desired || roomBelow >= roomAbove
+            var height = if (below) minOf(desired, maxOf(roomBelow, smallest)) else minOf(desired, maxOf(roomAbove, smallest))
 
             val layout = WindowManager.LayoutParams(
                 width,
@@ -509,12 +566,36 @@ internal object Overlay {
             )
             layout.gravity = Gravity.TOP or Gravity.START
             val bubble = bubbleParams
-            layout.x = ((bubble?.x ?: 0) + (sizeDp * density).toInt() / 2 - width / 2)
+            layout.x = ((bubble?.x ?: 0) + bubbleSize / 2 - width / 2)
                 .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
-            layout.y = ((bubble?.y ?: 0) + (sizeDp * density).toInt() + (8 * density).toInt())
-                .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+            var top = if (below) bubbleBottom + gap else bubbleTop - gap - height
+            top = top.coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+            if (top < bubbleBottom && top + height > bubbleTop) {
+                // Clamping pushed it back over the bubble: step to the other side.
+                top = if (bubbleBottom + gap + height <= metrics.heightPixels) {
+                    bubbleBottom + gap
+                } else {
+                    (bubbleTop - gap - height).coerceAtLeast(0)
+                }
+            }
+            layout.y = top
+            note("panel placed ${if (below) "below" else "above"} the bubble at (${layout.x},${layout.y}), ${width}x${height}px")
             layout.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+
+            // Real blur of what is behind the panel, where the system allows it for an overlay window.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    val crossWindow = windowManager.isCrossWindowBlurEnabled
+                    layout.flags = layout.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                    layout.blurBehindRadius = (24 * density).toInt()
+                    note("panel blur asked for: radius ${(24 * density).toInt()}px, cross-window blur ${if (crossWindow) "on" else "off"} on this device")
+                } catch (t: Throwable) {
+                    note("panel blur not available: ${t.javaClass.simpleName}: ${t.message}")
+                }
+            } else {
+                note("panel blur not available below Android 12; the glass is the tint alone")
+            }
 
             val view = PanelView(context) { text ->
                 pendingSend = text
@@ -715,6 +796,8 @@ internal class BubbleView(context: Context) : View(context) {
         fill.alpha = alpha
         ring.alpha = alpha
         placeholder.alpha = alpha
+        // The picture fades too, otherwise a loaded avatar hides the skin and the slider does nothing.
+        avatarPaint.alpha = alpha
 
         canvas.drawOval(oval, fill)
 
@@ -761,11 +844,7 @@ internal class PanelView(context: Context, private val onSend: (String) -> Unit)
 
     init {
         orientation = VERTICAL
-        background = GradientDrawable().apply {
-            cornerRadius = 18f * density
-            setColor(0xF21E1F22.toInt())
-            setStroke((1f * density).toInt(), 0x33FFFFFF)
-        }
+        background = GlassBackground(density, 22f)
         setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
 
         title.setTextColor(Color.WHITE)
@@ -853,4 +932,79 @@ internal class PanelView(context: Context, private val onSend: (String) -> Unit)
 
         post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
+}
+
+/**
+ * The panel's skin: smoked glass, not a flat card.
+ *
+ * A dark scrim keeps the text readable over whatever app is behind it, a soft white gradient gives
+ * the pane its body, and a bright top edge with a fading border gives it an edge, so it reads as a
+ * sheet of glass even where the system will not blur what is behind the window.
+ */
+internal class GlassBackground(private val density: Float, private val radiusDp: Float) : Drawable() {
+    private val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8C101114.toInt() }
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+    }
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
+    }
+    private val rect = RectF()
+
+    override fun draw(canvas: Canvas) {
+        val width = bounds.width().toFloat()
+        val height = bounds.height().toFloat()
+        val radius = radiusDp * density
+        val half = edge.strokeWidth / 2f
+        rect.set(half, half, width - half, height - half)
+
+        canvas.drawRoundRect(rect, radius, radius, scrim)
+
+        body.shader = LinearGradient(
+            0f, 0f, 0f, height,
+            intArrayOf(0x33FFFFFF, 0x14FFFFFF, 0x0AFFFFFF),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(rect, radius, radius, body)
+        body.shader = null
+
+        edge.shader = LinearGradient(
+            0f, 0f, 0f, height,
+            intArrayOf(0x8CFFFFFF.toInt(), 0x1FFFFFFF),
+            null,
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRoundRect(rect, radius, radius, edge)
+        edge.shader = null
+
+        shine.shader = LinearGradient(
+            0f, 0f, width, 0f,
+            intArrayOf(0x00FFFFFF, 0xAAFFFFFF.toInt(), 0x00FFFFFF),
+            null,
+            Shader.TileMode.CLAMP,
+        )
+        val y = rect.top + 1f * density
+        canvas.drawLine(rect.left + radius * 0.6f, y, rect.right - radius * 0.6f, y, shine)
+        shine.shader = null
+    }
+
+    override fun setAlpha(alpha: Int) {
+        scrim.alpha = alpha
+        body.alpha = alpha
+        edge.alpha = alpha
+        shine.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        scrim.colorFilter = colorFilter
+        body.colorFilter = colorFilter
+        edge.colorFilter = colorFilter
+    }
+
+    @Deprecated("Deprecated in Drawable")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
