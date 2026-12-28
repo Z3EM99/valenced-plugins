@@ -33,8 +33,10 @@ let seededFor = ''
 let lastLoggedUnread = -1
 let lastPush = ''
 let pushPaused = false
+let pushInFlight = false
 let groupSkipLogged = false
 let dmsBridgeWarned = false
+let lastDmList = ''
 
 // The conversation he picked from the panel's list. While it is set the bubble stays on it: a
 // message somewhere else shows in the count, not by pulling the panel off the chat he chose.
@@ -208,6 +210,43 @@ function readMarker(id: string): string {
 		noteError('getReadState', error)
 		return ''
 	}
+}
+
+/**
+ * A failure, said in words.
+ *
+ * Discord rejects with a plain object carrying a message, a code and a status; logging the object
+ * itself printed "[object Object]" and told nobody why the send failed.
+ */
+function describeError(error: unknown): string {
+	if (error === null || error === undefined) return 'no error given'
+	if (typeof error === 'string') return error
+	const e = error as Any
+	const parts: string[] = []
+	const message = e?.message ?? e?.body?.message ?? e?.error?.message ?? e?.reason
+	const code = e?.code ?? e?.body?.code ?? e?.error?.code
+	const status = e?.status ?? e?.statusCode ?? e?.body?.status ?? e?.httpStatus
+	const retry = e?.retry_after ?? e?.body?.retry_after ?? e?.retryAfter
+	if (message) parts.push(String(message))
+	if (code !== undefined && code !== null) parts.push(`code ${String(code)}`)
+	if (status !== undefined && status !== null) parts.push(`status ${String(status)}`)
+	if (retry !== undefined && retry !== null) parts.push(`retry after ${String(retry)}s`)
+	if (parts.length > 0) return parts.join(', ')
+	try {
+		return JSON.stringify(e).slice(0, 200)
+	} catch {
+		return String(error)
+	}
+}
+
+/** One line per kind of failure per couple of minutes, so a repeating error cannot flood the log. */
+const loggedOnce = new Map<string, number>()
+function logOnce(key: string, message: string): void {
+	const now = Date.now()
+	const seen = loggedOnce.get(key) ?? 0
+	if (now - seen < 120_000) return
+	loggedOnce.set(key, now)
+	log(message)
 }
 
 /**
@@ -492,6 +531,45 @@ export function subscribeToMessages(onMessage: () => void): () => void {
 	}
 }
 
+let fetchedFor = ''
+let fetching = false
+
+/**
+ * A conversation he pinned may never have been opened in Discord this session, so its store holds
+ * nothing. This asks Discord itself for the history once, then lets the next push carry it.
+ */
+async function fetchHistory(id: string): Promise<void> {
+	if (fetchedFor === id || fetching) return
+	fetchedFor = id
+	fetching = true
+	try {
+		let action: Any | undefined
+		for (const found of lookupModules(withProps('fetchMessages')) as any) {
+			const candidate = (Array.isArray(found) ? found[0] : found) as Any
+			const target = candidate?.fetchMessages ? candidate : candidate?.default
+			if (target && typeof target.fetchMessages === 'function') {
+				action = target
+				break
+			}
+		}
+		if (!action) {
+			logOnce(
+				'no-fetch',
+				'no history fetch action found; a pinned conversation stays empty until he opens it in Discord',
+			)
+			return
+		}
+		await action.fetchMessages(id)
+		const after = rawMessages(id).length
+		log(`fetched history for the pinned conversation: ${after} messages`)
+		lastPush = ''
+	} catch (error) {
+		log(`fetching history for the pinned conversation failed: ${describeError(error)}`)
+	} finally {
+		fetching = false
+	}
+}
+
 /** He picked a conversation in the panel's list: stay on it until he picks another. */
 export function pinChannel(id: string): void {
 	if (id === pinnedChannelId) return
@@ -540,6 +618,10 @@ export async function pushDmsToNative(): Promise<void> {
 		})
 	}
 	rows.sort((a, b) => (newer(b.stamp, a.stamp) ? 1 : -1))
+	// The list is polled every thirty seconds; it is only worth a bridge call when something moved.
+	const listSignature = rows.map((row) => `${row.id}:${row.name}:${row.unread}:${row.avatarUrl}`).join('|')
+	if (listSignature === lastDmList) return
+	lastDmList = listSignature
 	try {
 		await call('setDms', [
 			JSON.stringify(
@@ -561,6 +643,10 @@ export async function pushDmsToNative(): Promise<void> {
 export async function pushChatToNative(): Promise<void> {
 	const started = Date.now()
 	const newest = pinnedChat() ?? newestDm()
+	if (pinnedChannelId && newest && newest.messages.length === 0) {
+		// Pinned and nothing cached: ask Discord for it, and let the next push show it.
+		void fetchHistory(pinnedChannelId)
+	}
 	const picked = Date.now() - started
 	if (picked > 400) log(`picking the chat took ${picked}ms`)
 
@@ -699,10 +785,16 @@ export async function pushChatToNative(): Promise<void> {
 		pushPaused = false
 		log('pushes resumed: the chat changed')
 	}
+	// One push at a time. Two overlapping pushes queue behind each other on the bridge and every one
+	// of them looks slow, which is what made the old three second guard fire on most ticks.
+	if (pushInFlight) return
+	pushInFlight = true
 	lastPush = signature
 
 	// The bridge must never hold the poll: if the native half does not answer, the loop carries on
 	// and the log says so, instead of the panel freezing on whatever it was showing.
+	const pushStarted = Date.now()
+	try {
 	await Promise.race([
 		call('pushChat', [
 		JSON.stringify({
@@ -753,11 +845,17 @@ export async function pushChatToNative(): Promise<void> {
 		]),
 		new Promise((resolve) =>
 			setTimeout(() => {
-				log('the push did not come back in 3s; the poll carried on')
+				logOnce('push-timeout', 'the push did not come back in 10s; the poll carried on')
 				resolve(null)
-			}, 3000),
+			}, 10_000),
 		),
 	])
+	} finally {
+		const took = Date.now() - pushStarted
+		pushInFlight = false
+		// A slow push is worth one line every couple of minutes, not one every tick.
+		if (took > 1500) logOnce('push-slow', `the push took ${took}ms`)
+	}
 	log(
 		`push sent: ${recent.length} messages, read and handover took ${Date.now() - started}ms`,
 	)
@@ -854,7 +952,7 @@ export async function flushPendingSend(): Promise<void> {
 						},
 						(error: unknown) => {
 							noteError('the send rejected', error)
-							log(`the send error was: ${(error as Error)?.stack ?? String(error)}`)
+							log(`the send failed: ${describeError(error)}`)
 						},
 					)
 				}
