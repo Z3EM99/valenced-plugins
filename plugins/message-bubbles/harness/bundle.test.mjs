@@ -34,7 +34,7 @@ const el = (type, props, ...children) => ({
 })
 
 /** A fresh client stand-in, with a chat screen whose list draws rows. */
-function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) {
+function makeWorld({ currentUser = 'me', roleColour = null, registry = true, rows = false, plainList = false, patcher } = {}) {
 	const MessagesConnected = function MessagesConnected() {
 		return el(
 			'ChatScreen',
@@ -48,7 +48,9 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 		)
 	}
 
-	const modules = [{ default: { type: MessagesConnected } }]
+	const modules = [
+		plainList ? { default: MessagesConnected } : { default: { type: MessagesConnected } },
+	]
 
 	const valenced = {
 		react: {
@@ -121,7 +123,7 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 				},
 			},
 		},
-		patcher: {
+		patcher: patcher ?? {
 			after: (target, key, hook) => {
 				const original = target[key]
 				target[key] = function (...args) {
@@ -211,7 +213,10 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 	exported?.start?.({ cleanup: fn => cleanups.push(fn), jsonStorage: storage })
 
 	/** Renders the chat screen the way the client would, and returns its tree. */
-	const renderChat = () => modules[0].default.type()
+	const renderChat = () => {
+		const entry = modules[0].default
+		return typeof entry === 'function' ? entry({}) : entry.type()
+	}
 
 	/** Renders one row the way the list would. */
 	const renderRow = (message = { id: 'm1', authorId: 'someone', channelId: 'c1' }) => {
@@ -499,6 +504,22 @@ check('an element that does not repeat in a list is left alone', () => {
 		message: { id: 'm52', authorId: 'someone', channelId: 'c1' },
 	})
 	assert.equal(bubbleOf(element), undefined, 'only rows take a bubble')
+})
+
+check('a plain function messages list is patched by swapping its export', () => {
+	const { modules, renderRow } = makeWorld({ plainList: true })
+	assert.equal(typeof modules[0].default, 'function')
+	const row = renderRow()
+	assert.ok(bubbleOf(row), 'the row was not dressed through the swapped export')
+})
+
+check('a patcher with no after() does not stop the plugin starting', () => {
+	// 1.0.10 died here: one missing method took the rest of start with it.
+	const { exported, cleanups } = makeWorld({ patcher: { instead: () => () => {} } })
+	assert.equal(typeof exported.start, 'function')
+	const element = exported.SettingsComponent({})
+	assert.ok(element, 'the settings screen still draws')
+	for (const fn of cleanups) fn()
 })
 
 check('a chat screen that is missing leaves the plugin running', () => {
