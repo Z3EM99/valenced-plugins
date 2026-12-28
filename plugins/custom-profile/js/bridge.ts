@@ -33,6 +33,25 @@ const EMPTY: Required<PortedSaved> = { accounts: {}, enabled: {}, presets: {}, l
 
 /** Keeps the document for later. Reading it waits until a screen is opened. */
 export function bindPorted(next: JsonStorage<any> | null): void {
+	// A document that has not been read yet is read here: a second handle on the same file (a reload makes one) starts
+	// with no cache, and every read through it answered with an empty record until something loaded it
+	try {
+		if (next && next.loaded !== true && !(next as any).cache) {
+			Promise.resolve((next as any).get?.())
+				.then(() => {
+					try {
+						syncFromStorage()
+						projectToProfile()
+						log('storage: the document was read after binding, the look is drawn from it')
+					} catch (error) {
+						noteError('storage: after load', error)
+					}
+				})
+				.catch(() => undefined)
+		}
+	} catch {
+		// A document that cannot be read is not a failure to start.
+	}
 	storage = next
 }
 
@@ -102,6 +121,15 @@ export function whenLoaded(run: () => void): void {
 			.catch(() => run())
 	} catch {
 		run()
+	}
+}
+
+/** Asks the bound document to read itself, for a read that arrives before the load has resolved */
+export function loadPorted(): void {
+	try {
+		Promise.resolve((storage as any)?.get?.()).catch(() => undefined)
+	} catch {
+		// A document that cannot be read answers empty.
 	}
 }
 
