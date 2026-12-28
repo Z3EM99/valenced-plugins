@@ -200,6 +200,30 @@ function writeSectionsNow(sections: Partial<Required<PortedSaved>>): void {
 	}
 }
 
+/** The document's own top level, read and written a key at a time: the shape the working plugin on this client keeps */
+export function readFlat(key: string): unknown {
+	try {
+		return ((storage as any)?.cache ?? {})[key]
+	} catch {
+		return undefined
+	}
+}
+
+export function writeFlat(key: string, value: unknown): void {
+	const doc: any = storage
+	if (!doc) {
+		log(`write: ${key} dropped, no document is bound`)
+		return
+	}
+	try {
+		// A document that has not been read yet is read first, then the one key is written
+		const ready = doc.loaded === true || !!doc.cache ? Promise.resolve() : Promise.resolve(doc.get?.()).catch(() => undefined)
+		ready.then(() => doc.set?.({ [key]: value })).catch(error => noteError(`write: ${key}`, error))
+	} catch (error) {
+		noteError(`write: ${key}`, error)
+	}
+}
+
 export function writeSection(section: string, value: unknown): void {
 	writeSections({ [section]: value } as Partial<Required<PortedSaved>>)
 }
