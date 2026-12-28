@@ -14,8 +14,9 @@
  * after the pass, and returns.
  */
 import { bindPorted, projectToProfile } from './bridge'
+import { syncFromStorage } from './ported/store'
 import { log, noteError } from './log'
-import { installRenderPatches } from './render'
+import { installRenderPatches, redraw } from './render'
 import SettingsScreen from './settings'
 import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
 
@@ -31,6 +32,37 @@ export default plugin<{ jsonStorage: Settings }>({
 			// until then it answered every lookup with an empty profile
 			ensureBound()
 			bindPorted(jsonStorage)
+			// Read the document here, before any screen can ask for it, and draw from what it says. This is the order
+			// the plugin that keeps its state across restarts on this client uses: get() first, then draw, and a
+			// redraw on every change it reports.
+			let lastSeen = ''
+			const seen = () => {
+				try {
+					return JSON.stringify((jsonStorage as any)?.cache?.ported ?? null)
+				} catch {
+					return ''
+				}
+			}
+			Promise.resolve((jsonStorage as any)?.get?.())
+				.then(() => {
+					syncFromStorage()
+					projectToProfile()
+					redraw()
+					lastSeen = seen()
+					log('storage: read, drawn from it')
+				})
+				.catch(error => noteError('start: read storage', error))
+			try {
+				(jsonStorage as any)?.subscribe?.(() => {
+					const now = seen()
+					if (now === lastSeen) return
+					lastSeen = now
+					syncFromStorage()
+					redraw()
+				})
+			} catch (error) {
+				noteError('start: subscribe', error)
+			}
 			// The document is not let go when the plugin stops: a reload starts the plugin again with a new one, and a
 			// cleanup that cleared the binding left every read and every write going nowhere
 		} catch (error) {
@@ -51,7 +83,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		}, 1000)
 
-		log('Custom Profile 1.0.58 started')
+		log('Custom Profile 1.0.59 started')
 	},
 	SettingsComponent: SettingsScreen,
 })
