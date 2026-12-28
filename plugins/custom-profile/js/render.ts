@@ -15,6 +15,7 @@
 import { Stores } from '@valenced/discord/flux'
 import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
+import { projectToProfile } from './bridge'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
 import {
@@ -32,9 +33,23 @@ type Any = Record<string, any>
 const userCache = new WeakMap<object, { version: number; fake: Any }>()
 const profileCache = new WeakMap<object, { version: number; fake: Any }>()
 
+let healedAt = 0
 function profileNow(): Profile | null {
 	try {
-		const { enabled, profile } = settings()
+		let { enabled, profile } = settings()
+		if ((!enabled || !hasAnything(profile)) && Date.now() - healedAt > 2000) {
+			// A start that read the document before it was loaded drew nothing and saved that: the record is projected
+			// again here, once every couple of seconds at most, so a look that is in the document is drawn
+			healedAt = Date.now()
+			try {
+				projectToProfile()
+			} catch {
+				// The next draw asks again.
+			}
+			const again = settings()
+			enabled = again.enabled
+			profile = again.profile
+		}
 		if (!enabled || !hasAnything(profile)) return null
 		return profile
 	} catch {
