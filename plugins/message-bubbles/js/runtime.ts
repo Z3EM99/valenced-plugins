@@ -63,6 +63,8 @@ export const createFilterGenerator: Any = lazy([
 ])
 export const FilterScopes: Any = lazy(['modules', 'finders', 'filters', 'FilterScopes'])
 export const instead: Any = lazy(['patcher', 'instead'])
+export const after: Any = lazy(['patcher', 'after'])
+export const before: Any = lazy(['patcher', 'before'])
 export const Stores: Any = lazy(['discord', 'flux', 'Stores'])
 export const ToastActionCreators: Any = lazy(['discord', 'actions', 'ToastActionCreators'])
 export const Design: Any = lazy(['discord', 'design', 'Design'])
@@ -115,6 +117,20 @@ export const Dimensions: Any = lazy(['react', 'ReactNative', 'Dimensions'])
  * fills the runtime late still gets real styles. Falls back to the plain object
  * if StyleSheet is missing or refuses it.
  */
+/**
+ * The real object at a path, not the lazy view of it. Patching needs the real
+ * object: a patch applied to a lazy view would land on the view and never reach
+ * the client's own function.
+ */
+export function real(path: string[]): Any {
+	let value: Any = root()
+	for (const key of path) {
+		if (value == null) return undefined
+		value = value[key]
+	}
+	return value
+}
+
 /** Which parts of the runtime are not there yet, named for the log. */
 export function missingRuntime(): string[] {
 	const wanted: [string, string[]][] = [
