@@ -6,7 +6,7 @@
  * profile off without losing it, and Copy log. The editor takes over the whole
  * screen while it is open, so nothing else has to know how to host it.
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
 	Pressable,
 	ScrollView,
@@ -155,7 +155,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.5</Text>
+				<Text style={s.foot}>Custom Profile 1.0.6</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
