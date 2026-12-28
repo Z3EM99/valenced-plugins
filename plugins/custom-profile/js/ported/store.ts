@@ -175,7 +175,15 @@ export function setPresets(id: string, list: SavedPreset[]) {
         writeSection("presets", all);
         // What the document holds now, not what it held a moment before the write
         const now = presetsOf(id).length;
-        log(`presets: stored ${now} for ${id}`);
+        // The value itself, not just its length: a write that lands as the wrong shape says so here
+        let shape = "nothing";
+        try {
+            const raw = plain(saved.presets?.[id] ?? null);
+            shape = Array.isArray(raw) ? `array(${raw.length})` : raw && typeof raw === "object" ? `object(${Object.keys(raw).join("/")})` : String(raw);
+        } catch {
+            shape = "unreadable";
+        }
+        log(`presets: stored ${now} for ${id}; value in document: ${shape}`);
         if (now !== list.length) {
             // A write that did not land is tried once more, before the screen is closed on it
             setTimeout(() => {
