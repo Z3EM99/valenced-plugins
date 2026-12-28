@@ -53,7 +53,12 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 	const valenced = {
 		react: {
 			React: {
-				createElement: (type, props, ...children) => el(type, props, ...children),
+				createElement: (type, props, ...children) => {
+					const key = props && 'key' in props ? props.key : undefined
+					const rest = props ? { ...props } : props
+					if (rest) delete rest.key
+					return { ...el(type, rest, ...children), key }
+				},
 				cloneElement: (element, props, ...children) => ({
 					type: element.type,
 					props: {
@@ -92,8 +97,8 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 				PanResponder: { create: () => ({ panHandlers: {} }) },
 			},
 			ReactJSXRuntime: {
-				jsx: (type, props) => el(type, props),
-				jsxs: (type, props) => el(type, props),
+				jsx: (type, props, key) => ({ ...el(type, props), key }),
+				jsxs: (type, props, key) => ({ ...el(type, props), key }),
 				Fragment: 'Fragment',
 			},
 		},
@@ -300,10 +305,11 @@ check('every press handler survives the bubble', () => {
 		onPressOut: () => 'out',
 		delayLongPress: 300,
 	}
-	const row = sandbox.valenced.react.ReactJSXRuntime.jsx('MessageRow', {
-		message: { id: 'm40', authorId: 'someone', channelId: 'c1' },
-		...handlers,
-	})
+	const row = sandbox.valenced.react.ReactJSXRuntime.jsx(
+		'MessageRow',
+		{ message: { id: 'm40', authorId: 'someone', channelId: 'c1' }, ...handlers },
+		'm40',
+	)
 	assert.ok(bubbleOf(row), 'the bubble is missing')
 	for (const key of Object.keys(handlers)) {
 		assert.equal(row.props[key], handlers[key], `${key} was changed or dropped`)
@@ -382,9 +388,11 @@ check('an element carrying a message is dressed as it is created', () => {
 	// straight out of the client's JSX runtime, the way a row does on the phone.
 	const { sandbox } = makeWorld()
 	const runtime = sandbox.valenced.react.ReactJSXRuntime
-	const element = runtime.jsx('MessageRow', {
-		message: { id: 'm20', authorId: 'someone', channelId: 'c1' },
-	})
+	const element = runtime.jsx(
+		'MessageRow',
+		{ message: { id: 'm20', authorId: 'someone', channelId: 'c1' } },
+		'm20',
+	)
 	assert.equal(element.type, 'MessageRow')
 	assert.equal(bubbleOf(element).backgroundColor, 'rgba(43,127,255,0.8)')
 })
@@ -393,8 +401,8 @@ check('the same message is not dressed twice in one pass', () => {
 	const { sandbox } = makeWorld()
 	const runtime = sandbox.valenced.react.ReactJSXRuntime
 	const message = { id: 'm21', authorId: 'someone', channelId: 'c1' }
-	const first = runtime.jsx('MessageContent', { message })
-	const second = runtime.jsx('MessageRow', { message })
+	const first = runtime.jsx('MessageContent', { message }, 'm21a')
+	const second = runtime.jsx('MessageRow', { message }, 'm21b')
 	assert.ok(bubbleOf(first), 'the first is dressed')
 	assert.equal(bubbleOf(second), undefined, 'the second is left alone')
 })
@@ -402,6 +410,7 @@ check('the same message is not dressed twice in one pass', () => {
 check('an element made with createElement is dressed too', () => {
 	const { sandbox } = makeWorld()
 	const element = sandbox.valenced.react.React.createElement('MessageRow', {
+		key: 'm22',
 		message: { id: 'm22', authorId: 'someone', channelId: 'c1' },
 	})
 	assert.equal(element.type, 'MessageRow')
@@ -411,9 +420,11 @@ check('an element made with createElement is dressed too', () => {
 check('a blacklisted message is not dressed at the element hook', () => {
 	const { sandbox, storage } = makeWorld()
 	storage.cache.blockedDms = ['c1']
-	const element = sandbox.valenced.react.ReactJSXRuntime.jsx('MessageRow', {
-		message: { id: 'm23', authorId: 'someone', channelId: 'c1' },
-	})
+	const element = sandbox.valenced.react.ReactJSXRuntime.jsx(
+		'MessageRow',
+		{ message: { id: 'm23', authorId: 'someone', channelId: 'c1' } },
+		'm23',
+	)
 	assert.equal(bubbleOf(element), undefined)
 })
 
@@ -443,17 +454,51 @@ check('a message without an author is not a message', () => {
 
 check('a real message with an author object is dressed', () => {
 	const { sandbox } = makeWorld()
-	const element = sandbox.valenced.react.ReactJSXRuntime.jsx('MessageRow', {
-		message: {
-			id: 'm32',
-			channelId: 'c1',
-			author: { id: 'someone' },
-			content: 'hello',
-			timestamp: '2026-12-28T18:00:00Z',
+	const element = sandbox.valenced.react.ReactJSXRuntime.jsx(
+		'MessageRow',
+		{
+			message: {
+				id: 'm32',
+				channelId: 'c1',
+				author: { id: 'someone' },
+				content: 'hello',
+				timestamp: '2026-12-28T18:00:00Z',
+			},
 		},
-	})
+		'm32',
+	)
 	assert.equal(element.type, 'MessageRow')
 	assert.ok(bubbleOf(element), 'the real message was not dressed')
+})
+
+check('a keyed row carrying a message under any prop is dressed', () => {
+	// The row does not have to call it `message`; the action sheet proved the name
+	// is not reliable.
+	const { sandbox } = makeWorld()
+	const element = sandbox.valenced.react.ReactJSXRuntime.jsx(
+		'MessageRow',
+		{ item: { id: 'm50', authorId: 'someone', channelId: 'c1' } },
+		'm50',
+	)
+	assert.ok(bubbleOf(element), 'a message under another prop name was not dressed')
+})
+
+check('an action sheet holding a message is never dressed', () => {
+	const { sandbox } = makeWorld()
+	const element = sandbox.valenced.react.ReactJSXRuntime.jsx(
+		'LongPressMessageActionSheet',
+		{ message: { id: 'm51', authorId: 'someone', channelId: 'c1' } },
+		'sheet',
+	)
+	assert.equal(bubbleOf(element), undefined, 'a menu or sheet must never get a bubble')
+})
+
+check('an element that does not repeat in a list is left alone', () => {
+	const { sandbox } = makeWorld()
+	const element = sandbox.valenced.react.ReactJSXRuntime.jsx('SomeCard', {
+		message: { id: 'm52', authorId: 'someone', channelId: 'c1' },
+	})
+	assert.equal(bubbleOf(element), undefined, 'only rows take a bubble')
 })
 
 check('a chat screen that is missing leaves the plugin running', () => {
