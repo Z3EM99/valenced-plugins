@@ -13,11 +13,11 @@
  * keeps a reference to its storage document, schedules two small things for
  * after the pass, and returns.
  */
-import { bindPorted, projectToProfile, unbindPorted } from './bridge'
+import { bindPorted, projectToProfile } from './bridge'
 import { log, noteError } from './log'
 import { installRenderPatches } from './render'
 import SettingsScreen from './settings'
-import { DEFAULTS, ensureBound, keepStorage, releaseStorage, type Settings } from './store'
+import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {
@@ -31,12 +31,8 @@ export default plugin<{ jsonStorage: Settings }>({
 			// until then it answered every lookup with an empty profile
 			ensureBound()
 			bindPorted(jsonStorage)
-			cleanup(() => {
-				// Only this start's own document is let go: a reload starts the plugin again with a new one, and the
-				// old instance's cleanup used to clear the new binding, which left every read empty
-				releaseStorage(jsonStorage)
-				unbindPorted(jsonStorage)
-			})
+			// The document is not let go when the plugin stops: a reload starts the plugin again with a new one, and a
+			// cleanup that cleared the binding left every read and every write going nowhere
 		} catch (error) {
 			noteError('start: storage', error)
 		}
@@ -55,7 +51,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		}, 1000)
 
-		log('Custom Profile 1.0.39 started')
+		log('Custom Profile 1.0.40 started')
 	},
 	SettingsComponent: SettingsScreen,
 })
