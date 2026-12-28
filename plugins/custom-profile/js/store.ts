@@ -147,12 +147,15 @@ export function setChangeHandler(handler: () => void): void {
 }
 
 export function settings(): Settings {
+	ensureBound()
 	const cached = storage?.cache as Partial<Settings> | undefined
 	return {
 		enabled: cached?.enabled ?? DEFAULTS.enabled,
 		profile: { ...(cached?.profile ?? {}) },
 		presets: Array.isArray(cached?.presets) ? [...(cached?.presets as Preset[])] : [],
 		badgeArt: { ...(cached?.badgeArt ?? {}) },
+		// The editor's own record lives in this document; a save that left it out would delete it
+		ported: (cached?.ported ?? DEFAULTS.ported) as PortedSaved,
 	}
 }
 
@@ -168,7 +171,9 @@ export function dataVersion(): number {
 
 export function save(next: Settings): void {
 	try {
-		void storage?.set?.(next, true)
+		// Merged, never replaced: the same document holds the editor's record under `ported`
+		ensureBound()
+		void storage?.set?.(next)
 	} catch {
 		// A profile that cannot be stored still applies until the app closes.
 	}
