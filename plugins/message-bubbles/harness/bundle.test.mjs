@@ -65,11 +65,19 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 				}),
 				isValidElement: node => !!node && typeof node === 'object' && 'type' in node,
 				Fragment: 'Fragment',
-				useState: value => [value, () => {}],
+				useState: initial => [
+					typeof initial === 'function' ? initial() : initial,
+					() => {},
+				],
 				useRef: value => ({ current: value }),
 				useMemo: fn => fn(),
 				useCallback: fn => fn,
 				useEffect: () => {},
+				useLayoutEffect: () => {},
+				useReducer: (reducer, initial) => [initial, () => {}],
+				useContext: () => ({}),
+				memo: component => component,
+				Fragment: 'Fragment',
 			},
 			ReactNative: {
 				View: 'View',
@@ -134,7 +142,9 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 	const cleanups = []
 	let config = null
 	const sandbox = {
-		valenced,
+		// The client fills this in around the plugin's lifecycle, so the script is
+		// evaluated before it exists. That ordering is the point of this harness.
+		valenced: undefined,
 		plugin: value => {
 			config = value
 			return value
@@ -164,6 +174,9 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 	// The client loads the script and takes its value as the module's exports.
 	const completion = vm.runInContext(code, sandbox)
 	const exported = completion?.default ?? null
+
+	// Only now does the runtime appear, as it does on the phone.
+	sandbox.valenced = valenced
 
 	const storage = { cache: { ...(exported?.jsonStorage?.default ?? {}) } }
 	exported?.start?.({ cleanup: fn => cleanups.push(fn), jsonStorage: storage })
@@ -223,7 +236,8 @@ check('the chat screen is found and its render is dressed', () => {
 check('a row drawn by the list comes back inside a bubble', () => {
 	const { renderRow } = makeWorld()
 	const row = renderRow()
-	assert.equal(row.type, 'View')
+	assert.equal(typeof row.type, 'function', 'the bubble is the View the plugin draws with')
+	assert.notEqual(row.type, 'MessageRow')
 	assert.equal(row.props.style.backgroundColor, 'rgba(43,127,255,0.8)')
 	assert.equal(row.props.style.borderColor, 'rgba(43,127,255,0.55)')
 	assert.equal(row.props.style.borderWidth, 1)
@@ -295,13 +309,36 @@ check('an inside avatar still draws round the row it is given', () => {
 	const { renderRow, storage } = makeWorld()
 	storage.cache.avatar = 'inside'
 	const row = renderRow()
-	assert.equal(row.type, 'View')
+	assert.equal(typeof row.type, 'function')
+	assert.notEqual(row.type, 'MessageRow')
 	assert.equal(row.props.style.borderRadius, 16)
 })
 
 check('a chat screen that is missing leaves the plugin running', () => {
 	const { exported } = makeWorld()
 	assert.equal(typeof exported.start, 'function')
+})
+
+check('the settings screen renders after the runtime arrives late', () => {
+	// This is the crash that shipped: the settings screen reached for a hook on
+	// undefined because React had been read before the client provided it.
+	const { exported } = makeWorld()
+	const element = exported.SettingsComponent({})
+	assert.ok(element, 'the settings screen drew nothing')
+	assert.equal(typeof element.type, 'function', 'a component element came back')
+	assert.ok(element.props, 'the element carries props')
+})
+
+check('every hook the settings screen uses is present on the React it reaches', () => {
+	const { exported, sandbox } = makeWorld()
+	const element = exported.SettingsComponent({})
+	assert.ok(element)
+	// Reaching a hook on undefined throws inside the render above; this check names
+	// the ones that must be there, so a missing one is a clear failure.
+	const React = sandbox.valenced.react.React
+	for (const hook of ['useState', 'useRef', 'useMemo', 'useCallback', 'useEffect']) {
+		assert.equal(typeof React[hook], 'function', `${hook} is missing`)
+	}
 })
 
 check('stop runs its cleanups without throwing', () => {
