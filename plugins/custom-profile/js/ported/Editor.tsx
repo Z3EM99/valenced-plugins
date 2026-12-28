@@ -7,7 +7,7 @@
  */
 
 import { t } from "../adapters/i18n";
-import { log, noteError } from "../log";
+import { attempt, log, noteError } from "../log";
 import { findAssetId } from "../adapters/assets";
 import { showToast } from "../adapters/toasts";
 import { findByProps } from "../adapters/metro";
@@ -433,6 +433,56 @@ function shopPicture(item: any): string | undefined {
     return undefined;
 }
 
+/**
+ * What the shop answered, written into the log: its keys and what each one is, the keys of the first category and of
+ * the first product's item, and the start of the answer itself. Written only when the answer held nothing this build
+ * reads, so one log says what the parser has to be written against instead of another guess.
+ */
+function logShopAnswer(raw: any): void {
+    const kind = (value: any) => {
+        if (value === null) return "null";
+        if (Array.isArray(value)) return `array(${value.length})`;
+        if (typeof value === "object") return `object(${Object.keys(value).length})`;
+        return typeof value;
+    };
+    const keysOf = (value: any) => value && typeof value === "object"
+        ? Object.keys(value).slice(0, 16).map(key => `${key}: ${kind(value[key])}`).join(", ")
+        : String(kind(value));
+    try {
+        log(`shop: answer keys ${keysOf(raw)}`);
+        const root = raw?.body ?? raw;
+        if (root && root !== raw) log(`shop: body keys ${keysOf(root)}`);
+        const categories = Array.isArray(root?.categories) ? root.categories : Array.isArray(root) ? root : [];
+        if (categories.length) {
+            log(`shop: first category keys ${keysOf(categories[0])}`);
+            const first = categories[0];
+            const products = Array.isArray(first?.products) ? first.products : Array.isArray(first?.skus) ? first.skus : [];
+            if (products.length) {
+                log(`shop: first product keys ${keysOf(products[0])}`);
+                const item = Array.isArray(products[0]?.items) ? products[0].items[0] : undefined;
+                if (item) log(`shop: first item keys ${keysOf(item)}`);
+            }
+        }
+        // The answer itself, kept small: one entry of each list stands in for the whole of it
+        let sample = "";
+        try {
+            const shallow: any = Array.isArray(root) ? [root[0]] : {};
+            if (root && typeof root === "object" && !Array.isArray(root)) {
+                for (const key of Object.keys(root).slice(0, 16)) {
+                    const value = root[key];
+                    shallow[key] = Array.isArray(value) ? value.slice(0, 1) : value;
+                }
+            }
+            sample = JSON.stringify(shallow).slice(0, 400);
+        } catch {
+            sample = String(root).slice(0, 400);
+        }
+        log(`shop: answer starts ${sample}`);
+    } catch (error) {
+        noteError("shop: describe answer", error);
+    }
+}
+
 // Discord draws a decoration, profile effect, frame or nameplate only when its skuId is a shop product it can look up,
 // so the choices come from its own shop catalog, as on Endcord PC: every one it sells, always current, in the user's
 // language, with previews. The shop is read through its own fetch, not through the shop screen's store: a build where
@@ -458,20 +508,23 @@ function useShopCollectibles() {
             return;
         }
         const read = async () => {
+            let raw: any;
             try {
-                return productsIn(await fetchCategories({}));
+                raw = await fetchCategories({});
             } catch {
                 // Some builds want the options the shop screen passes
-                return productsIn(await fetchCategories({ variantsReturnStyle: 1, includeBundles: true }));
+                raw = await fetchCategories({ variantsReturnStyle: 1, includeBundles: true });
             }
+            return { raw, found: productsIn(raw) };
         };
         Promise.resolve()
             .then(read)
-            .then(found => {
+            .then(({ raw, found }) => {
                 if (!alive) return;
                 if (found.length) setProducts(found);
                 else {
                     log("shop: the answer held no products this build reads");
+                    logShopAnswer(raw);
                     setFailed(true);
                 }
             })
@@ -646,7 +699,7 @@ const DecorationPicker = remember(function DecorationPicker({ selected, shop, se
             .filter(dec => !seen.has(dec.id) && !!seen.add(dec.id))
             .map(dec => ({ id: dec.id, name: dec.label, thumbnail: shopThumbnail(shopPicture((dec as any).item) ?? getDecorationUrl(dec.id), thumbSizes().decoration, thumbSizes().decoration) }));
     }, [shop]);
-    const pick = useCallback((id: string) => set("decorationAsset", selected === id ? undefined : id), [selected, set]);
+    const pick = useCallback((id: string) => attempt("pick decoration", () => set("decorationAsset", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection label={t("Avatar decoration")} items={items} tile={DECORATION_TILE} selected={selected} fit="contain" named={false}
         onPick={pick} onNone={() => set("decorationAsset", undefined)} />;
 });
@@ -658,7 +711,7 @@ const EffectPicker = remember(function EffectPicker({ selected, shop, set }: { s
         const preview = item.thumbnailPreviewSrc ?? item.staticFrameSrc ?? item.reducedMotionSrc;
         return { id: skuId, name, thumbnail: typeof preview === "string" ? shopThumbnail(preview, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
     }), [shop]);
-    const pick = useCallback((id: string) => set("profileEffectId", selected === id ? undefined : id), [selected, set]);
+    const pick = useCallback((id: string) => attempt("pick effect", () => set("profileEffectId", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection label={t("Profile Effect")} items={items} tile={EFFECT_TILE} selected={selected} fit="cover" named={true}
         onPick={pick} onNone={() => set("profileEffectId", undefined)} />;
 });
@@ -679,7 +732,7 @@ const FramePicker = remember(function FramePicker({ selected, shop, set }: { sel
         const layer = frameThumbnail(frame);
         return { id: frame.skuId, name: frame.name, thumbnail: layer ? shopThumbnail(layer, thumbSizes().frame.width, thumbSizes().frame.height) : image, fallback: layer ? image : undefined };
     }), [shop]);
-    const pick = useCallback((id: string) => set("profileFrameId", selected === id ? undefined : id), [selected, set]);
+    const pick = useCallback((id: string) => attempt("pick frame", () => set("profileFrameId", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection label={t("Profile frame")} items={items} tile={EFFECT_TILE} selected={selected} fit="contain" named={true}
         onPick={pick} onNone={() => set("profileFrameId", undefined)} />;
 });
@@ -690,11 +743,11 @@ const NameplatePicker = remember(function NameplatePicker({ selected, shop, set 
         name: plate.name,
         thumbnail: shopThumbnail(getDecorationUrl(plate.skuId), thumbSizes().nameplate.width, thumbSizes().nameplate.height),
     })), [shop]);
-    const pick = useCallback((id: string) => {
+    const pick = useCallback((id: string) => attempt("pick nameplate", () => {
         const plate = shop.find(p => p.skuId === id);
         // What Discord keeps on a user for their nameplate, as Endcord PC saves it
         set("nameplate", selected === id || !plate ? undefined : { skuId: plate.skuId, asset: plate.item.asset, label: plate.item.label, palette: plate.item.palette });
-    }, [selected, shop, set]);
+    }), [selected, shop, set]);
     return <ShopSection label={t("Nameplate")} items={items} tile={NAMEPLATE_TILE} selected={selected} fit="cover" named={true}
         onPick={pick} onNone={() => set("nameplate", undefined)} />;
 });
@@ -777,7 +830,13 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
     }, [stage]);
     useEffect(() => setData(accountData(accountId)), [accountId]);
 
-    const set: Setter = useCallback((key, val) => setData(d => ({ ...d, [key]: val })), []);
+    const set: Setter = useCallback((key, val) => {
+        try {
+            setData(d => ({ ...d, [key]: val }));
+        } catch (error) {
+            noteError(`tap set ${String(key)}`, error);
+        }
+    }, []);
     const account = accounts.find(a => a?.id === accountId);
     const accountAvatar = useMemo(() => account && avatarOf(account), [account]);
     const shop = useShopCollectibles();
@@ -794,6 +853,7 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
             const mine = currentSharable();
             if (mine?.id === id) shareMyProfile(id, mine.data).catch(e => console.error("[Custom Profile] CustomProfile couldn't share the profile", e));
         } catch (e) {
+            noteError("tap Save", e);
             toastError(e);
         } finally {
             setSaving(false);
@@ -808,6 +868,7 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
             // Taken back from other Endcord users too
             if (id && id === myId()) shareMyProfile(id, null).catch(e => console.error("[Custom Profile] CustomProfile couldn't take the profile back", e));
         } catch (e) {
+            noteError("tap Reset", e);
             toastError(e);
         } finally {
             onClose();
@@ -817,6 +878,7 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
         try {
             repair();
         } catch (e) {
+            noteError("tap Repair", e);
             console.error("[Custom Profile] CustomProfile repair failed", e);
         }
         onClose();
