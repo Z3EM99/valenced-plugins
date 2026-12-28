@@ -23,9 +23,10 @@ import {
 	Text,
 	TextInput,
 	View,
+	missingRuntime,
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
-import { copyLog } from './log'
+import { copyLog, log } from './log'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
 import { WHEEL_URI } from './wheel'
@@ -562,8 +563,23 @@ function BlacklistPage({
 
 /* -------------------------------------------------------------- settings --- */
 
+let reportedMissing = false
+
 export default function SettingsScreen() {
 	const [current, setCurrent] = React.useState<Settings>(() => settings())
+
+	// Once per session: if a part of the runtime never arrived, the log says which
+	// part, instead of leaving an empty screen with nothing to go on.
+	if (!reportedMissing) {
+		reportedMissing = true
+		try {
+			const missing = missingRuntime()
+			if (missing.length > 0) log(`settings: runtime missing ${missing.join(', ')}`)
+			else log('settings: runtime complete, drawing the screen')
+		} catch {
+			log('settings: could not check the runtime')
+		}
+	}
 	const [page, setPage] = React.useState<'main' | 'blacklist'>('main')
 	const [picking, setPicking] = React.useState<null | 'mine' | 'others' | 'border'>(
 		null,
