@@ -1072,19 +1072,59 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (!props || typeof props !== 'object') return
 					const profile = profileNow()
 					if (!profile) return
-					// a badge of ours, drawn from its own picture
+					const me = myId()
+					const mine = (value: Any): boolean => {
+						if (!value) return false
+						if (typeof value === 'string') return isMe(value)
+						return isMe(value.id ?? value.userId ?? value.user?.id)
+					}
+					// A badge of ours, drawn from its own picture
 					if (typeof props.id === 'string' && props.id.startsWith(PROFILE_BADGE_PREFIX) && props.iconSrc && !props.source) {
 						args[1] = { ...props, source: { uri: props.iconSrc } }
 						return
 					}
-					// the banner: the record carries the marker, the picture is the one saved here
-					const drawsUser = 'user' in props || 'userId' in props || 'avatar' in props
-					if (props.banner === CUSTOM_BANNER && profile.banner && !props.source && !drawsUser) {
-						args[1] = { ...props, source: { uri: profile.banner } }
-						return
+					let next: Any = props
+					// The element that draws a user or a profile is handed ours instead of the record the server sent:
+					// this is the route that does not need a module name, because it acts on the props being drawn
+					if (props.user && mine(props.user) && typeof props.user === 'object') {
+						next = { ...next, user: fakeUser(props.user, profile) }
 					}
-					// A decoration is not handled here: an avatar element carries the decoration as a prop, so writing a
-					// source onto it replaced the avatar's own picture with the ring and the avatar disappeared.
+					if (props.author && typeof props.author === 'object' && mine(props.author)) {
+						next = { ...next, author: fakeUser(props.author, profile) }
+					}
+					if (props.profile && typeof props.profile === 'object' && mine(props.profile.userId ?? props.profile.id ?? props.profile.user)) {
+						next = { ...next, profile: fakeProfile(props.profile, profile) }
+					}
+					// The badge row: an element holding the badges of the account that is ours gets our list
+					if (Array.isArray(props.badges) && (mine(props.userId) || mine(props.user) || mine(props.id) || !props.userId)) {
+						const ours = badgeList(profile)
+						if (ours) next = { ...next, badges: ours }
+					}
+					// The ring around the avatar: the element carries the decoration it was given, so it is given ours
+					const worn = profile.cosmetics?.decoration
+					if (worn && (props.avatarDecoration || props.avatarDecorationData || props.decoration)) {
+						const asset = profile.cosmetics?.decorationHash || worn
+						const ring = { asset, skuId: worn, expiresAt: null }
+						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
+					}
+					// Any picture of ours that Discord built from its own CDN is replaced at the element that draws it
+					const source = next.source
+					const uri = typeof source === 'string' ? source : typeof source?.uri === 'string' ? source.uri : ''
+					if (uri && me) {
+						if (uri.includes('/avatars/') && uri.includes(me) && profile.avatar) {
+							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.avatar } }
+						} else if (uri.includes('/banners/') && uri.includes(me) && profile.banner) {
+							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.banner } }
+						} else if (worn && /avatar-decoration|collectibles-shop/.test(uri)) {
+							const asset = profile.cosmetics?.decorationHash || worn
+							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${String(asset).startsWith('a_') ? 'animated' : 'static'}` } }
+						}
+					}
+					// The banner element: the record's marker, with the picture saved here
+					if (props.banner === CUSTOM_BANNER && profile.banner && !props.source) {
+						next = { ...next, source: { uri: profile.banner } }
+					}
+					if (next !== props) args[1] = next
 				} catch {
 					// The element goes out as it was.
 				}
@@ -1103,6 +1143,26 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						`badge picture (${key})`,
 					),
 				)
+			}
+			// React's own createElement draws the same tree on the screens that do not go through jsx
+			try {
+				const react = lookupModule(withProps('createElement'))[0] as Any | undefined
+				if (react && typeof react.createElement === 'function') {
+					undos.push(
+						wrap(
+							react,
+							'createElement',
+							original =>
+								function (this: Any, ...args: unknown[]) {
+									check(args)
+									return (original as Any).apply(this, args)
+								},
+							'badge picture (createElement)',
+						),
+					)
+				}
+			} catch (error) {
+				noteError('find createElement', error)
 			}
 			log('badge picture: drawn through the element creator')
 		}
