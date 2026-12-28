@@ -29,9 +29,11 @@ import {
 	React,
 	Stores,
 	View,
+	after,
 	createFilterGenerator,
 	getModules,
 	missingRuntime,
+	real,
 	instead,
 	isValidElement,
 } from './runtime'
@@ -367,15 +369,165 @@ function dressList(node: any, state: { found: boolean }): any {
 	}
 }
 
+let reportedShape = false
+
+/** Names the elements in a tree, for the log, so a log says what the chat holds. */
+function describe(node: any, out: string[], depth = 0): void {
+	if (out.length >= 12 || depth > 6) return
+	if (Array.isArray(node)) {
+		for (const child of node) describe(child, out, depth)
+		return
+	}
+	if (!isValidElement?.(node)) return
+	const element = node as any
+	out.push(nameOf(element.type))
+	describe(element.props?.children, out, depth + 1)
+}
+
+/** Counts what the chat tree holds that a bubble could hang on. */
+function inspect(node: any, counts: { elements: number; messages: number; lists: number }, depth = 0): void {
+	if (depth > 12) return
+	if (Array.isArray(node)) {
+		for (const child of node) inspect(child, counts, depth)
+		return
+	}
+	if (!isValidElement?.(node)) return
+	const element = node as any
+	counts.elements++
+	const props = element.props
+	if (factsOf(props)) counts.messages++
+	if (props && typeof props.renderItem === 'function') counts.lists++
+	inspect(props?.children, counts, depth + 1)
+}
+
 /** Dresses one render of the chat screen. */
 function dressChat(tree: any): any {
 	const state = { found: false }
 	const withList = dressList(tree, state)
+
+	if (!reportedShape) {
+		reportedShape = true
+		try {
+			const names: string[] = []
+			describe(withList, names)
+			const counts = { elements: 0, messages: 0, lists: 0 }
+			inspect(withList, counts)
+			log(
+				`chat tree: ${counts.elements} elements, ${counts.messages} carrying a message, ${counts.lists} with renderItem`,
+			)
+			log(`chat tree names: ${names.join(' > ')}`)
+		} catch (error) {
+			noteError('inspect', error)
+		}
+	}
+
 	try {
 		return walk(withList, settings().avatar === 'inside').node
 	} catch (error) {
 		noteError('walk', error)
 		return withList
+	}
+}
+
+
+/* --------------------------------------------------------- element hook --- */
+
+/** Messages already dressed in this tick, so one message cannot get two bubbles. */
+const dressedThisTick = new Set<string>()
+let clearScheduled = false
+
+function markDressed(id: string): boolean {
+	if (dressedThisTick.has(id)) return false
+	dressedThisTick.add(id)
+	if (!clearScheduled) {
+		clearScheduled = true
+		try {
+			setTimeout(() => {
+				dressedThisTick.clear()
+				clearScheduled = false
+			}, 0)
+		} catch {
+			// No timers to clear on: keep the set small rather than let it grow.
+			clearScheduled = false
+			if (dressedThisTick.size > 500) dressedThisTick.clear()
+		}
+	}
+	return true
+}
+
+/**
+ * Dresses one element as it is created. This is the route that does not depend on
+ * knowing a component's name: every element in the app passes through the JSX
+ * runtime or React.createElement, so a message element is caught wherever it is
+ * rendered, the list's rows included.
+ */
+function dressElement(element: any): any {
+	if (!element || typeof element !== 'object') return element
+	const props = element.props
+	if (!props || typeof props !== 'object') return element
+	if (props.__messageBubbles) return element
+
+	// Named once per component, so a log says which element carried a message even
+	// when that message could not be read.
+	const label = nameOf(element.type)
+	once(`saw ${label}`, `an element carried a message: ${label}`)
+
+	const facts = factsOf(props)
+	if (!facts) {
+		once(`unreadable ${label}`, `the message on ${label} had no id or author, so it was left alone`)
+		return element
+	}
+
+	// An inside avatar is drawn by the chat walk, which can see the whole row.
+	if (settings().avatar === 'inside') return element
+	if (!markDressed(facts.id ?? '')) return element
+
+	try {
+		return bubbleFor(element, facts)
+	} catch (error) {
+		noteError('element', error)
+		return element
+	}
+}
+
+function installElementHooks(cleanup: (fn: () => void) => void): void {
+	const runtime = real(['react', 'ReactJSXRuntime'])
+	const react = real(['react', 'React'])
+	const patch = real(['patcher', 'after'])
+
+	if (typeof patch !== 'function') {
+		log('the patcher is not there, so no element hook was attached')
+		return
+	}
+
+	const hook = (element: any) => {
+		try {
+			return dressElement(element)
+		} catch (error) {
+			noteError('element hook', error)
+			return element
+		}
+	}
+
+	for (const key of ['jsx', 'jsxs', 'jsxDEV']) {
+		try {
+			if (typeof runtime?.[key] !== 'function') continue
+			cleanup(patch(runtime, key, hook))
+			log(`element hook attached to the JSX runtime (${key})`)
+		} catch (error) {
+			noteError(`hook ${key}`, error)
+		}
+	}
+
+	try {
+		if (typeof react?.createElement !== 'function') {
+			log('createElement is not there, so only the JSX runtime is hooked')
+			return
+		}
+		cleanup(patch(react, 'createElement', hook))
+		log('element hook attached to createElement')
+	} catch (error) {
+		noteError('hook createElement', error)
 	}
 }
 
@@ -388,7 +540,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.4 started')
+		log('Message Bubbles 1.0.5 started')
 
 		try {
 			const missing = missingRuntime()
@@ -409,6 +561,8 @@ export default plugin({
 			skipped = 0
 			named.clear()
 		})
+
+		installElementHooks(cleanup)
 
 		attach(withNamedDefault('ChatView'), (exports: any) => {
 			if (chatPatched) return
