@@ -103,20 +103,26 @@ export function isBlocked(
  * The colour one bubble takes.
  *
  * In Custom mode the user's own bubbles take `mine` and everyone else's take
- * `others`. In Role mode the user's own still take `mine`, because a role colour
- * is what other people's bubbles are for, and everyone else takes their top role
- * colour, falling back to `others` when they have no role with a colour.
+ * `others`. In Role mode every bubble takes its sender's top role colour, the
+ * user's included, and falls back to the custom colour for that side when the
+ * person has no role carrying a colour.
  */
 export function bubbleColour(
 	settings: Settings,
 	author: AuthorFacts,
 	isMine: boolean,
 ): string {
-	if (isMine) return normaliseHex(settings.mine) ?? '#7C5CFF'
+	const mine = normaliseHex(settings.mine) ?? '#7C5CFF'
+	const others = normaliseHex(settings.others) ?? '#2B7FFF'
+
+	// Role mode is the person's top role colour for everyone, the user included,
+	// so the two custom colours are not used there except as the fallback for a
+	// person whose roles carry no colour.
 	if (settings.mode === 'role') {
-		return normaliseHex(author.roleColour) ?? normaliseHex(settings.others) ?? '#2B7FFF'
+		return normaliseHex(author.roleColour) ?? (isMine ? mine : others)
 	}
-	return normaliseHex(settings.others) ?? '#2B7FFF'
+
+	return isMine ? mine : others
 }
 
 /**
@@ -145,6 +151,18 @@ export function decide(
 	return { show: true, reason: 'bubble', colour }
 }
 
+/**
+ * The colour the border takes: its own colour in custom mode, and the bubble's
+ * own colour when it follows the fill, which is what keeps the approved look.
+ */
+export function borderColourFor(settings: Settings, fillColour: string): string {
+	if (!settings.borderOn) return 'transparent'
+	if (settings.borderMode === 'custom') {
+		return normaliseHex(settings.borderColour) ?? fillColour
+	}
+	return fillColour
+}
+
 export interface BubbleStyle {
 	backgroundColor: string
 	borderWidth: number
@@ -166,9 +184,7 @@ export function bubbleStyle(settings: Settings, colour: string): BubbleStyle {
 	const style: BubbleStyle = {
 		backgroundColor: withTransparency(colour, settings.fill),
 		borderWidth: settings.borderOn ? 1 : 0,
-		borderColor: settings.borderOn
-			? withTransparency(colour, settings.border)
-			: 'transparent',
+		borderColor: withTransparency(borderColourFor(settings, colour), settings.border),
 		borderRadius: radius,
 		// A little more side room than a plain line of text, and a little above and
 		// below it, so the bubble reads as a shape rather than a highlight.
