@@ -3,6 +3,7 @@
 package com.z3em99.chatbubbles
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -83,6 +84,7 @@ val chatBubbles = plugin {
         registerNativeMethod("$ID.pushChat") { args -> Overlay.pushChat(args.firstOrNull() as? String) }
         registerNativeMethod("$ID.takeSend") { args -> Overlay.takePendingSend() }
         registerNativeMethod("$ID.setOptions") { args -> Overlay.setOptions(args.firstOrNull() as? String) }
+        registerNativeMethod("$ID.takeHideRequest") { args -> Overlay.takeHideRequest() }
         registerNativeMethod("$ID.closePanel") { args ->
             Overlay.closePanel("closed by the script")
             null
@@ -128,6 +130,10 @@ internal object Overlay {
     private var panelOpen = false
     private var sizeDp = BUBBLE_DP
     private var badge = true
+    private var hideRequested = false
+    private var inForeground = false
+    private var resumed = 0
+    private var lifecycle: Application.ActivityLifecycleCallbacks? = null
     private var opacity = 100
     private var onlyUnread = false
 
@@ -142,6 +148,7 @@ internal object Overlay {
         pluginScope.withAppContext { context ->
             appContext = context.applicationContext
             note("app context ready (${context.packageName})")
+            watchLifecycle(context.applicationContext)
         }
 
         pluginScope.withAppActivity { act ->
@@ -152,6 +159,7 @@ internal object Overlay {
     }
 
     fun stop() {
+        unwatchLifecycle()
         closePanel("plugin stopped")
         removeBubble("plugin stopped")
         note("native half stopped")
@@ -373,6 +381,61 @@ internal object Overlay {
         }
     }
 
+    /** Discord in the front means the bubble steps aside: he has the chat itself there. */
+    private fun watchLifecycle(context: Context) {
+        if (lifecycle != null) return
+        val application = context as? Application ?: run {
+            note("no Application to watch; the bubble stays out even inside Discord")
+            return
+        }
+        val callbacks = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) {
+                resumed += 1
+                setForeground(true)
+            }
+
+            override fun onActivityPaused(activity: Activity) {
+                resumed = (resumed - 1).coerceAtLeast(0)
+                if (resumed == 0) setForeground(false)
+            }
+
+            override fun onActivityCreated(activity: Activity, state: android.os.Bundle?) {}
+            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, state: android.os.Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        }
+        try {
+            application.registerActivityLifecycleCallbacks(callbacks)
+            lifecycle = callbacks
+            note("watching Discord's activity: the bubble hides while Discord is in front")
+        } catch (t: Throwable) {
+            note("could not watch the activity: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    private fun unwatchLifecycle() {
+        val callbacks = lifecycle ?: return
+        lifecycle = null
+        try {
+            (appContext as? Application)?.unregisterActivityLifecycleCallbacks(callbacks)
+        } catch (t: Throwable) {
+            note("could not stop watching the activity: ${t.message}")
+        }
+    }
+
+    private fun setForeground(value: Boolean) {
+        if (inForeground == value) return
+        inForeground = value
+        if (value) {
+            note("Discord came to the front; the bubble steps aside")
+            closePanel("Discord came to the front")
+        } else {
+            note("Discord went to the back; the bubble comes back")
+        }
+        updateVisibility()
+    }
+
     /** Draws the bubble at its new size where it stands. The window itself never changes. */
     private fun resizeBubble() {
         val view = bubbleView ?: return
@@ -388,7 +451,7 @@ internal object Overlay {
                 removeBubble("switch off")
                 return@post
             }
-            val shouldShow = !onlyUnread || (chat?.unread ?: 0) > 0 || panelOpen
+            val shouldShow = !inForeground && (!onlyUnread || (chat?.unread ?: 0) > 0 || panelOpen)
             if (shouldShow) {
                 val act = activity
                 if (act != null) {
@@ -401,7 +464,12 @@ internal object Overlay {
                     }
                 }
             } else {
-                removeBubble("no unread messages")
+                val reason = when {
+                    inForeground -> "Discord is in the front"
+                    onlyUnread && (chat?.unread ?: 0) == 0 -> "no unread messages"
+                    else -> "switch off"
+                }
+                removeBubble(reason)
             }
         }
     }
@@ -510,6 +578,25 @@ internal object Overlay {
         }
     }
 
+    /**
+     * The panel's Hide bubble button: the same thing as turning the switch off, so the settings page
+     * shows it off and he can bring it back from there.
+     */
+    fun takeHideRequest(): Boolean {
+        val asked = hideRequested
+        hideRequested = false
+        return asked
+    }
+
+    fun hideFromPanel() {
+        enabled = false
+        writeEnabled(false)
+        hideRequested = true
+        note("bubble hidden from the panel; the switch in settings is now off")
+        closePanel("hidden from the panel")
+        removeBubble("hidden from the panel")
+    }
+
     // ------------------------------------------------------------------ the panel window
 
     fun togglePanel() {
@@ -595,10 +682,15 @@ internal object Overlay {
                 note("panel blur not available below Android 12; the glass is the tint alone")
             }
 
-            val view = PanelView(context) { text ->
-                pendingSend = text
-                note("reply handed to the script (${text.length} characters)")
-            }
+            val view = PanelView(
+                context,
+                onSend = { text ->
+                    pendingSend = text
+                    note("reply handed to the script (${text.length} characters)")
+                },
+                onHide = { hideFromPanel() },
+                onClose = { closePanel("the X in the panel") },
+            )
             view.show(chat, avatar)
 
             try {
@@ -857,7 +949,12 @@ internal class BubbleView(context: Context) : View(context) {
 }
 
 /** The panel: who the chat is with, the recent messages, and a field to reply in. */
-internal class PanelView(context: Context, private val onSend: (String) -> Unit) : LinearLayout(context) {
+internal class PanelView(
+    context: Context,
+    private val onSend: (String) -> Unit,
+    private val onHide: () -> Unit,
+    private val onClose: () -> Unit,
+) : LinearLayout(context) {
     private val density = context.resources.displayMetrics.density
     private val title = TextView(context)
     private val face = AvatarView(context)
@@ -885,6 +982,28 @@ internal class PanelView(context: Context, private val onSend: (String) -> Unit)
         title.typeface = Typeface.DEFAULT_BOLD
         title.maxLines = 1
         header.addView(title, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        val hide = TextView(context)
+        hide.text = "Hide bubble"
+        hide.setTextColor(0xCCFFFFFF.toInt())
+        hide.textSize = 12f
+        hide.setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+        hide.background = GradientDrawable().apply {
+            cornerRadius = 12f * density
+            setColor(0x33FFFFFF)
+        }
+        hide.setOnClickListener { onHide() }
+        header.addView(hide, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        val close = TextView(context)
+        close.text = "\u2715"
+        close.setTextColor(0xCCFFFFFF.toInt())
+        close.textSize = 15f
+        close.setPadding((12 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+        close.setOnClickListener { onClose() }
+        val closeParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+        closeParams.leftMargin = (8 * density).toInt()
+        header.addView(close, closeParams)
 
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
