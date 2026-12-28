@@ -7,6 +7,7 @@
  */
 import { Stores } from '@valenced/discord/flux'
 import type { JsonStorage } from '@valenced/json-storage'
+import { noteError } from './log'
 
 /** A badge the plugin can draw: its name, and the picture Discord serves for it. */
 export interface BadgeChoice {
@@ -209,15 +210,22 @@ export function setEnabled(enabled: boolean): void {
 	save({ ...settings(), enabled })
 }
 
-/** Keeps a badge picture the client has already been given, once per badge id. */
+/**
+ * Keeps a badge picture the client has already been given, once per badge id.
+ *
+ * Written as a merge into the document, never a replacement: the same document holds the profile, the editor's record
+ * and the switches, and a replace here would take all of them with it the first time a picture was remembered.
+ */
 export function rememberBadge(id: string, art: BadgeArt): void {
 	const current = settings()
 	if (!id || !art.url || current.badgeArt[id]?.url === art.url) return
 	const next = { ...current.badgeArt, [id]: art }
 	// The library grows as profiles are read; it is not a profile change.
 	try {
-		void storage?.set?.({ ...current, badgeArt: next }, true)
-	} catch {
+		ensureBound()
+		void storage?.set?.({ badgeArt: next })
+	} catch (error) {
+		noteError('badge art: write', error)
 		// Losing a picture only costs a thumbnail.
 	}
 }
