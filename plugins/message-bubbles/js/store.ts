@@ -26,6 +26,10 @@ export interface Settings {
 	border: number
 	/** Whether the border is drawn at all. */
 	borderOn: boolean
+	/** Where the border's colour comes from: its own colour, or the bubble's. */
+	borderMode: 'custom' | 'role'
+	/** The border's own colour, when borderMode is custom. */
+	borderColour: string
 	/** A bubble as wide as the message or as wide as the chat. */
 	width: Width
 	/** Whether the avatar sits inside the bubble or beside it. */
@@ -46,6 +50,8 @@ export const DEFAULTS: Settings = {
 	fill: 20,
 	border: 45,
 	borderOn: true,
+	borderMode: 'role',
+	borderColour: '#FFFFFF',
 	width: 'fit',
 	avatar: 'outside',
 	chats: 'both',
