@@ -24,10 +24,11 @@ import { toastError } from "../adapters/hooks";
 import { choose, pickColor, pickDate, prompt } from "../adapters/dialogs";
 import {
     AVATAR_DECORATIONS, BADGES, BOOST_ICONS, BOOST_LABELS, CollectibleType, type CustomProfileData, type DisplayNameStyles, getDecorationUrl,
-    GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES
+    GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
 } from "./data";
 import { nameEffects, nameFonts } from "./discordTables";
 import JoinCard from "./JoinCard";
+import { directoryTierIcons } from "../render";
 import { shareMyProfile } from "./publish";
 import { accountData, currentSharable, myId, presetsOf, repair, replaceAccount, resetAccount, saveAccount, setPresets } from "./store";
 
@@ -325,32 +326,28 @@ const BadgePicker = remember(function BadgePicker({ set, ...data }: BadgeData & 
     const hasOldName = customIds.includes("oldname");
     // Discord shows one Gifting tier at a time, so the tiers are a single choice
     const giftId = customIds.find(x => GIFT_IDS.includes(x));
+    const toggleSpecial = (id: string) => set("customBadgeIds", customIds.includes(id) ? customIds.filter(x => x !== id) : [...customIds, id]);
     const styles = useStyles();
-    // One badge at a time: picking any badge clears every other kind, so two can never be on together
-    const ONLY = { badgeFlags: 0, nitroLevel: -1, customBadgeIds: [] as string[], boostMonths: -1, tieredBadges: {} as Record<string, number> };
-    const pickOnly = (patch: Partial<typeof ONLY>) => {
-        for (const [key, value] of Object.entries({ ...ONLY, ...patch })) set(key as any, value);
-    };
 
     return <Stack spacing={10}>
         <SectionLabel>{t("Badges")}</SectionLabel>
         <View style={styles.wrap}>
-            {BADGES.map(b => <Pill key={b.flag} label={t(b.label)} icon={b.icon} active={!!(selected & b.flag)} onPress={() => pickOnly({ badgeFlags: (selected & b.flag) ? 0 : b.flag })} />)}
+            {BADGES.map(b => <Pill key={b.flag} label={t(b.label)} icon={b.icon} active={!!(selected & b.flag)} onPress={() => set("badgeFlags", selected ^ b.flag)} />)}
         </View>
 
         <SectionLabel>{t("Evolving Nitro Badge")}</SectionLabel>
         <View style={styles.wrap}>
-            <Pill label={t("None")} active={nitroType === -1} onPress={() => pickOnly({ nitroLevel: -1 })} />
+            <Pill label={t("None")} active={nitroType === -1} onPress={() => set("nitroLevel", -1)} />
             {NITRO_LEVELS.map((n, i) => <Pill key={i} label={t(n.label)} icon={n.icon} active={nitroType === i} onPress={() => {
-                pickOnly({ nitroLevel: i });
+                set("nitroLevel", i);
                 if (i >= 1) set("nitro", true);
             }} />)}
         </View>
 
         <SectionLabel>{t("Special Badges")}</SectionLabel>
         <View style={styles.wrap}>
-            <Pill label={t("Old username")} icon={OLD_NAME_BADGE_ICON} active={hasOldName} onPress={() => pickOnly({ customBadgeIds: hasOldName ? [] : ["oldname"] })} />
-            {(["quest", "meadow", "orbs"] as const).map(id => <Pill key={id} label={t(SPECIAL_BADGES[id].label)} icon={SPECIAL_BADGES[id].icon} active={customIds.includes(id)} onPress={() => pickOnly({ customBadgeIds: customIds.includes(id) ? [] : [id] })} />)}
+            <Pill label={t("Old username")} icon={OLD_NAME_BADGE_ICON} active={hasOldName} onPress={() => toggleSpecial("oldname")} />
+            {(["quest", "meadow", "orbs"] as const).map(id => <Pill key={id} label={t(SPECIAL_BADGES[id].label)} icon={SPECIAL_BADGES[id].icon} active={customIds.includes(id)} onPress={() => toggleSpecial(id)} />)}
         </View>
         {hasOldName && <TextInput
             label={t("Old username displayed in tooltip")}
@@ -363,20 +360,42 @@ const BadgePicker = remember(function BadgePicker({ set, ...data }: BadgeData & 
 
         <SectionLabel>{t("Gifting")}</SectionLabel>
         <View style={styles.wrap}>
-            <Pill label={t("None")} active={!giftId} onPress={() => pickOnly({ customBadgeIds: [] })} />
-            {GIFT_IDS.map((id, i) => <Pill key={id} label={t(GIFT_TIER_NAMES[i])} icon={SPECIAL_BADGES[id].icon} active={giftId === id} onPress={() => pickOnly({ customBadgeIds: [id] })} />)}
+            <Pill label={t("None")} active={!giftId} onPress={() => set("customBadgeIds", customIds.filter(x => !GIFT_IDS.includes(x)))} />
+            {GIFT_IDS.map((id, i) => <Pill key={id} label={t(GIFT_TIER_NAMES[i])} icon={SPECIAL_BADGES[id].icon} active={giftId === id} onPress={() => set("customBadgeIds", [...customIds.filter(x => !GIFT_IDS.includes(x)), id])} />)}
         </View>
 
         <SectionLabel>{t("Boost Badge (Server Booster)")}</SectionLabel>
         <View style={styles.wrap}>
-            <Pill label={t("None")} active={boostLevel === -1} onPress={() => pickOnly({ boostMonths: -1 })} />
-            {BOOST_LABELS.map((label, i) => <Pill key={i} label={t(label)} icon={BOOST_ICONS[i]} active={boostLevel === i} onPress={() => pickOnly({ boostMonths: i })} />)}
+            <Pill label={t("None")} active={boostLevel === -1} onPress={() => set("boostMonths", -1)} />
+            {BOOST_LABELS.map((label, i) => <Pill key={i} label={t(label)} icon={BOOST_ICONS[i]} active={boostLevel === i} onPress={() => set("boostMonths", i)} />)}
         </View>
+
+        {(() => {
+            // The Void badge of the Orbs line: its pictures live in Discord's directory, so they are read, not carried
+            const icons = directoryTierIcons("The Void");
+            const current = tiered["the_void"] ?? -1;
+            const pick = (tier: number) => {
+                const next = { ...tiered };
+                if (tier < 0) delete next["the_void"];
+                else next["the_void"] = tier;
+                set("tieredBadges", next);
+            };
+            return <Stack spacing={10}>
+                <SectionLabel>{t("The Void")}</SectionLabel>
+                <View style={styles.wrap}>
+                    <Pill label={t("None")} active={current === -1} onPress={() => pick(-1)} />
+                    {VOID_TIERS.map((name, i) => <Pill key={name} label={t(name)} icon={icons[name.toLowerCase()]} active={current === i} onPress={() => pick(i)} />)}
+                </View>
+            </Stack>;
+        })()}
 
         {TIERED_BADGES.map(type => {
             const current = tiered[type.key] ?? -1;
             const pick = (tier: number) => {
-                pickOnly({ tieredBadges: tier < 0 ? {} : { [type.key]: tier } });
+                const next = { ...tiered };
+                if (tier < 0) delete next[type.key];
+                else next[type.key] = tier;
+                set("tieredBadges", next);
             };
             return <Stack key={type.key} spacing={10}>
                 <SectionLabel>{t(type.label)}</SectionLabel>
@@ -584,17 +603,24 @@ function readShop(): Promise<ShopCollectible[]> {
         const attempts: any[] = [{}, { variantsReturnStyle: 1, includeBundles: true }, { includeBundles: true }];
         let raw: any;
         let lastError: unknown;
-        for (const options of attempts) {
-            try {
-                // Called on its own module: a method taken off a store and called bare loses `this` and throws
-                raw = await Promise.race([
-                    fetchCategories.call(holder, options),
-                    new Promise((_, reject) => setTimeout(() => reject(new Error(`no answer within ${SHOP_TIMEOUT / 1000} seconds`)), SHOP_TIMEOUT)),
-                ]);
-                break;
-            } catch (error) {
-                lastError = error;
-                log(`shop: call ${JSON.stringify(options)} threw ${(error as any)?.name ?? typeof error}: ${(error as any)?.message ?? String(error)}`);
+        // The first open of the editor is often the first call this build has made: a failure there is retried here
+        // rather than left for him to close and reopen the screen.
+        for (let round = 0; round < 3 && raw === undefined; round++) {
+            for (const options of attempts) {
+                try {
+                    // Called on its own module: a method taken off a store and called bare loses `this` and throws
+                    raw = await Promise.race([
+                        fetchCategories.call(holder, options),
+                        new Promise((_, reject) => setTimeout(() => reject(new Error(`no answer within ${SHOP_TIMEOUT / 1000} seconds`)), SHOP_TIMEOUT)),
+                    ]);
+                    break;
+                } catch (error) {
+                    lastError = error;
+                    log(`shop: call ${JSON.stringify(options)} threw (round ${round + 1}) ${(error as any)?.name ?? typeof error}: ${(error as any)?.message ?? String(error)}`);
+                }
+            }
+            if (raw === undefined && round < 2) {
+                await new Promise(resolve => setTimeout(resolve, 1500));
             }
         }
         if (raw === undefined) throw lastError ?? new Error("the shop did not answer");
@@ -784,9 +810,10 @@ function thumbSizes() {
 }
 
 /** A picker of shop items, with None first, as on Endcord PC */
-function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone }: {
+function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone, loading }: {
     label: string;
     items: GridItem[];
+    loading?: boolean;
     tile: { width: number; height: number; };
     selected?: string;
     fit: "cover" | "contain";
@@ -822,14 +849,18 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone 
         </View>
         {shown.length
             ? <ShopGrid items={shown} tile={tile} selected={selected} fit={fit} named={named} onPick={onPick} />
-            : <Text variant="text-xs/medium" color="text-muted">{items.length ? t("Nothing matches that name.") : t("Nothing here yet.")}</Text>}
+            : <Text variant="text-xs/medium" color="text-muted">{
+                items.length ? t("Nothing matches that name.")
+                    : loading ? t("Reading the Discord shop…")
+                        : t("Nothing here yet.")
+            }</Text>}
         {matches.length > shown.length
             ? <Text variant="text-xs/medium" color="text-muted">{`${shown.length} ${t("of")} ${matches.length}`}</Text>
             : null}
     </Stack>;
 }
 
-const DecorationPicker = remember(function DecorationPicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
+const DecorationPicker = remember(function DecorationPicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     // The shop's decorations, then the ones it no longer sells that Endcord still knows, as on Endcord PC
     const items = useMemo(() => {
         const seen = new Set<string>();
@@ -838,11 +869,11 @@ const DecorationPicker = remember(function DecorationPicker({ selected, shop, se
             .map(dec => ({ id: dec.id, name: dec.label, thumbnail: shopThumbnail(shopPicture((dec as any).item) ?? getDecorationUrl(dec.id), thumbSizes().decoration, thumbSizes().decoration) }));
     }, [shop]);
     const pick = useCallback((id: string) => attempt("pick decoration", () => set("decorationAsset", selected === id ? undefined : id)), [selected, set]);
-    return <ShopSection label={t("Avatar decoration")} items={items} tile={DECORATION_TILE} selected={selected} fit="contain" named={false}
+    return <ShopSection loading={loading} label={t("Avatar decoration")} items={items} tile={DECORATION_TILE} selected={selected} fit="contain" named={false}
         onPick={pick} onNone={() => set("decorationAsset", undefined)} />;
 });
 
-const EffectPicker = remember(function EffectPicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
+const EffectPicker = remember(function EffectPicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(({ skuId, name, item }) => {
         // The shop's preview, like Endcord PC, but shrunk to the tile: the originals are over a megabyte each, and the
         // list shows dozens at once
@@ -850,7 +881,7 @@ const EffectPicker = remember(function EffectPicker({ selected, shop, set }: { s
         return { id: skuId, name, thumbnail: typeof preview === "string" ? shopThumbnail(preview, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick effect", () => set("profileEffectId", selected === id ? undefined : id)), [selected, set]);
-    return <ShopSection label={t("Profile Effect")} items={items} tile={EFFECT_TILE} selected={selected} fit="cover" named={true}
+    return <ShopSection loading={loading} label={t("Profile Effect")} items={items} tile={EFFECT_TILE} selected={selected} fit="cover" named={true}
         onPick={pick} onNone={() => set("profileEffectId", undefined)} />;
 });
 
@@ -864,18 +895,18 @@ function frameThumbnail(frame: ShopCollectible): string | undefined {
     return layer ? `https://cdn.discordapp.com/media/v1/collectibles-shop/${frame.skuId}/${layer.id}/static` : undefined;
 }
 
-const FramePicker = remember(function FramePicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
+const FramePicker = remember(function FramePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(frame => {
         const image = shopThumbnail(getDecorationUrl(frame.skuId), thumbSizes().frame.width, thumbSizes().frame.height);
         const layer = frameThumbnail(frame);
         return { id: frame.skuId, name: frame.name, thumbnail: layer ? shopThumbnail(layer, thumbSizes().frame.width, thumbSizes().frame.height) : image, fallback: layer ? image : undefined };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick frame", () => set("profileFrameId", selected === id ? undefined : id)), [selected, set]);
-    return <ShopSection label={t("Profile frame")} items={items} tile={EFFECT_TILE} selected={selected} fit="contain" named={true}
+    return <ShopSection loading={loading} label={t("Profile frame")} items={items} tile={EFFECT_TILE} selected={selected} fit="contain" named={true}
         onPick={pick} onNone={() => set("profileFrameId", undefined)} />;
 });
 
-const NameplatePicker = remember(function NameplatePicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
+const NameplatePicker = remember(function NameplatePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(plate => ({
         id: plate.skuId,
         name: plate.name,
@@ -886,7 +917,7 @@ const NameplatePicker = remember(function NameplatePicker({ selected, shop, set 
         // What Discord keeps on a user for their nameplate, as Endcord PC saves it
         set("nameplate", selected === id || !plate ? undefined : { skuId: plate.skuId, asset: plate.item.asset, label: plate.item.label, palette: plate.item.palette });
     }), [selected, shop, set]);
-    return <ShopSection label={t("Nameplate")} items={items} tile={NAMEPLATE_TILE} selected={selected} fit="cover" named={true}
+    return <ShopSection loading={loading} label={t("Nameplate")} items={items} tile={NAMEPLATE_TILE} selected={selected} fit="cover" named={true}
         onPick={pick} onNone={() => set("nameplate", undefined)} />;
 });
 
@@ -1115,17 +1146,17 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
                         </View>
                     </Stack>}
                     {!shop.loading && !shop.failed && <Text variant="text-xs/medium" color="text-muted">{shop.stale ? `${t("From the last read")}: ${shop.total}` : `${t("From the Discord shop")}: ${shop.total}`}</Text>}
-                    <DecorationPicker selected={data.decorationAsset} shop={shop.byType[CollectibleType.AVATAR_DECORATION]} set={set} />
+                    <DecorationPicker loading={shop.loading} selected={data.decorationAsset} shop={shop.byType[CollectibleType.AVATAR_DECORATION]} set={set} />
                 </Part>}
                 {stage >= 4 && <Part name="effects">
                     <Divider />
-                    <EffectPicker selected={data.profileEffectId} shop={shop.byType[CollectibleType.PROFILE_EFFECT]} set={set} />
+                    <EffectPicker loading={shop.loading} selected={data.profileEffectId} shop={shop.byType[CollectibleType.PROFILE_EFFECT]} set={set} />
                 </Part>}
                 {stage >= LAST_STAGE && <Part name="frames and names">
                     <Divider />
-                    <FramePicker selected={data.profileFrameId} shop={shop.byType[CollectibleType.PROFILE_FRAME]} set={set} />
+                    <FramePicker loading={shop.loading} selected={data.profileFrameId} shop={shop.byType[CollectibleType.PROFILE_FRAME]} set={set} />
                     <Divider />
-                    <NameplatePicker selected={data.nameplate?.skuId} shop={shop.byType[CollectibleType.NAMEPLATE]} set={set} />
+                    <NameplatePicker loading={shop.loading} selected={data.nameplate?.skuId} shop={shop.byType[CollectibleType.NAMEPLATE]} set={set} />
                     <Divider />
                     <NameStylePicker value={data.displayNameStyles} previewName={previewName} set={set} />
                 </Part>}
