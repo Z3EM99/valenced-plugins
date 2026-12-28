@@ -673,7 +673,8 @@ function readShop(): Promise<ShopCollectible[]> {
 }
 
 /** Whether the shop should be read again: only while it has failed and the grid is still empty */
-export const shouldRetryShop = (failed: boolean, products: number): boolean => failed && products === 0;
+// An answer with no products is as useless as a failed one, so both are retried
+export const shouldRetryShop = (_failed: boolean, products: number): boolean => products === 0;
 
 function useShopCollectibles() {
     const cached = shopCatalogue;
@@ -734,10 +735,11 @@ function useShopCollectibles() {
     // grid fills the moment it answers: no closing and reopening the screen.
     useEffect(() => {
         // Nothing to retry once the grid has products, and nothing to retry forever after a success
-        if (!shouldRetryShop(failed, products.length)) return;
+        // Bounded: twelve tries over a minute, then the grid stays as it is until the screen is opened again
+        if (!shouldRetryShop(failed, products.length) || attempt >= 12) return;
         const timer = setTimeout(() => setAttempt(a => a + 1), 5000);
         return () => clearTimeout(timer);
-    }, [failed, attempt, products.length]);
+    }, [failed, attempt, products.length, loading]);
 
     const byType = useMemo(() => {
         const lists: ShopLists = { 0: [], 1: [], 2: [], 3: [] };
