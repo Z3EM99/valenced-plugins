@@ -17,8 +17,9 @@ import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
 import { probeBadges } from './badgeprobe'
-import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS } from './ported/data'
+import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
 import {
+	bumpVersion,
 	dataVersion,
 	hasAnything,
 	myId,
@@ -136,7 +137,8 @@ function directoryEntries(): Any[] {
 	} catch (error) {
 		noteError('badge directory', error)
 	}
-	directoryCache = { version: dataVersion(), entries }
+	// An empty answer is not kept: the directory fills as the app starts, and the next read may have it
+	if (entries.length) directoryCache = { version: dataVersion(), entries }
 	return entries
 }
 
@@ -171,13 +173,15 @@ const firstWord = (value: string) => value.split(/[\s(]/)[0]
 
 /** The pictures a directory entry's tiers carry, by tier name, for the editor's pills */
 export function directoryTierIcons(entryName: string): Record<string, string> {
-	const icons: Record<string, string> = {}
+	// The art this plugin carries answers first, so the pills are never bare; the directory corrects it when it arrives
+	const icons: Record<string, string> = { ...VOID_TIER_ART }
 	try {
 		const entry = directoryBadge([entryName])
 		const tiers: Any[] = Array.isArray(entry?.tiers) ? entry.tiers : []
+		const entryPicture = entry?.simple_icon_url ?? entry?.simple_icon_raster_url
 		for (const tier of tiers) {
 			const name = normal(tier?.name ?? tier?.label ?? tier?.description)
-			const picture = tier?.simple_icon_url ?? tier?.simple_icon_raster_url
+			const picture = tier?.simple_icon_url ?? tier?.simple_icon_raster_url ?? entryPicture
 			if (name && typeof picture === 'string' && picture.startsWith('https://')) icons[name] = picture
 		}
 	} catch {
@@ -199,20 +203,27 @@ function badgeEntry(names: string[], description: string, tierName?: string, fal
 	if (!found && readable) return undefined
 	if (!picture || !String(picture).startsWith('https://')) return undefined
 	const raster = (found?.simple_icon_raster_url ?? picture) as string
-	return {
+	// Discord builds a badge's picture from its icon hash where it has one, and an empty hash draws the placeholder
+	// with a plus in it. The hash is taken from the picture link, and left out entirely when there is none.
+	const hash = /badge-icons\/([0-9a-f]{16,64})\./i.exec(picture)?.[1]
+	const entry: Any = {
 		id: id || fallbackId || names[0],
 		badge_id: id || undefined,
 		name: found?.name ?? description,
 		description: found?.description ?? description,
-		icon: '',
 		simple_icon_url: picture,
 		simple_icon_raster_url: raster,
 	}
+	if (hash) entry.icon = hash
+	return entry
 }
 
 function badgeList(profile: Profile): Any[] | undefined {
 	const badges = profile.badges
 	if (!badges) return undefined
+	// Never drawn from an empty directory: an id Discord cannot place draws the placeholder, so the real badges stay
+	// until the directory has been read, and the profile is redrawn the moment it is.
+	if (!directoryEntries().length) return undefined
 	const list: Any[] = []
 	const add = (entry: Any | undefined) => {
 		if (entry) list.push(entry)
@@ -221,7 +232,8 @@ function badgeList(profile: Profile): Any[] | undefined {
 	// Picked from the library of pictures taken off real profiles
 	for (const badge of badges.chosen ?? []) {
 		if (typeof badge?.url !== 'string') continue
-		add({ id: badge.id, badge_id: badge.id, name: badge.description ?? badge.id, description: badge.description ?? badge.id, icon: badge.icon ?? '', simple_icon_url: badge.url, simple_icon_raster_url: badge.url })
+		const hash = /badge-icons\/([0-9a-f]{16,64})\./i.exec(badge.url)?.[1] ?? badge.icon
+		add({ id: badge.id, badge_id: badge.id, name: badge.description ?? badge.id, description: badge.description ?? badge.id, ...(hash ? { icon: hash } : {}), simple_icon_url: badge.url, simple_icon_raster_url: badge.url })
 	}
 
 	// The flag badges
@@ -598,6 +610,30 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 	} else {
 		log('account age: not found, the creation date stays Discord\'s')
 	}
+
+	// The badge directory fills a few seconds after the app starts. Until it does, badges are left alone; the moment
+	// it answers, every drawn profile is rebuilt with them.
+	let directoryWaits = 0
+	log('badge directory: waiting before drawing badges')
+	const directoryTimer = setInterval(() => {
+		directoryWaits++
+		try {
+			const entries = directoryEntries()
+			if (entries.length) {
+				clearInterval(directoryTimer)
+				log(`badge directory ready: ${entries.length} entries, redrawing`)
+				bumpVersion()
+				redraw()
+			} else if (directoryWaits >= 40) {
+				clearInterval(directoryTimer)
+				log('badge directory: never answered, badges stay Discord\'s')
+			}
+		} catch (error) {
+			clearInterval(directoryTimer)
+			noteError('badge directory wait', error)
+		}
+	}, 700)
+	cleanup(() => clearInterval(directoryTimer))
 
 	// Read-only: what the badge directory holds for the Orbs line, once per run
 	try {
