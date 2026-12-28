@@ -20,6 +20,7 @@ import {
 	dataVersion,
 	hasAnything,
 	myId,
+	rememberBadge,
 	settings,
 	type Profile,
 } from './store'
@@ -114,6 +115,17 @@ function wrap(module: Any, key: string, build: (original: Any) => Any, where: st
 function badgeList(profile: Profile): Any[] | undefined {
 	const badges = profile.badges
 	if (!badges) return undefined
+	const chosen = badges.chosen ?? []
+	if (chosen.length) {
+		return chosen
+			.filter(badge => typeof badge?.url === 'string' && badge.url.startsWith('https://'))
+			.map(badge => ({
+				id: badge.id,
+				description: badge.description ?? badge.id,
+				icon: badge.icon ?? '',
+				simple_icon_url: badge.url,
+			}))
+	}
 	const list: Any[] = []
 	if (typeof badges.nitroLevel === 'number' && badges.nitroLevel >= 0) {
 		list.push({ id: 'premium', description: `Nitro ${badges.nitroLevel}` })
@@ -134,6 +146,31 @@ function badgeList(profile: Profile): Any[] | undefined {
 		list.push({ id: key, description: `${key} ${tier}` })
 	}
 	return list.length ? list : undefined
+}
+
+/**
+ * Keeps the picture of every badge the client has already been given. Discord
+ * puts the link on the badge itself, so this is how the picker gets art without
+ * any asset registry.
+ */
+function collectBadges(record: Any): void {
+	try {
+		const list = record?.badges
+		if (!Array.isArray(list)) return
+		for (const badge of list) {
+			const id = badge?.id
+			const url = badge?.simple_icon_url
+			if (typeof id === 'string' && typeof url === 'string' && url.startsWith('https://')) {
+				rememberBadge(id, {
+					description: typeof badge.description === 'string' ? badge.description : undefined,
+					url,
+					icon: typeof badge.icon === 'string' ? badge.icon : undefined,
+				})
+			}
+		}
+	} catch {
+		// A profile without badges is the normal case.
+	}
 }
 
 /** The user Discord is asked for: the name and avatar come from the profile. */
@@ -249,6 +286,7 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 				original =>
 					function (this: Any, id: string, ...rest: unknown[]) {
 						const record = original.call(this, id, ...rest)
+						collectBadges(record)
 						const profile = profileNow()
 						if (!profile || !isMe(id) || !record) return record
 						try {

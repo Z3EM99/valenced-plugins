@@ -8,8 +8,27 @@
 import { Stores } from '@valenced/discord/flux'
 import type { JsonStorage } from '@valenced/json-storage'
 
+/** A badge the plugin can draw: its name, and the picture Discord serves for it. */
+export interface BadgeChoice {
+	id: string
+	description?: string
+	/** The full https link Discord gives a badge. */
+	url: string
+	/** The badge's own icon hash, when it came with one. */
+	icon?: string
+}
+
+/** Every badge picture seen on a real profile, so the picker has something to show. */
+export interface BadgeArt {
+	description?: string
+	url: string
+	icon?: string
+}
+
 /** Badges, as far as a client can draw them. */
 export interface Badges {
+	/** The ones picked from the library, drawn from their own picture links. */
+	chosen?: BadgeChoice[]
 	/** The evolving Nitro badge, 0 to 20. */
 	nitroLevel?: number
 	/** The "originally known as" badge, with the name it shows. */
@@ -68,12 +87,15 @@ export interface Settings {
 	enabled: boolean
 	profile: Profile
 	presets: Preset[]
+	/** Badge pictures collected from profiles as they are read. */
+	badgeArt: Record<string, BadgeArt>
 }
 
 export const DEFAULTS: Settings = {
 	enabled: true,
 	profile: {},
 	presets: [],
+	badgeArt: {},
 }
 
 let storage: JsonStorage<Settings> | null = null
@@ -95,6 +117,7 @@ export function settings(): Settings {
 		enabled: cached?.enabled ?? DEFAULTS.enabled,
 		profile: { ...(cached?.profile ?? {}) },
 		presets: Array.isArray(cached?.presets) ? [...(cached?.presets as Preset[])] : [],
+		badgeArt: { ...(cached?.badgeArt ?? {}) },
 	}
 }
 
@@ -128,6 +151,19 @@ export function saveProfile(profile: Profile): void {
 
 export function setEnabled(enabled: boolean): void {
 	save({ ...settings(), enabled })
+}
+
+/** Keeps a badge picture the client has already been given, once per badge id. */
+export function rememberBadge(id: string, art: BadgeArt): void {
+	const current = settings()
+	if (!id || !art.url || current.badgeArt[id]?.url === art.url) return
+	const next = { ...current.badgeArt, [id]: art }
+	// The library grows as profiles are read; it is not a profile change.
+	try {
+		void storage?.set?.({ ...current, badgeArt: next }, true)
+	} catch {
+		// Losing a picture only costs a thumbnail.
+	}
 }
 
 export function addPreset(name: string, profile: Profile): void {
