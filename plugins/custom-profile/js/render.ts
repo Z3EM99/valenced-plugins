@@ -148,7 +148,6 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 	} catch (error) {
 		noteError('find modules', error)
 	}
-	saySurfaces()
 	return found
 }
 
@@ -156,6 +155,7 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 const surfaces: Record<string, string[]> = { jsx: [], avatar: [], banner: [], badge: [], decoration: [], name: [], userFunction: [] }
 let surfacesModules = 0
 let surfacesSaid = false
+let sawAttach = false
 
 function collectSurfaces(exports: Any): void {
 	try {
@@ -191,7 +191,7 @@ function collectSurfaces(exports: Any): void {
 function saySurfaces(): void {
 	if (surfacesSaid) return
 	surfacesSaid = true
-	log(`— surfaces — looked at ${surfacesModules} modules`)
+	log(`— surfaces — looked at ${surfacesModules} modules; this pass attached: ${[...attached].join(', ') || 'nothing'}`)
 	for (const [group, list] of Object.entries(surfaces)) {
 		const shown = list.slice(0, 8).join(' | ')
 		log(`surfaces ${group}: ${shown || 'none'}${list.length > 8 ? ` (+${list.length - 8})` : ''}`)
@@ -704,6 +704,10 @@ function sayOnce(key: string, line: string): void {
 }
 
 function attachModulePatches(undos: Array<(() => void) | null>): number {
+	// Each pass collects its own surfaces, so the block describes the pass that printed it
+	surfacesModules = 0
+	for (const key of Object.keys(surfaces)) surfaces[key].length = 0
+	const attachedBefore = attached.size
 	let holders: Record<string, { holder: Any; key: string; }> = {}
 	// One pass over the registry for what a prop filter cannot see: the banner helper, the profile sheet's own class,
 	// the names module, and the two pieces the badge row is drawn from.
@@ -1005,6 +1009,11 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 	}
 
 
+	// The block is printed once, by a pass that both attached something and could see the modules:
+	// a pass that attaches while the registry is still empty describes nothing, so the next pass prints instead.
+	if (attached.size > attachedBefore) sawAttach = true
+	if (sawAttach && surfacesModules > 0 && !surfacesSaid) saySurfaces()
+
 	// What is still missing, so the caller knows whether another pass is worth it
 	let missing = 0
 	for (const name of ['banner', 'sheet banner', 'names', 'badges', 'badge picture', 'decoration']) {
@@ -1229,6 +1238,9 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		}
 		if (missing > 0 && lateAttempts < 24) {
 			lateTimer = setTimeout(runLate, lateAttempts < 12 ? 5000 : 20000)
+		} else if (missing > 0) {
+			// Nothing ever attached: one block, from the last attempt, so the count is there either way
+			saySurfaces()
 		}
 	}
 	runLate()
