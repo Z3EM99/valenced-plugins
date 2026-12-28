@@ -1537,6 +1537,15 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 }
 
 /** Makes Discord draw the signed-in user again after a save. */
+/** The badges the row draws, by key and label, in the order it draws them: what the editor reorders */
+export function badgeOrderEntries(profile: Profile): Array<{ key: string; label: string; }> {
+	const list = badgeList(profile) ?? []
+	return list.map(entry => ({
+		key: String(entry.id ?? '').replace(PROFILE_BADGE_PREFIX, ''),
+		label: String(entry.name ?? entry.description ?? entry.id ?? ''),
+	})).filter(entry => !!entry.key)
+}
+
 /**
  * Discord's own badge panel ("Customize your badges") lists the badges it knows. Our badges are registered with it so
  * the panel can reorder and hide the ones he actually set, instead of listing Discord's own and offering them again as
