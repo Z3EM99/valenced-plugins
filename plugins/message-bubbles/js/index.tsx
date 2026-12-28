@@ -659,13 +659,51 @@ function dressElement(element: any): any {
 	}
 }
 
+/** Swaps a module's export for another and returns the way back. */
+function replaceExport(mod: any, key: string, replacement: any): () => void {
+	const had = Object.prototype.hasOwnProperty.call(mod, key)
+	const before = mod[key]
+	mod[key] = replacement
+	return () => {
+		if (had) mod[key] = before
+		else delete mod[key]
+	}
+}
+
+/**
+ * Runs one patch and never lets it take the rest of start with it: a missing
+ * patcher method is logged by name and skipped.
+ */
+function attemptPatch(
+	label: string,
+	cleanup: (fn: () => void) => void,
+	run: () => any,
+): boolean {
+	try {
+		const undo = run()
+		if (typeof undo === 'function') cleanup(undo)
+		return true
+	} catch (error) {
+		noteError(label, error)
+		return false
+	}
+}
+
 function installElementHooks(cleanup: (fn: () => void) => void): void {
 	const runtime = real(['react', 'ReactJSXRuntime'])
 	const react = real(['react', 'React'])
-	const patch = real(['patcher', 'after'])
+	const patcher = real(['patcher'])
+	const patch = patcher?.after
+
+	try {
+		const names = patcher ? Object.keys(patcher) : []
+		log(`patcher methods: ${names.join(', ') || 'none'}`)
+	} catch {
+		log('patcher methods: could not be read')
+	}
 
 	if (typeof patch !== 'function') {
-		log('the patcher is not there, so no element hook was attached')
+		log('the patcher has no after(), so no element hook was attached')
 		return
 	}
 
@@ -679,24 +717,17 @@ function installElementHooks(cleanup: (fn: () => void) => void): void {
 	}
 
 	for (const key of ['jsx', 'jsxs', 'jsxDEV']) {
-		try {
-			if (typeof runtime?.[key] !== 'function') continue
-			cleanup(patch(runtime, key, hook))
-			log(`element hook attached to the JSX runtime (${key})`)
-		} catch (error) {
-			noteError(`hook ${key}`, error)
-		}
+		if (typeof runtime?.[key] !== 'function') continue
+		const ok = attemptPatch(`hook ${key}`, cleanup, () => patch(runtime, key, hook))
+		if (ok) log(`element hook attached to the JSX runtime (${key})`)
 	}
 
-	try {
-		if (typeof react?.createElement !== 'function') {
-			log('createElement is not there, so only the JSX runtime is hooked')
-			return
-		}
-		cleanup(patch(react, 'createElement', hook))
+	if (typeof react?.createElement !== 'function') {
+		log('createElement is not there, so only the JSX runtime is hooked')
+		return
+	}
+	if (attemptPatch('hook createElement', cleanup, () => patch(react, 'createElement', hook))) {
 		log('element hook attached to createElement')
-	} catch (error) {
-		noteError('hook createElement', error)
 	}
 }
 
@@ -709,7 +740,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.10 started')
+		log('Message Bubbles 1.0.11 started')
 
 		try {
 			const missing = missingRuntime()
@@ -759,23 +790,24 @@ export default plugin({
 				}
 			}
 
-			try {
-				if (typeof candidate === 'function') {
-					// A plain function component cannot have its body patched, so the
-					// module's export becomes a stable wrapper that draws its tree.
-					const wrapped = function MessagesConnectedBubbles(props: any) {
-						return hook.call(undefined, [props], component)
-					}
-					;(wrapped as any).displayName = component.displayName ?? component.name
-					cleanup(replaceExport(exports, 'default', wrapped))
-				} else {
-					cleanup(instead(candidate, 'type', hook as any))
-				}
+			const patched =
+				typeof candidate === 'function'
+					? attemptPatch('patch list', cleanup, () => {
+							// A plain function component has no body to patch, so the module's
+							// export becomes a stable wrapper that draws what it rendered.
+							const wrapped = function MessagesConnectedBubbles(props: any) {
+								return hook.call(undefined, [props], component)
+							}
+							;(wrapped as any).displayName = component.displayName ?? component.name
+							return replaceExport(exports, 'default', wrapped)
+						})
+					: attemptPatch('patch list', cleanup, () => instead(candidate, 'type', hook as any))
+
+			if (patched) {
 				listPatched = true
 				log('messages list found, watching the rows it draws')
-			} catch (error) {
-				listPatched = false
-				noteError('patch list', error)
+			} else {
+				log('the messages list was found but could not be patched')
 			}
 		})
 
