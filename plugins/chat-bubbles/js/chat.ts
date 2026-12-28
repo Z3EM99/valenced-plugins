@@ -257,23 +257,122 @@ export async function flushPendingSend(): Promise<void> {
 	}
 	if (!text || !channelId) return
 
-	try {
-		const module = lookupModule(withProps('sendMessage', 'receiveMessage')) as Any | undefined
-		if (!module || typeof module.sendMessage !== 'function') {
-			log('no sendMessage module on this build, the reply was dropped')
-			return
-		}
-		const channel = channelOf(channelId) ?? { id: channelId }
-		module.sendMessage(
-			channel,
-			{ content: text, tts: false, invalidEmojis: [], validNonShortcutEmojis: [] },
-			false,
-			{},
+	if (!sendFound) {
+		sendFound = true
+		const found = findSendModules()
+		log(
+			found.length > 0
+				? `send modules found: ${found.map((entry) => entry.label).join(', ')}`
+				: 'no sendMessage module found by any of the shapes tried',
 		)
-		log(`reply sent to ${channelName} (${text.length} characters)`)
-	} catch (error) {
-		noteError('sending the reply', error)
+		for (const entry of found.slice(0, 2)) {
+			try {
+				log(`${entry.label} methods: ${Object.keys(entry.module).slice(0, 12).join(', ')}`)
+			} catch {
+				// Keys are not always enumerable.
+			}
+		}
 	}
+
+	const channel = channelOf(channelId) ?? { id: channelId }
+	const candidates = findSendModules()
+
+	for (const candidate of candidates) {
+		for (const shape of SHAPES) {
+			try {
+				const result = shape.call(candidate.module, channel, text)
+				if (result && typeof (result as Promise<unknown>).catch === 'function') {
+					void (result as Promise<unknown>).catch((error: unknown) =>
+						noteError(`the ${candidate.label} send rejected`, error),
+					)
+				}
+				log(`reply sent through ${candidate.label} (${shape.label}, ${text.length} characters)`)
+				return
+			} catch (error) {
+				noteError(`${candidate.label} as ${shape.label}`, error)
+			}
+		}
+	}
+
+	log('the reply was dropped: none of the send shapes took it')
+}
+
+let sendFound = false
+
+interface SendCandidate {
+	label: string
+	module: Any
+}
+
+interface SendShape {
+	label: string
+	call: (this: Any, channel: Any, text: string) => unknown
+}
+
+const SHAPES: SendShape[] = [
+	{
+		label: 'channel, message, false, {}',
+		call(channel, text) {
+			return this.sendMessage(
+				channel,
+				{ content: text, tts: false, invalidEmojis: [], validNonShortcutEmojis: [] },
+				false,
+				{},
+			)
+		},
+	},
+	{
+		label: 'channel, message',
+		call(channel, text) {
+			return this.sendMessage(channel, { content: text })
+		},
+	},
+	{
+		label: 'channelId, message',
+		call(channel, text) {
+			return this.sendMessage(typeof channel === 'string' ? channel : channel.id, {
+				content: text,
+			})
+		},
+	},
+	{
+		label: 'channel, message, false',
+		call(channel, text) {
+			return this.sendMessage(channel, { content: text }, false)
+		},
+	},
+]
+
+/**
+ * Every module that carries a sendMessage, found by the neighbours Discord keeps beside it. The
+ * first one that answers without throwing is the one used, and its name goes in the log.
+ */
+function findSendModules(): SendCandidate[] {
+	const out: SendCandidate[] = []
+	const seen = new Set<unknown>()
+
+	const filters: [string, unknown][] = [
+		['sendMessage+receiveMessage', withProps('sendMessage', 'receiveMessage')],
+		['sendMessage+deleteMessage', withProps('sendMessage', 'deleteMessage')],
+		['sendMessage+editMessage', withProps('sendMessage', 'editMessage')],
+		['sendMessage+sendBotMessage', withProps('sendMessage', 'sendBotMessage')],
+		['sendMessage+sendClydeMessage', withProps('sendMessage', 'sendClydeMessage')],
+		['sendMessage+sendGreetMessage', withProps('sendMessage', 'sendGreetMessage')],
+	]
+
+	for (const [label, filter] of filters) {
+		try {
+			const found = lookupModule(filter as never) as Any | undefined
+			if (found && typeof found.sendMessage === 'function' && !seen.has(found)) {
+				seen.add(found)
+				out.push({ label, module: found })
+			}
+		} catch (error) {
+			noteError(label, error)
+		}
+	}
+
+	return out
 }
 
 /** The panel opening clears the count, the way opening the chat would. */
