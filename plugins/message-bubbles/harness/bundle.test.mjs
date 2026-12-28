@@ -319,14 +319,102 @@ check('a chat screen that is missing leaves the plugin running', () => {
 	assert.equal(typeof exported.start, 'function')
 })
 
-check('the settings screen renders after the runtime arrives late', () => {
+/** Renders an element tree the way React would, so the output can be inspected. */
+function render(element, depth = 0) {
+	if (element == null || depth > 80) return element
+	if (Array.isArray(element)) return element.map(child => render(child, depth + 1))
+	if (typeof element !== 'object') return element
+
+	if (typeof element.type === 'function') {
+		return render(element.type(element.props), depth + 1)
+	}
+
+	const children = element.props?.children
+	return {
+		type: element.type,
+		props: { ...element.props, children: render(children, depth + 1) },
+	}
+}
+
+/** Every string in a rendered tree, in order. */
+function texts(node, out = []) {
+	if (node == null) return out
+	if (Array.isArray(node)) {
+		for (const child of node) texts(child, out)
+		return out
+	}
+	if (typeof node === 'string' || typeof node === 'number') {
+		out.push(String(node))
+		return out
+	}
+	if (typeof node === 'object') texts(node.props?.children, out)
+	return out
+}
+
+/** Every host element in a rendered tree. */
+function hosts(node, out = []) {
+	if (node == null) return out
+	if (Array.isArray(node)) {
+		for (const child of node) hosts(child, out)
+		return out
+	}
+	if (typeof node === 'object') {
+		out.push(node)
+		hosts(node.props?.children, out)
+	}
+	return out
+}
+
+check('the settings screen renders its parts after the runtime arrives late', () => {
 	// This is the crash that shipped: the settings screen reached for a hook on
-	// undefined because React had been read before the client provided it.
+	// undefined because React had been read before the client provided it. The
+	// check below it fails an empty screen, which is what shipped next.
 	const { exported } = makeWorld()
 	const element = exported.SettingsComponent({})
 	assert.ok(element, 'the settings screen drew nothing')
-	assert.equal(typeof element.type, 'function', 'a component element came back')
-	assert.ok(element.props, 'the element carries props')
+
+	const tree = render(element)
+	const found = texts(tree)
+	const wanted = [
+		'Message Bubbles',
+		'Are we still on for tonight?',
+		'Yes, nine works for me.',
+		'Colour',
+		'Mode',
+		'Custom',
+		'Role',
+		'My bubbles',
+		'Everyone else',
+		'Radius',
+		'Fill',
+		'Border',
+		'Border source',
+		'Width',
+		'Fit to text',
+		'Avatar',
+		'Outside',
+		'Inside',
+		'Where',
+		'Chats',
+		'DMs',
+		'Servers',
+		'Both',
+		'Blacklist',
+		'Copy log',
+	]
+	for (const label of wanted) {
+		assert.ok(
+			found.some(text => text.includes(label)),
+			`the rendered screen is missing "${label}"`,
+		)
+	}
+
+	const elements = hosts(tree)
+	assert.ok(elements.length > 25, `only ${elements.length} elements were drawn`)
+	assert.ok(
+		elements.some(el => el.type === 'ScrollView'),
+		'the screen has no scroll view',
+	)
 })
 
 check('every hook the settings screen uses is present on the React it reaches', () => {
