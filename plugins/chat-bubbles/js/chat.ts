@@ -33,6 +33,7 @@ let seededFor = ''
 let lastLoggedUnread = -1
 let lastPush = ''
 let pushPaused = false
+let groupSkipLogged = false
 const counted = new Set<string>()
 
 /**
@@ -161,8 +162,17 @@ function newestDm(): { id: string; messages: Any[]; stamp: string } | null {
 	const ids = dmIds().slice(0, DM_SCAN_LIMIT)
 	for (let rank = 0; rank < ids.length; rank += 1) {
 		const id = ids[rank]
-		const messages = rawMessages(id)
 		const channel = channelOf(id)
+		// One-to-one DMs only for now: a group channel is skipped when the conversation is picked.
+		// The group handling stays in place and comes back by removing this block.
+		if (isGroup(channel, recipientsOf(channel))) {
+			if (!groupSkipLogged) {
+				groupSkipLogged = true
+				log('group DMs are skipped: the bubble follows one-to-one DMs only')
+			}
+			continue
+		}
+		const messages = rawMessages(id)
 		const stamp =
 			newestMessageId(messages) ||
 			(typeof channel?.lastMessageId === 'string' ? channel.lastMessageId : '')
@@ -474,6 +484,79 @@ export function subscribeToMessages(onMessage: () => void): () => void {
 		} catch (error) {
 			noteError('unsubscribing from message events', error)
 		}
+	}
+}
+
+/** A handful of the emoji people reach for most, for when Discord will not say. */
+const COMMON_EMOJI = [
+	'\u{1F602}', '\u{1F60D}', '\u{1F62D}', '\u{1F60A}', '\u{1F914}', '\u{1F44D}', '\u{1F44E}', '\u{1F64F}',
+	'\u{1F525}', '\u{2764}\u{FE0F}', '\u{1F494}', '\u{2728}', '\u{1F389}', '\u{1F60E}', '\u{1F621}', '\u{1F440}',
+	'\u{1F4AF}', '\u{1F64C}', '\u{1F91D}', '\u{270C}\u{FE0F}', '\u{1F4AA}', '\u{1F60F}', '\u{1F643}', '\u{1F622}',
+	'\u{1F62E}', '\u{1F971}', '\u{1F634}', '\u{1F923}', '\u{1F973}', '\u{1F917}', '\u{1F929}', '\u{1F44B}',
+	'\u{1F450}', '\u{1F64B}', '\u{1F926}', '\u{1F937}', '\u{1F9D0}', '\u{1F4A9}', '\u{1F47B}', '\u{1F680}',
+	'\u{2B50}', '\u{1F308}', '\u{2600}\u{FE0F}', '\u{1F319}', '\u{26A1}', '\u{1F4A5}', '\u{1F3AF}', '\u{1F4AC}',
+]
+
+/**
+ * The emoji the panel offers: the ones Discord says he reaches for, then his servers' own, then a
+ * short common set so the grid is never empty. Nothing here sends anything; it only fills the
+ * native picker, and a tap inserts the character or the custom token into the message field.
+ */
+export async function pushEmojiToNative(): Promise<void> {
+	const list: { char: string; token: string; name: string; url: string }[] = []
+	const seen = new Set<string>()
+
+	try {
+		const store = (Stores as unknown as Record<string, Any>).EmojiStore
+		const recent = store?.getFrequentlyUsedEmojis?.() ?? []
+		for (const item of Array.isArray(recent) ? recent : []) {
+			const char = typeof item?.uniqueName === 'string' ? item.uniqueName : item?.name
+			if (typeof char !== 'string' || char.length === 0 || seen.has(char)) continue
+			seen.add(char)
+			list.push({ char, token: char, name: char, url: '' })
+		}
+	} catch (error) {
+		noteError('getFrequentlyUsedEmojis', error)
+	}
+
+	try {
+		const store = (Stores as unknown as Record<string, Any>).EmojiStore
+		const guilds = store?.getGuilds?.() ?? {}
+		for (const guildId of Object.keys(guilds)) {
+			const emoji = guilds[guildId]
+			const entries = Array.isArray(emoji) ? emoji : Object.values(emoji ?? {})
+			for (const item of entries) {
+				const name = (item as Any)?.name
+				const id = (item as Any)?.id
+				if (typeof name !== 'string' || typeof id !== 'string') continue
+				const animated = Boolean((item as Any)?.animated)
+				const token = `<${animated ? 'a' : ''}:${name}:${id}>`
+				if (seen.has(token)) continue
+				seen.add(token)
+				list.push({
+					char: '',
+					token,
+					name,
+					url: `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=44`,
+				})
+			}
+		}
+	} catch (error) {
+		noteError('guild emoji', error)
+	}
+
+	for (const char of COMMON_EMOJI) {
+		if (seen.has(char)) continue
+		seen.add(char)
+		list.push({ char, token: char, name: char, url: '' })
+	}
+
+	const capped = list.slice(0, 240)
+	try {
+		await call('setEmojis', [JSON.stringify(capped)])
+		log(`emoji offered in the panel: ${capped.length}`)
+	} catch (error) {
+		noteError('sending the emoji list', error)
 	}
 }
 
