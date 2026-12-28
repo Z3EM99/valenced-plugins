@@ -887,7 +887,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 	let holders: Record<string, { holder: Any; key: string; }> = {}
 	// One pass over the registry for what a prop filter cannot see: the banner helper, the profile sheet's own class,
 	// the names module, and the two pieces the badge row is drawn from.
-	holders = findHolders(['getUserBannerURL', 'getUserAvatarURL', 'getUserAvatarSource', 'DisplayProfile', 'useName', 'getGlobalName', 'getUserTag', 'useBadges', 'ProfileBadge', 'resolveProfileBadgeId', 'jsx'])
+	holders = findHolders(['getUserBannerURL', 'getUserAvatarURL', 'getUserAvatarSource', 'getAvatarDecorationURL', 'getAvatarDecorationSource', 'DisplayProfile', 'useName', 'getGlobalName', 'getUserTag', 'useBadges', 'ProfileBadge', 'resolveProfileBadgeId', 'jsx'])
 
 	// Banners: the profile record says there is one, and this is the helper that turns it into a link
 	let banners: Any | undefined
@@ -1015,7 +1015,6 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					),
 				)
 			}
-			log(`names: ${Object.keys(names).filter(key => typeof names[key] === 'function').slice(0, 6).join(', ')}`)
 		} else if (!attached.has('names')) {
 			sayOnce('names-missing', 'names: not found, names keep Discord\'s')
 		}
@@ -1130,8 +1129,9 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 		} else if (!attached.has('badge picture')) {
 			sayOnce('badge-picture-missing', 'badge picture: ProfileBadge not found')
 		}
-		const ids = holders.resolveProfileBadgeId
+		const ids = attached.has('badge ids') ? undefined : holders.resolveProfileBadgeId
 		if (ids) {
+			attached.add('badge ids')
 			undos.push(
 				wrap(
 					ids.holder,
@@ -1156,6 +1156,10 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 		decorations = lookupModule(withProps('getAvatarDecorationURL'))[0] as Any | undefined
 	} catch (error) {
 		noteError('find decoration links', error)
+	}
+	// The walk reaches modules the prop filter does not, and it runs in this same pass
+	if (!decorations && holders.getAvatarDecorationURL) {
+		decorations = holders.getAvatarDecorationURL.holder
 	}
 	if (!attached.has('decoration') && decorations && typeof decorations.getAvatarDecorationURL === 'function') {
 		attached.add('decoration')
@@ -1324,7 +1328,6 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 	// Attached now, and again until every module has appeared: this registry fills long after the plugin starts
 	let lateAttempts = 0
 	let lateTimer: any = null
-	let redrawnOnce = false
 	const runLate = () => {
 		lateAttempts++
 		let missing = 0
@@ -1335,9 +1338,18 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 			noteError('late patches', error)
 		}
 		// A wrap that lands after the screen drew takes effect on the next draw, so one is asked for here
-		if (attached.size > before && lateAttempts > 1 && !redrawnOnce) {
-			redrawnOnce = true
-			setTimeout(() => { try { redraw() } catch { } }, 0)
+		if (attached.size > before) {
+			const fresh = [...attached].join(', ')
+			// Every attach is followed by a draw, and the log says so: a wrap that lands after the screen painted is
+			// otherwise invisible until something else redraws it
+			setTimeout(() => {
+				try {
+					redraw()
+					log(`redraw after attach: ${fresh}`)
+				} catch (error) {
+					noteError('redraw after attach', error)
+				}
+			}, 0)
 		}
 		if (missing > 0 && lateAttempts < 24) {
 			lateTimer = setTimeout(runLate, lateAttempts < 9 ? 700 : 2500)
