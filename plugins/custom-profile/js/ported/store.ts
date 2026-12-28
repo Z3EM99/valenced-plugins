@@ -97,34 +97,36 @@ export const accountData = (id: string): CustomProfileData => plain(accounts[id]
 export function saveAccount(id: string, patch: CustomProfileData) {
     whenLoaded(() => {
         const accounts = plain(saved.accounts ?? {});
-        // The record as it stands. When the document had not been read, the drawn profile is that record, so it stands
-        // in rather than the save starting from nothing and taking every field the screen did not touch with it.
-        let record: Record<string, any> = { ...(accounts[id] ?? {}) };
-        // What the document held at the moment of the merge, so a record that reads empty says why
-        log(`save: merging into ${id}; ${portedState()}; record fields: ${Object.keys(record).join(", ") || "none"}`);
+        // The record may live under another id than the one the screen holds: the signed-in account is not always the
+        // id the editor was given. Merging into the real record is the whole point, so it is looked for by its fields.
+        let owner = id;
+        let record: Record<string, any> = { ...(accounts[owner] ?? {}) };
+        if (!Object.keys(record).length) {
+            const other = Object.keys(accounts).find(key => !!key && key !== owner && Object.keys(accounts[key] ?? {}).length > 0);
+            if (other) {
+                owner = other;
+                record = { ...(accounts[other] ?? {}) };
+                log(`save: the record lives under ${other}, not ${id}`);
+            }
+        }
         if (!Object.keys(record).length) {
             const drawn = drawnData();
-            if (drawn && Object.keys(drawn).length) {
-                record = { ...(drawn as Record<string, any>) };
-                log(`save: record for ${id} was empty, carried ${Object.keys(record).length} fields over from the drawn profile`);
-            } else {
-                log(`save: record for ${id} was empty and nothing is drawn, this save starts the record`);
-            }
+            if (drawn && Object.keys(drawn).length) record = { ...(drawn as Record<string, any>) };
         }
         for (const [key, value] of Object.entries(patch)) {
             if (value === undefined || value === null || value === "") delete record[key];
             else record[key] = plain(value);
         }
-        accounts[id] = record as CustomProfileData;
-        const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
+        accounts[owner] = record as CustomProfileData;
+        const enabled = { ...plain(saved.enabled ?? {}), [owner]: true };
         // One write for both sections: one entry in the document, one projection onto the drawn profile
         writeSections({ accounts, enabled });
         syncFromStorage();
         onChange();
+        log(`save: ${Object.keys(patch).length} fields for ${owner}, record now ${Object.keys(record).length}`);
     });
 }
 
-/** Writes the whole record, for the one case that means it: loading a preset over the profile */
 export function replaceAccount(id: string, data: CustomProfileData) {
     whenLoaded(() => {
         const accounts = { ...plain(saved.accounts ?? {}), [id]: plain(data) };
