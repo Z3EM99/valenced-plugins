@@ -157,6 +157,9 @@ export function repair() {
 
 export const presetsOf = (id: string): SavedPreset[] => plain(saved.presets?.[id] ?? []);
 
+/** Which accounts the document actually holds presets for, for the read line in the log */
+export const presetKeys = (): string => Object.keys(plain(saved.presets ?? {})).join(", ") || "none";
+
 export function setPresets(id: string, list: SavedPreset[]) {
     whenLoaded(() => {
         const all = { ...plain(saved.presets ?? {}), [id]: plain(list) };
