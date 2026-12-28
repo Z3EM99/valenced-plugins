@@ -6,7 +6,6 @@
  * The page is drawn in Onyx whatever theme the app is on.
  */
 
-import { ToastActionCreators } from '@valenced/discord/actions'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { useState } from 'react'
 import {
@@ -25,6 +24,7 @@ import type { PluginApi } from '@valenced/plugins/types'
 import { avatarUrl, currentUserId, knownUsers } from './look'
 import { CopySheetModal } from './sheet'
 import { palette } from './theme'
+import { openToast } from './toast'
 
 type Any = Record<string, any>
 
@@ -109,7 +109,7 @@ export default function SettingsComponent({
 								runLog.length > 0 ? runLog.join('\n') : 'Copy Look: no run yet.'
 							try {
 								Clipboard.setString(body)
-								ToastActionCreators.open('com.z3em99.copy-look.log', {
+								openToast('com.z3em99.copy-look.log', {
 									text: runLog.length > 0 ? 'Log copied' : 'Nothing run yet',
 								})
 							} catch {
