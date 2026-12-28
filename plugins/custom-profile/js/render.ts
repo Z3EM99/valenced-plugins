@@ -13,10 +13,9 @@
  * off. Copy log says which of them attached.
  */
 import { Stores } from '@valenced/discord/flux'
-import { lookupModule } from '@valenced/modules/finders'
+import { getModules, lookupModule } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
-import { probeBadges } from './badgeprobe'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
 import {
 	bumpVersion,
@@ -107,6 +106,48 @@ function wrap(module: Any, key: string, build: (original: Any) => Any, where: st
 		noteError(`wrap ${where}.${key}`, error)
 		return null
 	}
+}
+
+/**
+ * One pass over every module, for the ones a prop filter cannot see: a hook or a component exported as a module's
+ * default, a helper nested under one, or a class found by its name. Returns where each was found, and which key on it.
+ */
+function findHolders(wanted: string[]): Record<string, { holder: Any; key: string; }> {
+	const found: Record<string, { holder: Any; key: string; }> = {}
+	const left = new Set(wanted)
+	if (!left.size) return found
+	try {
+		getModules(
+			withProps(),
+			(exports: Any) => {
+				if (!left.size) return
+				try {
+					if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return
+					const fallback = exports?.default
+					for (const name of [...left]) {
+						if (typeof exports === 'function' && exports.name === name) {
+							found[name] = { holder: { default: exports }, key: 'default' }
+						} else if (typeof exports[name] === 'function') {
+							found[name] = { holder: exports, key: name }
+						} else if (typeof fallback?.[name] === 'function') {
+							found[name] = { holder: fallback, key: name }
+						} else if (typeof fallback === 'function' && fallback.name === name) {
+							found[name] = { holder: exports, key: 'default' }
+						} else {
+							continue
+						}
+						left.delete(name)
+					}
+				} catch {
+					// One module that cannot be read says nothing about the rest.
+				}
+			},
+			{ max: 12000 },
+		)
+	} catch (error) {
+		noteError('find modules', error)
+	}
+	return found
 }
 
 /**
@@ -206,15 +247,20 @@ function badgeEntry(names: string[], description: string, tierName?: string, fal
 	// Discord builds a badge's picture from its icon hash where it has one, and an empty hash draws the placeholder
 	// with a plus in it. The hash is taken from the picture link, and left out entirely when there is none.
 	const hash = /badge-icons\/([0-9a-f]{16,64})\./i.exec(picture)?.[1]
+	// The directory's own entry is the object Discord's panel draws, so every field of it is carried over and only
+	// the ones we add are ours: a badge reduced to id/description/icon is one its renderer cannot place.
 	const entry: Any = {
-		id: id || fallbackId || names[0],
-		badge_id: id || undefined,
+		...(found ?? {}),
+		id: PROFILE_BADGE_PREFIX + (id || fallbackId || names[0]),
+		badge_id: found?.badge_id ?? found?.id ?? (id || undefined),
 		name: found?.name ?? description,
 		description: found?.description ?? description,
+		icon: hash ?? found?.icon ?? 'custom',
+		iconSrc: picture,
 		simple_icon_url: picture,
 		simple_icon_raster_url: raster,
 	}
-	if (hash) entry.icon = hash
+	if (found && entry.owned === undefined) entry.owned = true
 	return entry
 }
 
@@ -233,7 +279,7 @@ function badgeList(profile: Profile): Any[] | undefined {
 	for (const badge of badges.chosen ?? []) {
 		if (typeof badge?.url !== 'string') continue
 		const hash = /badge-icons\/([0-9a-f]{16,64})\./i.exec(badge.url)?.[1] ?? badge.icon
-		add({ id: badge.id, badge_id: badge.id, name: badge.description ?? badge.id, description: badge.description ?? badge.id, ...(hash ? { icon: hash } : {}), simple_icon_url: badge.url, simple_icon_raster_url: badge.url })
+		add({ id: PROFILE_BADGE_PREFIX + badge.id, badge_id: badge.id, name: badge.description ?? badge.id, description: badge.description ?? badge.id, icon: hash ?? 'custom', iconSrc: badge.url, simple_icon_url: badge.url, simple_icon_raster_url: badge.url })
 	}
 
 	// The flag badges
@@ -289,6 +335,10 @@ function badgeList(profile: Profile): Any[] | undefined {
  * itself comes from the helper patched below, the way Endcord does it.
  */
 const CUSTOM_BANNER = 'custom_profile_banner'
+
+/** Our badge ids are strings Discord does not know, so its own id mapping has to leave them alone. */
+const PROFILE_BADGE_PREFIX = 'cp_'
+
 
 /** The user Discord is asked for: the name and avatar come from the profile. */
 function fakeUser(user: Any, profile: Profile): Any {
@@ -353,6 +403,8 @@ function fakeProfile(record: Any, profile: Profile): Any {
 	if (profile.createdAt) overrides.createdAt = `${profile.createdAt}T00:00:00.000Z`
 
 	const badges = badgeList(profile)
+	// The record carries the list as well as the hook answering it: his build draws the row from one of the two, and
+	// an empty record was what let the real badges through instead of ours.
 	if (badges) overrides.badges = badges
 	if (record.user && typeof record.user === 'object') {
 		// The sheet draws the avatar, the name and the decoration from the profile's own user record
@@ -415,9 +467,37 @@ function noteAnswered(where: string, id: string): void {
 }
 
 /** Whether the id passed to a lookup is the signed-in account. */
+/**
+ * Whether an id is the signed-in account's. Discord does not always hand the same id around: the auth store, the
+ * current user and the profile sheet's own records can each carry a different one on a build like this, and a screen
+ * that passes the other one would get the real account back. Every id the account is known by counts.
+ */
+function myIds(): string[] {
+	const ids = new Set<string>()
+	try {
+		const mine = myId()
+		if (mine) ids.add(mine)
+	} catch {
+		// No auth store.
+	}
+	try {
+		const current = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
+		const id = current?.__cp_origUser?.id ?? current?.id
+		if (typeof id === 'string' && id) ids.add(id)
+	} catch {
+		// No user store.
+	}
+	try {
+		for (const key of Object.keys(settings().ported?.accounts ?? {})) if (key) ids.add(key)
+	} catch {
+		// Nothing saved yet.
+	}
+	return [...ids]
+}
+
 function isMe(id: unknown): boolean {
-	const mine = myId()
-	return typeof id === 'string' && !!mine && id === mine
+	if (typeof id !== 'string' || !id) return false
+	return myIds().includes(id)
 }
 
 /** The account's own record as Discord has it, kept so a guarded save can put the real values back */
@@ -547,6 +627,7 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 	}
 
 	if (users && installEditLookGuard(undos)) {
+		// Always, on every screen: the You bar draws its own name from this record, and only the save is guarded
 		undos.push(
 			wrap(
 				users,
@@ -556,7 +637,6 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 						const user = original.call(this, ...rest)
 						if (user) realUser = user
 						try {
-							if (!wantCustomHere()) return user
 							const profile = profileNow()
 							if (!profile || !user) return user
 							return fakeUser(user, profile)
@@ -669,6 +749,21 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		} else {
 			log('user getAvatarURL: not found, that path keeps Discord\'s avatar')
 		}
+		if (proto && typeof proto.getBannerURL === 'function') {
+			undos.push(
+				wrap(
+					proto,
+					'getBannerURL',
+					original =>
+						function (this: Any, ...args: unknown[]) {
+							const profile = profileNow()
+							if (profile?.banner && isMe((this as Any)?.id)) return profile.banner
+							return original.apply(this, args)
+						},
+					'user getBannerURL',
+				),
+			)
+		}
 		if (proto && typeof proto.getAvatarSource === 'function') {
 			undos.push(
 				wrap(
@@ -705,18 +800,27 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		)
 	}
 
+	// One pass over the registry for what a prop filter cannot see: the banner helper, the profile sheet's own class,
+	// the names module, and the two pieces the badge row is drawn from.
+	const holders = findHolders(['getUserBannerURL', 'DisplayProfile', 'useName', 'getGlobalName', 'getUserTag', 'useBadges', 'ProfileBadge', 'resolveProfileBadgeId', 'jsx'])
+
 	// Banners: the profile record says there is one, and this is the helper that turns it into a link
 	let banners: Any | undefined
+	let bannerKey = 'getUserBannerURL'
 	try {
 		banners = lookupModule(withProps('getUserBannerURL'))[0] as Any | undefined
 	} catch (error) {
 		noteError('find banner links', error)
 	}
-	if (banners && typeof banners.getUserBannerURL === 'function') {
+	if (!banners && holders.getUserBannerURL) {
+		banners = holders.getUserBannerURL.holder
+		bannerKey = holders.getUserBannerURL.key
+	}
+	if (banners && typeof banners[bannerKey] === 'function') {
 		undos.push(
 			wrap(
 				banners,
-				'getUserBannerURL',
+				bannerKey,
 				original =>
 					function (this: Any, user: Any, ...rest: unknown[]) {
 						const profile = profileNow()
@@ -732,8 +836,10 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 
 	// The profile sheet draws the banner with a method of its own, keyed by the user it belongs to
 	try {
-		const found = lookupModule(withName('DisplayProfile'))[0] as Any | undefined
-		const target = (found?.default ?? found) as Any
+		let target: Any
+		const sheet = holders.DisplayProfile
+		if (sheet) target = sheet.holder?.[sheet.key]
+		if (!target) target = (lookupModule(withName('DisplayProfile'))[0] as Any)?.default
 		const proto = target?.prototype
 		if (proto && typeof proto.getBannerURL === 'function') {
 			undos.push(
@@ -754,6 +860,190 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		}
 	} catch (error) {
 		noteError('find profile sheet banner', error)
+	}
+
+	// Names: the You bar, the member list and every row that shows a name ask these, not the user record
+	try {
+		let names: Any | undefined
+		try {
+			names = lookupModule(withProps('useName', 'getGlobalName'))[0] as Any | undefined
+		} catch {
+			// The next shape.
+		}
+		if (!names) {
+			const holder = holders.useName ?? holders.getGlobalName ?? holders.getUserTag
+			if (holder) names = holder.holder
+		}
+		const mine = (user: Any): Profile | null => {
+			const profile = profileNow()
+			if (!profile || !isMe(user?.id ?? user?.userId)) return null
+			return profile
+		}
+		if (names) {
+			for (const key of ['getName', 'useName']) {
+				if (typeof names[key] !== 'function') continue
+				undos.push(
+					wrap(
+						names,
+						key,
+						original =>
+							function (this: Any, user: Any, ...rest: unknown[]) {
+								const profile = mine(user)
+								if (!profile) return original.call(this, user, ...rest)
+								const name = profile.globalName || profile.username
+								return name || original.call(this, user, ...rest)
+							},
+						'names',
+					),
+				)
+			}
+			if (typeof names.getGlobalName === 'function') {
+				undos.push(
+					wrap(
+						names,
+						'getGlobalName',
+						original =>
+							function (this: Any, user: Any, ...rest: unknown[]) {
+								const profile = mine(user)
+								if (profile?.globalName) return profile.globalName
+								return original.call(this, user, ...rest)
+							},
+						'display name',
+					),
+				)
+			}
+			if (typeof names.getUserTag === 'function') {
+				undos.push(
+					wrap(
+						names,
+						'getUserTag',
+						original =>
+							function (this: Any, user: Any, ...rest: unknown[]) {
+								const profile = mine(user)
+								if (profile?.username) return profile.username
+								return original.call(this, user, ...rest)
+							},
+						'username',
+					),
+				)
+			}
+			log(`names: ${Object.keys(names).filter(key => typeof names[key] === 'function').slice(0, 6).join(', ')}`)
+		} else {
+			log('names: not found, names keep Discord\'s')
+		}
+	} catch (error) {
+		noteError('names', error)
+	}
+
+	// The badge row: Discord asks useBadges for a profile's badges and draws each from its icon hash. A badge of ours
+	// carries its own picture, so the list is answered here and the picture handed to the component.
+	try {
+		const badges = holders.useBadges
+		if (badges) {
+			undos.push(
+				wrap(
+					badges.holder,
+					badges.key,
+					original =>
+						function (this: Any, ...args: unknown[]) {
+							const result = original.apply(this, args)
+							try {
+								// The hook is called with an object on some builds and with a bare id on others
+								const who = args[0] as Any
+								const id = typeof who === 'string' ? who : who?.userId ?? who?.id ?? who?.user?.id
+								const profile = profileNow()
+								if (!profile || !isMe(id) || !Array.isArray(result)) return result
+								const ours = badgeList(profile)
+								if (!ours || !ours.length) return result
+								return ours
+							} catch {
+								return result
+							}
+						},
+					'profile badges',
+				),
+			)
+			log('profile badges: useBadges wrapped')
+		} else {
+			log('profile badges: useBadges not found, the profile record carries them')
+		}
+		const component = holders.ProfileBadge
+		const runtime = holders.jsx
+		if (!component && runtime) {
+			// The component's name is lost on a minified build: every element the app creates is checked instead
+			const withSource = (props: Any) => {
+				try {
+					return props?.iconSrc && !props?.source ? { ...props, source: { uri: props.iconSrc } } : props
+				} catch {
+					return props
+				}
+			}
+			const check = (args: Any[]) => {
+				try {
+					const type = args[0]
+					const name = typeof type === 'function' ? type.name : type?.type?.name
+					if (name === 'ProfileBadge') args[1] = withSource(args[1])
+				} catch {
+					// The element goes out as it was.
+				}
+			}
+			for (const key of ['jsx', 'jsxs']) {
+				if (typeof runtime.holder?.[key] !== 'function') continue
+				undos.push(
+					wrap(
+						runtime.holder,
+						key,
+						original =>
+							function (this: Any, ...args: unknown[]) {
+								check(args)
+								return original.apply(this, args)
+							},
+						`badge picture (${key})`,
+					),
+				)
+			}
+			log('badge picture: drawn through the element creator')
+		}
+		if (component) {
+			undos.push(
+				wrap(
+					component.holder,
+					component.key,
+					original =>
+						function (this: Any, props: Any, ...rest: unknown[]) {
+							let next = props
+							try {
+								if (props?.iconSrc && !props?.source) next = { ...props, source: { uri: props.iconSrc } }
+							} catch {
+								// The props stay as they are.
+							}
+							return original.call(this, next, ...rest)
+						},
+					'badge picture',
+				),
+			)
+			log('badge picture: ProfileBadge wrapped')
+		} else {
+			log('badge picture: ProfileBadge not found')
+		}
+		const ids = holders.resolveProfileBadgeId
+		if (ids) {
+			undos.push(
+				wrap(
+					ids.holder,
+					ids.key,
+					original =>
+						function (this: Any, ...args: unknown[]) {
+							// Our ids are strings Discord does not know: it must keep them as they are
+							if (typeof args[0] === 'string' && args[0].startsWith(PROFILE_BADGE_PREFIX)) return args[0]
+							return original.apply(this, args)
+						},
+					'badge ids',
+				),
+			)
+		}
+	} catch (error) {
+		noteError('badge row', error)
 	}
 
 	// A decoration's picture is built from its asset, not from the sku the record names
@@ -827,22 +1117,12 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 				log(`badge directory ready: ${entries.length} entries after ${directoryWaits * 3}s, redrawing`)
 				bumpVersion()
 				redraw()
-			} else if (directoryWaits % 10 === 0) {
-				// Nothing is given up on: on this phone the directory arrives minutes after the app starts
-				log(`badge directory: still empty after ${directoryWaits * 3}s, waiting`)
 			}
 		} catch (error) {
 			noteError('badge directory wait', error)
 		}
 	}, 3000)
 	cleanup(() => clearInterval(directoryTimer))
-
-	// Read-only: what the badge directory holds for the Orbs line, once per run
-	try {
-		probeBadges()
-	} catch (error) {
-		noteError('badge probe', error)
-	}
 
 	cleanup(() => {
 		for (const undo of undos) {
