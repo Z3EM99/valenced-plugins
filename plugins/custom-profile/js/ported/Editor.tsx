@@ -567,61 +567,95 @@ function logShopAnswer(raw: any): void {
 // so the choices come from its own shop catalog, as on Endcord PC: every one it sells, always current, in the user's
 // language, with previews. The shop is read through its own fetch, not through the shop screen's store: a build where
 // that store cannot be found by name would otherwise offer only what this plugin was written with.
+// The catalogue read once stays read: a shop that is asked again on every open is a shop that starts refusing. It is
+// kept for the run, and a read that fails falls back to it rather than to an empty grid.
+let shopCatalogue: { at: number; products: ShopCollectible[]; } | null = null;
+let shopInFlight: Promise<ShopCollectible[]> | null = null;
+const SHOP_TTL = 6 * 60 * 60 * 1000;
+const SHOP_TIMEOUT = 20000;
+
+function readShop(): Promise<ShopCollectible[]> {
+    if (shopInFlight) return shopInFlight;
+    const holder = findByProps("fetchCollectiblesCategories");
+    const fetchCategories = holder?.fetchCollectiblesCategories;
+    if (typeof fetchCategories !== "function") return Promise.reject(new Error("this build has no fetchCollectiblesCategories"));
+    const run = async () => {
+        const attempts: any[] = [{}, { variantsReturnStyle: 1, includeBundles: true }, { includeBundles: true }];
+        let raw: any;
+        let lastError: unknown;
+        for (const options of attempts) {
+            try {
+                // Called on its own module: a method taken off a store and called bare loses `this` and throws
+                raw = await Promise.race([
+                    fetchCategories.call(holder, options),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error(`no answer within ${SHOP_TIMEOUT / 1000} seconds`)), SHOP_TIMEOUT)),
+                ]);
+                break;
+            } catch (error) {
+                lastError = error;
+                log(`shop: call ${JSON.stringify(options)} threw ${(error as any)?.name ?? typeof error}: ${(error as any)?.message ?? String(error)}`);
+            }
+        }
+        if (raw === undefined) throw lastError ?? new Error("the shop did not answer");
+        // The answer's own shape first, then anything in it that looks like a product
+        const direct = productsIn(raw);
+        const found = direct.length ? direct : productsAnywhere(raw);
+        if (!found.length) {
+            log("shop: the answer held no products this build reads");
+            logShopAnswer(raw);
+            throw new Error("the answer held no products this build reads");
+        }
+        return found;
+    };
+    shopInFlight = run().finally(() => {
+        shopInFlight = null;
+    });
+    return shopInFlight;
+}
+
 function useShopCollectibles() {
-    const [products, setProducts] = useState<ShopCollectible[]>([]);
-    const [loading, setLoading] = useState(true);
+    const cached = shopCatalogue;
+    const [products, setProducts] = useState<ShopCollectible[]>(cached?.products ?? []);
+    const [loading, setLoading] = useState(!cached);
     const [failed, setFailed] = useState(false);
+    const [stale, setStale] = useState(false);
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
         let alive = true;
+        const known = shopCatalogue;
+        // Read once and kept: only an explicit retry, or an older copy, goes back to the shop
+        if (attempt === 0 && known && Date.now() - known.at < SHOP_TTL) {
+            setProducts(known.products);
+            setLoading(false);
+            return;
+        }
         const fromStore = productsFromStore();
         if (fromStore.length) {
+            shopCatalogue = { at: Date.now(), products: fromStore };
             setProducts(fromStore);
             setLoading(false);
             return;
         }
-        const fetchCategories = findByProps("fetchCollectiblesCategories")?.fetchCollectiblesCategories;
-        if (typeof fetchCategories !== "function") {
-            log("shop: this build has no fetchCollectiblesCategories");
-            setFailed(true);
-            setLoading(false);
-            return;
-        }
-        const read = async () => {
-            const attempts: any[] = [{}, { variantsReturnStyle: 1, includeBundles: true }, { includeBundles: true }];
-            const holder = findByProps("fetchCollectiblesCategories");
-            let raw: any;
-            let lastError: unknown;
-            for (const options of attempts) {
-                try {
-                    // Called on its own module: a method taken off a store and called bare loses `this` and throws
-                    raw = await fetchCategories.call(holder, options);
-                    break;
-                } catch (error) {
-                    lastError = error;
-                    log(`shop: call ${JSON.stringify(options)} threw ${(error as any)?.name ?? typeof error}: ${(error as any)?.message ?? String(error)}`);
-                }
-            }
-            if (raw === undefined) throw lastError ?? new Error("the shop did not answer");
-            // The answer's own shape first, then anything in it that looks like a product
-            const direct = productsIn(raw);
-            return { raw, found: direct.length ? direct : productsAnywhere(raw) };
-        };
-        Promise.resolve()
-            .then(read)
-            .then(({ raw, found }) => {
+        setLoading(true);
+        setFailed(false);
+        readShop()
+            .then(found => {
                 if (!alive) return;
-                if (found.length) setProducts(found);
-                else {
-                    log("shop: the answer held no products this build reads");
-                    logShopAnswer(raw);
-                    setFailed(true);
-                }
+                shopCatalogue = { at: Date.now(), products: found };
+                setProducts(found);
+                setStale(false);
             })
             .catch(error => {
                 if (!alive) return;
                 noteError("shop: fetch", error);
-                setFailed(true);
+                // The last catalogue read is better than an empty grid
+                if (shopCatalogue?.products.length) {
+                    setProducts(shopCatalogue.products);
+                    setStale(true);
+                } else {
+                    setFailed(true);
+                }
             })
             .finally(() => {
                 if (alive) setLoading(false);
@@ -629,7 +663,7 @@ function useShopCollectibles() {
         return () => {
             alive = false;
         };
-    }, []);
+    }, [attempt]);
 
     const byType = useMemo(() => {
         const lists: ShopLists = { 0: [], 1: [], 2: [], 3: [] };
@@ -646,10 +680,10 @@ function useShopCollectibles() {
         // Always written, zeros included: an empty answer and a parser that dropped everything read differently
         log(`shop: ${products.length} products: ${byType[CollectibleType.AVATAR_DECORATION].length} decorations, `
             + `${byType[CollectibleType.PROFILE_EFFECT].length} effects, ${byType[CollectibleType.PROFILE_FRAME].length} frames, `
-            + `${byType[CollectibleType.NAMEPLATE].length} nameplates${failed ? ", nothing read" : ""}`);
-    }, [products, loading, failed]);
+            + `${byType[CollectibleType.NAMEPLATE].length} nameplates${failed ? ", nothing read" : stale ? ", from the last read" : ""}`);
+    }, [products, loading, failed, stale]);
 
-    return { byType, loading, failed, total: products.length };
+    return { byType, loading, failed, stale, total: products.length, retry: () => setAttempt(n => n + 1) };
 }
 
 interface GridItem {
@@ -787,7 +821,7 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone 
         </View>
         {shown.length
             ? <ShopGrid items={shown} tile={tile} selected={selected} fit={fit} named={named} onPick={onPick} />
-            : <Text variant="text-xs/medium" color="text-muted">{t("Nothing matches that name.")}</Text>}
+            : <Text variant="text-xs/medium" color="text-muted">{items.length ? t("Nothing matches that name.") : t("Nothing here yet.")}</Text>}
         {matches.length > shown.length
             ? <Text variant="text-xs/medium" color="text-muted">{`${shown.length} ${t("of")} ${matches.length}`}</Text>
             : null}
@@ -1049,8 +1083,13 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
                 {stage >= 3 && <Part name="decorations">
                     <Divider />
                     {shop.loading && <Text variant="text-xs/medium" color="text-muted">{t("Reading the Discord shop…")}</Text>}
-                    {shop.failed && <Text variant="text-xs/medium" color="text-muted">{t("The Discord shop could not be read here, so these lists hold the items this plugin knows.")}</Text>}
-                    {!shop.loading && !shop.failed && <Text variant="text-xs/medium" color="text-muted">{t("From the Discord shop")}: {shop.total}</Text>}
+                    {shop.failed && <Stack spacing={8}>
+                        <Text variant="text-xs/medium" color="text-muted">{t("The Discord shop did not answer, so these lists hold the items this plugin knows.")}</Text>
+                        <View style={{ flexDirection: "row" }}>
+                            <Pill label={t("Try again")} active={false} onPress={shop.retry} />
+                        </View>
+                    </Stack>}
+                    {!shop.loading && !shop.failed && <Text variant="text-xs/medium" color="text-muted">{shop.stale ? `${t("From the last read")}: ${shop.total}` : `${t("From the Discord shop")}: ${shop.total}`}</Text>}
                     <DecorationPicker selected={data.decorationAsset} shop={shop.byType[CollectibleType.AVATAR_DECORATION]} set={set} />
                 </Part>}
                 {stage >= 4 && <Part name="effects">
