@@ -1,0 +1,260 @@
+/*
+ * The harness: every decision the plugin makes, run here without a phone.
+ *
+ * It drives the same modules the bundle is built from, so what passes here is the
+ * code the phone runs. What it cannot prove is that Discord paints the bubble
+ * where the wrapper puts it - that needs the device.
+ *
+ *   node harness/run.mjs
+ */
+
+import assert from 'node:assert/strict'
+import {
+	bubbleColour,
+	bubbleStyle,
+	decide,
+	hexToRgb,
+	inScope,
+	isBlocked,
+	normaliseHex,
+	radiusPx,
+	withTransparency,
+} from '../js/bubble.ts'
+import { bind, DEFAULTS, settings, update } from '../js/store.ts'
+
+let checks = 0
+function check(name, fn) {
+	fn()
+	checks++
+	console.log(`ok  ${name}`)
+}
+
+/* ------------------------------------------------------------- colours --- */
+
+check('normaliseHex accepts the shapes a picker gives', () => {
+	assert.equal(normaliseHex('#7c5cff'), '#7C5CFF')
+	assert.equal(normaliseHex('7C5CFF'), '#7C5CFF')
+	assert.equal(normaliseHex(' #2b7fff '), '#2B7FFF')
+})
+
+check('normaliseHex refuses what is not a colour', () => {
+	for (const bad of ['red', '', '#fff', '#12345', null, undefined, 42, {}]) {
+		assert.equal(normaliseHex(bad), null)
+	}
+})
+
+check('hexToRgb splits the channels', () => {
+	assert.deepEqual(hexToRgb('#7C5CFF'), { r: 124, g: 92, b: 255 })
+	assert.equal(hexToRgb('nope'), null)
+})
+
+check('withTransparency turns a transparency into an alpha', () => {
+	assert.equal(withTransparency('#7C5CFF', 20), 'rgba(124,92,255,0.8)')
+	assert.equal(withTransparency('#7C5CFF', 0), 'rgba(124,92,255,1)')
+	assert.equal(withTransparency('#7C5CFF', 100), 'rgba(124,92,255,0)')
+	assert.equal(withTransparency('#2B7FFF', 45), 'rgba(43,127,255,0.55)')
+})
+
+check('withTransparency clamps rather than painting nothing', () => {
+	assert.equal(withTransparency('#000000', 150), 'rgba(0,0,0,0)')
+	assert.equal(withTransparency('#000000', -5), 'rgba(0,0,0,1)')
+	assert.equal(withTransparency('not a colour', 20), 'transparent')
+})
+
+check('radiusPx holds the corner inside what a message can show', () => {
+	assert.equal(radiusPx(16), 16)
+	assert.equal(radiusPx(-4), 0)
+	assert.equal(radiusPx(99), 34)
+	assert.equal(radiusPx(12.6), 13)
+	assert.equal(radiusPx(Number.NaN), 16)
+})
+
+/* --------------------------------------------------------------- scope --- */
+
+const base = { ...DEFAULTS }
+
+check('Both is every chat', () => {
+	assert.equal(inScope({ ...base, chats: 'both' }, true), true)
+	assert.equal(inScope({ ...base, chats: 'both' }, false), true)
+})
+
+check('DMs only leaves server messages alone', () => {
+	assert.equal(inScope({ ...base, chats: 'dms' }, true), true)
+	assert.equal(inScope({ ...base, chats: 'dms' }, false), false)
+})
+
+check('Servers only leaves DMs alone', () => {
+	assert.equal(inScope({ ...base, chats: 'servers' }, true), false)
+	assert.equal(inScope({ ...base, chats: 'servers' }, false), true)
+})
+
+check('a blacklisted server and a blacklisted DM are both left alone', () => {
+	const current = { ...base, blockedServers: ['g1'], blockedDms: ['c1'] }
+	assert.equal(isBlocked(current, { guildId: 'g1', channelId: 'c9' }), true)
+	assert.equal(isBlocked(current, { channelId: 'c1' }), true)
+	assert.equal(isBlocked(current, { guildId: 'g2', channelId: 'c2' }), false)
+	assert.equal(isBlocked(current, { channelId: 'c2' }), false)
+})
+
+/* -------------------------------------------------------------- colour --- */
+
+check('Custom mode: mine and everyone else, separately', () => {
+	const current = { ...base, mode: 'custom', mine: '#7C5CFF', others: '#2B7FFF' }
+	assert.equal(bubbleColour(current, {}, true), '#7C5CFF')
+	assert.equal(bubbleColour(current, {}, false), '#2B7FFF')
+	assert.equal(
+		bubbleColour(current, { roleColour: '#23A55A' }, false),
+		'#2B7FFF',
+		'a role colour is not used in Custom mode',
+	)
+})
+
+check('Role mode: everyone else takes their top role colour', () => {
+	const current = { ...base, mode: 'role', mine: '#7C5CFF', others: '#2B7FFF' }
+	assert.equal(bubbleColour(current, { roleColour: '#23A55A' }, false), '#23A55A')
+	assert.equal(
+		bubbleColour(current, { roleColour: null }, false),
+		'#2B7FFF',
+		'no role falls back to the everyone-else colour',
+	)
+	assert.equal(
+		bubbleColour(current, {}, false),
+		'#2B7FFF',
+		'a DM has no roles, so it falls back too',
+	)
+	assert.equal(
+		bubbleColour(current, { roleColour: '#23A55A' }, true),
+		'#7C5CFF',
+		'the user\u2019s own bubbles keep their own colour in Role mode',
+	)
+})
+
+check('a broken colour in storage cannot paint an invisible bubble', () => {
+	const current = { ...base, mine: 'red', others: '' }
+	assert.equal(bubbleColour(current, {}, true), '#7C5CFF')
+	assert.equal(bubbleColour(current, {}, false), '#2B7FFF')
+})
+
+/* ------------------------------------------------------------- decision --- */
+
+check('decide: a DM in scope gets a bubble', () => {
+	const current = { ...base, chats: 'dms' }
+	const decision = decide(current, { id: 'm1', authorId: 'u2', channelId: 'c1' }, {}, false)
+	assert.equal(decision.show, true)
+	assert.equal(decision.reason, 'bubble')
+	assert.equal(decision.colour, '#2B7FFF')
+})
+
+check('decide: a server message under DMs only is left alone', () => {
+	const current = { ...base, chats: 'dms' }
+	const decision = decide(
+		current,
+		{ id: 'm1', authorId: 'u2', channelId: 'c1', guildId: 'g1' },
+		{},
+		false,
+	)
+	assert.equal(decision.show, false)
+	assert.equal(decision.reason, 'server-out-of-scope')
+})
+
+check('decide: a blacklisted chat is left alone even in scope', () => {
+	const current = { ...base, blockedDms: ['c1'] }
+	const decision = decide(current, { id: 'm1', authorId: 'u2', channelId: 'c1' }, {}, false)
+	assert.equal(decision.show, false)
+	assert.equal(decision.reason, 'blacklisted')
+})
+
+check('decide: Role mode reads the role colour on a server message', () => {
+	const current = { ...base, mode: 'role' }
+	const decision = decide(
+		current,
+		{ id: 'm1', authorId: 'u2', channelId: 'c1', guildId: 'g1' },
+		{ roleColour: '#EB459E' },
+		false,
+	)
+	assert.equal(decision.show, true)
+	assert.equal(decision.colour, '#EB459E')
+})
+
+/* ---------------------------------------------------------------- style --- */
+
+check('bubbleStyle carries the fill and the border at their own transparency', () => {
+	const style = bubbleStyle({ ...base, fill: 20, border: 45 }, '#7C5CFF')
+	assert.equal(style.backgroundColor, 'rgba(124,92,255,0.8)')
+	assert.equal(style.borderColor, 'rgba(124,92,255,0.55)')
+	assert.equal(style.borderWidth, 1)
+	assert.equal(style.borderRadius, 16)
+})
+
+check('turning the border off leaves no line at all', () => {
+	const style = bubbleStyle({ ...base, borderOn: false }, '#7C5CFF')
+	assert.equal(style.borderWidth, 0)
+	assert.equal(style.borderColor, 'transparent')
+})
+
+check('Fit to text hugs, Full width stretches', () => {
+	const fit = bubbleStyle({ ...base, width: 'fit' }, '#7C5CFF')
+	assert.equal(fit.alignSelf, 'flex-start')
+	assert.equal(fit.maxWidth, undefined)
+	const full = bubbleStyle({ ...base, width: 'full' }, '#7C5CFF')
+	assert.equal(full.alignSelf, 'stretch')
+	assert.equal(full.maxWidth, '100%')
+})
+
+check('the bubble never sets a text colour', () => {
+	const style = bubbleStyle({ ...base }, '#7C5CFF')
+	for (const key of Object.keys(style)) {
+		assert.ok(
+			!/color$/i.test(key) || key === 'backgroundColor' || key === 'borderColor',
+			`${key} is a text colour and must not be here`,
+		)
+	}
+})
+
+/* ---------------------------------------------------------------- store --- */
+
+check('the defaults are what the approved design shows', () => {
+	assert.deepEqual(DEFAULTS, {
+		mode: 'custom',
+		mine: '#7C5CFF',
+		others: '#2B7FFF',
+		radius: 16,
+		fill: 20,
+		border: 45,
+		borderOn: true,
+		width: 'fit',
+		avatar: 'outside',
+		chats: 'both',
+		blockedDms: [],
+		blockedServers: [],
+	})
+})
+
+check('update writes through to storage and settings reads it back', () => {
+	const storage = { cache: { ...DEFAULTS } }
+	bind(storage)
+	update({ radius: 24, mode: 'role' })
+	assert.equal(storage.cache.radius, 24)
+	assert.equal(storage.cache.mode, 'role')
+	assert.equal(settings().radius, 24)
+	assert.equal(settings().fill, 20, 'untouched fields stay')
+	bind(null)
+})
+
+check('a half-written storage still answers with every field', () => {
+	const storage = { cache: { mode: 'role' } }
+	bind(storage)
+	const current = settings()
+	assert.equal(current.mode, 'role')
+	assert.equal(current.radius, 16)
+	assert.deepEqual(current.blockedDms, [])
+	assert.deepEqual(current.blockedServers, [])
+	bind(null)
+})
+
+check('before start and after stop the defaults are what is in force', () => {
+	bind(null)
+	assert.deepEqual(settings(), DEFAULTS)
+})
+
+console.log(`\n${checks} checks passed`)
