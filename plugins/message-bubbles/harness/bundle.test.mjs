@@ -522,6 +522,22 @@ check('a patcher with no after() does not stop the plugin starting', () => {
 	for (const fn of cleanups) fn()
 })
 
+check('a virtualised list is hooked through its renderItem', () => {
+	// The rows are drawn later, outside any tree that can be walked, so the list's
+	// renderItem is the hook. The row here is unkeyed and carries its message under
+	// `item`, so only the list hook can dress it.
+	const { sandbox } = makeWorld()
+	const jsx = sandbox.valenced.react.ReactJSXRuntime.jsx
+	const original = () =>
+		jsx('MessageRow', { item: { id: 'm60', authorId: 'someone', channelId: 'c1' } })
+
+	const list = jsx('VirtualizedList', { data: [{}], renderItem: original }, 'list')
+	assert.notEqual(list.props.renderItem, original, 'the renderItem was not wrapped')
+
+	const row = list.props.renderItem({ item: {} })
+	assert.ok(bubbleOf(row), 'a row drawn through the list was not dressed')
+})
+
 check('a chat screen that is missing leaves the plugin running', () => {
 	const { exported } = makeWorld()
 	assert.equal(typeof exported.start, 'function')
