@@ -35,7 +35,7 @@ const el = (type, props, ...children) => ({
 
 /** A fresh client stand-in, with a chat screen whose list draws rows. */
 function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) {
-	const ChatView = function ChatView() {
+	const MessagesConnected = function MessagesConnected() {
 		return el(
 			'ChatScreen',
 			null,
@@ -48,7 +48,7 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 		)
 	}
 
-	const modules = [{ default: { type: ChatView } }]
+	const modules = [{ default: { type: MessagesConnected } }]
 
 	const valenced = {
 		react: {
@@ -272,10 +272,10 @@ check('the exported options match the live plugin key for key', () => {
 
 /* ---------------------------------------------------------- the chat hook --- */
 
-check('the chat screen is found and its render is dressed', () => {
+check('the messages list is found and its render is dressed', () => {
 	const { modules, renderChat } = makeWorld()
-	const chat = modules[0].default
-	assert.notEqual(chat.type.name, 'ChatView', 'the chat screen was patched')
+	const list = modules[0].default
+	assert.notEqual(list.type.name, 'MessagesConnected', 'the list was patched')
 	const tree = renderChat()
 	assert.equal(tree.type, 'ChatScreen', 'the tree still comes back')
 })
