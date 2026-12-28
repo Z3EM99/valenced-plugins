@@ -16,7 +16,7 @@ import { Button, Stack, TableRow, TableRowGroup, TableSwitchRow, Text, TextInput
 import { semanticColorOf } from "../adapters/color";
 import { bottomBarPadding, layoutWidth, useEdgeInsets } from "../adapters/insets";
 import { createStyles, TextStyleSheet } from "../adapters/styles";
-import { Component, memo as reactMemo, type ReactNode, startTransition, useCallback, useEffect, useMemo, useState } from "react";
+import { Component, memo as reactMemo, type ReactNode, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Image, PixelRatio, Pressable, ScrollView, Text as PlainText, useWindowDimensions, View } from "react-native";
 
 import { getStore } from "../adapters/common";
@@ -29,7 +29,7 @@ import {
 import { nameEffects, nameFonts } from "./discordTables";
 import JoinCard from "./JoinCard";
 import { shareMyProfile } from "./publish";
-import { accountData, currentSharable, myId, presetsOf, repair, resetAccount, saveAccount, setPresets } from "./store";
+import { accountData, currentSharable, myId, presetsOf, repair, replaceAccount, resetAccount, saveAccount, setPresets } from "./store";
 
 const BRAND = "#5865f2";
 
@@ -961,6 +961,10 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
     const accounts = useAccounts();
     const [accountId, setAccountId] = useState(me);
     const [data, setData] = useState<CustomProfileData>(() => accountData(me));
+    // The fields he actually touched, so a save carries those and nothing else
+    const touched = useRef<Set<string>>(new Set());
+    // Loading a preset is the one thing that means "this whole profile, replace it"
+    const replaceAll = useRef(false);
     const [saving, setSaving] = useState(false);
     // The page opens with what fits on the first screen; the rest of the form, the badges, the decorations and the
     // effects follow one at a time, so drawing their hundreds of buttons and images never holds the app up for long. As
@@ -971,10 +975,20 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
         const timer = setTimeout(() => startTransition(() => setStage(s => s + 1)), stage ? 16 : 50);
         return () => clearTimeout(timer);
     }, [stage]);
-    useEffect(() => setData(accountData(accountId)), [accountId]);
+    useEffect(() => {
+        setData(accountData(accountId));
+        touched.current.clear();
+        replaceAll.current = false;
+    }, [accountId]);
+    // The account id can arrive after the screen has drawn: take it then, and load what is saved for it
+    useEffect(() => {
+        if (!accountId && me) setAccountId(me);
+    }, [me, accountId]);
 
     const set: Setter = useCallback((key, val) => {
         try {
+            // Empty is a value too: it means "remove this field", so it is recorded like any other
+            touched.current.add(String(key));
             setData(d => ({ ...d, [key]: val }));
         } catch (error) {
             noteError(`tap set ${String(key)}`, error);
@@ -992,9 +1006,19 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
             if (!id) throw new Error("No account is logged in");
             // One save, traced: what the screen holds, what it writes, and what the document and the drawing side then
             // read back. A save that lands nowhere names its break in this one line.
-            const keys = Object.keys(data).filter(key => (data as any)[key] !== undefined);
-            log(`save: screen holds ${keys.length} fields: ${keys.join(", ") || "none"} for ${id}`);
-            saveAccount(id, { ...data });
+            if (replaceAll.current) {
+                const keys = Object.keys(data).filter(key => (data as any)[key] !== undefined);
+                log(`save: preset replaces the record with ${keys.length} fields: ${keys.join(", ") || "none"} for ${id}`);
+                replaceAccount(id, { ...data });
+            } else {
+                const patch: Record<string, any> = {};
+                for (const key of touched.current) patch[key] = (data as any)[key];
+                const keys = Object.keys(patch);
+                log(`save: screen touched ${keys.length} fields: ${keys.join(", ") || "none"} for ${id}`);
+                saveAccount(id, patch as CustomProfileData);
+            }
+            touched.current.clear();
+            replaceAll.current = false;
             showToast(t("Profile Saved"), findAssetId("CheckmarkLargeIcon"));
             // Only the signed-in account can post its own profile; the others share theirs when they're signed in
             const mine = currentSharable();
@@ -1043,7 +1067,7 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
                     />
                 </TableRowGroup></Part>}
 
-                <Part name="presets"><PresetsBar accountId={accountId} currentData={data} onLoad={setData} /></Part>
+                <Part name="presets"><PresetsBar accountId={accountId} currentData={data} onLoad={preset => { replaceAll.current = true; setData(preset); }} /></Part>
 
                 <Part name="name and picture">
                 <TextInput label={t("Username")} value={data.username ?? ""} placeholder="my_username_00" autoCapitalize="none" autoCorrect={false} onChange={(v: string) => set("username", v)} />
