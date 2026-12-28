@@ -1,0 +1,839 @@
+/*
+ * Part of Message Bubbles, free software under the GNU General Public License,
+ * version 3 or later. See the LICENSE file at the repository root.
+ *
+ * Layout B, the shape that was approved: one grouped card for the bubble, then a
+ * Where card, then Copy log. The preview at the top reads the signed-in account
+ * from the client at runtime - whoever installs the plugin sees their own name
+ * and avatar there - and the other side is the stock Discord avatar with a
+ * generic name, never a real person's.
+ */
+
+import {
+	Image,
+	Modal,
+	PanResponder,
+	Pressable,
+	React,
+	ScrollView,
+	Stores,
+	StyleSheet,
+	Switch,
+	Text,
+	TextInput,
+	View,
+} from './runtime'
+import { normaliseHex, radiusPx, withTransparency } from './bubble'
+import { copyLog } from './log'
+import { DEFAULTS, settings, update } from './store'
+import type { Chats, Mode, Settings, Width } from './store'
+import { WHEEL_URI } from './wheel'
+
+const C = {
+	page: '#000000',
+	card: '#16171A',
+	line: '#26282D',
+	text: '#F2F3F5',
+	muted: '#8A8D93',
+	pill: 'rgba(255,255,255,0.05)',
+	pillOn: '#3A3D44',
+	accent: '#5865F2',
+	track: '#2B2D33',
+}
+
+const SWATCHES = [
+	'#7C5CFF',
+	'#2B7FFF',
+	'#23A55A',
+	'#EB459E',
+	'#F0B232',
+	'#ED4245',
+	'#57F287',
+	'#FFFFFF',
+]
+
+/* ---------------------------------------------------------------- pieces --- */
+
+function Section({ label }: { label: string }) {
+	return React.createElement(
+		Text,
+		{ style: st.section },
+		label,
+	)
+}
+
+function Card({ children }: { children: any }) {
+	return React.createElement(View, { style: st.card }, children)
+}
+
+function Row({ label, children, first }: { label: string; children?: any; first?: boolean }) {
+	return React.createElement(
+		View,
+		{ style: [st.row, first ? st.rowFirst : null] },
+		React.createElement(Text, { style: st.label }, label),
+		React.createElement(View, { style: st.rowRight }, children),
+	)
+}
+
+function Segmented<T extends string>({
+	options,
+	value,
+	onChange,
+}: {
+	options: { key: T; label: string }[]
+	value: T
+	onChange: (next: T) => void
+}) {
+	return React.createElement(
+		View,
+		{ style: st.seg },
+		...options.map(option =>
+			React.createElement(
+				Pressable,
+				{
+					key: option.key,
+					onPress: () => onChange(option.key),
+					style: [st.segCell, option.key === value ? st.segCellOn : null],
+				},
+				React.createElement(
+					Text,
+					{ style: [st.segText, option.key === value ? st.segTextOn : null] },
+					option.label,
+				),
+			),
+		),
+	)
+}
+
+function Slider({
+	label,
+	value,
+	max,
+	onChange,
+	trailing,
+}: {
+	label: string
+	value: number
+	max: number
+	onChange: (next: number) => void
+	trailing?: any
+}) {
+	const [width, setWidth] = React.useState(0)
+	const widthRef = React.useRef(0)
+	widthRef.current = width
+
+	const commit = React.useCallback(
+		(x: number) => {
+			const usable = widthRef.current
+			if (usable <= 0) return
+			const ratio = Math.min(1, Math.max(0, x / usable))
+			onChange(Math.round(ratio * max))
+		},
+		[max, onChange],
+	)
+
+	const responder = React.useMemo(
+		() =>
+			PanResponder.create({
+				onStartShouldSetPanResponder: () => true,
+				onMoveShouldSetPanResponder: () => true,
+				onPanResponderGrant: (event: any) =>
+					commit(event.nativeEvent.locationX),
+				onPanResponderMove: (event: any) =>
+					commit(event.nativeEvent.locationX),
+			}),
+		[commit],
+	)
+
+	const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
+
+	return React.createElement(
+		View,
+		{ style: st.mini },
+		React.createElement(
+			View,
+			{ style: st.miniHead },
+			React.createElement(Text, { style: st.label }, label),
+			React.createElement(
+				View,
+				{ style: st.miniRight },
+				React.createElement(Text, { style: st.value }, String(value)),
+				trailing ?? null,
+			),
+		),
+		React.createElement(
+			View,
+			{
+				style: st.track,
+				onLayout: (event: any) => setWidth(event.nativeEvent.layout.width),
+				...responder.panHandlers,
+			},
+			React.createElement(View, { style: [st.fill, { width: `${pct}%` }] }),
+			React.createElement(View, { style: [st.thumb, { left: `${pct}%` }] }),
+		),
+	)
+}
+
+function ColourWheel({
+	visible,
+	colour,
+	onPick,
+	onClose,
+}: {
+	visible: boolean
+	colour: string
+	onPick: (hex: string) => void
+	onClose: () => void
+}) {
+	const [size, setSize] = React.useState(260)
+
+	const pick = (x: number, y: number) => {
+		const radius = size / 2
+		const dx = x - radius
+		const dy = y - radius
+		const distance = Math.min(1, Math.sqrt(dx * dx + dy * dy) / radius)
+		let angle = (Math.atan2(dy, dx) * 180) / Math.PI
+		if (angle < 0) angle += 360
+		onPick(hslToHex(angle, distance, 60))
+	}
+
+	const responder = React.useMemo(
+		() =>
+			PanResponder.create({
+				onStartShouldSetPanResponder: () => true,
+				onMoveShouldSetPanResponder: () => true,
+				onPanResponderGrant: (event: any) =>
+					pick(event.nativeEvent.locationX, event.nativeEvent.locationY),
+				onPanResponderMove: (event: any) =>
+					pick(event.nativeEvent.locationX, event.nativeEvent.locationY),
+			}),
+		[size, onPick],
+	)
+
+	if (!Modal) return null
+
+	return React.createElement(
+		Modal,
+		{ visible, transparent: true, animationType: 'fade', onRequestClose: onClose },
+		React.createElement(
+			Pressable,
+			{ style: st.backdrop, onPress: onClose },
+			React.createElement(
+				Pressable,
+				{ style: st.sheet, onPress: () => {} },
+				React.createElement(Text, { style: st.sheetTitle }, 'Bubble colour'),
+				React.createElement(
+					View,
+					{
+						style: { width: size, height: size, alignSelf: 'center' },
+						onLayout: (event: any) =>
+							setSize(Math.round(event.nativeEvent.layout.width)),
+						...responder.panHandlers,
+					},
+					React.createElement(Image, {
+						source: { uri: WHEEL_URI },
+						style: { width: size, height: size, borderRadius: size / 2 },
+					}),
+				),
+				React.createElement(
+					View,
+					{ style: st.sheetRow },
+					React.createElement(View, {
+						style: [st.swatch, { backgroundColor: colour }],
+					}),
+					React.createElement(Text, { style: st.sheetHex }, colour.toUpperCase()),
+					React.createElement(
+						Pressable,
+						{ style: st.done, onPress: onClose },
+						React.createElement(Text, { style: st.doneText }, 'Done'),
+					),
+				),
+				React.createElement(
+					View,
+					{ style: st.quickRow },
+					...SWATCHES.map(hex =>
+						React.createElement(Pressable, {
+							key: hex,
+							onPress: () => onPick(hex),
+							style: [st.swatch, { backgroundColor: hex }],
+						}),
+					),
+				),
+			),
+		),
+	)
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+	const sat = Math.min(1, Math.max(0, s))
+	const light = Math.min(1, Math.max(0, l / 100))
+	const c = (1 - Math.abs(2 * light - 1)) * sat
+	const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
+	const m = light - c / 2
+	let r = 0
+	let g = 0
+	let b = 0
+	if (h < 60) [r, g, b] = [c, x, 0]
+	else if (h < 120) [r, g, b] = [x, c, 0]
+	else if (h < 180) [r, g, b] = [0, c, x]
+	else if (h < 240) [r, g, b] = [0, x, c]
+	else if (h < 300) [r, g, b] = [x, 0, c]
+	else [r, g, b] = [c, 0, x]
+	const to = (v: number) =>
+		Math.round((v + m) * 255)
+			.toString(16)
+			.padStart(2, '0')
+			.toUpperCase()
+	return `#${to(r)}${to(g)}${to(b)}`
+}
+
+/* -------------------------------------------------------------- preview --- */
+
+function stockAvatar(size: number) {
+	return React.createElement(
+		View,
+		{ style: [st.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: '#4B4D54' }] },
+		React.createElement(View, {
+			style: {
+				width: size * 0.34,
+				height: size * 0.34,
+				borderRadius: size * 0.17,
+				backgroundColor: '#D9DADC',
+				marginTop: size * 0.2,
+			},
+		}),
+		React.createElement(View, {
+			style: {
+				width: size * 0.58,
+				height: size * 0.26,
+				borderTopLeftRadius: size * 0.29,
+				borderTopRightRadius: size * 0.29,
+				backgroundColor: '#D9DADC',
+				marginTop: size * 0.05,
+			},
+		}),
+	)
+}
+
+function localAccount(): { name: string; avatar: string | null } {
+	try {
+		const user = Stores.UserStore?.getCurrentUser?.()
+		const name =
+			user?.globalName ?? user?.global_name ?? user?.username ?? 'You'
+		const hash = user?.avatar
+		const id = user?.id
+		const avatar =
+			hash && id
+				? `https://cdn.discordapp.com/avatars/${id}/${hash}.png?size=64`
+				: null
+		return { name: String(name), avatar }
+	} catch {
+		return { name: 'You', avatar: null }
+	}
+}
+
+function BubblePreview({ current }: { current: Settings }) {
+	const me = localAccount()
+	const mine = withTransparency(current.mine, current.fill)
+	const mineBorder = current.borderOn
+		? withTransparency(current.mine, current.border)
+		: 'transparent'
+	const otherColour =
+		current.mode === 'role' ? '#5865F2' : current.others
+	const theirs = withTransparency(otherColour, current.fill)
+	const theirsBorder = current.borderOn
+		? withTransparency(otherColour, current.border)
+		: 'transparent'
+
+	const bubble = (colour: string, border: string, text: string) =>
+		React.createElement(
+			View,
+			{
+				style: {
+					backgroundColor: colour,
+					borderColor: border,
+					borderWidth: current.borderOn ? 1 : 0,
+					borderRadius: radiusPx(current.radius),
+					paddingHorizontal: 10,
+					paddingVertical: 6,
+					alignSelf: current.width === 'full' ? 'stretch' : 'flex-start',
+					marginTop: 2,
+				},
+			},
+			React.createElement(Text, { style: st.previewText }, text),
+		)
+
+	const line = (
+		name: string,
+		avatar: any,
+		colour: string,
+		border: string,
+		text: string,
+	) =>
+		React.createElement(
+			View,
+			{ style: st.previewRow },
+			avatar,
+			React.createElement(
+				View,
+				{ style: { flex: 1 } },
+				React.createElement(
+					View,
+					{ style: st.previewHead },
+					React.createElement(Text, { style: st.previewName }, name),
+					React.createElement(Text, { style: st.previewTime }, 'Today at 9:12 PM'),
+				),
+				bubble(colour, border, text),
+			),
+		)
+
+	return React.createElement(
+		View,
+		{ style: st.previewCard },
+		line(
+			me.name,
+			me.avatar
+				? React.createElement(Image, {
+						source: { uri: me.avatar },
+						style: { width: 24, height: 24, borderRadius: 12 },
+					})
+				: React.createElement(View, {
+						style: [st.avatar, { width: 24, height: 24, borderRadius: 12, backgroundColor: current.mine }],
+					}),
+			mine,
+			mineBorder,
+			'Are we still on for tonight?',
+		),
+		line(
+			'user',
+			stockAvatar(24),
+			theirs,
+			theirsBorder,
+			'Yes, nine works for me.',
+		),
+	)
+}
+
+/* ------------------------------------------------------------ blacklist --- */
+
+function guildName(id: string): string {
+	try {
+		return Stores.GuildStore?.getGuild?.(id)?.name ?? id
+	} catch {
+		return id
+	}
+}
+
+function dmName(id: string): string {
+	try {
+		const channel = Stores.ChannelStore?.getChannel?.(id)
+		const recipients: string[] = channel?.recipients ?? []
+		const first = recipients[0]
+		const user = first ? Stores.UserStore?.getUser?.(first) : undefined
+		return user?.globalName ?? user?.username ?? id
+	} catch {
+		return id
+	}
+}
+
+function allGuilds(): { id: string; name: string }[] {
+	try {
+		const guilds = Stores.GuildStore?.getGuilds?.() ?? {}
+		return Object.values(guilds)
+			.map((guild: any) => ({ id: String(guild.id), name: String(guild.name ?? guild.id) }))
+			.sort((a, b) => a.name.localeCompare(b.name))
+	} catch {
+		return []
+	}
+}
+
+function allDms(): { id: string; name: string }[] {
+	try {
+		const ids: string[] =
+			Stores.PrivateChannelSortStore?.getPrivateChannelIds?.() ??
+			Stores.ChannelStore?.getSortedPrivateChannels?.()?.map((c: any) => c.id) ??
+			[]
+		return ids.map(id => ({ id, name: dmName(id) }))
+	} catch {
+		return []
+	}
+}
+
+function BlacklistPage({
+	current,
+	onBack,
+	onChange,
+}: {
+	current: Settings
+	onBack: () => void
+	onChange: (patch: Partial<Settings>) => void
+}) {
+	const [query, setQuery] = React.useState('')
+	const needle = query.trim().toLowerCase()
+
+	const dms = allDms().filter(item => !needle || item.name.toLowerCase().includes(needle))
+	const servers = allGuilds().filter(item => !needle || item.name.toLowerCase().includes(needle))
+
+	const toggle = (list: 'blockedDms' | 'blockedServers', id: string) => {
+		const has = current[list].includes(id)
+		onChange({
+			[list]: has
+				? current[list].filter(value => value !== id)
+				: [...current[list], id],
+		} as Partial<Settings>)
+	}
+
+	const list = (
+		title: string,
+		items: { id: string; name: string }[],
+		key: 'blockedDms' | 'blockedServers',
+	) =>
+		React.createElement(
+			View,
+			{ style: { marginTop: 12 } },
+			React.createElement(Section, { label: `${title} · ${current[key].length}` }),
+			React.createElement(
+				Card,
+				null,
+				...items.slice(0, 40).map((item, index) =>
+					React.createElement(
+						Pressable,
+						{
+							key: item.id,
+							style: [st.row, index === 0 ? st.rowFirst : null],
+							onPress: () => toggle(key, item.id),
+						},
+						React.createElement(Text, { style: st.label }, item.name),
+						React.createElement(
+							Text,
+							{ style: st.toggleMark },
+							current[key].includes(item.id) ? '✕' : '＋',
+						),
+					),
+				),
+				items.length === 0
+					? React.createElement(
+							View,
+							{ style: [st.row, st.rowFirst] },
+							React.createElement(Text, { style: st.hint }, 'Nothing matches'),
+						)
+					: null,
+			),
+		)
+
+	return React.createElement(
+		ScrollView,
+		{ style: st.page, contentContainerStyle: st.pageContent },
+		React.createElement(
+			Pressable,
+			{ onPress: onBack, style: st.backRow },
+			React.createElement(Text, { style: st.back }, '‹  Message Bubbles'),
+		),
+		React.createElement(Text, { style: st.title }, 'Blacklist'),
+		React.createElement(
+			Text,
+			{ style: st.hint },
+			'Nothing here gets a bubble. Their chats stay exactly as Discord draws them.',
+		),
+		React.createElement(TextInput, {
+			value: query,
+			onChangeText: setQuery,
+			placeholder: 'Search DMs and servers',
+			placeholderTextColor: C.muted,
+			style: st.search,
+		}),
+		list('DMs', dms, 'blockedDms'),
+		list('Servers', servers, 'blockedServers'),
+	)
+}
+
+/* -------------------------------------------------------------- settings --- */
+
+export default function SettingsScreen() {
+	const [current, setCurrent] = React.useState<Settings>(() => settings())
+	const [page, setPage] = React.useState<'main' | 'blacklist'>('main')
+	const [picking, setPicking] = React.useState<null | 'mine' | 'others'>(null)
+
+	const apply = React.useCallback((patch: Partial<Settings>) => {
+		setCurrent(update(patch))
+	}, [])
+
+	const colourRow = (
+		label: string,
+		value: string,
+		which: 'mine' | 'others',
+		first?: boolean,
+	) =>
+		React.createElement(
+			Row,
+			{ label, first },
+			React.createElement(Text, { style: st.hex }, value.toUpperCase()),
+			React.createElement(Pressable, {
+				onPress: () => setPicking(which),
+				style: [st.swatch, { backgroundColor: value }],
+			}),
+			React.createElement(Pressable, {
+				onPress: () => setPicking(which),
+				style: st.wheelButton,
+			}),
+		)
+
+	if (page === 'blacklist') {
+		return React.createElement(BlacklistPage, {
+			current,
+			onBack: () => setPage('main'),
+			onChange: apply,
+		})
+	}
+
+	const roleRow = React.createElement(
+		Row,
+		{ label: 'Everyone else' },
+		React.createElement(
+			View,
+			{ style: { alignItems: 'flex-end' } },
+			React.createElement(Text, { style: st.value }, 'Role colour'),
+			React.createElement(
+				Text,
+				{ style: st.hint },
+				`No role takes ${current.others.toUpperCase()}`,
+			),
+		),
+		React.createElement(View, { style: [st.swatch, { backgroundColor: current.others }] }),
+	)
+
+	return React.createElement(
+		View,
+		{ style: { flex: 1 } },
+		React.createElement(
+			ScrollView,
+			{ style: st.page, contentContainerStyle: st.pageContent },
+			React.createElement(Text, { style: st.title }, 'Message Bubbles'),
+			React.createElement(BubblePreview, { current }),
+
+			React.createElement(Section, { label: 'Colour' }),
+			React.createElement(
+				Card,
+				null,
+				React.createElement(
+					Row,
+					{ label: 'Mode', first: true },
+					React.createElement(Segmented<Mode>, {
+						options: [
+							{ key: 'custom', label: 'Custom' },
+							{ key: 'role', label: 'Role' },
+						],
+						value: current.mode,
+						onChange: mode => apply({ mode }),
+					}),
+				),
+				colourRow('My bubbles', current.mine, 'mine'),
+				current.mode === 'role'
+					? roleRow
+					: colourRow('Everyone else', current.others, 'others'),
+				React.createElement(Slider, {
+					label: 'Radius',
+					value: current.radius,
+					max: 34,
+					onChange: radius => apply({ radius }),
+				}),
+				React.createElement(Slider, {
+					label: 'Fill',
+					value: current.fill,
+					max: 100,
+					onChange: fill => apply({ fill }),
+				}),
+				React.createElement(Slider, {
+					label: 'Border',
+					value: current.border,
+					max: 100,
+					onChange: border => apply({ border }),
+					trailing: Switch
+						? React.createElement(Switch, {
+								value: current.borderOn,
+								onValueChange: (borderOn: boolean) => apply({ borderOn }),
+							})
+						: null,
+				}),
+				React.createElement(
+					Row,
+					{ label: 'Width' },
+					React.createElement(Segmented<Width>, {
+						options: [
+							{ key: 'fit', label: 'Fit to text' },
+							{ key: 'full', label: 'Full' },
+						],
+						value: current.width,
+						onChange: width => apply({ width }),
+					}),
+				),
+				React.createElement(
+					Row,
+					{ label: 'Avatar' },
+					React.createElement(Segmented<'outside' | 'inside'>, {
+						options: [
+							{ key: 'outside', label: 'Outside' },
+							{ key: 'inside', label: 'Inside' },
+						],
+						value: current.avatar,
+						onChange: avatar => apply({ avatar }),
+					}),
+				),
+			),
+
+			React.createElement(Section, { label: 'Where' }),
+			React.createElement(
+				Card,
+				null,
+				React.createElement(
+					Row,
+					{ label: 'Chats', first: true },
+					React.createElement(Segmented<Chats>, {
+						options: [
+							{ key: 'dms', label: 'DMs' },
+							{ key: 'servers', label: 'Servers' },
+							{ key: 'both', label: 'Both' },
+						],
+						value: current.chats,
+						onChange: chats => apply({ chats }),
+					}),
+				),
+				React.createElement(
+					Pressable,
+					{
+						style: st.row,
+						onPress: () => setPage('blacklist'),
+					},
+					React.createElement(Text, { style: st.label }, 'Blacklist'),
+					React.createElement(
+						Text,
+						{ style: st.hint },
+						`${current.blockedDms.length} DMs · ${current.blockedServers.length} servers`,
+					),
+				),
+			),
+
+			React.createElement(
+				Pressable,
+				{ style: st.copyRow, onPress: () => copyLog() },
+				React.createElement(Text, { style: st.label }, 'Copy log'),
+			),
+		),
+		React.createElement(ColourWheel, {
+			visible: picking !== null,
+			colour: picking === 'mine' ? current.mine : current.others,
+			onPick: hex => {
+				const clean = normaliseHex(hex)
+				if (!clean) return
+				apply(picking === 'mine' ? { mine: clean } : { others: clean })
+			},
+			onClose: () => setPicking(null),
+		}),
+	)
+}
+
+/* ----------------------------------------------------------------- style --- */
+
+const st = StyleSheet.create({
+	page: { flex: 1, backgroundColor: C.page },
+	pageContent: { paddingHorizontal: 16, paddingBottom: 40 },
+	title: { color: C.text, fontSize: 22, fontWeight: '700', marginTop: 8, marginBottom: 10 },
+	backRow: { paddingVertical: 10 },
+	back: { color: C.muted, fontSize: 15 },
+	section: {
+		color: C.muted,
+		fontSize: 12,
+		fontWeight: '600',
+		marginTop: 14,
+		marginBottom: 6,
+	},
+	card: { backgroundColor: C.card, borderRadius: 12, overflow: 'hidden' },
+	row: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		paddingHorizontal: 14,
+		paddingVertical: 12,
+		borderTopWidth: StyleSheet.hairlineWidth ?? 1,
+		borderTopColor: C.line,
+		gap: 12,
+	},
+	rowFirst: { borderTopWidth: 0 },
+	rowRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+	label: { color: C.text, fontSize: 15 },
+	value: { color: C.text, fontSize: 13 },
+	hint: { color: C.muted, fontSize: 12, marginTop: 2 },
+	hex: { color: C.muted, fontSize: 12.5 },
+	swatch: { width: 22, height: 22, borderRadius: 11 },
+	wheelButton: {
+		width: 22,
+		height: 22,
+		borderRadius: 11,
+		borderWidth: 2,
+		borderColor: '#FFFFFF',
+		backgroundColor: C.card,
+	},
+	toggleMark: { color: C.accent, fontSize: 17 },
+	seg: { flexDirection: 'row', backgroundColor: '#0C0D0F', borderRadius: 10, padding: 3, gap: 4 },
+	segCell: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
+	segCellOn: { backgroundColor: C.pillOn },
+	segText: { color: '#A9ADB4', fontSize: 12.5 },
+	segTextOn: { color: '#FFFFFF', fontWeight: '600' },
+	mini: {
+		paddingHorizontal: 14,
+		paddingVertical: 12,
+		borderTopWidth: StyleSheet.hairlineWidth ?? 1,
+		borderTopColor: C.line,
+	},
+	miniHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+	miniRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+	track: { height: 22, justifyContent: 'center', marginTop: 6 },
+	fill: { position: 'absolute', height: 6, borderRadius: 3, backgroundColor: C.accent },
+	thumb: {
+		position: 'absolute',
+		width: 16,
+		height: 16,
+		borderRadius: 8,
+		backgroundColor: '#FFFFFF',
+		marginLeft: -8,
+	},
+	previewCard: { backgroundColor: C.card, borderRadius: 14, padding: 10, gap: 8 },
+	previewRow: { flexDirection: 'row', gap: 8 },
+	previewHead: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+	previewName: { color: C.text, fontSize: 11.5, fontWeight: '600' },
+	previewTime: { color: C.muted, fontSize: 9.5 },
+	previewText: { color: C.text, fontSize: 11.5 },
+	avatar: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+	copyRow: {
+		backgroundColor: C.card,
+		borderRadius: 12,
+		paddingHorizontal: 14,
+		paddingVertical: 14,
+		marginTop: 14,
+	},
+	search: {
+		backgroundColor: C.card,
+		borderRadius: 10,
+		paddingHorizontal: 12,
+		paddingVertical: 10,
+		color: C.text,
+		fontSize: 14,
+		marginTop: 10,
+	},
+	backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+	sheet: {
+		backgroundColor: C.card,
+		borderTopLeftRadius: 18,
+		borderTopRightRadius: 18,
+		padding: 16,
+		gap: 12,
+	},
+	sheetTitle: { color: C.text, fontSize: 17, fontWeight: '600' },
+	sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+	sheetHex: { color: C.muted, fontSize: 13, flex: 1 },
+	done: { backgroundColor: C.pillOn, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
+	doneText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+	quickRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
+})
+
+export { DEFAULTS }
