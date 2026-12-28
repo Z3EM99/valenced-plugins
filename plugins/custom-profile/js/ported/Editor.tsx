@@ -370,24 +370,7 @@ const BadgePicker = remember(function BadgePicker({ set, ...data }: BadgeData & 
             {BOOST_LABELS.map((label, i) => <Pill key={i} label={t(label)} icon={BOOST_ICONS[i]} active={boostLevel === i} onPress={() => set("boostMonths", i)} />)}
         </View>
 
-        {(() => {
-            // The Void badge of the Orbs line: its pictures live in Discord's directory, so they are read, not carried
-            const icons = directoryTierIcons("The Void");
-            const current = tiered["the_void"] ?? -1;
-            const pick = (tier: number) => {
-                const next = { ...tiered };
-                if (tier < 0) delete next["the_void"];
-                else next["the_void"] = tier;
-                set("tieredBadges", next);
-            };
-            return <Stack spacing={10}>
-                <SectionLabel>{t("The Void")}</SectionLabel>
-                <View style={styles.wrap}>
-                    <Pill label={t("None")} active={current === -1} onPress={() => pick(-1)} />
-                    {VOID_TIERS.map((name, i) => <Pill key={name} label={t(name)} icon={icons[name.toLowerCase()]} active={current === i} onPress={() => pick(i)} />)}
-                </View>
-            </Stack>;
-        })()}
+        <VoidPicker tiered={tiered} set={set} />
 
         {TIERED_BADGES.map(type => {
             const current = tiered[type.key] ?? -1;
@@ -405,6 +388,43 @@ const BadgePicker = remember(function BadgePicker({ set, ...data }: BadgeData & 
                 </View>
             </Stack>;
         })}
+    </Stack>;
+});
+
+// The Void badge of the Orbs line: its pictures live in Discord's directory, which is not always ready when this screen
+// draws, so it keeps asking for a moment instead of showing a row of blank pills
+const VoidPicker = remember(function VoidPicker({ tiered, set }: { tiered: Record<string, number>; set: Setter; }) {
+    const styles = useStyles();
+    const [icons, setIcons] = useState<Record<string, string>>(() => directoryTierIcons("The Void"));
+    useEffect(() => {
+        if (Object.keys(icons).length) return;
+        let tries = 0;
+        const timer = setInterval(() => {
+            const next = directoryTierIcons("The Void");
+            tries++;
+            if (Object.keys(next).length) {
+                setIcons(next);
+                clearInterval(timer);
+            } else if (tries >= 8) {
+                clearInterval(timer);
+            }
+        }, 700);
+        return () => clearInterval(timer);
+    }, [icons]);
+
+    const current = tiered["the_void"] ?? -1;
+    const pick = (tier: number) => {
+        const next = { ...tiered };
+        if (tier < 0) delete next["the_void"];
+        else next["the_void"] = tier;
+        set("tieredBadges", next);
+    };
+    return <Stack spacing={10}>
+        <SectionLabel>{t("The Void")}</SectionLabel>
+        <View style={styles.wrap}>
+            <Pill label={t("None")} active={current === -1} onPress={() => pick(-1)} />
+            {VOID_TIERS.map((name, i) => <Pill key={name} label={t(name)} icon={icons[name.toLowerCase()]} active={current === i} onPress={() => pick(i)} />)}
+        </View>
     </Stack>;
 });
 
