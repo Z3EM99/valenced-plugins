@@ -15,7 +15,7 @@
  */
 import { bindPorted, projectToProfile } from './bridge'
 import { log, noteError } from './log'
-import { diagnoseSurfaces, installRenderPatches } from './render'
+import { installRenderPatches } from './render'
 import SettingsScreen from './settings'
 import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
 
@@ -51,16 +51,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		}, 1000)
 
-		// Once, after the registry has had time to fill: what this build exposes for the surfaces we reach for
-		setTimeout(() => {
-			try {
-				diagnoseSurfaces()
-			} catch (error) {
-				noteError('start: diagnose', error)
-			}
-		}, 15000)
-
-		log('Custom Profile 1.0.42 started')
+		log('Custom Profile 1.0.43 started')
 	},
 	SettingsComponent: SettingsScreen,
 })
