@@ -45,7 +45,7 @@ export default plugin<{ jsonStorage: Settings }>({
 		})
 		part('render patches', () => installRenderPatches(cleanup))
 		part('probe', () => installProbe(cleanup))
-		log('Custom Profile 1.0.8 started')
+		log('Custom Profile 1.0.10 started')
 	},
 	SettingsComponent: SettingsScreen,
 })
