@@ -31,10 +31,17 @@ export function bindPorted(next: JsonStorage<any> | null): void {
 export function signedInId(): string | undefined {
 	try {
 		const id = (Stores as any)?.AuthenticationStore?.getId?.()
-		return typeof id === 'string' && id ? id : undefined
+		if (typeof id === 'string' && id) return id
+	} catch {
+		// The auth store is not there; the current user still is.
+	}
+	try {
+		const id = (Stores as any)?.UserStore?.getCurrentUser?.()?.id
+		if (typeof id === 'string' && id) return id
 	} catch {
 		return undefined
 	}
+	return undefined
 }
 
 export function readPorted(): Required<PortedSaved> {

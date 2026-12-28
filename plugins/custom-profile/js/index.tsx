@@ -53,7 +53,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		}, 1000)
 
-		log('Custom Profile 1.0.13 started')
+		log('Custom Profile 1.0.15 started')
 	},
 	SettingsComponent: SettingsScreen,
 })
