@@ -13,11 +13,11 @@
  * keeps a reference to its storage document, schedules two small things for
  * after the pass, and returns.
  */
-import { bindPorted } from './bridge'
+import { bindPorted, projectToProfile } from './bridge'
 import { log, noteError } from './log'
 import { installRenderPatches } from './render'
 import SettingsScreen from './settings'
-import { DEFAULTS, keepStorage, type Settings } from './store'
+import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
 
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {
@@ -27,6 +27,9 @@ export default plugin<{ jsonStorage: Settings }>({
 	start({ cleanup, jsonStorage, plugin }) {
 		try {
 			keepStorage(jsonStorage)
+			// A reference, not a read: the drawing side was only ever bound when the settings screen was opened, so
+			// until then it answered every lookup with an empty profile
+			ensureBound()
 			bindPorted(jsonStorage)
 			cleanup(() => {
 				keepStorage(null)
@@ -51,9 +54,15 @@ export default plugin<{ jsonStorage: Settings }>({
 			} catch (error) {
 				noteError('start: render patches', error)
 			}
+			try {
+				// Whatever the editor saved before this start, drawn again now
+				projectToProfile()
+			} catch (error) {
+				noteError('start: project', error)
+			}
 		}, 1000)
 
-		log('Custom Profile 1.0.18 started')
+		log('Custom Profile 1.0.20 started')
 	},
 	SettingsComponent: SettingsScreen,
 })
