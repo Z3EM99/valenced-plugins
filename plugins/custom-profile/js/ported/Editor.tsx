@@ -17,7 +17,7 @@ import { semanticColorOf } from "../adapters/color";
 import { bottomBarPadding, layoutWidth, useEdgeInsets } from "../adapters/insets";
 import { createStyles, TextStyleSheet } from "../adapters/styles";
 import { memo as reactMemo, type ReactNode, startTransition, useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Image, PixelRatio, Pressable, ScrollView, Text as PlainText, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Image, PixelRatio, Pressable, ScrollView, Text as PlainText, useWindowDimensions, View } from "react-native";
 
 import { getStore } from "../adapters/common";
 import { toastError } from "../adapters/hooks";
@@ -389,12 +389,58 @@ function productsIn(raw: any): ShopCollectible[] {
     return found;
 }
 
+/**
+ * Every product anywhere in an answer, whatever it is wrapped in: the shop's answer on one build is a list of
+ * categories, on another it sits under body, data or products. A product is an object with a skuId and items, and an
+ * item is what says which section it belongs to.
+ */
+function productsAnywhere(raw: any): ShopCollectible[] {
+    const found: ShopCollectible[] = [];
+    const seen = new Set<string>();
+    const skuOf = (value: any): string | undefined => {
+        const id = value?.sku_id ?? value?.skuId;
+        return typeof id === "string" && id ? id : undefined;
+    };
+    const keep = (skuId: string, name: any, item: any) => {
+        if (!skuId || seen.has(skuId) || !item || typeof item.type !== "number") return;
+        seen.add(skuId);
+        found.push({ skuId, name: typeof name === "string" ? name : skuId, item });
+    };
+    let visited = 0;
+    const walk = (value: any, depth: number) => {
+        // Arrays are containers, not a level: an answer wrapped twice still holds its products at the same depth
+        if (!value || typeof value !== "object" || depth > 12 || found.length >= 800 || visited++ > 40000) return;
+        if (Array.isArray(value)) {
+            for (const entry of value) walk(entry, depth);
+            return;
+        }
+        const skuId = skuOf(value);
+        const items: any[] = Array.isArray(value.items) ? value.items : [];
+        if (skuId && items.length) {
+            // A bundle holds several items; each of those is also sold on its own
+            const item = items.length === 1 ? items[0] : items.find((one: any) => one && typeof one.type === "number");
+            keep(skuId, value.name, item);
+        } else if (skuId && typeof value.type === "number") {
+            // The item itself, with its product's name on it
+            keep(skuId, value.name, value);
+        }
+        for (const key of Object.keys(value)) walk(value[key], depth + 1);
+    };
+    walk(raw, 0);
+    return found;
+}
+
 /** What the shop screen has already fetched, when it has been opened on this run */
 function productsFromStore(): ShopCollectible[] {
     try {
         const store = getStore("CollectiblesCategoryStore");
         const products = store?.products;
         const all: any[] = products instanceof Map ? [...products.values()] : Object.values(products ?? {});
+        if (!all.length) {
+            // A build that keeps categories instead of a flat map of products
+            const walked = productsAnywhere(store?.categories ?? store);
+            if (walked.length) return walked;
+        }
         const found: ShopCollectible[] = [];
         const seen = new Set<string>();
         for (const product of all) {
@@ -508,14 +554,21 @@ function useShopCollectibles() {
             return;
         }
         const read = async () => {
+            const attempts: any[] = [{}, { variantsReturnStyle: 1, includeBundles: true }, { includeBundles: true }];
             let raw: any;
-            try {
-                raw = await fetchCategories({});
-            } catch {
-                // Some builds want the options the shop screen passes
-                raw = await fetchCategories({ variantsReturnStyle: 1, includeBundles: true });
+            let lastError: unknown;
+            for (const options of attempts) {
+                try {
+                    raw = await fetchCategories(options);
+                    break;
+                } catch (error) {
+                    lastError = error;
+                }
             }
-            return { raw, found: productsIn(raw) };
+            if (raw === undefined) throw lastError ?? new Error("the shop did not answer");
+            // The answer's own shape first, then anything in it that looks like a product
+            const direct = productsIn(raw);
+            return { raw, found: direct.length ? direct : productsAnywhere(raw) };
         };
         Promise.resolve()
             .then(read)
@@ -552,11 +605,12 @@ function useShopCollectibles() {
     }, [products]);
 
     useEffect(() => {
-        if (!products.length) return;
-        log(`shop: ${products.length} products read: ${byType[CollectibleType.AVATAR_DECORATION].length} decorations, `
+        if (loading) return;
+        // Always written, zeros included: an empty answer and a parser that dropped everything read differently
+        log(`shop: ${products.length} products: ${byType[CollectibleType.AVATAR_DECORATION].length} decorations, `
             + `${byType[CollectibleType.PROFILE_EFFECT].length} effects, ${byType[CollectibleType.PROFILE_FRAME].length} frames, `
-            + `${byType[CollectibleType.NAMEPLATE].length} nameplates`);
-    }, [products]);
+            + `${byType[CollectibleType.NAMEPLATE].length} nameplates${failed ? ", nothing read" : ""}`);
+    }, [products, loading, failed]);
 
     return { byType, loading, failed, total: products.length };
 }
@@ -596,6 +650,11 @@ const GridTile = remember(function GridTile({ item, size, active, fit, named, on
 });
 
 // The shop has hundreds of items: a list that only draws the rows on screen, in a box like Endcord PC's
+const MAX_TILES = 120;
+
+// The shop has hundreds of items, so a section draws the first of them and says how many there are. The width comes
+// from the window rather than from a layout pass: a grid that waits for one draws nothing on a build where it never
+// arrives, which is what an empty section with only "None" in it looks like.
 const ShopGrid = remember(function ShopGrid({ items, tile, selected, fit, named, onPick }: {
     items: GridItem[];
     tile: { width: number; height: number; };
@@ -604,35 +663,22 @@ const ShopGrid = remember(function ShopGrid({ items, tile, selected, fit, named,
     named: boolean;
     onPick: (id: string) => void;
 }) {
-    const [width, setWidth] = useState(0);
-    const columns = Math.max(1, Math.floor((width + GRID_GAP) / (tile.width + GRID_GAP)));
+    const { width, fontScale } = useWindowDimensions();
+    const available = Math.max(1, layoutWidth(width, fontScale) - 24);
+    const columns = Math.max(1, Math.floor((available + GRID_GAP) / (tile.width + GRID_GAP)));
     // The row's leftover width goes to the tiles, so the grid fills the box edge to edge
-    const tileWidth = Math.max(1, (width - GRID_GAP * (columns - 1)) / columns);
+    const tileWidth = Math.max(1, (available - GRID_GAP * (columns - 1)) / columns);
     const size = useMemo(() => ({ width: tileWidth, height: tileWidth * tile.height / tile.width }), [tileWidth, tile.width, tile.height]);
-    const rowHeight = size.height + GRID_GAP;
-    const rows = Math.ceil(items.length / columns);
-    // A short list takes only the room it needs
-    const height = Math.min(300, Math.max(rowHeight, rows * rowHeight - GRID_GAP));
     if (!items.length) return null;
-
-    return <View style={{ height }} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
-        {width > 0 && <FlatList
-            key={columns}
-            data={items}
-            extraData={selected}
-            numColumns={columns}
-            nestedScrollEnabled={true}
-            // With columns, the list counts rows: a box's worth to start with, then a couple at a time
-            initialNumToRender={Math.ceil(300 / rowHeight)}
-            maxToRenderPerBatch={2}
-            windowSize={3}
-            getItemLayout={(_, index) => ({ length: rowHeight, offset: rowHeight * index, index })}
-            keyExtractor={item => item.id}
-            columnWrapperStyle={columns > 1 ? { gap: GRID_GAP } : undefined}
-            contentContainerStyle={{ gap: GRID_GAP }}
-            renderItem={({ item }) => <GridTile item={item} size={size} active={selected === item.id} fit={fit} named={named} onPick={onPick} />}
-        />}
-    </View>;
+    const shown = items.length > MAX_TILES ? items.slice(0, MAX_TILES) : items;
+    return <Stack spacing={6}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP }}>
+            {shown.map(item => <GridTile key={item.id} item={item} size={size} active={selected === item.id} fit={fit} named={named} onPick={onPick} />)}
+        </View>
+        {items.length > shown.length
+            ? <Text variant="text-xs/medium" color="text-muted">{t("Showing")} {shown.length} {t("of")} {items.length}</Text>
+            : null}
+    </Stack>;
 });
 
 const EFFECT_TILE = { width: 64, height: 86 };
