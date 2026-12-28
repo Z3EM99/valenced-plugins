@@ -11,42 +11,98 @@
  * draws them. It owns the bubble's background, corner radius, transparency and
  * border, and it never writes a message's text colour - Role Text Color owns
  * that, and two plugins setting the same field would fight without saying so.
+ *
+ * It finds its way in the way Transparent Chat and Custom Text Color do on his
+ * phone: the chat screen is a memoised component whose inner component is named
+ * ChatView, and what that component renders is walked and dressed. The message
+ * list hands each row to a renderItem, so that function is wrapped too - a row
+ * only exists once the list calls it, which is why walking the tree alone finds
+ * no messages.
  */
 
 import { bubbleStyle, decide } from './bubble'
 import type { MessageFacts } from './bubble'
 import { log, noteError, once } from './log'
 import SettingsComponent from './settings'
-import { React, Stores, View, filters, getModules } from './runtime'
+import {
+	FilterScopes,
+	React,
+	Stores,
+	View,
+	createFilterGenerator,
+	getModules,
+	instead,
+	isValidElement,
+} from './runtime'
 import { bind, DEFAULTS, settings } from './store'
 
 declare const plugin: any
 
-/**
- * The components that draw a message's own content. The client has been seen
- * under more than one of these names across builds, so every name is tried and
- * the log says which one took. A missing name is not an error: the next one is
- * tried, and if none is found the log says so once.
- */
-const CANDIDATES: { name: string; level: 'content' | 'row' }[] = [
-	{ name: 'MessageContent', level: 'content' },
-	{ name: 'MessageText', level: 'content' },
-	{ name: 'MessageContentInner', level: 'content' },
-	{ name: 'ChatMessage', level: 'row' },
-	{ name: 'Message', level: 'row' },
-]
-
-/** Guards against a wrapper inside a wrapper, which would double the padding. */
+let chatPatched = false
 let depth = 0
 let drawn = 0
 let skipped = 0
-/** Whether a row-level component was found, which is what an inside avatar needs. */
-let rowAvailable = false
+/** renderItem functions already wrapped, so a re-render cannot wrap one twice. */
+const wrappedItems = new WeakSet<object>()
+/** Element types already named in the log. */
+const named = new Set<string>()
 
 interface GuildChannel {
 	guildId?: string
 	guild_id?: string
 }
+
+/* --------------------------------------------------------------- finding --- */
+
+/**
+ * Finds a module whose default export is a memoised component with that name,
+ * which is how the chat screen is exported. The same shape Transparent Chat uses
+ * on his phone today.
+ */
+function withNamedDefault(name: string): any {
+	try {
+		const filter = createFilterGenerator(
+			([wanted]: any[], _id: string, exports: any) => {
+				const type = exports?.default?.type
+				if (typeof type !== 'function') return false
+				return type.displayName === wanted || type.name === wanted
+			},
+			([wanted]: any[]) => `com.z3em99.message-bubbles.default(${wanted})`,
+			FilterScopes?.Initialized,
+		)
+		return filter(name)
+	} catch (error) {
+		noteError('filter', error)
+		return null
+	}
+}
+
+/**
+ * Runs a handler for every module a filter matches. Both ways of getting them are
+ * tried: the callback, and the list the call returns, because a client that does
+ * not fire the callback still answers with the list.
+ */
+function attach(filter: any, handler: (module: any) => void): void {
+	if (!filter) return
+	let seen = 0
+	try {
+		const result = getModules(filter, (module: any) => {
+			seen++
+			handler(module)
+		})
+		if (Array.isArray(result)) {
+			for (const module of result) {
+				seen++
+				handler(module)
+			}
+		}
+	} catch (error) {
+		noteError('getModules', error)
+	}
+	if (seen === 0) once('none ChatView', 'the chat screen was not found yet')
+}
+
+/* --------------------------------------------------------------- message --- */
 
 function currentUserId(): string | undefined {
 	try {
@@ -72,11 +128,7 @@ function hexOfInt(value: number | undefined | null): string | null {
 	return `#${value.toString(16).padStart(6, '0').toUpperCase()}`
 }
 
-/**
- * The colour of a person's top role, which is what their bubble takes in Role
- * mode. A DM has no roles, and neither has a member with no coloured role, so
- * both come back null and the fallback colour is used.
- */
+/** The colour of a person's top role, or null when they have none with a colour. */
 function roleColourFor(
 	guildId: string | undefined,
 	userId: string | undefined,
@@ -108,7 +160,6 @@ function roleColourFor(
 	}
 }
 
-/** Reads a message's own facts out of whatever props a component was given. */
 function factsOf(props: any): MessageFacts | null {
 	const message = props?.message
 	if (!message || typeof message !== 'object') return null
@@ -135,123 +186,199 @@ function factsOf(props: any): MessageFacts | null {
 	return { id, authorId, channelId, guildId }
 }
 
-/** Builds the wrapper for one component, or null when it cannot be wrapped. */
-function buildWrapper(component: any, label: string, level: 'content' | 'row'): any {
-	if (typeof component !== 'function') return null
-	if ((component as any).__messageBubblesWrapped) return null
+function nameOf(type: any): string {
+	if (typeof type === 'function') return type.displayName ?? type.name ?? 'anonymous'
+	if (type && typeof type === 'object') {
+		const inner = type.displayName ?? type.render?.name ?? type.type?.name
+		if (inner) return String(inner)
+	}
+	return typeof type === 'string' ? type : 'unknown'
+}
 
-	const Wrapped = function MessageBubblesWrapper(props: any) {
-		let inner: any
-		try {
-			inner = React.createElement(component, props)
-		} catch (error) {
-			noteError('render', error)
-			return null
+/** Puts one element inside a bubble, when the settings say it takes one. */
+function bubbleFor(element: any, facts: MessageFacts): any {
+	const current = settings()
+	const isMine = facts.authorId === currentUserId()
+	const decision = decide(
+		current,
+		facts,
+		{ roleColour: isMine ? null : roleColourFor(facts.guildId, facts.authorId) },
+		isMine,
+	)
+
+	if (!decision.show || !decision.colour) {
+		skipped++
+		return element
+	}
+	if (depth > 0) return element
+
+	depth++
+	try {
+		drawn++
+		const label = nameOf(element?.type)
+		if (!named.has(label)) {
+			named.add(label)
+			log(`bubble drawn round ${label}`)
 		}
+		once(
+			'first bubble',
+			`first bubble: ${decision.colour} (${current.mode}), radius ${current.radius}, ${current.width}`,
+		)
+		if (drawn % 50 === 0) log(`bubbles drawn: ${drawn}, skipped: ${skipped}`)
+		return React.createElement(
+			View,
+			{ style: bubbleStyle(current, decision.colour) },
+			element,
+		)
+	} catch (error) {
+		noteError('bubble', error)
+		return element
+	} finally {
+		depth--
+	}
+}
 
+interface WalkResult {
+	node: any
+	/** True when a bubble was already put round something inside this subtree. */
+	wrapped: boolean
+}
+
+/**
+ * Walks what the chat screen rendered and puts a bubble in the right place: round
+ * the deepest element that carries a message for an avatar beside it, and round
+ * the outermost one for an avatar inside it.
+ */
+function walk(node: any, inside: boolean): WalkResult {
+	if (Array.isArray(node)) {
+		let changed = false
+		let wrapped = false
+		const next = node.map(child => {
+			const result = walk(child, inside)
+			if (result.node !== child) changed = true
+			if (result.wrapped) wrapped = true
+			return result.node
+		})
+		return { node: changed ? next : node, wrapped }
+	}
+
+	if (!isValidElement?.(node)) return { node, wrapped: false }
+
+	const element = node as any
+	const props = element.props
+
+	// An avatar inside the bubble means the whole row goes in it, so the outermost
+	// element that carries a message is the one to dress.
+	if (inside) {
 		const facts = factsOf(props)
-		if (!facts) return inner
-
-		const current = settings()
-
-		const isMine = facts.authorId === currentUserId()
-		let decision
-		try {
-			decision = decide(
-				current,
-				facts,
-				{
-					roleColour: isMine
-						? null
-						: roleColourFor(facts.guildId, facts.authorId),
-				},
-				isMine,
-			)
-		} catch (error) {
-			noteError('decide', error)
-			return inner
-		}
-
-		if (!decision.show || !decision.colour) {
-			skipped++
-			return inner
-		}
-
-		// The bubble goes round the message content for an avatar beside it, and
-		// round the whole row for an avatar inside it. Only the outermost wrapper
-		// draws, so a row bubble never ends up inside a content bubble.
-		const wantsRow = current.avatar === 'inside' && rowAvailable
-		if (wantsRow !== (level === 'row')) return inner
-		if (depth > 0) return inner
-
-		depth++
-		try {
-			drawn++
-			once(
-				`first ${label}`,
-				`${label} drew the first bubble: ${decision.colour} (${current.mode}), radius ${current.radius}`,
-			)
-			if (drawn % 50 === 0) log(`bubbles drawn: ${drawn}, skipped: ${skipped}`)
-			return React.createElement(
-				View,
-				{ style: bubbleStyle(current, decision.colour) },
-				inner,
-			)
-		} catch (error) {
-			noteError('bubble', error)
-			return inner
-		} finally {
-			depth--
-		}
+		if (facts) return { node: bubbleFor(element, facts), wrapped: true }
 	}
 
-	;(Wrapped as any).__messageBubblesWrapped = true
-	return Wrapped
-}
+	const children = props?.children
+	let out = element
+	let wrapped = false
 
-/** Swaps a module's component for the wrapping one and returns the way back. */
-function replaceExport(mod: any, key: string, replacement: any): () => void {
-	const had = Object.prototype.hasOwnProperty.call(mod, key)
-	const before = mod[key]
-	mod[key] = replacement
-	return () => {
-		if (had) mod[key] = before
-		else delete mod[key]
-	}
-}
-
-function patchRenderers(cleanup: (fn: () => void) => void): void {
-	let attached = 0
-
-	for (const candidate of CANDIDATES) {
-		const name = candidate.name
-		try {
-			const filter =
-				filters.withName?.(name) ?? ((m: any) => m?.default?.name === name)
-			const found = getModules(filter)
-			if (!found || found.length === 0) {
-				once(`missing ${name}`, `no module named ${name}`)
-				continue
+	if (children !== undefined) {
+		const result = walk(children, inside)
+		wrapped = result.wrapped
+		if (result.node !== children) {
+			try {
+				out = React.cloneElement(element, { ...props }, result.node)
+			} catch (error) {
+				noteError('clone', error)
+				out = element
 			}
-			for (const mod of found) {
-				const wrapped = buildWrapper(mod?.default, name, candidate.level)
-				if (!wrapped) continue
-				cleanup(replaceExport(mod, 'default', wrapped))
-				attached++
-				if (candidate.level === 'row') rowAvailable = true
-				log(`bubble layer attached to ${name} (${candidate.level})`)
-			}
-		} catch (error) {
-			noteError(`find ${name}`, error)
 		}
 	}
 
-	if (attached === 0) {
-		log('no message component was found, so no bubble is drawn yet')
-	} else if (!rowAvailable) {
-		log('no row component was found, so an inside avatar still draws the bubble round the text')
+	if (wrapped) return { node: out, wrapped: true }
+
+	// An avatar beside the bubble means only the message's own content is dressed,
+	// which is the deepest element carrying a message.
+	const facts = factsOf(props)
+	if (facts) return { node: bubbleFor(out, facts), wrapped: true }
+
+	return { node: out, wrapped: false }
+}
+
+/** Wraps a renderItem so every row the list draws passes through the walk. */
+function wrapRenderItem(renderItem: any): any {
+	if (typeof renderItem !== 'function') return renderItem
+	if (wrappedItems.has(renderItem)) return renderItem
+
+	const wrapped = function (info: any, ...rest: any[]) {
+		const element = renderItem.call(this, info, ...rest)
+		try {
+			return walk(element, settings().avatar === 'inside').node
+		} catch (error) {
+			noteError('row', error)
+			return element
+		}
+	}
+
+	wrappedItems.add(wrapped)
+	;(wrapped as any).__messageBubblesWrapped = true
+	return wrapped
+}
+
+/** Finds the list's renderItem in the chat screen's tree and wraps it. */
+function dressList(node: any, state: { found: boolean }): any {
+	if (Array.isArray(node)) {
+		let changed = false
+		const next = node.map(child => {
+			const out = dressList(child, state)
+			if (out !== child) changed = true
+			return out
+		})
+		return changed ? next : node
+	}
+
+	if (!isValidElement?.(node)) return node
+
+	const element = node as any
+	const props = element.props
+	if (!props) return node
+
+	let nextProps: any = null
+	if (typeof props.renderItem === 'function') {
+		const wrapped = wrapRenderItem(props.renderItem)
+		if (wrapped !== props.renderItem) {
+			nextProps = { ...props, renderItem: wrapped }
+			if (!state.found) {
+				state.found = true
+				log('the message list hands its rows through renderItem, which is now wrapped')
+			}
+		}
+	}
+
+	const children = props.children
+	const nextChildren = children === undefined ? children : dressList(children, state)
+	if (nextChildren !== children) {
+		nextProps = { ...(nextProps ?? props), children: nextChildren }
+	}
+
+	if (!nextProps) return node
+	try {
+		return React.cloneElement(element, nextProps, nextProps.children)
+	} catch (error) {
+		noteError('clone list', error)
+		return node
 	}
 }
+
+/** Dresses one render of the chat screen. */
+function dressChat(tree: any): any {
+	const state = { found: false }
+	const withList = dressList(tree, state)
+	try {
+		return walk(withList, settings().avatar === 'inside').node
+	} catch (error) {
+		noteError('walk', error)
+		return withList
+	}
+}
+
+/* ----------------------------------------------------------------- start --- */
 
 export default plugin({
 	jsonStorage: {
@@ -260,17 +387,41 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.1 started')
+		log('Message Bubbles 1.0.2 started')
 
 		cleanup(() => {
 			bind(null)
+			chatPatched = false
+			depth = 0
 			drawn = 0
 			skipped = 0
-			depth = 0
-			rowAvailable = false
+			named.clear()
 		})
 
-		patchRenderers(cleanup)
+		attach(withNamedDefault('ChatView'), (exports: any) => {
+			if (chatPatched) return
+			const chat = exports?.default ?? exports
+			if (typeof chat?.type !== 'function') return
+			chatPatched = true
+
+			try {
+				cleanup(
+					instead(chat, 'type', function (this: unknown, args: any[], original: any) {
+						const tree = Reflect.apply(original, this, args)
+						try {
+							return dressChat(tree)
+						} catch (error) {
+							noteError('chat', error)
+							return tree
+						}
+					}),
+				)
+				log('chat screen found, watching the messages it draws')
+			} catch (error) {
+				chatPatched = false
+				noteError('patch chat', error)
+			}
+		})
 	},
 	SettingsComponent,
 })
