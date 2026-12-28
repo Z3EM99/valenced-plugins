@@ -41,7 +41,9 @@ import { bind, DEFAULTS, settings } from './store'
 
 declare const plugin: any
 
-let chatPatched = false
+let listPatched = false
+let listRenders = 0
+let rowsSeen = 0
 let depth = 0
 let drawn = 0
 let skipped = 0
@@ -71,6 +73,33 @@ function withNamedDefault(name: string): any {
 				return type.displayName === wanted || type.name === wanted
 			},
 			([wanted]: any[]) => `com.z3em99.message-bubbles.default(${wanted})`,
+			FilterScopes?.Initialized,
+		)
+		return filter(name)
+	} catch (error) {
+		noteError('filter', error)
+		return null
+	}
+}
+
+/**
+ * Finds a module whose default export is a component with that name, whether it
+ * is a plain function or wrapped in memo, which is how the message list ships.
+ */
+function withComponentNamed(name: string): any {
+	try {
+		const filter = createFilterGenerator(
+			([wanted]: any[], _id: string, exports: any) => {
+				const candidate = exports?.default ?? exports
+				if (candidate == null) return false
+				const component =
+					typeof candidate === 'function' ? candidate : candidate.type
+				if (typeof component !== 'function') return false
+				return (
+					component.displayName === wanted || component.name === wanted
+				)
+			},
+			([wanted]: any[]) => `com.z3em99.message-bubbles.component(${wanted})`,
 			FilterScopes?.Initialized,
 		)
 		return filter(name)
@@ -492,6 +521,21 @@ function dressChat(tree: any): any {
 	const state = { found: false }
 	const withList = dressList(tree, state)
 
+	listRenders++
+	try {
+		const counts = { elements: 0, messages: 0, lists: 0 }
+		inspect(withList, counts)
+		rowsSeen += counts.messages
+		if (listRenders === 1 && counts.messages === 0) {
+			log('messages list rendered but no row carried a message on that render')
+		}
+		if (listRenders === 3 && rowsSeen === 0) {
+			log('messages list has drawn 3 times and still no row carried a message')
+		}
+	} catch (error) {
+		noteError('count', error)
+	}
+
 	if (!reportedShape) {
 		reportedShape = true
 		try {
@@ -509,7 +553,7 @@ function dressChat(tree: any): any {
 	}
 
 	try {
-		return walk(withList, settings().avatar === 'inside').node
+		return walk(withList, settings().avatar === 'inside', true).node
 	} catch (error) {
 		noteError('walk', error)
 		return withList
@@ -588,9 +632,6 @@ function dressElement(element: any): any {
 	const label = nameOf(element.type)
 	if (NEVER_DRESS.test(label)) return element
 
-	// What repeats in a list, with its prop names, so a log names the row.
-	probeKeyed(element, label, props)
-
 	const found = findMessage(props)
 	if (!found) return element
 
@@ -668,7 +709,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.9 started')
+		log('Message Bubbles 1.0.10 started')
 
 		try {
 			const missing = missingRuntime()
@@ -683,7 +724,9 @@ export default plugin({
 
 		cleanup(() => {
 			bind(null)
-			chatPatched = false
+			listPatched = false
+			listRenders = 0
+			rowsSeen = 0
 			depth = 0
 			drawn = 0
 			skipped = 0
@@ -697,30 +740,48 @@ export default plugin({
 
 		installElementHooks(cleanup)
 
-		attach(withNamedDefault('ChatView'), (exports: any) => {
-			if (chatPatched) return
-			const chat = exports?.default ?? exports
-			if (typeof chat?.type !== 'function') return
-			chatPatched = true
+		attach(withComponentNamed('MessagesConnected'), (exports: any) => {
+			if (listPatched) return
+			const candidate = exports?.default ?? exports
+			if (candidate == null) return
+
+			const component =
+				typeof candidate === 'function' ? candidate : candidate.type
+			if (typeof component !== 'function') return
+
+			const hook = function (this: unknown, args: any[], original: any) {
+				const tree = Reflect.apply(original, this, args)
+				try {
+					return dressChat(tree)
+				} catch (error) {
+					noteError('list', error)
+					return tree
+				}
+			}
 
 			try {
-				cleanup(
-					instead(chat, 'type', function (this: unknown, args: any[], original: any) {
-						const tree = Reflect.apply(original, this, args)
-						try {
-							return dressChat(tree)
-						} catch (error) {
-							noteError('chat', error)
-							return tree
-						}
-					}),
-				)
-				log('chat screen found, watching the messages it draws')
+				if (typeof candidate === 'function') {
+					// A plain function component cannot have its body patched, so the
+					// module's export becomes a stable wrapper that draws its tree.
+					const wrapped = function MessagesConnectedBubbles(props: any) {
+						return hook.call(undefined, [props], component)
+					}
+					;(wrapped as any).displayName = component.displayName ?? component.name
+					cleanup(replaceExport(exports, 'default', wrapped))
+				} else {
+					cleanup(instead(candidate, 'type', hook as any))
+				}
+				listPatched = true
+				log('messages list found, watching the rows it draws')
 			} catch (error) {
-				chatPatched = false
-				noteError('patch chat', error)
+				listPatched = false
+				noteError('patch list', error)
 			}
 		})
+
+		if (!listPatched) {
+			once('no list yet', 'the messages list was not there at start, waiting for it')
+		}
 	},
 	SettingsComponent,
 })
