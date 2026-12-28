@@ -19,6 +19,7 @@ import { findByProps } from "../adapters/metro";
 import { getStore, moduleAt } from "../adapters/common";
 
 let shapeSaid = false;
+let panelSaid = false;
 
 /**
  * Endcord's patcher took the method name first; this client's takes the object first. Handing them round the wrong way
@@ -187,7 +188,14 @@ export function startBadgeManagement(options: { currentUser: () => string | unde
         unpatches.push(instead("getBadges", store, function (this: any, args, original) {
             const real = original.apply(this, args);
             const me = currentUser();
-            if (!active.length || (args[0] ?? me) !== me || !Array.isArray(real) || !real.length) return real;
+            // The catalogue is asked for with no id at all; the badges he owns are asked for with his id. Answering both
+            // with our list is what listed every badge twice, once owned and once as unlockable.
+            const asked = args.length > 0 && typeof args[0] === "string" ? args[0] : null;
+            if (!panelSaid) {
+                panelSaid = true;
+                log(`badge panel: getBadges asked with ${asked ? `id ${asked}` : "no id (catalogue)"}; ${asked && asked === me ? "our badges answer" : "Discord's own answer"}`);
+            }
+            if (!active.length || !asked || asked !== me || !Array.isArray(real) || !real.length) return real;
             const hidden = new Set(layout.hidden ?? []);
             return sortByLayout(active.map(b => catalogEntry(b, hidden.has(badgeTypeId(b.key)))), e => e.badge_id);
         }));
