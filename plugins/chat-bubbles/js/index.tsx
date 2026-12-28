@@ -3,12 +3,21 @@ import {
 	canSend,
 	clearUnread,
 	flushPendingSend,
+	pinChannel,
 	pushChatToNative,
-	pushEmojiToNative,
+	pushDmsToNative,
 	resolveSendPath,
 	subscribeToMessages,
 } from './chat'
-import { closePanel, getState, setAppState, setOptions, setSendAvailable, takeHideRequest } from './native'
+import {
+	closePanel,
+	getState,
+	setAppState,
+	setOptions,
+	setSendAvailable,
+	takeHideRequest,
+	takePickedChannel,
+} from './native'
 import { AppState } from 'react-native'
 import Settings from './settings'
 import { settings, update } from './store'
@@ -67,6 +76,7 @@ export default plugin({
 
 		let stopped = false
 		let lastPanel = false
+		let ticks = 0
 
 		const applyOptions = async () => {
 			try {
@@ -90,7 +100,11 @@ export default plugin({
 		const chatTick = async () => {
 			if (stopped) return
 			try {
+				const picked = await takePickedChannel()
+				if (picked) pinChannel(picked)
 				await pushChatToNative()
+				ticks += 1
+				if (ticks % 10 === 0) void pushDmsToNative()
 				const state = await getState()
 				const hide = await takeHideRequest()
 				if (hide === 'off') {
@@ -134,7 +148,7 @@ export default plugin({
 
 		void applyOptions()
 		void chatTick()
-		void pushEmojiToNative()
+		void pushDmsToNative()
 
 		// Discord's own message events: the count has to move while Discord is in the background,
 		// where a timer is slowed down. The timer stays as the slow safety net underneath.

@@ -34,6 +34,10 @@ let lastLoggedUnread = -1
 let lastPush = ''
 let pushPaused = false
 let groupSkipLogged = false
+
+// The conversation he picked from the panel's list. While it is set the bubble stays on it: a
+// message somewhere else shows in the count, not by pulling the panel off the chat he chose.
+let pinnedChannelId = ""
 const counted = new Set<string>()
 
 /**
@@ -487,83 +491,70 @@ export function subscribeToMessages(onMessage: () => void): () => void {
 	}
 }
 
-/** A handful of the emoji people reach for most, for when Discord will not say. */
-const COMMON_EMOJI = [
-	'\u{1F602}', '\u{1F60D}', '\u{1F62D}', '\u{1F60A}', '\u{1F914}', '\u{1F44D}', '\u{1F44E}', '\u{1F64F}',
-	'\u{1F525}', '\u{2764}\u{FE0F}', '\u{1F494}', '\u{2728}', '\u{1F389}', '\u{1F60E}', '\u{1F621}', '\u{1F440}',
-	'\u{1F4AF}', '\u{1F64C}', '\u{1F91D}', '\u{270C}\u{FE0F}', '\u{1F4AA}', '\u{1F60F}', '\u{1F643}', '\u{1F622}',
-	'\u{1F62E}', '\u{1F971}', '\u{1F634}', '\u{1F923}', '\u{1F973}', '\u{1F917}', '\u{1F929}', '\u{1F44B}',
-	'\u{1F450}', '\u{1F64B}', '\u{1F926}', '\u{1F937}', '\u{1F9D0}', '\u{1F4A9}', '\u{1F47B}', '\u{1F680}',
-	'\u{2B50}', '\u{1F308}', '\u{2600}\u{FE0F}', '\u{1F319}', '\u{26A1}', '\u{1F4A5}', '\u{1F3AF}', '\u{1F4AC}',
-]
+/** He picked a conversation in the panel's list: stay on it until he picks another. */
+export function pinChannel(id: string): void {
+	if (id === pinnedChannelId) return
+	pinnedChannelId = id
+	lastPush = ''
+	log(`pinned to the conversation he picked (${id.length} digits)`)
+}
+
+/** The chat he pinned, read the same way as the newest DM. */
+function pinnedChat(): { id: string; messages: Any[]; stamp: string } | null {
+	if (!pinnedChannelId) return null
+	const channel = channelOf(pinnedChannelId)
+	if (!channel) return null
+	const messages = rawMessages(pinnedChannelId)
+	const stamp =
+		newestMessageId(messages) ||
+		(typeof channel.lastMessageId === 'string' ? channel.lastMessageId : '')
+	return { id: pinnedChannelId, messages, stamp }
+}
 
 /**
- * The emoji the panel offers: the ones Discord says he reaches for, then his servers' own, then a
- * short common set so the grid is never empty. Nothing here sends anything; it only fills the
- * native picker, and a tap inserts the character or the custom token into the message field.
+ * The DM list the panel offers: every one-to-one DM, newest activity first, with the picture, the
+ * name and the unread count. Group channels are left out, the same as the picker itself.
  */
-export async function pushEmojiToNative(): Promise<void> {
-	const list: { char: string; token: string; name: string; url: string }[] = []
-	const seen = new Set<string>()
-
-	try {
-		const store = (Stores as unknown as Record<string, Any>).EmojiStore
-		const recent = store?.getFrequentlyUsedEmojis?.() ?? []
-		for (const item of Array.isArray(recent) ? recent : []) {
-			const char = typeof item?.uniqueName === 'string' ? item.uniqueName : item?.name
-			if (typeof char !== 'string' || char.length === 0 || seen.has(char)) continue
-			seen.add(char)
-			list.push({ char, token: char, name: char, url: '' })
-		}
-	} catch (error) {
-		noteError('getFrequentlyUsedEmojis', error)
+export async function pushDmsToNative(): Promise<void> {
+	const me = currentUserId()
+	const rows: { id: string; name: string; avatarUrl: string; unread: number; stamp: string }[] = []
+	for (const id of dmIds().slice(0, 40)) {
+		const channel = channelOf(id)
+		const recipients = recipientsOf(channel)
+		if (isGroup(channel, recipients)) continue
+		const other = userOf(recipients[0] ?? '')
+		const messages = rawMessages(id)
+		const marker = readMarker(id)
+		const incoming = messages.filter((message) => message?.author?.id !== me)
+		const unread = marker ? incoming.filter((message) => newer(String(message.id), marker)).length : 0
+		const stamp =
+			newestMessageId(messages) ||
+			(typeof channel?.lastMessageId === 'string' ? channel.lastMessageId : '')
+		rows.push({
+			id,
+			name: displayName(channel, other),
+			avatarUrl: avatarOf(other),
+			unread: Math.min(unread, 99),
+			stamp,
+		})
 	}
-
+	rows.sort((a, b) => (newer(b.stamp, a.stamp) ? 1 : -1))
 	try {
-		const store = (Stores as unknown as Record<string, Any>).EmojiStore
-		const guilds = store?.getGuilds?.() ?? {}
-		for (const guildId of Object.keys(guilds)) {
-			const emoji = guilds[guildId]
-			const entries = Array.isArray(emoji) ? emoji : Object.values(emoji ?? {})
-			for (const item of entries) {
-				const name = (item as Any)?.name
-				const id = (item as Any)?.id
-				if (typeof name !== 'string' || typeof id !== 'string') continue
-				const animated = Boolean((item as Any)?.animated)
-				const token = `<${animated ? 'a' : ''}:${name}:${id}>`
-				if (seen.has(token)) continue
-				seen.add(token)
-				list.push({
-					char: '',
-					token,
-					name,
-					url: `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=44`,
-				})
-			}
-		}
+		await call('setDms', [
+			JSON.stringify(
+				rows.map((row) => ({ id: row.id, name: row.name, avatarUrl: row.avatarUrl, unread: row.unread })),
+			),
+		])
+		log(`DM list sent: ${rows.length} conversations`)
 	} catch (error) {
-		noteError('guild emoji', error)
-	}
-
-	for (const char of COMMON_EMOJI) {
-		if (seen.has(char)) continue
-		seen.add(char)
-		list.push({ char, token: char, name: char, url: '' })
-	}
-
-	const capped = list.slice(0, 240)
-	try {
-		await call('setEmojis', [JSON.stringify(capped)])
-		log(`emoji offered in the panel: ${capped.length}`)
-	} catch (error) {
-		noteError('sending the emoji list', error)
+		noteError('sending the DM list', error)
 	}
 }
 
 /** Builds the payload the native half draws, and hands it over. */
 export async function pushChatToNative(): Promise<void> {
 	const started = Date.now()
-	const newest = newestDm()
+	const newest = pinnedChat() ?? newestDm()
 	const picked = Date.now() - started
 	if (picked > 400) log(`picking the chat took ${picked}ms`)
 

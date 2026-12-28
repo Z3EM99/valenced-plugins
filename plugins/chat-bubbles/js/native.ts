@@ -78,3 +78,9 @@ export const setSendAvailable = (available: boolean): Promise<null> =>
 
 /** The app's own state, from React Native: active when Discord is in front, background when not. */
 export const setAppState = (state: string): Promise<null> => call<null>('setAppState', [state])
+
+/** The DM list the panel draws, newest activity first. */
+export const setDms = (json: string): Promise<unknown> => call('setDms', [json])
+
+/** A conversation he picked from the panel's list, if he picked one since the last ask. */
+export const takePickedChannel = (): Promise<string | null> => call<string | null>('takePickedChannel')
