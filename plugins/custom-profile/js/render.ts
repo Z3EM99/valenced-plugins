@@ -464,6 +464,11 @@ function fakeUser(user: Any, profile: Profile): Any {
 		}
 	}
 	const fake = withOverrides(user, overrides)
+	// A record the rest of the app cannot identify is worse than none: a mention of it falls back to raw markup.
+	// So the id, the handle and the display name are always on the copy, whatever the original carried.
+	if (!fake || fake.id === undefined || fake.id === null) return user
+	if (typeof fake.username !== 'string') fake.username = String(user.username ?? '')
+	if (typeof fake.discriminator !== 'string') fake.discriminator = String(user.discriminator ?? '0')
 	userCache.set(user, { version: dataVersion(), fake })
 	return fake
 }
@@ -703,6 +708,117 @@ function sayOnce(key: string, line: string): void {
 	log(line)
 }
 
+/**
+ * The avatar, in every place that draws one: the helper module that builds the link or the source, and the user
+ * records' own methods, which every screen shares through the prototype. A message row with a link or an embed draws
+ * its author from the record rather than from the store, so the record has to answer as well.
+ */
+function attachAvatarPatches(undos: Array<(() => void) | null>, holders: Record<string, { holder: Any; key: string; }>): void {
+	if (!attached.has('avatar')) {
+		let icons: Any | undefined
+		try {
+			icons = lookupModule(withProps('getUserAvatarURL'))[0] as Any | undefined
+		} catch (error) {
+			noteError('find avatar links', error)
+		}
+		const link = icons ?? holders.getUserAvatarURL?.holder
+		const linkKey = icons ? 'getUserAvatarURL' : holders.getUserAvatarURL?.key
+		if (link && linkKey && typeof (link as Any)[linkKey] === 'function') {
+			attached.add('avatar')
+			undos.push(
+				wrap(
+					link,
+					linkKey,
+					original =>
+						function (this: Any, user: Any, ...rest: unknown[]) {
+							const profile = profileNow()
+							if (profile?.avatar && isMe(user?.id ?? user?.userId)) return profile.avatar
+							return original.call(this, user, ...rest)
+						},
+					'avatar links',
+				),
+			)
+			// The same helper's other half: some images are asked for as a source rather than as a url
+			const sourceHolder = (icons && typeof (icons as Any).getUserAvatarSource === 'function' ? icons : holders.getUserAvatarSource?.holder) as Any
+			if (sourceHolder && typeof sourceHolder.getUserAvatarSource === 'function') {
+				undos.push(
+					wrap(
+						sourceHolder,
+						'getUserAvatarSource',
+						original =>
+							function (this: Any, user: Any, ...rest: unknown[]) {
+								const profile = profileNow()
+								if (profile?.avatar && isMe(user?.id ?? user?.userId)) return { uri: profile.avatar }
+								return original.call(this, user, ...rest)
+							},
+						'avatar sources',
+					),
+				)
+			}
+		} else {
+			sayOnce('avatar-links-missing', 'avatar links: not found yet, avatars come from the user record')
+		}
+	}
+
+	// Every user record shares one prototype, and the rows that draw a link or an embed ask the record itself
+	if (!attached.has('avatar proto')) {
+		try {
+			const current = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
+			const proto = current ? Object.getPrototypeOf(current) : null
+			if (proto && typeof proto.getAvatarURL === 'function') {
+				attached.add('avatar proto')
+				undos.push(
+					wrap(
+						proto,
+						'getAvatarURL',
+						original =>
+							function (this: Any, ...args: unknown[]) {
+								const profile = profileNow()
+								if (profile?.avatar && isMe((this as Any)?.id)) return profile.avatar
+								return original.apply(this, args)
+							},
+						'user getAvatarURL',
+					),
+				)
+				if (typeof proto.getAvatarSource === 'function') {
+					undos.push(
+						wrap(
+							proto,
+							'getAvatarSource',
+							original =>
+								function (this: Any, ...args: unknown[]) {
+									const profile = profileNow()
+									if (profile?.avatar && isMe((this as Any)?.id)) return { uri: profile.avatar }
+									return original.apply(this, args)
+								},
+							'user getAvatarSource',
+						),
+					)
+				}
+				if (typeof proto.getBannerURL === 'function') {
+					undos.push(
+						wrap(
+							proto,
+							'getBannerURL',
+							original =>
+								function (this: Any, ...args: unknown[]) {
+									const profile = profileNow()
+									if (profile?.banner && isMe((this as Any)?.id)) return profile.banner
+									return original.apply(this, args)
+								},
+							'user getBannerURL',
+						),
+					)
+				}
+			} else {
+				sayOnce('avatar-proto-missing', "user getAvatarURL: not found yet, that path keeps Discord's avatar")
+			}
+		} catch (error) {
+			noteError('user avatar methods', error)
+		}
+	}
+}
+
 function attachModulePatches(undos: Array<(() => void) | null>): number {
 	// Each pass collects its own surfaces, so the block describes the pass that printed it
 	surfacesModules = 0
@@ -711,7 +827,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 	let holders: Record<string, { holder: Any; key: string; }> = {}
 	// One pass over the registry for what a prop filter cannot see: the banner helper, the profile sheet's own class,
 	// the names module, and the two pieces the badge row is drawn from.
-	holders = findHolders(['getUserBannerURL', 'DisplayProfile', 'useName', 'getGlobalName', 'getUserTag', 'useBadges', 'ProfileBadge', 'resolveProfileBadgeId', 'jsx'])
+	holders = findHolders(['getUserBannerURL', 'getUserAvatarURL', 'getUserAvatarSource', 'DisplayProfile', 'useName', 'getGlobalName', 'getUserTag', 'useBadges', 'ProfileBadge', 'resolveProfileBadgeId', 'jsx'])
 
 	// Banners: the profile record says there is one, and this is the helper that turns it into a link
 	let banners: Any | undefined
@@ -1009,6 +1125,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 	}
 
 
+	attachAvatarPatches(undos, holders)
+
 	// The block is printed once, by a pass that both attached something and could see the modules:
 	// a pass that attaches while the registry is still empty describes nothing, so the next pass prints instead.
 	if (attached.size > attachedBefore) sawAttach = true
@@ -1016,7 +1134,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 
 	// What is still missing, so the caller knows whether another pass is worth it
 	let missing = 0
-	for (const name of ['banner', 'sheet banner', 'names', 'badges', 'badge picture', 'decoration']) {
+	for (const name of ['banner', 'sheet banner', 'names', 'badges', 'badge picture', 'decoration', 'avatar', 'avatar proto']) {
 		if (!attached.has(name)) missing++
 	}
 	return missing
@@ -1125,105 +1243,6 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		log('UserProfileStore: not found, bio and colours stay as they are')
 	}
 
-	// The avatar link is built in its own module on this build; wrapping it as
-	// well covers the places that ask for a link instead of a user.
-	let icons: Any | undefined
-	try {
-		icons = lookupModule(withProps('getUserAvatarURL'))[0] as Any | undefined
-	} catch (error) {
-		noteError('find avatar links', error)
-	}
-	if (icons) {
-		undos.push(
-			wrap(
-				icons,
-				'getUserAvatarURL',
-				original =>
-					function (this: Any, user: Any, ...rest: unknown[]) {
-						const profile = profileNow()
-						const id = user?.id ?? user?.userId
-						if (profile?.avatar && isMe(id)) return profile.avatar
-						return original.call(this, user, ...rest)
-					},
-				'avatar links',
-			),
-		)
-	} else {
-		log('avatar links: not found, avatars come from UserStore only')
-	}
-
-	// The avatar's own methods on the user records. Every screen shares the prototype, and several ask a record for its
-	// link rather than asking the helper module.
-	try {
-		const current = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
-		const proto = current ? Object.getPrototypeOf(current) : null
-		if (proto && typeof proto.getAvatarURL === 'function') {
-			undos.push(
-				wrap(
-					proto,
-					'getAvatarURL',
-					original =>
-						function (this: Any, ...args: unknown[]) {
-							const profile = profileNow()
-							if (profile?.avatar && isMe((this as Any)?.id)) return profile.avatar
-							return original.apply(this, args)
-						},
-					'user getAvatarURL',
-				),
-			)
-		} else {
-			log('user getAvatarURL: not found, that path keeps Discord\'s avatar')
-		}
-		if (proto && typeof proto.getBannerURL === 'function') {
-			undos.push(
-				wrap(
-					proto,
-					'getBannerURL',
-					original =>
-						function (this: Any, ...args: unknown[]) {
-							const profile = profileNow()
-							if (profile?.banner && isMe((this as Any)?.id)) return profile.banner
-							return original.apply(this, args)
-						},
-					'user getBannerURL',
-				),
-			)
-		}
-		if (proto && typeof proto.getAvatarSource === 'function') {
-			undos.push(
-				wrap(
-					proto,
-					'getAvatarSource',
-					original =>
-						function (this: Any, ...args: unknown[]) {
-							const profile = profileNow()
-							if (profile?.avatar && isMe((this as Any)?.id)) return { uri: profile.avatar }
-							return original.apply(this, args)
-						},
-					'user getAvatarSource',
-				),
-			)
-		}
-	} catch (error) {
-		noteError('user avatar methods', error)
-	}
-
-	// The same helper's other half: some images are asked for as a source rather than as a url
-	if (icons && typeof (icons as Any).getUserAvatarSource === 'function') {
-		undos.push(
-			wrap(
-				icons,
-				'getUserAvatarSource',
-				original =>
-					function (this: Any, user: Any, ...rest: unknown[]) {
-						const profile = profileNow()
-						if (profile?.avatar && isMe(user?.id ?? user?.userId)) return { uri: profile.avatar }
-						return original.call(this, user, ...rest)
-					},
-				'avatar sources',
-			),
-		)
-	}
 
 	// Attached now, and again until every module has appeared: this registry fills long after the plugin starts
 	let lateAttempts = 0
@@ -1231,13 +1250,16 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 	const runLate = () => {
 		lateAttempts++
 		let missing = 0
+		const before = attached.size
 		try {
 			missing = attachModulePatches(undos)
 		} catch (error) {
 			noteError('late patches', error)
 		}
+		// A wrap that lands after the screen drew takes effect on the next draw, so one is asked for here
+		if (attached.size > before && lateAttempts > 1) setTimeout(() => { try { redraw() } catch { } }, 0)
 		if (missing > 0 && lateAttempts < 24) {
-			lateTimer = setTimeout(runLate, lateAttempts < 12 ? 5000 : 20000)
+			lateTimer = setTimeout(runLate, lateAttempts < 20 ? 700 : 5000)
 		} else if (missing > 0) {
 			// Nothing ever attached: one block, from the last attempt, so the count is there either way
 			saySurfaces()
