@@ -9,7 +9,7 @@
 
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "../adapters/storage";
 
-import { drawnData, loadPorted, portedLoaded, portedState, readPorted, whenLoaded, writeSections, writeSection } from "../bridge";
+import { drawnData, loadPorted, portedLoaded, portedState, readFlat, readPorted, whenLoaded, writeFlat, writeSections, writeSection } from "../bridge";
 import { getStore } from "../adapters/common";
 import { log, noteError } from "../log";
 import type { BadgeLayout } from "./badges";
@@ -205,29 +205,43 @@ export function repair() {
 const pendingPresets = new Map<string, SavedPreset[]>();
 let presetsUnderSaid = false;
 
-/** The presets saved under one id, from the account record first and its own section second */
-function presetsUnder(id: string): SavedPreset[] {
+const FLAT_PRESETS = "savedPresets";
+
+/** The preset list as the document holds it under one flat key, read at call time */
+function flatPresets(): SavedPreset[] {
     try {
-        const record = (saved.accounts as any)?.[id];
-        if (record && Array.isArray(record.presets) && record.presets.length) return plain(record.presets);
+        const value = readFlat(FLAT_PRESETS);
+        if (Array.isArray(value)) return plain(value);
     } catch {
-        // The section below still answers.
-    }
-    try {
-        const value = plain((saved.presets as any)?.[id] ?? []);
-        if (Array.isArray(value) && value.length) return value;
-        if (value && typeof value === "object") {
-            const list = Object.values(value) as SavedPreset[];
-            if (list.length) return list;
-        }
-    } catch {
-        // Nothing saved under that id.
+        // Nothing saved there yet.
     }
     return [];
 }
 
+/**
+ * The presets saved under one id. The account record is the single source: it is what survives a restart on this client.
+ * The document's presets section is not read at all any more: an old build left a boolean there, and a boolean sitting
+ * where a list belongs broke every read that looked at it.
+ */
+function presetsUnder(id: string): SavedPreset[] {
+    try {
+        const record = readPorted().accounts?.[id] as any;
+        if (record && Array.isArray(record.presets) && record.presets.length) return plain(record.presets);
+    } catch {
+        // The flat key below still answers.
+    }
+    return flatPresets();
+}
+
 let readTraced = 0
+
 export function presetsOf(id: string): SavedPreset[] {
+    // The flat key first: it is the copy that survives a restart on this client
+    const flat = flatPresets();
+    if (flat.length) {
+        pendingPresets.set(id, flat);
+        return flat;
+    }
     // A handle whose load has not resolved yet reads an empty document: it is asked to read, and the list saved this
     // session answers in the meantime instead of an empty one
     if (!portedLoaded()) {
@@ -243,7 +257,7 @@ export function presetsOf(id: string): SavedPreset[] {
         const record = recordKeys.includes(id) ? (plain(saved.accounts ?? {}) as any)?.[id] : undefined
         if (readTraced < 6) {
             readTraced++
-            log(`presets read: id=${typeof id}:${String(id).slice(0, 24) || "empty"} -> ${presetsUnder(id).length}; accounts keys: ${recordKeys.join(",") || "none"}; presets keys: ${sectionKeys.join(",") || "none"}; record.presets: ${Array.isArray(record?.presets) ? `array(${record.presets.length})` : String(record?.presets)}; presets[id]: ${Array.isArray(byId) ? `array(${byId.length})` : String(byId)}`)
+            log(`presets read: id=${typeof id}:${String(id).slice(0, 24) || "empty"} -> ${presetsUnder(id).length}; accounts keys: ${recordKeys.join(",") || "none"}; record.presets: ${Array.isArray(record?.presets) ? `array(${record.presets.length})` : String(record?.presets)}; flat savedPresets: ${Array.isArray(readFlat(FLAT_PRESETS)) ? `array(${(readFlat(FLAT_PRESETS) as any[]).length})` : String(readFlat(FLAT_PRESETS))}; ignored section: ${sectionKeys.join(",") || "none"}`)
         }
     } catch (error) {
         noteError("presets read trace", error)
@@ -293,8 +307,16 @@ export function setPresets(id: string, list: SavedPreset[]) {
         if (!Array.isArray(list)) log(`presets: not a list (${typeof list}), storing an empty one`);
         if (safe.length) pendingPresets.set(id, safe);
         else pendingPresets.delete(id);
-        const all = { ...plain(saved.presets ?? {}), [id]: safe };
-        writeSection("presets", all);
+        // One flat key holding the list itself, and the account record, which is what survives a restart. The document's
+        // presets section is no longer written: an old build put a boolean there and that boolean broke every read.
+        writeFlat(FLAT_PRESETS, safe);
+        try {
+            const ported = readPorted();
+            const record = { ...(ported.accounts?.[id] ?? {}), presets: safe };
+            writeSection("accounts", { ...ported.accounts, [id]: record });
+        } catch (error) {
+            noteError("presets: account record", error);
+        }
         // The same list goes into the account record, which is what still holds after the app is closed
         try {
             const ported = readPorted();
@@ -308,7 +330,7 @@ export function setPresets(id: string, list: SavedPreset[]) {
         // The value itself, not just its length: a write that lands as the wrong shape says so here
         let shape = "nothing";
         try {
-            const raw = plain(saved.presets?.[id] ?? null);
+            const raw = plain(readPorted().accounts?.[id]?.presets ?? null);
             shape = Array.isArray(raw) ? `array(${raw.length})` : raw && typeof raw === "object" ? `object(${Object.keys(raw).join("/")})` : String(raw);
         } catch {
             shape = "unreadable";
