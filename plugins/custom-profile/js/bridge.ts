@@ -249,6 +249,7 @@ export function dataToProfile(data: CustomProfileData): Profile {
 
 	const cosmetics: Record<string, unknown> = {}
 	put(cosmetics, 'decoration', data.decorationAsset)
+	put(cosmetics, 'decorationHash', data.decorationAssetHash)
 	put(cosmetics, 'effect', data.profileEffectId)
 	put(cosmetics, 'frame', data.profileFrameId)
 	put(cosmetics, 'nameplateSku', data.nameplate?.skuId)
@@ -292,6 +293,7 @@ export function profileToData(profile: Profile): CustomProfileData {
 	copy('customBadgeIds', badges.customIds)
 	copy('tieredBadges', badges.tiered)
 	copy('decorationAsset', cosmetics.decoration)
+	copy('decorationAssetHash', cosmetics.decorationHash)
 	copy('profileEffectId', cosmetics.effect)
 	copy('profileFrameId', cosmetics.frame)
 	if (cosmetics.nameplateSku) {
