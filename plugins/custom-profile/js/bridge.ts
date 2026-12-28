@@ -149,7 +149,8 @@ function writeSectionsNow(sections: Partial<Required<PortedSaved>>): void {
 				if (!presetsIn) return
 				const cache: any = (storage as any)?.cache
 				const key = Object.keys((sections as any).presets ?? {})[0]
-				log(`write: presets -> document holds ${describeValue(cache?.ported?.presets?.[key])}`)
+				const account = cache?.ported?.accounts?.[key]?.presets
+				log(`write: presets -> document holds ${describeValue(cache?.ported?.presets?.[key])}; ported.accounts.${key}.presets = ${describeValue(account)}`)
 			})
 			.catch(error => {
 				if (presetsIn) log(`write: presets -> the document refused the write: ${(error as any)?.message ?? String(error)}`)
@@ -190,6 +191,10 @@ function startPortedNow(): void {
 	try {
 		const id = signedInId()
 		const ported = readPorted()
+		// Said once, before anything reads: whether the saved list is in the document at all
+		const atStart = id ? (ported.accounts?.[id] as any)?.presets : undefined
+		const sectionAtStart = id ? (ported.presets as any)?.[id] : undefined
+		log(`start: ported.accounts.${id ?? 'none'}.presets = ${Array.isArray(atStart) ? `array(${atStart.length})` : String(atStart)}; ported.presets = ${Array.isArray(sectionAtStart) ? `array(${sectionAtStart.length})` : String(sectionAtStart)}`)
 		const current = settings().profile
 		if (id && !ported.accounts[id] && hasAnything(current)) {
 			writeSection('accounts', { ...ported.accounts, [id]: profileToData(current) })
