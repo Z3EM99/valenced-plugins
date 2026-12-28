@@ -504,13 +504,36 @@ const EFFECT_TILE = { width: 64, height: 86 };
 // Profile effects are drawn for a 450×880 profile; asking for that shape keeps the proxy from stretching them. The
 // tiles grow a little to fill the row, hence the room above their nominal width.
 const EFFECT_ASPECT = 880 / 450;
-const EFFECT_THUMB_WIDTH = PixelRatio.getPixelSizeForLayoutSize(EFFECT_TILE.width + GRID_GAP);
 const DECORATION_TILE = { width: 52, height: 52 };
-const DECORATION_THUMB = PixelRatio.getPixelSizeForLayoutSize(DECORATION_TILE.width + GRID_GAP);
 // Nameplates are wide, like the member list rows they sit behind
 const NAMEPLATE_TILE = { width: 150, height: 44 };
-const NAMEPLATE_THUMB = { width: PixelRatio.getPixelSizeForLayoutSize(NAMEPLATE_TILE.width * 1.3), height: PixelRatio.getPixelSizeForLayoutSize(NAMEPLATE_TILE.height * 1.3) };
-const FRAME_THUMB = { width: PixelRatio.getPixelSizeForLayoutSize(EFFECT_TILE.width + GRID_GAP), height: PixelRatio.getPixelSizeForLayoutSize((EFFECT_TILE.width + GRID_GAP) * EFFECT_TILE.height / EFFECT_TILE.width) };
+/**
+ * The thumbnail sizes are asked of the device the first time a thumbnail is needed, not when the plugin is loaded: the
+ * pixel ratio comes from a native module, and a plugin is loaded while the app is still starting, before the modules
+ * that answer for it are up. Asking then takes the whole app down instead of drawing a picture.
+ */
+let thumbs: { effectWidth: number; decoration: number; nameplate: { width: number; height: number; }; frame: { width: number; height: number; }; } | null = null;
+function thumbSizes() {
+    if (thumbs) return thumbs;
+    const size = (value: number) => {
+        try {
+            return PixelRatio.getPixelSizeForLayoutSize(value);
+        } catch {
+            // The device will not say; three times the layout size is close enough for a thumbnail.
+            return Math.round(value * 3);
+        }
+    };
+    thumbs = {
+        effectWidth: size(EFFECT_TILE.width + GRID_GAP),
+        decoration: size(DECORATION_TILE.width + GRID_GAP),
+        nameplate: { width: size(NAMEPLATE_TILE.width * 1.3), height: size(NAMEPLATE_TILE.height * 1.3) },
+        frame: {
+            width: size(EFFECT_TILE.width + GRID_GAP),
+            height: size((EFFECT_TILE.width + GRID_GAP) * EFFECT_TILE.height / EFFECT_TILE.width),
+        },
+    };
+    return thumbs;
+}
 
 /** A picker of shop items, with None first, as on Endcord PC */
 function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone }: {
@@ -539,7 +562,7 @@ const DecorationPicker = memo(function DecorationPicker({ selected, shop, set }:
         const seen = new Set<string>();
         return [...shop.map(dec => ({ id: dec.skuId, label: dec.name })), ...AVATAR_DECORATIONS]
             .filter(dec => !seen.has(dec.id) && !!seen.add(dec.id))
-            .map(dec => ({ id: dec.id, name: dec.label, thumbnail: shopThumbnail(getDecorationUrl(dec.id), DECORATION_THUMB, DECORATION_THUMB) }));
+            .map(dec => ({ id: dec.id, name: dec.label, thumbnail: shopThumbnail(getDecorationUrl(dec.id), thumbSizes().decoration, thumbSizes().decoration) }));
     }, [shop]);
     const pick = useCallback((id: string) => set("decorationAsset", selected === id ? undefined : id), [selected, set]);
     return <ShopSection label={t("Avatar decoration")} items={items} tile={DECORATION_TILE} selected={selected} fit="contain" named={false}
@@ -551,7 +574,7 @@ const EffectPicker = memo(function EffectPicker({ selected, shop, set }: { selec
         // The shop's preview, like Endcord PC, but shrunk to the tile: the originals are over a megabyte each, and the
         // list shows dozens at once
         const preview = item.thumbnailPreviewSrc ?? item.staticFrameSrc ?? item.reducedMotionSrc;
-        return { id: skuId, name, thumbnail: typeof preview === "string" ? shopThumbnail(preview, EFFECT_THUMB_WIDTH, EFFECT_THUMB_WIDTH * EFFECT_ASPECT) : undefined };
+        return { id: skuId, name, thumbnail: typeof preview === "string" ? shopThumbnail(preview, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
     }), [shop]);
     const pick = useCallback((id: string) => set("profileEffectId", selected === id ? undefined : id), [selected, set]);
     return <ShopSection label={t("Profile Effect")} items={items} tile={EFFECT_TILE} selected={selected} fit="cover" named={true}
@@ -570,9 +593,9 @@ function frameThumbnail(frame: ShopCollectible): string | undefined {
 
 const FramePicker = memo(function FramePicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
     const items = useMemo(() => shop.map(frame => {
-        const image = shopThumbnail(getDecorationUrl(frame.skuId), FRAME_THUMB.width, FRAME_THUMB.height);
+        const image = shopThumbnail(getDecorationUrl(frame.skuId), thumbSizes().frame.width, thumbSizes().frame.height);
         const layer = frameThumbnail(frame);
-        return { id: frame.skuId, name: frame.name, thumbnail: layer ? shopThumbnail(layer, FRAME_THUMB.width, FRAME_THUMB.height) : image, fallback: layer ? image : undefined };
+        return { id: frame.skuId, name: frame.name, thumbnail: layer ? shopThumbnail(layer, thumbSizes().frame.width, thumbSizes().frame.height) : image, fallback: layer ? image : undefined };
     }), [shop]);
     const pick = useCallback((id: string) => set("profileFrameId", selected === id ? undefined : id), [selected, set]);
     return <ShopSection label={t("Profile frame")} items={items} tile={EFFECT_TILE} selected={selected} fit="contain" named={true}
@@ -583,7 +606,7 @@ const NameplatePicker = memo(function NameplatePicker({ selected, shop, set }: {
     const items = useMemo(() => shop.map(plate => ({
         id: plate.skuId,
         name: plate.name,
-        thumbnail: shopThumbnail(getDecorationUrl(plate.skuId), NAMEPLATE_THUMB.width, NAMEPLATE_THUMB.height),
+        thumbnail: shopThumbnail(getDecorationUrl(plate.skuId), thumbSizes().nameplate.width, thumbSizes().nameplate.height),
     })), [shop]);
     const pick = useCallback((id: string) => {
         const plate = shop.find(p => p.skuId === id);
