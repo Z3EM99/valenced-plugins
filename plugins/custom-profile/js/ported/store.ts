@@ -89,12 +89,29 @@ export function currentSharable(): { id: string; data: CustomProfileData | null;
 
 export const accountData = (id: string): CustomProfileData => plain(accounts[id] ?? {});
 
-export function saveAccount(id: string, data: CustomProfileData) {
-    // Written through the document's own writer rather than by assigning to the reader above: the write, the copy in
-    // memory and the projection onto the drawn profile all happen in one place, and the log says it landed.
-    const accounts = { ...plain(saved.accounts ?? {}), [id]: plain(data) };
+/**
+ * Merges the fields the screen touched into the account's record. A value is written, an empty one removes that one
+ * field, and every field the screen did not touch is left exactly as it was: saving one section can never wipe another.
+ */
+export function saveAccount(id: string, patch: CustomProfileData) {
+    const accounts = plain(saved.accounts ?? {});
+    const record: Record<string, any> = { ...(accounts[id] ?? {}) };
+    for (const [key, value] of Object.entries(patch)) {
+        if (value === undefined || value === null || value === "") delete record[key];
+        else record[key] = plain(value);
+    }
+    accounts[id] = record as CustomProfileData;
     const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
     // One write for both sections: one entry in the document, one projection onto the drawn profile
+    writeSections({ accounts, enabled });
+    syncFromStorage();
+    onChange();
+}
+
+/** Writes the whole record, for the one case that means it: loading a preset over the profile */
+export function replaceAccount(id: string, data: CustomProfileData) {
+    const accounts = { ...plain(saved.accounts ?? {}), [id]: plain(data) };
+    const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
     writeSections({ accounts, enabled });
     syncFromStorage();
     onChange();
