@@ -274,9 +274,12 @@ function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; cur
         presetsTraced = true;
         log("render: presets styles");
     }
+    // The account the presets belong to. The screen can draw before the signed-in id is known, and a preset saved under
+    // "" is one that is not there when the id arrives: the signed-in account answers instead.
+    const owner = accountId || myId() || "";
     const readPresets = () => {
         try {
-            const saved = presetsOf(accountId);
+            const saved = presetsOf(owner);
             return Array.isArray(saved) ? saved : [];
         } catch (error) {
             noteError("presets: read", error);
@@ -284,18 +287,27 @@ function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; cur
         }
     };
     const [presets, setLocal] = useState<SavedPreset[]>(readPresets);
-    useEffect(() => setLocal(readPresets()), [accountId]);
+    useEffect(() => {
+        const found = readPresets();
+        log(`presets: read ${found.length} for ${owner}`);
+        setLocal(found);
+    }, [owner]);
 
     const update = (next: SavedPreset[]) => {
-        setPresets(accountId, next);
-        setLocal(next);
+        try {
+            setPresets(owner, next);
+            setLocal(next);
+            log(`presets: wrote ${next.length} for ${owner}: ${next.map(p => p.name).join(", ") || "none"}`);
+        } catch (error) {
+            noteError("presets: write", error);
+        }
     };
-    const savePreset = () => prompt({
+    const savePreset = () => { log("presets: save tapped"); prompt({
         title: t("Save current as preset"),
         placeholder: t("Preset name..."),
         confirm: t("Save preset"),
         onSubmit: name => update([...presets, { name: name.trim().slice(0, 32), data: { ...currentData } }]),
-    });
+    }); };
 
     return <ScrollView horizontal={true} showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
         {!presets.length && <Text variant="text-xs/medium" color="text-muted">{t("No saved presets")}</Text>}
@@ -711,6 +723,17 @@ function useShopCollectibles() {
             alive = false;
         };
     }, [attempt]);
+
+    // On this phone the shop answers minutes after the app starts, so a failed read keeps trying on its own and the
+    // grid fills the moment it answers: no closing and reopening the screen.
+    useEffect(() => {
+        if (!failed) return;
+        const timer = setTimeout(() => {
+            log(`shop: trying again (${attempt + 1})`);
+            setAttempt(a => a + 1);
+        }, 5000);
+        return () => clearTimeout(timer);
+    }, [failed, attempt]);
 
     const byType = useMemo(() => {
         const lists: ShopLists = { 0: [], 1: [], 2: [], 3: [] };
