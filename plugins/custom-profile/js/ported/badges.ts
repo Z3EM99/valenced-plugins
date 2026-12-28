@@ -132,7 +132,8 @@ function catalogEntry(b: ManagedBadge, hidden: boolean) {
             requirements: [],
             progress: [],
             tier_obtained_at: {},
-            obtained_at: null,
+            // A badge he owns has an obtain date: without one the panel lists it under "available to unlock" as well
+            obtained_at: new Date(0).toISOString(),
         };
         entryCache.set(cacheKey, entry);
     }
@@ -204,6 +205,7 @@ export function startBadgeManagement(options: { currentUser: () => string | unde
 
     // Saving the panel: keep our ids out of the request and remember them locally
     const http = findByProps("getAPIBaseURL", "get");
+    if (!http) log("badge panel: no request module, a reorder cannot be saved from the panel");
     for (const method of ["patch", "put", "post"]) {
         if (typeof http?.[method] !== "function") continue;
         unpatches.push(instead(method, http, function (this: any, args, original) {
