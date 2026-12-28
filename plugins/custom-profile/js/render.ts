@@ -151,6 +151,45 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 }
 
 /**
+ * Discord's badge hook, found by what it does rather than by its name: his build has no module called useBadges, but a
+ * function whose source talks about badges and returns a list of them is the one the profile row asks.
+ */
+function findBadgeHook(): { holder: Any; key: string; } | null {
+	let found: { holder: Any; key: string; } | null = null
+	try {
+		getModules(
+			withProps(),
+			(exports: Any) => {
+				if (found || !exports || typeof exports !== 'object') return
+				try {
+					for (const [key, value] of Object.entries(exports)) {
+						if (typeof value !== 'function' || value.length < 1) continue
+						let source = ''
+						try {
+							source = Function.prototype.toString.call(value)
+						} catch {
+							continue
+						}
+						if (!source || source.length < 40 || source === '[bytecode]') continue
+						// A minified build keeps its strings and property names but not its variable names: any mention
+						// of a badge is worth trying, and the wrapper below only answers a list that is badges
+						if (!/badge/i.test(source)) continue
+						found = { holder: exports, key }
+						return
+					}
+				} catch {
+					// One module that cannot be read says nothing about the rest.
+				}
+			},
+			{ max: 12000 },
+		)
+	} catch (error) {
+		noteError('find badge hook', error)
+	}
+	return found
+}
+
+/**
  * Discord's own badge directory, read once per version. It is the only place a badge's real id and its picture live:
  * an id Discord does not know draws as an empty slot however good the picture is, which is what made every badge
  * transparent until now.
@@ -759,7 +798,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 	// The badge row: Discord asks useBadges for a profile's badges and draws each from its icon hash. A badge of ours
 	// carries its own picture, so the list is answered here and the picture handed to the component.
 	try {
-		const badges = holders.useBadges
+		const badges = holders.useBadges ?? (attached.has('badges') ? null : findBadgeHook())
 		if (badges && !attached.has('badges')) {
 			attached.add('badges')
 			undos.push(
@@ -775,6 +814,10 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 								const id = typeof who === 'string' ? who : who?.userId ?? who?.id ?? who?.user?.id
 								const profile = profileNow()
 								if (!profile || !isMe(id) || !Array.isArray(result)) return result
+								// Only a list that is badges at all: a function found by its source must never be answered
+								// with something else entirely
+								const looksLikeBadges = result.length === 0 || result.every((item: Any) => item && typeof item === 'object' && 'id' in item && ('description' in item || 'icon' in item))
+								if (!looksLikeBadges) return result
 								const ours = badgeList(profile)
 								if (!ours || !ours.length) return result
 								return ours
@@ -791,21 +834,34 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 		}
 		const component = holders.ProfileBadge
 		const runtime = holders.jsx
-		if (!component && runtime && !attached.has('badge picture')) {
+		if (runtime && !attached.has('badge picture')) {
 			attached.add('badge picture')
 			// The component's name is lost on a minified build: every element the app creates is checked instead
-			const withSource = (props: Any) => {
-				try {
-					return props?.iconSrc && !props?.source ? { ...props, source: { uri: props.iconSrc } } : props
-				} catch {
-					return props
-				}
-			}
+			// Everything the profile sheet draws that we own is recognised by a marker in the props we wrote ourselves:
+			// our badge id, our banner marker, our decoration asset. Nothing else is touched, whatever its name.
 			const check = (args: Any[]) => {
 				try {
-					const type = args[0]
-					const name = typeof type === 'function' ? type.name : type?.type?.name
-					if (name === 'ProfileBadge') args[1] = withSource(args[1])
+					const props = args[1]
+					if (!props || typeof props !== 'object') return
+					const profile = profileNow()
+					if (!profile) return
+					// a badge of ours, drawn from its own picture
+					if (typeof props.id === 'string' && props.id.startsWith(PROFILE_BADGE_PREFIX) && props.iconSrc && !props.source) {
+						args[1] = { ...props, source: { uri: props.iconSrc } }
+						return
+					}
+					// the banner: the record carries the marker, the picture is the one saved here
+					if (props.banner === CUSTOM_BANNER && profile.banner && !props.source) {
+						args[1] = { ...props, source: { uri: profile.banner } }
+						return
+					}
+					// the avatar decoration, which the sheet draws from the asset
+					const asset = profile.cosmetics?.decorationHash || profile.cosmetics?.decoration
+					const worn = props.avatarDecorationData ?? props.avatarDecoration ?? props.decoration
+					const wornAsset = typeof worn === 'string' ? worn : worn?.asset
+					if (asset && wornAsset === asset && !props.source) {
+						args[1] = { ...props, source: { uri: `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${String(asset).startsWith('a_') ? 'animated' : 'static'}` } }
+					}
 				} catch {
 					// The element goes out as it was.
 				}
