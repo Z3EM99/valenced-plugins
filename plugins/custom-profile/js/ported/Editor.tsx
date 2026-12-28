@@ -993,10 +993,38 @@ const NameplatePicker = remember(function NameplatePicker({ selected, shop, set,
 
 const NAME_COLOR = 0x9ccbff;
 
-const StyleCard = remember(function StyleCard({ label, active, sample, color, onPress }: { label: string; active: boolean; sample: string; color?: string; onPress: () => void; }) {
+/**
+ * One style tile, drawn in the style it stands for: a font tile asks for that font's family by the name the client
+ * gives it, and an effect tile carries that effect's own look (a neon glow, a gradient between the two colours, a
+ * solid colour). A family the client does not have falls back to the default one rather than failing.
+ */
+const StyleCard = remember(function StyleCard({ label, active, sample, color, color2, font, effect, onPress }: {
+    label: string; active: boolean; sample: string; color?: string; color2?: string; font?: string; effect?: string; onPress: () => void;
+}) {
     const styles = useStyles();
+    const text: any = { fontSize: 22, color: color ?? "#ffffff" };
+    if (font) text.fontFamily = font;
+    if (effect === "Neon" || effect === "Glow") {
+        text.textShadowColor = color2 ?? color ?? "#ffffff";
+        text.textShadowRadius = 6;
+        text.textShadowOffset = { width: 0, height: 0 };
+    } else if (effect === "Toon") {
+        text.textShadowColor = "#000000";
+        text.textShadowRadius = 0;
+        text.textShadowOffset = { width: 2, height: 2 };
+    } else if (effect === "Pop") {
+        text.textShadowColor = "#000000";
+        text.textShadowRadius = 0;
+        text.textShadowOffset = { width: 3, height: 3 };
+    } else if (effect === "Gradient" || effect === "Prism") {
+        // Two colours, the second one behind the first: the closest a plain text can come to a gradient
+        text.color = color ?? "#ffffff";
+        text.textShadowColor = color2 ?? color ?? "#ffffff";
+        text.textShadowRadius = 0;
+        text.textShadowOffset = { width: 1, height: 1 };
+    }
     return <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.tile, STYLE_TILE, active && styles.pillOn]}>
-        <PlainText style={[{ fontSize: 22, color: color ?? "#ffffff" }, styles.pillLabel]} numberOfLines={1}>{sample}</PlainText>
+        <PlainText style={[text, styles.pillLabel]} numberOfLines={1}>{sample}</PlainText>
         <PlainText style={[styles.pillLabel, { fontSize: 11, marginTop: 4, opacity: 0.85 }]} numberOfLines={1}>{label}</PlainText>
     </Pressable>;
 });
@@ -1040,11 +1068,11 @@ const NameStylePicker = remember(function NameStylePicker({ value, previewName, 
         </View>
         <SectionLabel>{t("Font")}</SectionLabel>
         <View style={styles.wrap}>
-            {fonts.map(font => <StyleCard key={font.id} label={font.name} sample="Gg" active={value?.fontId === font.id} color={toHex(first)} onPress={() => update({ fontId: font.id })} />)}
+            {fonts.map(font => <StyleCard key={font.id} label={font.name} sample="Gg" font={font.name} active={value?.fontId === font.id} color={toHex(first)} color2={second != null ? toHex(second) : undefined} onPress={() => update({ fontId: font.id })} />)}
         </View>
         <SectionLabel>{t("Effect")}</SectionLabel>
         <View style={styles.wrap}>
-            {effects.map(effect => <StyleCard key={effect.id} label={effect.name} sample={gradient && (effect.name === "Gradient" || effect.name === "Glow" || effect.name === "Prism") ? "Gg" : "Gg"} active={value?.effectId === effect.id} color={toHex(gradient && effect.name !== "Solid" ? (second ?? first) : first)} onPress={() => update({ effectId: effect.id })} />)}
+            {effects.map(effect => <StyleCard key={effect.id} label={effect.name} sample="Gg" effect={effect.name} font={fonts.find(font => font.id === current.fontId)?.name} active={value?.effectId === effect.id} color={toHex(effect.name === "Gradient" || effect.name === "Prism" ? first : gradient ? (second ?? first) : first)} color2={toHex(first)} onPress={() => update({ effectId: effect.id })} />)}
         </View>
         <ColorField label={t("Color 1")} value={first} placeholder={toHex(NAME_COLOR)} onChange={v => v != null && update({ colors: [v, ...current.colors.slice(1)] })} />
         <ColorField label={t("Color 2")} value={second} placeholder={`${toHex(first)} (${t("optional")})`} onChange={v => update({ colors: v != null ? [first, v] : [first] })} />
