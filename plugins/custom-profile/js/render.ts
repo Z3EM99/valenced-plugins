@@ -550,6 +550,15 @@ function fakeUser(user: Any, profile: Profile): Any {
 		overrides.avatarDecoration = worn
 		overrides.avatarDecorationData = worn
 	}
+	// A display name style is drawn from the record it belongs to, and the name itself is drawn from the user
+	const styles = profile.cosmetics
+	if (styles && (typeof styles.nameFont === 'number' || typeof styles.nameEffect === 'number')) {
+		overrides.displayNameStyles = {
+			fontId: styles.nameFont ?? 0,
+			effectId: styles.nameEffect ?? 0,
+			colors: styles.nameColors?.filter(value => typeof value === 'number') ?? [],
+		}
+	}
 	const nameplate = profile.cosmetics?.nameplateSku
 	if (nameplate) {
 		overrides.collectibles = {
@@ -1179,6 +1188,17 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					}
 					if (props.author && typeof props.author === 'object' && mine(props.author)) {
 						next = { ...next, author: fakeUser(props.author, profile) }
+					}
+					// An element that draws a styled name is handed the style itself, whichever prop it reads it from
+					const wanted = profile.cosmetics
+					if (wanted && (typeof wanted.nameFont === 'number' || typeof wanted.nameEffect === 'number')) {
+						const style = {
+							fontId: wanted.nameFont ?? 0,
+							effectId: wanted.nameEffect ?? 0,
+							colors: wanted.nameColors?.filter(value => typeof value === 'number') ?? [],
+						}
+						if ('displayNameStyles' in props) next = { ...next, displayNameStyles: style }
+						if (props.displayNameStyle && typeof props.displayNameStyle === 'object') next = { ...next, displayNameStyle: style }
 					}
 					if (props.profile && typeof props.profile === 'object' && mine(props.profile.userId ?? props.profile.id ?? props.profile.user)) {
 						next = { ...next, profile: fakeProfile(props.profile, profile) }
