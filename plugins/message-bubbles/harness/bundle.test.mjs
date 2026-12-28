@@ -380,6 +380,45 @@ check('a blacklisted message is not dressed at the element hook', () => {
 	assert.equal(element.type, 'MessageRow')
 })
 
+check('a prop named message that is only text is not a message', () => {
+	// `message` is a coachmark string on half the client's components.
+	const { sandbox } = makeWorld()
+	const runtime = sandbox.valenced.react.ReactJSXRuntime
+	const element = runtime.jsx('XLargeIcon', { message: 'Tap to continue' })
+	assert.equal(element.type, 'XLargeIcon', 'a string prop named message is left alone')
+})
+
+check('a message without a channel is not a message', () => {
+	const { sandbox } = makeWorld()
+	const element = sandbox.valenced.react.ReactJSXRuntime.jsx('Card', {
+		message: { id: 'm30', authorId: 'someone' },
+	})
+	assert.equal(element.type, 'Card')
+})
+
+check('a message without an author is not a message', () => {
+	const { sandbox } = makeWorld()
+	const element = sandbox.valenced.react.ReactJSXRuntime.jsx('Card', {
+		message: { id: 'm31', channelId: 'c1' },
+	})
+	assert.equal(element.type, 'Card')
+})
+
+check('a real message with an author object is dressed', () => {
+	const { sandbox } = makeWorld()
+	const element = sandbox.valenced.react.ReactJSXRuntime.jsx('MessageRow', {
+		message: {
+			id: 'm32',
+			channelId: 'c1',
+			author: { id: 'someone' },
+			content: 'hello',
+			timestamp: '2026-12-28T18:00:00Z',
+		},
+	})
+	assert.equal(typeof element.type, 'function')
+	assert.notEqual(element.type, 'MessageRow')
+})
+
 check('a chat screen that is missing leaves the plugin running', () => {
 	const { exported } = makeWorld()
 	assert.equal(typeof exported.start, 'function')
