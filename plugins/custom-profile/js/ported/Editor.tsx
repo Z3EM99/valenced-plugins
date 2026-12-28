@@ -648,7 +648,7 @@ function readShop(): Promise<ShopCollectible[]> {
                     break;
                 } catch (error) {
                     lastError = error;
-                    log(`shop: call ${JSON.stringify(options)} threw (round ${round + 1}) ${(error as any)?.name ?? typeof error}: ${(error as any)?.message ?? String(error)}`);
+                    lastError = error;
                 }
             }
             if (raw === undefined && round < 2) {
@@ -671,6 +671,9 @@ function readShop(): Promise<ShopCollectible[]> {
     });
     return shopInFlight;
 }
+
+/** Whether the shop should be read again: only while it has failed and the grid is still empty */
+export const shouldRetryShop = (failed: boolean, products: number): boolean => failed && products === 0;
 
 function useShopCollectibles() {
     const cached = shopCatalogue;
@@ -704,6 +707,7 @@ function useShopCollectibles() {
                 shopCatalogue = { at: Date.now(), products: found };
                 setProducts(found);
                 setStale(false);
+                setFailed(false);
             })
             .catch(error => {
                 if (!alive) return;
@@ -727,13 +731,11 @@ function useShopCollectibles() {
     // On this phone the shop answers minutes after the app starts, so a failed read keeps trying on its own and the
     // grid fills the moment it answers: no closing and reopening the screen.
     useEffect(() => {
-        if (!failed) return;
-        const timer = setTimeout(() => {
-            log(`shop: trying again (${attempt + 1})`);
-            setAttempt(a => a + 1);
-        }, 5000);
+        // Nothing to retry once the grid has products, and nothing to retry forever after a success
+        if (!shouldRetryShop(failed, products.length)) return;
+        const timer = setTimeout(() => setAttempt(a => a + 1), 5000);
         return () => clearTimeout(timer);
-    }, [failed, attempt]);
+    }, [failed, attempt, products.length]);
 
     const byType = useMemo(() => {
         const lists: ShopLists = { 0: [], 1: [], 2: [], 3: [] };
@@ -748,9 +750,7 @@ function useShopCollectibles() {
     useEffect(() => {
         if (loading) return;
         // Always written, zeros included: an empty answer and a parser that dropped everything read differently
-        log(`shop: ${products.length} products: ${byType[CollectibleType.AVATAR_DECORATION].length} decorations, `
-            + `${byType[CollectibleType.PROFILE_EFFECT].length} effects, ${byType[CollectibleType.PROFILE_FRAME].length} frames, `
-            + `${byType[CollectibleType.NAMEPLATE].length} nameplates${failed ? ", nothing read" : stale ? ", from the last read" : ""}`);
+        log(`shop: ${products.length} products${stale ? ", from the last read" : ""}`);
     }, [products, loading, failed, stale]);
 
     return { byType, loading, failed, stale, total: products.length, retry: () => setAttempt(n => n + 1) };
