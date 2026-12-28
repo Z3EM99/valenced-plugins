@@ -221,7 +221,16 @@ function nameOf(type: any): string {
 	return typeof type === 'string' ? type : 'unknown'
 }
 
-/** Puts one element inside a bubble, when the settings say it takes one. */
+/**
+ * Puts a bubble on one element, when the settings say it takes one.
+ *
+ * The bubble is added to the element's own style rather than wrapped around it.
+ * A wrapper view would be a new node between the message and its parent: it
+ * changes the element's identity between renders, so a press that starts on one
+ * render finishes on another, and double tap and long press stop working. Merging
+ * the style keeps the same component, the same props and every press handler
+ * untouched, and nothing new can take the touch.
+ */
 function bubbleFor(element: any, facts: MessageFacts): any {
 	const current = settings()
 	const isMine = facts.authorId === currentUserId()
@@ -251,11 +260,16 @@ function bubbleFor(element: any, facts: MessageFacts): any {
 			`first bubble: ${decision.colour} (${current.mode}), radius ${current.radius}, ${current.width}`,
 		)
 		if (drawn % 50 === 0) log(`bubbles drawn: ${drawn}, skipped: ${skipped}`)
-		return React.createElement(
-			View,
-			{ style: bubbleStyle(current, decision.colour) },
-			element,
-		)
+
+		const style = bubbleStyle(current, decision.colour)
+		const props = element.props ?? {}
+		const merged = Array.isArray(props.style)
+			? [...props.style, style]
+			: props.style
+				? [props.style, style]
+				: [style]
+
+		return React.cloneElement(element, { ...props, style: merged, __messageBubbles: true })
 	} catch (error) {
 		noteError('bubble', error)
 		return element
@@ -484,23 +498,34 @@ function markDressed(id: string): boolean {
  * runtime or React.createElement, so a message element is caught wherever it is
  * rendered, the list's rows included.
  */
-/** Real messages named in the log, and the ones that were not messages. */
-let messageLines = 0
+/** The probe: which keyed list elements repeat, and what props they carry. */
+let probeLines = 0
 let rejected = 0
-const surveyed = new Set<string>()
+const keyedCounts = new Map<string, number>()
+const probed = new Set<string>()
 
-/** At most three of these per run, one per component, so a log stays short. */
-function surveyProps(label: string, props: any): void {
-	if (messageLines >= 3 || surveyed.has(label)) return
-	surveyed.add(label)
-	messageLines++
+/**
+ * A message row is one of many elements in a list, so it carries a key and its
+ * type repeats. This names at most three such types and their props, which is how
+ * a log says where the message object arrives without guessing a component name.
+ */
+function probeKeyed(element: any, label: string, props: any): void {
+	if (probeLines >= 3 || probed.has(label)) return
+	if (element?.key == null) return
+
+	const count = (keyedCounts.get(label) ?? 0) + 1
+	keyedCounts.set(label, count)
+	if (count < 6) return
+
+	probed.add(label)
+	probeLines++
 	let keys: string[] = []
 	try {
-		keys = Object.keys(props).slice(0, 14)
+		keys = Object.keys(props).slice(0, 16)
 	} catch {
 		keys = []
 	}
-	log(`message-like element ${label}: props ${keys.join(', ') || 'none'}`)
+	log(`list element ${label} (x${count}): props ${keys.join(', ') || 'none'}`)
 }
 
 function dressElement(element: any): any {
@@ -509,10 +534,9 @@ function dressElement(element: any): any {
 	if (!props || typeof props !== 'object') return element
 	if (props.__messageBubbles) return element
 
-	// One line, once, for a component that looks like it draws messages: the prop
-	// names it was given, so a log says where the message object actually is.
+	// What repeats in a list, with its prop names, so a log names the row.
 	const label = nameOf(element.type)
-	if (/message|chaticon|chatt|row/i.test(label)) surveyProps(label, props)
+	probeKeyed(element, label, props)
 
 	if (!('message' in props)) return element
 
@@ -589,7 +613,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.7 started')
+		log('Message Bubbles 1.0.8 started')
 
 		try {
 			const missing = missingRuntime()
@@ -609,9 +633,10 @@ export default plugin({
 			drawn = 0
 			skipped = 0
 			named.clear()
-			messageLines = 0
 			rejected = 0
-			surveyed.clear()
+			probeLines = 0
+			keyedCounts.clear()
+			probed.clear()
 		})
 
 		installElementHooks(cleanup)
