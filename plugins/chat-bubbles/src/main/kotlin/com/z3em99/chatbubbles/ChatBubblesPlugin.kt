@@ -105,6 +105,8 @@ val chatBubbles = plugin {
         registerNativeMethod("$ID.takeSend") { args -> Overlay.takePendingSend() }
         registerNativeMethod("$ID.setOptions") { args -> Overlay.setOptions(args.firstOrNull() as? String) }
         registerNativeMethod("$ID.takeHideRequest") { args -> Overlay.takeHideRequest() }
+        registerNativeMethod("$ID.setDms") { args -> Overlay.setDms(args.firstOrNull() as? String) }
+        registerNativeMethod("$ID.takePickedChannel") { args -> Overlay.takePickedChannel() }
         registerNativeMethod("$ID.setAppState") { args ->
             Overlay.setAppState(args.firstOrNull() as? String)
             null
