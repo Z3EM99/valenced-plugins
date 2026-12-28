@@ -9,8 +9,9 @@
 
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "../adapters/storage";
 
-import { writeSections, writeSection } from "../bridge";
+import { drawnData, whenLoaded, writeSections, writeSection } from "../bridge";
 import { getStore } from "../adapters/common";
+import { log } from "../log";
 import type { BadgeLayout } from "./badges";
 import { type CustomProfileData, hasAnyCustomData, type SavedPreset } from "./data";
 
@@ -94,37 +95,52 @@ export const accountData = (id: string): CustomProfileData => plain(accounts[id]
  * field, and every field the screen did not touch is left exactly as it was: saving one section can never wipe another.
  */
 export function saveAccount(id: string, patch: CustomProfileData) {
-    const accounts = plain(saved.accounts ?? {});
-    const record: Record<string, any> = { ...(accounts[id] ?? {}) };
-    for (const [key, value] of Object.entries(patch)) {
-        if (value === undefined || value === null || value === "") delete record[key];
-        else record[key] = plain(value);
-    }
-    accounts[id] = record as CustomProfileData;
-    const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
-    // One write for both sections: one entry in the document, one projection onto the drawn profile
-    writeSections({ accounts, enabled });
-    syncFromStorage();
-    onChange();
+    whenLoaded(() => {
+        const accounts = plain(saved.accounts ?? {});
+        // The record as it stands. When the document had not been read, the drawn profile is that record, so it stands
+        // in rather than the save starting from nothing and taking every field the screen did not touch with it.
+        let record: Record<string, any> = { ...(accounts[id] ?? {}) };
+        if (!Object.keys(record).length) {
+            const drawn = drawnData();
+            if (drawn && Object.keys(drawn).length) {
+                record = { ...(drawn as Record<string, any>) };
+                log(`save: record for ${id} was empty, carried ${Object.keys(record).length} fields over from the drawn profile`);
+            }
+        }
+        for (const [key, value] of Object.entries(patch)) {
+            if (value === undefined || value === null || value === "") delete record[key];
+            else record[key] = plain(value);
+        }
+        accounts[id] = record as CustomProfileData;
+        const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
+        // One write for both sections: one entry in the document, one projection onto the drawn profile
+        writeSections({ accounts, enabled });
+        syncFromStorage();
+        onChange();
+    });
 }
 
 /** Writes the whole record, for the one case that means it: loading a preset over the profile */
 export function replaceAccount(id: string, data: CustomProfileData) {
-    const accounts = { ...plain(saved.accounts ?? {}), [id]: plain(data) };
-    const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
-    writeSections({ accounts, enabled });
-    syncFromStorage();
-    onChange();
+    whenLoaded(() => {
+        const accounts = { ...plain(saved.accounts ?? {}), [id]: plain(data) };
+        const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
+        writeSections({ accounts, enabled });
+        syncFromStorage();
+        onChange();
+    });
 }
 
 export function resetAccount(id: string) {
-    const nextAccounts = plain(saved.accounts ?? {});
-    const nextEnabled = plain(saved.enabled ?? {});
-    delete nextAccounts[id];
-    delete nextEnabled[id];
-    writeSections({ accounts: nextAccounts, enabled: nextEnabled });
-    syncFromStorage();
-    onChange();
+    whenLoaded(() => {
+        const nextAccounts = plain(saved.accounts ?? {});
+        const nextEnabled = plain(saved.enabled ?? {});
+        delete nextAccounts[id];
+        delete nextEnabled[id];
+        writeSections({ accounts: nextAccounts, enabled: nextEnabled });
+        syncFromStorage();
+        onChange();
+    });
 }
 
 /** Applies the saved profiles again without changing them */
@@ -136,11 +152,11 @@ export function repair() {
 export const presetsOf = (id: string): SavedPreset[] => plain(saved.presets?.[id] ?? []);
 
 export function setPresets(id: string, list: SavedPreset[]) {
-    writeSection("presets", { ...plain(saved.presets ?? {}), [id]: plain(list) });
+    whenLoaded(() => writeSection("presets", { ...plain(saved.presets ?? {}), [id]: plain(list) }));
 }
 
 export const layoutOf = (id: string | undefined): BadgeLayout => (id && plain(saved.layouts?.[id])) || {};
 
 export function saveLayout(id: string, layout: BadgeLayout) {
-    saved.layouts = { ...plain(saved.layouts ?? {}), [id]: plain(layout) };
+    whenLoaded(() => { saved.layouts = { ...plain(saved.layouts ?? {}), [id]: plain(layout) }; });
 }
