@@ -230,10 +230,6 @@ function saySurfaces(): void {
 	if (surfacesSaid) return
 	surfacesSaid = true
 	log(`— surfaces — looked at ${surfacesModules} modules; this pass attached: ${[...attached].join(', ') || 'nothing'}`)
-	for (const [group, list] of Object.entries(surfaces)) {
-		const shown = list.slice(0, 8).join(' | ')
-		log(`surfaces ${group}: ${shown || 'none'}${list.length > 8 ? ` (+${list.length - 8})` : ''}`)
-	}
 }
 
 /**
@@ -905,7 +901,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				'banner links',
 			),
 		)
-	} else {
+	} else if (!attached.has('banner')) {
 		sayOnce('banner-missing', 'banner links: not found, the banner stays Discord\'s')
 	}
 
@@ -931,7 +927,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					'profile sheet banner',
 				),
 			)
-		} else {
+		} else if (!attached.has('sheet banner')) {
 			sayOnce('sheet-missing', 'profile sheet banner: not found, that sheet keeps Discord\'s banner')
 		}
 	} catch (error) {
@@ -1005,7 +1001,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				)
 			}
 			log(`names: ${Object.keys(names).filter(key => typeof names[key] === 'function').slice(0, 6).join(', ')}`)
-		} else {
+		} else if (!attached.has('names')) {
 			sayOnce('names-missing', 'names: not found, names keep Discord\'s')
 		}
 	} catch (error) {
@@ -1046,7 +1042,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				),
 			)
 			log('profile badges: useBadges wrapped')
-		} else {
+		} else if (!attached.has('badges')) {
 			sayOnce('badges-missing', 'profile badges: useBadges not found, the profile record carries them')
 		}
 		const component = holders.ProfileBadge
@@ -1116,7 +1112,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				),
 			)
 			log('badge picture: ProfileBadge wrapped')
-		} else {
+		} else if (!attached.has('badge picture')) {
 			sayOnce('badge-picture-missing', 'badge picture: ProfileBadge not found')
 		}
 		const ids = holders.resolveProfileBadgeId
@@ -1186,7 +1182,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				),
 			)
 		}
-	} else {
+	} else if (!attached.has('decoration')) {
 		sayOnce('decoration-missing', 'decoration links: not found, the decoration keeps Discord\'s picture')
 	}
 
@@ -1372,7 +1368,6 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 	// The badge directory fills a few seconds after the app starts. Until it does, badges are left alone; the moment
 	// it answers, every drawn profile is rebuilt with them.
 	let directoryWaits = 0
-	log('badge directory: waiting before drawing badges')
 	const directoryTimer = setInterval(() => {
 		directoryWaits++
 		try {
@@ -1382,6 +1377,10 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 				log(`badge directory ready: ${entries.length} entries after ${directoryWaits * 3}s, redrawing`)
 				bumpVersion()
 				redraw()
+			} else if (directoryWaits >= 20) {
+				// Bounded: the row draws from his own list either way, so a directory that never arrives stops here
+				clearInterval(directoryTimer)
+				log('badge directory: not there after 60s, the row draws from the saved list')
 			}
 		} catch (error) {
 			noteError('badge directory wait', error)
