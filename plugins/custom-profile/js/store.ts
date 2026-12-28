@@ -8,7 +8,41 @@
 import { Stores } from '@valenced/discord/flux'
 import type { JsonStorage } from '@valenced/json-storage'
 
-/** The parts of a profile this version can change. */
+/** Badges, as far as a client can draw them. */
+export interface Badges {
+	/** The evolving Nitro badge, 0 to 20. */
+	nitroLevel?: number
+	/** The "originally known as" badge, with the name it shows. */
+	oldName?: string
+	/** Gifting badge tier, 0 to 3. */
+	giftTier?: number
+	/** Server booster badge, in months, 0 to 30. */
+	boostMonths?: number
+	/** Extra badge ids, as Discord's own badge list names them. */
+	customIds?: string[]
+	/** Tiered badges by name, for the ones that have levels. */
+	tiered?: Record<string, number>
+}
+
+/** Things from Discord's shop, by id. */
+export interface Cosmetics {
+	/** Avatar decoration, the asset hash. */
+	decoration?: string
+	/** Profile effect sku id. */
+	effect?: string
+	/** Profile frame sku id. */
+	frame?: string
+	/** Nameplate sku id, its asset and its palette name. */
+	nameplateSku?: string
+	nameplateAsset?: string
+	nameplateLabel?: string
+	nameplatePalette?: string
+	/** Display name style: font id, effect id and up to two colours. */
+	nameFont?: number
+	nameEffect?: number
+	nameColors?: number[]
+}
+
 export interface Profile {
 	username?: string
 	globalName?: string
@@ -19,16 +53,27 @@ export interface Profile {
 	/** Accent colour as 0xRRGGBB; a second one makes the gradient. */
 	color1?: number
 	color2?: number
+	/** Shown as the account's age, YYYY-MM-DD. */
+	createdAt?: string
+	badges?: Badges
+	cosmetics?: Cosmetics
+}
+
+export interface Preset {
+	name: string
+	profile: Profile
 }
 
 export interface Settings {
 	enabled: boolean
 	profile: Profile
+	presets: Preset[]
 }
 
 export const DEFAULTS: Settings = {
 	enabled: true,
 	profile: {},
+	presets: [],
 }
 
 let storage: JsonStorage<Settings> | null = null
@@ -49,6 +94,7 @@ export function settings(): Settings {
 	return {
 		enabled: cached?.enabled ?? DEFAULTS.enabled,
 		profile: { ...(cached?.profile ?? {}) },
+		presets: Array.isArray(cached?.presets) ? [...(cached?.presets as Preset[])] : [],
 	}
 }
 
@@ -84,6 +130,17 @@ export function setEnabled(enabled: boolean): void {
 	save({ ...settings(), enabled })
 }
 
+export function addPreset(name: string, profile: Profile): void {
+	const current = settings()
+	const clean = name.trim().slice(0, 40) || 'Preset'
+	save({ ...current, presets: [...current.presets, { name: clean, profile }] })
+}
+
+export function removePreset(index: number): void {
+	const current = settings()
+	save({ ...current, presets: current.presets.filter((_, at) => at !== index) })
+}
+
 /** The signed-in account, the only one this plugin draws over. */
 export function myId(): string | undefined {
 	try {
@@ -96,7 +153,15 @@ export function myId(): string | undefined {
 
 /** Whether a profile has anything in it worth drawing. */
 export function hasAnything(profile: Profile): boolean {
-	return Object.values(profile).some(value => value !== undefined && value !== '')
+	const plain = Object.entries(profile).filter(
+		([, value]) => value !== undefined && value !== '' && value !== null,
+	)
+	if (plain.length > 0) return true
+	const badges = profile.badges
+	if (badges && Object.values(badges).some(value => value !== undefined && value !== '')) return true
+	const cosmetics = profile.cosmetics
+	if (cosmetics && Object.values(cosmetics).some(value => value !== undefined && value !== '')) return true
+	return false
 }
 
 /** #RRGGBB to the number Discord stores, or undefined when it is not a colour. */
@@ -109,4 +174,29 @@ export function parseHex(value: string): number | undefined {
 export function toHex(value: number | undefined): string {
 	if (typeof value !== 'number' || !Number.isFinite(value)) return ''
 	return `#${(value & 0xffffff).toString(16).toUpperCase().padStart(6, '0')}`
+}
+
+/** One step between two colours, 0 to 1, for the banner's bands. */
+export function mix(from: number, to: number, at: number): string {
+	const a = [from >> 16 & 0xff, from >> 8 & 0xff, from & 0xff]
+	const b = [to >> 16 & 0xff, to >> 8 & 0xff, to & 0xff]
+	const channels = a.map((value, index) => Math.round(value + (b[index] - value) * at))
+	return `rgb(${channels[0]}, ${channels[1]}, ${channels[2]})`
+}
+
+/** The colours a gradient runs between: the two set, or one and its darker half. */
+export function gradientPair(profile: Profile): [number, number] | null {
+	const first = profile.color1
+	const second = profile.color2
+	if (typeof first === 'number' && typeof second === 'number') return [first, second]
+	if (typeof first === 'number') return [first, darken(first, 0.45)]
+	if (typeof second === 'number') return [darken(second, 0.45), second]
+	return null
+}
+
+function darken(color: number, amount: number): number {
+	const r = Math.round((color >> 16 & 0xff) * (1 - amount))
+	const g = Math.round((color >> 8 & 0xff) * (1 - amount))
+	const b = Math.round((color & 0xff) * (1 - amount))
+	return (r << 16) | (g << 8) | b
 }

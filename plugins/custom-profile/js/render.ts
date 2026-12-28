@@ -2,21 +2,27 @@
  * Part of Custom Profile, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * How the saved profile reaches the screen: the three places Discord asks for
- * a user, a profile, or an avatar link are wrapped, and only the signed-in
- * account is answered with the custom profile. Everything else is passed
- * through untouched.
+ * How the saved profile reaches the screen: the places Discord asks for a
+ * user, a profile, an avatar link or an account's age are wrapped, and only
+ * the signed-in account is answered with the custom profile. Everything else
+ * is passed through untouched.
  *
  * Each wrapper is installed by hand rather than through a patcher, so that a
  * module Discord has renamed is a logged miss and not a broken plugin: the
  * original function stays in place and the app behaves as if the plugin were
- * off.
+ * off. Copy log says which of them attached.
  */
 import { Stores } from '@valenced/discord/flux'
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
-import { dataVersion, hasAnything, myId, settings, type Profile } from './store'
+import {
+	dataVersion,
+	hasAnything,
+	myId,
+	settings,
+	type Profile,
+} from './store'
 
 type Any = Record<string, any>
 
@@ -85,8 +91,7 @@ function wrap(module: Any, key: string, build: (original: Any) => Any, where: st
 			log(`${where}: ${key} is not a function, skipped`)
 			return null
 		}
-		const patched = build(original)
-		module[key] = patched
+		module[key] = build(original)
 		log(`${where}: ${key} wrapped`)
 		return () => {
 			try {
@@ -101,13 +106,43 @@ function wrap(module: Any, key: string, build: (original: Any) => Any, where: st
 	}
 }
 
+/**
+ * The badges as Discord's own list of them: each one needs an id and the
+ * picture Discord draws it with. Ids are ours; the picture is Discord's, so a
+ * badge it does not know is passed with its id and description only.
+ */
+function badgeList(profile: Profile): Any[] | undefined {
+	const badges = profile.badges
+	if (!badges) return undefined
+	const list: Any[] = []
+	if (typeof badges.nitroLevel === 'number' && badges.nitroLevel >= 0) {
+		list.push({ id: 'premium', description: `Nitro ${badges.nitroLevel}` })
+	}
+	if (badges.oldName) {
+		list.push({ id: 'legacy_username', description: `Originally known as ${badges.oldName}` })
+	}
+	if (typeof badges.giftTier === 'number' && badges.giftTier >= 0) {
+		list.push({ id: 'gifting', description: `Gift tier ${badges.giftTier}` })
+	}
+	if (typeof badges.boostMonths === 'number' && badges.boostMonths >= 0) {
+		list.push({ id: 'premium_guild_since', description: `Boosting for ${badges.boostMonths} months` })
+	}
+	for (const id of badges.customIds ?? []) {
+		if (typeof id === 'string' && id) list.push({ id, description: id })
+	}
+	for (const [key, tier] of Object.entries(badges.tiered ?? {})) {
+		list.push({ id: key, description: `${key} ${tier}` })
+	}
+	return list.length ? list : undefined
+}
+
 /** The user Discord is asked for: the name and avatar come from the profile. */
 function fakeUser(user: Any, profile: Profile): Any {
 	if (!user || typeof user !== 'object') return user
 	const cached = userCache.get(user)
 	if (cached && cached.version === dataVersion()) return cached.fake
 	const overrides: Any = {}
-	if (profile.username) overrides.username = profile.username
+	if (profile.username) overrides.username = profile.username.toLowerCase()
 	if (profile.globalName) {
 		overrides.globalName = profile.globalName
 		overrides.displayName = profile.globalName
@@ -118,23 +153,56 @@ function fakeUser(user: Any, profile: Profile): Any {
 	return fake
 }
 
-/** The profile Discord is asked for: bio, pronouns, colours and banner. */
-function fakeProfile(profile: Any, mine: Profile): Any {
-	if (!profile || typeof profile !== 'object') return profile
-	const cached = profileCache.get(profile)
+/** The profile Discord is asked for: bio, pronouns, colours, banner, badges, shop items. */
+function fakeProfile(record: Any, profile: Profile): Any {
+	if (!record || typeof record !== 'object') return record
+	const cached = profileCache.get(record)
 	if (cached && cached.version === dataVersion()) return cached.fake
+
 	const overrides: Any = {}
-	if (mine.bio !== undefined) overrides.bio = mine.bio
-	if (mine.pronouns !== undefined) overrides.pronouns = mine.pronouns
-	if (typeof mine.color1 === 'number') overrides.accentColor = mine.color1
-	if (typeof mine.color1 === 'number' || typeof mine.color2 === 'number') {
-		const colors = [mine.color1, mine.color2].filter((value): value is number => typeof value === 'number')
+	if (profile.bio !== undefined) overrides.bio = profile.bio
+	if (profile.pronouns !== undefined) overrides.pronouns = profile.pronouns
+	if (typeof profile.color1 === 'number') overrides.accentColor = profile.color1
+	if (typeof profile.color1 === 'number' || typeof profile.color2 === 'number') {
+		const colors = [profile.color1, profile.color2].filter(
+			(value): value is number => typeof value === 'number',
+		)
 		overrides.themeColors = colors
 		overrides.theme_colors = colors
 	}
-	if (mine.banner) overrides.banner = mine.banner
-	const fake = withOverrides(profile, overrides)
-	profileCache.set(profile, { version: dataVersion(), fake })
+	if (profile.banner) overrides.banner = profile.banner
+	if (profile.createdAt) overrides.createdAt = `${profile.createdAt}T00:00:00.000Z`
+
+	const badges = badgeList(profile)
+	if (badges) overrides.badges = badges
+
+	const shop = profile.cosmetics
+	if (shop) {
+		if (shop.decoration) {
+			overrides.avatarDecorationData = { asset: shop.decoration, skuId: shop.decoration }
+			overrides.avatarDecoration = shop.decoration
+		}
+		if (shop.effect) overrides.profileEffect = { skuId: shop.effect }
+		if (shop.frame) overrides.profileFrame = { skuId: shop.frame }
+		if (shop.nameplateSku) {
+			overrides.nameplate = {
+				skuId: shop.nameplateSku,
+				asset: shop.nameplateAsset || 'nameplate',
+				label: shop.nameplateLabel || '',
+				palette: shop.nameplatePalette || '',
+			}
+		}
+		if (typeof shop.nameFont === 'number' || typeof shop.nameEffect === 'number') {
+			overrides.displayNameStyles = {
+				fontId: shop.nameFont ?? 0,
+				effectId: shop.nameEffect ?? 0,
+				colors: shop.nameColors?.filter(value => typeof value === 'number') ?? [],
+			}
+		}
+	}
+
+	const fake = withOverrides(record, overrides)
+	profileCache.set(record, { version: dataVersion(), fake })
 	return fake
 }
 
@@ -222,6 +290,35 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		)
 	} else {
 		log('avatar links: not found, avatars come from UserStore only')
+	}
+
+	// The account's age is worked out from its id, so the chosen date is
+	// answered here: only for the signed-in account's own id.
+	let snowflakes: Any | undefined
+	try {
+		snowflakes = lookupModule(withProps('extractTimestamp'))[0] as Any | undefined
+	} catch (error) {
+		noteError('find account age', error)
+	}
+	if (snowflakes) {
+		undos.push(
+			wrap(
+				snowflakes,
+				'extractTimestamp',
+				original =>
+					function (this: Any, id: string, ...rest: unknown[]) {
+						const profile = profileNow()
+						if (profile?.createdAt && isMe(id)) {
+							const time = Date.parse(`${profile.createdAt}T12:00:00.000Z`)
+							if (Number.isFinite(time)) return time
+						}
+						return original.call(this, id, ...rest)
+					},
+				'account age',
+			),
+		)
+	} else {
+		log('account age: not found, the creation date stays Discord\'s')
 	}
 
 	cleanup(() => {

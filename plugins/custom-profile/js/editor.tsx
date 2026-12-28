@@ -18,7 +18,16 @@ import {
 	View,
 } from 'react-native'
 import { log, noteError } from './log'
-import { parseHex, toHex, type Profile } from './store'
+import {
+	gradientPair,
+	mix,
+	parseHex,
+	toHex,
+	type Badges,
+	type Cosmetics,
+	type Preset,
+	type Profile,
+} from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -32,9 +41,15 @@ const QUICK = [
 	'#8B5CF6', '#00B0F4', '#FFFFFF', '#1A1B1E', '#3BA55D', '#F47FFF',
 ]
 
+/** How many slices the banner is drawn in; enough that no band shows. */
+const BANDS = 40
+
 interface Props {
 	profile: Profile
+	presets: Preset[]
 	onSave: (profile: Profile) => void
+	onSavePreset: (name: string, profile: Profile) => void
+	onDeletePreset: (index: number) => void
 	onClose: () => void
 }
 
@@ -44,6 +59,7 @@ function Field(props: {
 	value: string
 	placeholder?: string
 	multiline?: boolean
+	numeric?: boolean
 	onChange: (value: string) => void
 	onPaste?: () => void
 }) {
@@ -57,6 +73,7 @@ function Field(props: {
 					placeholder={props.placeholder}
 					placeholderTextColor="#5c5f66"
 					multiline={props.multiline}
+					keyboardType={props.numeric ? 'number-pad' : 'default'}
 					onChangeText={props.onChange}
 					autoCapitalize="none"
 					autoCorrect={false}
@@ -73,7 +90,6 @@ function Field(props: {
 }
 
 function ColourRow(props: {
-	label: string
 	value: number | undefined
 	open: boolean
 	onToggle: () => void
@@ -85,10 +101,7 @@ function ColourRow(props: {
 		<View style={s.colourWrap}>
 			<View style={s.colourRow}>
 				<Pressable
-					style={[
-						s.swatch,
-						{ backgroundColor: toHex(props.value) || '#232428' },
-					]}
+					style={[s.swatch, { backgroundColor: toHex(props.value) || '#232428' }]}
 					onPress={props.onToggle}
 				/>
 				<TextInput
@@ -125,18 +138,51 @@ function ColourRow(props: {
 	)
 }
 
-export default function Editor({ profile, onSave, onClose }: Props) {
+/** The banner: a picture when there is one, otherwise the colours as slices. */
+function Banner({ profile }: { profile: Profile }) {
+	const pair = gradientPair(profile)
+	if (profile.banner) {
+		return <Image source={{ uri: profile.banner }} style={s.bannerImage} />
+	}
+	if (!pair) return <View style={[s.bannerFill, { backgroundColor: BLUE }]} />
+	return (
+		<View style={s.bannerFill}>
+			{Array.from({ length: BANDS }, (_, index) => (
+				<View
+					key={index}
+					style={{
+						flex: 1,
+						backgroundColor: mix(pair[0], pair[1], index / (BANDS - 1)),
+					}}
+				/>
+			))}
+		</View>
+	)
+}
+
+export default function Editor({
+	profile,
+	presets,
+	onSave,
+	onSavePreset,
+	onDeletePreset,
+	onClose,
+}: Props) {
 	const [draft, setDraft] = useState<Profile>(profile)
 	const [openPalette, setOpenPalette] = useState<'color1' | 'color2' | null>(null)
+	const [presetName, setPresetName] = useState('')
+	const [naming, setNaming] = useState(false)
 
 	const set = (patch: Partial<Profile>) => setDraft(current => ({ ...current, ...patch }))
+	const setBadges = (patch: Partial<Badges>) =>
+		setDraft(current => ({ ...current, badges: { ...(current.badges ?? {}), ...patch } }))
+	const setShop = (patch: Partial<Cosmetics>) =>
+		setDraft(current => ({ ...current, cosmetics: { ...(current.cosmetics ?? {}), ...patch } }))
 
 	const initial = useMemo(() => {
 		const source = draft.globalName || draft.username || 'You'
 		return source.trim().slice(0, 1).toUpperCase() || 'Y'
 	}, [draft.globalName, draft.username])
-
-	const bannerColor = toHex(draft.color1) || toHex(draft.color2) || BLUE
 
 	const paste = (key: 'avatar' | 'banner') => {
 		try {
@@ -150,9 +196,15 @@ export default function Editor({ profile, onSave, onClose }: Props) {
 		}
 	}
 
-	const colourRow = (key: 'color1' | 'color2', label: string) => (
+	const number = (value: string): number | undefined => {
+		const clean = value.replace(/[^0-9]/g, '')
+		if (!clean) return undefined
+		const parsed = Number.parseInt(clean, 10)
+		return Number.isFinite(parsed) ? parsed : undefined
+	}
+
+	const colourRow = (key: 'color1' | 'color2') => (
 		<ColourRow
-			label={label}
 			value={draft[key]}
 			open={openPalette === key}
 			onToggle={() => setOpenPalette(current => (current === key ? null : key))}
@@ -174,6 +226,9 @@ export default function Editor({ profile, onSave, onClose }: Props) {
 		/>
 	)
 
+	const badges = draft.badges ?? {}
+	const shop = draft.cosmetics ?? {}
+
 	return (
 		<View style={s.root}>
 			<View style={s.header}>
@@ -185,10 +240,8 @@ export default function Editor({ profile, onSave, onClose }: Props) {
 
 			<ScrollView style={s.body} contentContainerStyle={s.bodyContent}>
 				<View style={s.card}>
-					<View style={[s.banner, { backgroundColor: bannerColor }]}>
-						{draft.banner ? (
-							<Image source={{ uri: draft.banner }} style={s.bannerImage} />
-						) : null}
+					<View style={s.banner}>
+						<Banner profile={draft} />
 						<View style={s.tag}>
 							<Text style={s.tagText}>Preview</Text>
 						</View>
@@ -217,12 +270,15 @@ export default function Editor({ profile, onSave, onClose }: Props) {
 				</View>
 
 				<Text style={s.section}>Profile</Text>
-
 				<Field
 					label="Username"
+					hint="Always lowercase."
 					value={draft.username ?? ''}
 					placeholder="my_username_00"
-					onChange={value => set({ username: value.trim() ? value : undefined })}
+					onChange={value => {
+						const lower = value.toLowerCase()
+						set({ username: lower.trim() ? lower : undefined })
+					}}
 				/>
 				<Field
 					label="Display name"
@@ -258,11 +314,205 @@ export default function Editor({ profile, onSave, onClose }: Props) {
 					placeholder="he/him"
 					onChange={value => set({ pronouns: value.trim() ? value : undefined })}
 				/>
+				<Field
+					label="Account creation date"
+					hint="YYYY-MM-DD. Shown as the account's age where Discord reads it."
+					value={draft.createdAt ?? ''}
+					placeholder="2019-05-06"
+					onChange={value => {
+						const clean = value.trim()
+						if (!clean) {
+							set({ createdAt: undefined })
+							return
+						}
+						if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) set({ createdAt: clean })
+						else setDraft(current => ({ ...current, createdAt: clean }))
+					}}
+				/>
 
 				<Text style={s.section}>Colours</Text>
-				{colourRow('color1', 'Colour 1')}
-				{colourRow('color2', 'Colour 2')}
+				{colourRow('color1')}
+				{colourRow('color2')}
 				<Text style={s.hint}>Two colours make a gradient. One colour is a plain colour.</Text>
+
+				<Text style={s.section}>Badges</Text>
+				<Field
+					label="Nitro level"
+					hint="0 to 20. Leave empty for none."
+					value={badges.nitroLevel === undefined ? '' : String(badges.nitroLevel)}
+					placeholder="0"
+					numeric
+					onChange={value => setBadges({ nitroLevel: number(value) })}
+				/>
+				<Field
+					label="Old username"
+					hint="Adds the badge and the name it shows on hover."
+					value={badges.oldName ?? ''}
+					placeholder="OldUser#0000"
+					onChange={value => setBadges({ oldName: value.trim() ? value : undefined })}
+				/>
+				<Field
+					label="Gifting tier"
+					hint="0 to 3."
+					value={badges.giftTier === undefined ? '' : String(badges.giftTier)}
+					placeholder="0"
+					numeric
+					onChange={value => setBadges({ giftTier: number(value) })}
+				/>
+				<Field
+					label="Boost months"
+					hint="0 to 30."
+					value={badges.boostMonths === undefined ? '' : String(badges.boostMonths)}
+					placeholder="0"
+					numeric
+					onChange={value => setBadges({ boostMonths: number(value) })}
+				/>
+				<Field
+					label="Extra badge ids"
+					hint="Comma separated, as Discord names them."
+					value={(badges.customIds ?? []).join(', ')}
+					placeholder="early_supporter, active_developer"
+					onChange={value => {
+						const ids = value
+							.split(',')
+							.map(part => part.trim())
+							.filter(Boolean)
+						setBadges({ customIds: ids.length ? ids : undefined })
+					}}
+				/>
+				<Field
+					label="Tiered badges"
+					hint="name:tier, comma separated."
+					value={Object.entries(badges.tiered ?? {})
+						.map(([key, tier]) => `${key}:${tier}`)
+						.join(', ')}
+					placeholder="hypesquad:2"
+					onChange={value => {
+						const tiers: Record<string, number> = {}
+						for (const part of value.split(',')) {
+							const [key, tier] = part.split(':')
+							const parsed = number(tier ?? '')
+							if (key?.trim() && parsed !== undefined) tiers[key.trim()] = parsed
+						}
+						setBadges({ tiered: Object.keys(tiers).length ? tiers : undefined })
+					}}
+				/>
+
+				<Text style={s.section}>Shop</Text>
+				<Field
+					label="Avatar decoration"
+					hint="The decoration's asset."
+					value={shop.decoration ?? ''}
+					placeholder="a_abc123…"
+					onChange={value => setShop({ decoration: value.trim() || undefined })}
+				/>
+				<Field
+					label="Profile effect"
+					value={shop.effect ?? ''}
+					placeholder="sku id"
+					onChange={value => setShop({ effect: value.trim() || undefined })}
+				/>
+				<Field
+					label="Profile frame"
+					value={shop.frame ?? ''}
+					placeholder="sku id"
+					onChange={value => setShop({ frame: value.trim() || undefined })}
+				/>
+				<Field
+					label="Nameplate"
+					hint="Sku id, then its asset and palette if you have them."
+					value={shop.nameplateSku ?? ''}
+					placeholder="sku id"
+					onChange={value => setShop({ nameplateSku: value.trim() || undefined })}
+				/>
+				<Field
+					label="Nameplate asset"
+					value={shop.nameplateAsset ?? ''}
+					placeholder="asset"
+					onChange={value => setShop({ nameplateAsset: value.trim() || undefined })}
+				/>
+				<Field
+					label="Nameplate palette"
+					value={shop.nameplatePalette ?? ''}
+					placeholder="crimson"
+					onChange={value => setShop({ nameplatePalette: value.trim() || undefined })}
+				/>
+				<Field
+					label="Name style font"
+					hint="Font id, and the effect id under it."
+					value={shop.nameFont === undefined ? '' : String(shop.nameFont)}
+					placeholder="0"
+					numeric
+					onChange={value => setShop({ nameFont: number(value) })}
+				/>
+				<Field
+					label="Name style effect"
+					value={shop.nameEffect === undefined ? '' : String(shop.nameEffect)}
+					placeholder="0"
+					numeric
+					onChange={value => setShop({ nameEffect: number(value) })}
+				/>
+				<Text style={s.hint}>
+					Discord draws these from its own shop, so an id it does not know shows nothing.
+				</Text>
+
+				<Text style={s.section}>Presets</Text>
+				<View style={s.presetRow}>
+					{presets.length === 0 ? (
+						<Text style={s.hint}>No saved presets.</Text>
+					) : (
+						presets.map((preset, index) => (
+							<Pressable
+								key={`${preset.name}-${index}`}
+								style={s.preset}
+								onPress={() => {
+									setDraft({ ...preset.profile })
+									log(`loaded preset ${preset.name}`)
+								}}
+							>
+								<Text style={s.presetText}>{preset.name}</Text>
+								<Pressable style={s.presetX} onPress={() => onDeletePreset(index)}>
+									<Text style={s.clearText}>✕</Text>
+								</Pressable>
+							</Pressable>
+						))
+					)}
+				</View>
+				{naming ? (
+					<View style={s.inputRow}>
+						<TextInput
+							style={[s.input, s.presetInput]}
+							value={presetName}
+							placeholder="Preset name…"
+							placeholderTextColor="#5c5f66"
+							onChangeText={setPresetName}
+							autoFocus
+						/>
+						<Pressable
+							style={s.side}
+							onPress={() => {
+								onSavePreset(presetName, draft)
+								setPresetName('')
+								setNaming(false)
+							}}
+						>
+							<Text style={s.sideText}>Save</Text>
+						</Pressable>
+						<Pressable
+							style={s.side}
+							onPress={() => {
+								setNaming(false)
+								setPresetName('')
+							}}
+						>
+							<Text style={s.sideText}>Cancel</Text>
+						</Pressable>
+					</View>
+				) : (
+					<Pressable style={s.addPreset} onPress={() => setNaming(true)}>
+						<Text style={s.addPresetText}>Save current as preset</Text>
+					</Pressable>
+				)}
 
 				<Text style={s.footnote}>Only you see this profile.</Text>
 			</ScrollView>
@@ -316,7 +566,8 @@ const s = StyleSheet.create({
 		borderColor: '#232428',
 	},
 	banner: { height: 110, justifyContent: 'flex-start', alignItems: 'flex-end' },
-	bannerImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
+	bannerFill: { ...StyleSheet.absoluteFillObject },
+	bannerImage: { width: '100%', height: '100%' },
 	tag: {
 		margin: 8,
 		backgroundColor: 'rgba(0,0,0,0.45)',
@@ -427,6 +678,32 @@ const s = StyleSheet.create({
 		borderRadius: 9,
 	},
 	chip: { width: 34, height: 34, borderRadius: 17 },
+	presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+	preset: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		backgroundColor: CARD,
+		borderRadius: 9,
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: LINE,
+		paddingLeft: 12,
+		paddingRight: 6,
+		paddingVertical: 8,
+	},
+	presetText: { color: TEXT, fontSize: 13 },
+	presetX: { marginLeft: 8, width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+	presetInput: { marginTop: 10 },
+	addPreset: {
+		marginTop: 10,
+		height: 42,
+		borderRadius: 9,
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: LINE,
+		backgroundColor: CARD,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	addPresetText: { color: '#dcddde', fontSize: 13 },
 	footnote: { color: MUTED, fontSize: 12, marginTop: 18 },
 	footer: {
 		flexDirection: 'row',

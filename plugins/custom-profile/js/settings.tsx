@@ -19,7 +19,9 @@ import Editor from './editor'
 import { copyLog, log } from './log'
 import { redraw } from './render'
 import {
+	addPreset,
 	hasAnything,
+	removePreset,
 	saveProfile,
 	setEnabled,
 	useSettings,
@@ -69,7 +71,16 @@ export default function SettingsScreen() {
 		return (
 			<Editor
 				profile={settings.profile}
+				presets={settings.presets}
 				onSave={onSave}
+				onSavePreset={(name, profile) => {
+					addPreset(name, profile)
+					log(`preset saved: ${name}`)
+				}}
+				onDeletePreset={index => {
+					removePreset(index)
+					log(`preset ${index} deleted`)
+				}}
 				onClose={() => setEditing(false)}
 			/>
 		)
@@ -110,9 +121,9 @@ export default function SettingsScreen() {
 					<Row title="Copy log" hint="What the plugin found and did." onPress={copyLog} />
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.0</Text>
+				<Text style={s.foot}>Custom Profile 1.0.1</Text>
 				<Text style={s.foot}>
-					Name, avatar, banner, bio, colours and pronouns. Nothing leaves this phone.
+					Name, avatar, banner, bio, colours, pronouns, badges and shop items. Nothing leaves this phone.
 				</Text>
 			</ScrollView>
 		</View>
