@@ -8,7 +8,6 @@
 
 import { t } from "../adapters/i18n";
 import { findAssetId } from "../adapters/assets";
-import { getNativeModule } from "../adapters/native";
 import { showToast } from "../adapters/toasts";
 import { findByProps } from "../adapters/metro";
 import { FluxUtils } from "../adapters/common";
@@ -157,42 +156,7 @@ const Pill = remember(function Pill({ label, icon, active, onPress }: { label: s
     </Pressable>;
 });
 
-/**
- * Every option the native picker reads. It reads each one without a default and crashes the app on any that's missing
- * (react-native-image-picker's own JS fills them in from its DEFAULT_OPTIONS before calling it).
- */
-const PICKER_DEFAULTS = {
-    mediaType: "photo",
-    videoQuality: "high",
-    quality: 1,
-    maxWidth: 0,
-    maxHeight: 0,
-    includeBase64: false,
-    cameraType: "back",
-    selectionLimit: 1,
-    saveToPhotos: false,
-    durationLimit: 0,
-    includeExtra: false,
-    presentationStyle: "pageSheet",
-};
-
-/** Asks the photo picker for an image, as a data: link so it doesn't depend on the file staying where it is */
-function pickImage(maxWidth: number, maxHeight: number): Promise<string | undefined> {
-    const picker = getNativeModule("ImagePickerManager");
-    if (typeof picker?.launchImageLibrary !== "function") return Promise.reject(new Error(t("Couldn't open the photo picker")));
-    return new Promise((resolve, reject) => picker.launchImageLibrary(
-        { ...PICKER_DEFAULTS, includeBase64: true, maxWidth, maxHeight, quality: 0.9 },
-        (res: any) => {
-            if (res?.didCancel) return resolve(undefined);
-            const asset = res?.assets?.[0];
-            if (res?.errorCode || !asset?.base64) return reject(new Error(res?.errorMessage || t("Couldn't open the photo picker")));
-            resolve(`data:${asset.type || "image/jpeg"};base64,${asset.base64}`);
-        },
-    ));
-}
-
 function ImageField({ label, value, onChange, isAvatar }: { label: string; value: string; onChange: (v: string) => void; isAvatar?: boolean; }) {
-    const pick = () => pickImage(isAvatar ? 512 : 1200, isAvatar ? 512 : 480).then(uri => uri && onChange(uri)).catch(toastError);
     return <Stack spacing={8}>
         <SectionLabel>{label}</SectionLabel>
         {value ? <View style={{ alignItems: isAvatar ? "center" : "stretch" }}>
@@ -214,10 +178,9 @@ function ImageField({ label, value, onChange, isAvatar }: { label: string; value
             keyboardType="url"
             isClearable={true}
         />
-        <View style={{ flexDirection: "row", gap: 8 }}>
-            <Button size="sm" variant="secondary" text={t("Choose a file")} icon={findAssetId("ImageIcon")} onPress={pick} grow={true} />
-            {value ? <Button size="sm" variant="destructive" text={t("Delete")} icon={findAssetId("TrashIcon")} onPress={() => onChange("")} grow={true} /> : null}
-        </View>
+        {value ? <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button size="sm" variant="destructive" text={t("Delete")} icon={findAssetId("TrashIcon")} onPress={() => onChange("")} grow={true} />
+        </View> : null}
     </Stack>;
 }
 
