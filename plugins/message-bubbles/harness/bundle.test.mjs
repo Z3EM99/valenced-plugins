@@ -275,45 +275,67 @@ check('the chat screen is found and its render is dressed', () => {
 	assert.equal(tree.type, 'ChatScreen', 'the tree still comes back')
 })
 
-check('a row drawn by the list comes back inside a bubble', () => {
+check('a row drawn by the list comes back with the bubble in its own style', () => {
 	const { renderRow } = makeWorld()
 	const row = renderRow()
-	assert.equal(typeof row.type, 'function', 'the bubble is the View the plugin draws with')
-	assert.notEqual(row.type, 'MessageRow')
-	assert.equal(row.props.style.backgroundColor, 'rgba(43,127,255,0.8)')
-	assert.equal(row.props.style.borderColor, 'rgba(43,127,255,0.55)')
-	assert.equal(row.props.style.borderWidth, 1)
-	assert.equal(row.props.style.borderRadius, 16)
-	assert.equal(row.props.style.alignSelf, 'flex-start')
-	assert.equal(row.props.children[0].type, 'MessageRow', 'the row itself is inside the bubble')
+	assert.equal(row.type, 'MessageRow', 'the row is not wrapped or replaced')
+	const bubble = bubbleOf(row)
+	assert.ok(bubble, 'no bubble style was added')
+	assert.equal(bubble.backgroundColor, 'rgba(43,127,255,0.8)')
+	assert.equal(bubble.borderColor, 'rgba(43,127,255,0.55)')
+	assert.equal(bubble.borderWidth, 1)
+	assert.equal(bubble.borderRadius, 16)
+	assert.equal(bubble.alignSelf, 'flex-start')
+})
+
+check('every press handler survives the bubble', () => {
+	// The wrapper used to eat the taps: double tap for a reaction and long press
+	// both stopped working. The bubble is now style only, so these must be the
+	// very same functions after dressing.
+	const { sandbox } = makeWorld()
+	const handlers = {
+		onPress: () => 'pressed',
+		onLongPress: () => 'held',
+		onPressIn: () => 'in',
+		onPressOut: () => 'out',
+		delayLongPress: 300,
+	}
+	const row = sandbox.valenced.react.ReactJSXRuntime.jsx('MessageRow', {
+		message: { id: 'm40', authorId: 'someone', channelId: 'c1' },
+		...handlers,
+	})
+	assert.ok(bubbleOf(row), 'the bubble is missing')
+	for (const key of Object.keys(handlers)) {
+		assert.equal(row.props[key], handlers[key], `${key} was changed or dropped`)
+	}
 })
 
 check("the user's own message takes the My bubbles colour", () => {
 	const { renderRow } = makeWorld()
 	const row = renderRow({ id: 'm2', authorId: 'me', channelId: 'c1' })
-	assert.equal(row.props.style.backgroundColor, 'rgba(124,92,255,0.8)')
+	assert.equal(bubbleOf(row).backgroundColor, 'rgba(124,92,255,0.8)')
 })
 
 check('a DM is left alone when the setting is Servers only', () => {
 	const { renderRow, storage } = makeWorld()
 	storage.cache.chats = 'servers'
 	const row = renderRow({ id: 'm3', authorId: 'someone', channelId: 'c1' })
-	assert.equal(row.type, 'MessageRow', 'no bubble was added')
+	assert.equal(bubbleOf(row), undefined, 'no bubble was added')
 })
 
 check('a blacklisted DM is left alone', () => {
 	const { renderRow, storage } = makeWorld()
 	storage.cache.blockedDms = ['c1']
 	const row = renderRow({ id: 'm4', authorId: 'someone', channelId: 'c1' })
-	assert.equal(row.type, 'MessageRow')
+	assert.equal(bubbleOf(row), undefined)
 })
 
 check('the border switch reaches the drawn bubble', () => {
 	const { renderRow, storage } = makeWorld()
 	storage.cache.borderOn = false
 	const row = renderRow()
-	assert.equal(row.props.style.borderWidth, 0)
-	assert.equal(row.props.style.borderColor, 'transparent')
+	assert.equal(bubbleOf(row).borderWidth, 0)
+	assert.equal(bubbleOf(row).borderColor, 'transparent')
 })
 
 check('a border colour of its own reaches the drawn bubble', () => {
@@ -321,22 +343,22 @@ check('a border colour of its own reaches the drawn bubble', () => {
 	storage.cache.borderMode = 'custom'
 	storage.cache.borderColour = '#23A55A'
 	const row = renderRow()
-	assert.equal(row.props.style.borderColor, 'rgba(35,165,90,0.55)')
-	assert.equal(row.props.style.backgroundColor, 'rgba(43,127,255,0.8)', 'the fill is unchanged')
+	assert.equal(bubbleOf(row).borderColor, 'rgba(35,165,90,0.55)')
+	assert.equal(bubbleOf(row).backgroundColor, 'rgba(43,127,255,0.8)', 'the fill is unchanged')
 })
 
 check('Full width stretches the bubble', () => {
 	const { renderRow, storage } = makeWorld()
 	storage.cache.width = 'full'
 	const row = renderRow()
-	assert.equal(row.props.style.alignSelf, 'stretch')
+	assert.equal(bubbleOf(row).alignSelf, 'stretch')
 })
 
 check('Role mode takes the top role colour on a server message', () => {
 	const { renderRow, storage } = makeWorld({ roleColour: 0xeb459e })
 	storage.cache.mode = 'role'
 	const row = renderRow({ id: 'm7', authorId: 'someone', channelId: 'c1', guildId: 'g1' })
-	assert.equal(row.props.style.backgroundColor, 'rgba(235,69,158,0.8)')
+	assert.equal(bubbleOf(row).backgroundColor, 'rgba(235,69,158,0.8)')
 })
 
 check('the bubble never sets a text colour on the message', () => {
@@ -351,9 +373,8 @@ check('an inside avatar still draws round the row it is given', () => {
 	const { renderRow, storage } = makeWorld()
 	storage.cache.avatar = 'inside'
 	const row = renderRow()
-	assert.equal(typeof row.type, 'function')
-	assert.notEqual(row.type, 'MessageRow')
-	assert.equal(row.props.style.borderRadius, 16)
+	assert.ok(bubbleOf(row), 'no bubble style was added')
+	assert.equal(bubbleOf(row).borderRadius, 16)
 })
 
 check('an element carrying a message is dressed as it is created', () => {
@@ -364,10 +385,8 @@ check('an element carrying a message is dressed as it is created', () => {
 	const element = runtime.jsx('MessageRow', {
 		message: { id: 'm20', authorId: 'someone', channelId: 'c1' },
 	})
-	assert.equal(typeof element.type, 'function', 'a bubble view came back')
-	assert.notEqual(element.type, 'MessageRow')
-	assert.equal(element.props.style.backgroundColor, 'rgba(43,127,255,0.8)')
-	assert.equal(element.props.children[0].type, 'MessageRow')
+	assert.equal(element.type, 'MessageRow')
+	assert.equal(bubbleOf(element).backgroundColor, 'rgba(43,127,255,0.8)')
 })
 
 check('the same message is not dressed twice in one pass', () => {
@@ -376,8 +395,8 @@ check('the same message is not dressed twice in one pass', () => {
 	const message = { id: 'm21', authorId: 'someone', channelId: 'c1' }
 	const first = runtime.jsx('MessageContent', { message })
 	const second = runtime.jsx('MessageRow', { message })
-	assert.notEqual(first.type, 'MessageContent', 'the first is dressed')
-	assert.equal(second.type, 'MessageRow', 'the second is left alone')
+	assert.ok(bubbleOf(first), 'the first is dressed')
+	assert.equal(bubbleOf(second), undefined, 'the second is left alone')
 })
 
 check('an element made with createElement is dressed too', () => {
@@ -385,8 +404,8 @@ check('an element made with createElement is dressed too', () => {
 	const element = sandbox.valenced.react.React.createElement('MessageRow', {
 		message: { id: 'm22', authorId: 'someone', channelId: 'c1' },
 	})
-	assert.equal(typeof element.type, 'function')
-	assert.equal(element.props.style.borderRadius, 16)
+	assert.equal(element.type, 'MessageRow')
+	assert.equal(bubbleOf(element).borderRadius, 16)
 })
 
 check('a blacklisted message is not dressed at the element hook', () => {
@@ -395,7 +414,7 @@ check('a blacklisted message is not dressed at the element hook', () => {
 	const element = sandbox.valenced.react.ReactJSXRuntime.jsx('MessageRow', {
 		message: { id: 'm23', authorId: 'someone', channelId: 'c1' },
 	})
-	assert.equal(element.type, 'MessageRow')
+	assert.equal(bubbleOf(element), undefined)
 })
 
 check('a prop named message that is only text is not a message', () => {
@@ -433,14 +452,21 @@ check('a real message with an author object is dressed', () => {
 			timestamp: '2026-12-28T18:00:00Z',
 		},
 	})
-	assert.equal(typeof element.type, 'function')
-	assert.notEqual(element.type, 'MessageRow')
+	assert.equal(element.type, 'MessageRow')
+	assert.ok(bubbleOf(element), 'the real message was not dressed')
 })
 
 check('a chat screen that is missing leaves the plugin running', () => {
 	const { exported } = makeWorld()
 	assert.equal(typeof exported.start, 'function')
 })
+
+/** The bubble style inside an element's style prop, if it has one. */
+function bubbleOf(element) {
+	const style = element?.props?.style
+	const list = Array.isArray(style) ? style : style ? [style] : []
+	return list.find(entry => entry && entry.backgroundColor && entry.borderRadius != null)
+}
 
 /** Renders an element tree the way React would, so the output can be inspected. */
 function render(element, depth = 0) {
