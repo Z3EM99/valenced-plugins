@@ -132,6 +132,7 @@ private val MENTION = Regex("@[\\w.\\-]+")
 
 internal data class ChatMessage(
     val author: String,
+    val avatarUrl: String = "",
     val text: String,
     val mine: Boolean,
     val system: Boolean = false,
@@ -173,6 +174,7 @@ internal object Overlay {
     private var myAvatarFor: String = ""
     private var groupFor: String = ""
     private val avatarCache = HashMap<String, Bitmap>()
+    private var senderLoading = ""
     private var avatarFor: String = ""
     private var pendingSend: String? = null
     private var panelOpen = false
@@ -316,6 +318,7 @@ internal object Overlay {
 
         loadAvatar(parsed.avatarUrl)
         loadMyAvatar(parsed.myAvatarUrl)
+        loadSenderAvatars(parsed.messages)
         if (parsed.avatarUrl.isEmpty() && parsed.memberAvatars.isNotEmpty()) {
             loadGroupAvatar(parsed.memberAvatars)
         }
@@ -487,6 +490,7 @@ internal object Overlay {
             messages.add(
                 ChatMessage(
                     author = item.optString("author", ""),
+                    avatarUrl = item.optString("avatarUrl", ""),
                     text = item.optString("text", ""),
                     mine = item.optBoolean("mine", false),
                     system = item.optBoolean("system", false),
@@ -591,6 +595,33 @@ internal object Overlay {
     private fun remember(url: String, bitmap: Bitmap) {
         if (avatarCache.size > 12) avatarCache.clear()
         avatarCache[url] = bitmap
+    }
+
+    /**
+     * The picture beside each message is that sender's own, not the chat's: in a group the header
+     * stands for the group while every row shows who actually said it.
+     */
+    private fun loadSenderAvatars(messages: List<ChatMessage>) {
+        val wanted = LinkedHashSet<String>()
+        for (message in messages) {
+            if (message.mine) continue
+            val url = message.avatarUrl
+            if (url.isEmpty() || avatarCache.containsKey(url) || url == senderLoading) continue
+            wanted.add(url)
+            if (wanted.size >= 8) break
+        }
+        if (wanted.isEmpty()) return
+        senderLoading = wanted.first()
+        Thread {
+            for (url in wanted) {
+                val bitmap = download(url) ?: continue
+                remember(url, bitmap)
+                main.post {
+                    if (panelOpen) chat?.let { current -> panelView?.show(current, avatar, myAvatar) }
+                }
+            }
+            senderLoading = ""
+        }.start()
     }
 
     /** Downloads the avatar once per URL, off the main thread. */
@@ -1453,6 +1484,7 @@ internal object Overlay {
                 onFocus = { want -> panelFocus(want) },
                 style = panelStyle,
             )
+            view.setAvatarCache(avatarCache)
             view.setSendAvailable(sendAvailable)
             view.show(chat, avatar, myAvatar)
 
@@ -1974,6 +2006,7 @@ internal class PanelView(
 	private var send: TextView? = null
 	private var lastChat: ChatSnapshot? = null
 	private var lastAvatar: Bitmap? = null
+	private var avatarCache: Map<String, Bitmap> = emptyMap()
 	private var lastMyAvatar: Bitmap? = null
 	private var picture: Bitmap? = null
 	private var warning: TextView? = null
@@ -1982,6 +2015,11 @@ internal class PanelView(
 	init {
 		orientation = VERTICAL
 		build()
+	}
+
+	/** The pictures the native half has already fetched, by url, so a row can draw its sender. */
+	fun setAvatarCache(cache: Map<String, Bitmap>) {
+		avatarCache = cache
 	}
 
 	/** The background picture behind the panel, or null for none. */
@@ -2340,7 +2378,8 @@ internal class PanelView(
 					line.orientation = LinearLayout.HORIZONTAL
 					val side = (22 * density).toInt()
 					val picture = AvatarView(context)
-					picture.setPicture(if (message.mine) myAvatar else lastAvatar)
+					val sender = if (message.mine) myAvatar else avatarCache[message.avatarUrl] ?: lastAvatar
+					picture.setPicture(sender)
 					val params = LayoutParams(side, side)
 					params.rightMargin = (8 * density).toInt()
 					line.addView(picture, params)
