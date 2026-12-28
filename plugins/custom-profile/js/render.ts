@@ -14,7 +14,7 @@
  */
 import { Stores } from '@valenced/discord/flux'
 import { lookupModule } from '@valenced/modules/finders'
-import { withProps } from '@valenced/modules/finders/filters'
+import { withName, withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
 import { probeBadges } from './badgeprobe'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
@@ -284,6 +284,12 @@ function badgeList(profile: Profile): Any[] | undefined {
 	return list.length ? list : undefined
 }
 
+/**
+ * Marks a record as having a banner. Discord only builds a banner link for something it believes is one, and the link
+ * itself comes from the helper patched below, the way Endcord does it.
+ */
+const CUSTOM_BANNER = 'custom_profile_banner'
+
 /** The user Discord is asked for: the name and avatar come from the profile. */
 function fakeUser(user: Any, profile: Profile): Any {
 	if (!user || typeof user !== 'object') return user
@@ -296,6 +302,21 @@ function fakeUser(user: Any, profile: Profile): Any {
 		overrides.displayName = profile.globalName
 	}
 	if (profile.avatar) overrides.avatar = profile.avatar
+	// The nameplate is drawn from the user record, not from the profile: the member list, the DM list and the sheet all
+	// read it from there, so it goes on the record itself.
+	const nameplate = profile.cosmetics?.nameplateSku
+	if (nameplate) {
+		overrides.collectibles = {
+			...((user as Any).collectibles ?? {}),
+			nameplate: {
+				skuId: nameplate,
+				asset: profile.cosmetics?.nameplateAsset || 'nameplate',
+				label: profile.cosmetics?.nameplateLabel ?? '',
+				palette: profile.cosmetics?.nameplatePalette ?? '',
+				expiresAt: null,
+			},
+		}
+	}
 	const fake = withOverrides(user, overrides)
 	userCache.set(user, { version: dataVersion(), fake })
 	return fake
@@ -318,14 +339,28 @@ function fakeProfile(record: Any, profile: Profile): Any {
 		overrides.themeColors = colors
 		overrides.theme_colors = colors
 	}
-	if (profile.banner) overrides.banner = profile.banner
+	if (profile.banner) {
+		overrides.banner = CUSTOM_BANNER
+		// Discord draws a banner only for an account it reads as premium, which is why a custom one needs this too
+		overrides.premiumType = 2
+	}
 	if (profile.createdAt) overrides.createdAt = `${profile.createdAt}T00:00:00.000Z`
 
 	const badges = badgeList(profile)
 	if (badges) overrides.badges = badges
+	if (record.user && typeof record.user === 'object') {
+		// The sheet draws the avatar, the name and the decoration from the profile's own user record
+		try {
+			overrides.user = fakeUser(record.user, profile)
+		} catch (error) {
+			noteError('draw profile user', error)
+		}
+	}
 
 	const shop = profile.cosmetics
 	if (shop) {
+		// A decoration, effect, frame or nameplate is a Nitro cosmetic to Discord: without this it draws none of them
+		if (shop.decoration || shop.effect || shop.frame || shop.nameplateSku) overrides.premiumType = 2
 		if (shop.decoration) {
 			overrides.avatarDecorationData = { asset: shop.decoration, skuId: shop.decoration }
 			overrides.avatarDecoration = shop.decoration
@@ -551,6 +586,30 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 				'UserProfileStore',
 			),
 		)
+		if (typeof (profiles as Any).getGuildMemberProfile === 'function') {
+			undos.push(
+				wrap(
+					profiles,
+					'getGuildMemberProfile',
+					original =>
+						function (this: Any, id: string, ...rest: unknown[]) {
+							const record = original.call(this, id, ...rest)
+							const profile = profileNow()
+							if (!profile || !isMe(id) || !record) return record
+							try {
+								noteAnswered('member profile', id)
+								return fakeProfile(record, profile)
+							} catch (error) {
+								noteError('draw member profile', error)
+								return record
+							}
+						},
+					'guild member profile',
+				),
+			)
+		} else {
+			log('guild member profile: not found, the sheet opened from a server keeps Discord\'s')
+		}
 	} else {
 		log('UserProfileStore: not found, bio and colours stay as they are')
 	}
@@ -580,6 +639,115 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		)
 	} else {
 		log('avatar links: not found, avatars come from UserStore only')
+	}
+
+	// The avatar's own methods on the user records. Every screen shares the prototype, and several ask a record for its
+	// link rather than asking the helper module.
+	try {
+		const current = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
+		const proto = current ? Object.getPrototypeOf(current) : null
+		if (proto && typeof proto.getAvatarURL === 'function') {
+			undos.push(
+				wrap(
+					proto,
+					'getAvatarURL',
+					original =>
+						function (this: Any, ...args: unknown[]) {
+							const profile = profileNow()
+							if (profile?.avatar && isMe((this as Any)?.id)) return profile.avatar
+							return original.apply(this, args)
+						},
+					'user getAvatarURL',
+				),
+			)
+		} else {
+			log('user getAvatarURL: not found, that path keeps Discord\'s avatar')
+		}
+		if (proto && typeof proto.getAvatarSource === 'function') {
+			undos.push(
+				wrap(
+					proto,
+					'getAvatarSource',
+					original =>
+						function (this: Any, ...args: unknown[]) {
+							const profile = profileNow()
+							if (profile?.avatar && isMe((this as Any)?.id)) return { uri: profile.avatar }
+							return original.apply(this, args)
+						},
+					'user getAvatarSource',
+				),
+			)
+		}
+	} catch (error) {
+		noteError('user avatar methods', error)
+	}
+
+	// The same helper's other half: some images are asked for as a source rather than as a url
+	if (icons && typeof (icons as Any).getUserAvatarSource === 'function') {
+		undos.push(
+			wrap(
+				icons,
+				'getUserAvatarSource',
+				original =>
+					function (this: Any, user: Any, ...rest: unknown[]) {
+						const profile = profileNow()
+						if (profile?.avatar && isMe(user?.id ?? user?.userId)) return { uri: profile.avatar }
+						return original.call(this, user, ...rest)
+					},
+				'avatar sources',
+			),
+		)
+	}
+
+	// Banners: the profile record says there is one, and this is the helper that turns it into a link
+	let banners: Any | undefined
+	try {
+		banners = lookupModule(withProps('getUserBannerURL'))[0] as Any | undefined
+	} catch (error) {
+		noteError('find banner links', error)
+	}
+	if (banners && typeof banners.getUserBannerURL === 'function') {
+		undos.push(
+			wrap(
+				banners,
+				'getUserBannerURL',
+				original =>
+					function (this: Any, user: Any, ...rest: unknown[]) {
+						const profile = profileNow()
+						if (profile?.banner && isMe(user?.id ?? user?.userId)) return profile.banner
+						return original.call(this, user, ...rest)
+					},
+				'banner links',
+			),
+		)
+	} else {
+		log('banner links: not found, the banner stays Discord\'s')
+	}
+
+	// The profile sheet draws the banner with a method of its own, keyed by the user it belongs to
+	try {
+		const found = lookupModule(withName('DisplayProfile'))[0] as Any | undefined
+		const target = (found?.default ?? found) as Any
+		const proto = target?.prototype
+		if (proto && typeof proto.getBannerURL === 'function') {
+			undos.push(
+				wrap(
+					proto,
+					'getBannerURL',
+					original =>
+						function (this: Any, ...args: unknown[]) {
+							const profile = profileNow()
+							if (profile?.banner && isMe((this as Any)?.userId ?? (this as Any)?.user?.id)) return profile.banner
+							return original.apply(this, args)
+						},
+					'profile sheet banner',
+				),
+			)
+		} else {
+			log('profile sheet banner: not found, that sheet keeps Discord\'s banner')
+		}
+	} catch (error) {
+		noteError('find profile sheet banner', error)
 	}
 
 	// The account's age is worked out from its id, so the chosen date is
@@ -621,18 +789,17 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 			const entries = directoryEntries()
 			if (entries.length) {
 				clearInterval(directoryTimer)
-				log(`badge directory ready: ${entries.length} entries, redrawing`)
+				log(`badge directory ready: ${entries.length} entries after ${directoryWaits * 3}s, redrawing`)
 				bumpVersion()
 				redraw()
-			} else if (directoryWaits >= 40) {
-				clearInterval(directoryTimer)
-				log('badge directory: never answered, badges stay Discord\'s')
+			} else if (directoryWaits % 10 === 0) {
+				// Nothing is given up on: on this phone the directory arrives minutes after the app starts
+				log(`badge directory: still empty after ${directoryWaits * 3}s, waiting`)
 			}
 		} catch (error) {
-			clearInterval(directoryTimer)
 			noteError('badge directory wait', error)
 		}
-	}, 700)
+	}, 3000)
 	cleanup(() => clearInterval(directoryTimer))
 
 	// Read-only: what the badge directory holds for the Orbs line, once per run
