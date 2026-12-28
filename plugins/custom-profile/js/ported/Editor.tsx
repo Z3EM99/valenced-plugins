@@ -30,7 +30,7 @@ import { nameEffects, nameFonts } from "./discordTables";
 import JoinCard from "./JoinCard";
 import { directoryTierIcons } from "../render";
 import { shareMyProfile } from "./publish";
-import { accountData, currentSharable, myId, presetsOf, repair, replaceAccount, resetAccount, saveAccount, setPresets } from "./store";
+import { accountData, currentSharable, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, setPresets } from "./store";
 
 const BRAND = "#5865f2";
 
@@ -289,7 +289,7 @@ function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; cur
     const [presets, setLocal] = useState<SavedPreset[]>(readPresets);
     useEffect(() => {
         const found = readPresets();
-        log(`presets: read ${found.length} for ${owner}`);
+        log(`presets: read ${found.length} for ${owner}; document holds: ${presetKeys()}`);
         setLocal(found);
     }, [owner]);
 
