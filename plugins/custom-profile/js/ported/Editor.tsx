@@ -27,10 +27,12 @@ import {
     GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
 } from "./data";
 import { knownStyle, nameEffects, nameFonts } from "./discordTables";
+import { badgeTypeId } from "./badges";
+import { badgeOrderEntries } from "../render";
 import JoinCard from "./JoinCard";
 import { directoryTierIcons } from "../render";
 import { shareMyProfile } from "./publish";
-import { accountData, currentSharable, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, setPresets } from "./store";
+import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
 
 const BRAND = "#5865f2";
 
@@ -321,6 +323,37 @@ function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; cur
 
 type Setter = <K extends keyof CustomProfileData>(key: K, val: CustomProfileData[K]) => void;
 
+/**
+ * The order the row draws his badges in. Discord's panel gates reordering behind Nitro, so the plugin offers its own:
+ * the order is kept per account and the row follows it.
+ */
+const BadgeOrder = function BadgeOrder({ data }: { data: CustomProfileData }) {
+    const styles = useStyles();
+    const id = myId();
+    const layout = layoutOf(id);
+    const entries = badgeOrderEntries(data as any);
+    if (entries.length < 2) return null;
+    const order = (layout.order?.length ? layout.order : entries.map(entry => badgeTypeId(entry.key)));
+    const move = (at: number, by: number) => {
+        const next = [...order];
+        const to = at + by;
+        if (to < 0 || to >= next.length) return;
+        const held = next[at];
+        next[at] = next[to];
+        next[to] = held;
+        if (id) saveLayout(id, { ...layout, order: next });
+    };
+    return <Stack spacing={8}>
+        <SectionLabel>{t("Badge order")}</SectionLabel>
+        {entries.map((entry, at) => <View key={`${entry.key}-${at}`} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <PlainText style={[styles.pillLabel, { flex: 1 }]} numberOfLines={1}>{entry.label}</PlainText>
+            <Pill label="Up" active={false} onPress={() => move(at, -1)} />
+            <Pill label="Down" active={false} onPress={() => move(at, 1)} />
+        </View>)}
+        <Text variant="text-xs/medium" color="text-muted">{t("The row draws the badges in this order.")}</Text>
+    </Stack>;
+};
+
 type BadgeData = Pick<CustomProfileData, "badgeFlags" | "nitroLevel" | "boostMonths" | "customBadgeIds" | "tieredBadges" | "oldName">;
 
 // Drawn again only when the badges change, not on every letter typed elsewhere in the editor
@@ -378,6 +411,7 @@ const BadgePicker = remember(function BadgePicker({ set, ...data }: BadgeData & 
         </View>
 
         <VoidPicker tiered={tiered} set={set} />
+        <BadgeOrder data={data} />
 
         {TIERED_BADGES.map(type => {
             const current = tiered[type.key] ?? -1;
