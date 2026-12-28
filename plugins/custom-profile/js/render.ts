@@ -240,6 +240,73 @@ function isMe(id: unknown): boolean {
 	return typeof id === 'string' && !!mine && id === mine
 }
 
+/** The account's own record as Discord has it, kept so a guarded save can put the real values back */
+let realUser: Any | undefined
+
+// What Discord's account update has been called across builds
+const UPDATE_ACTIONS = ['updateUser', 'updateProfile', 'updateAccount', 'saveUserSettings', 'updateCurrentUser']
+
+/**
+ * The one place a save from the profile screen leaves the phone. Wrapped so that a username or display name still
+ * equal to ours is swapped back to the real one before the request goes out; anything he typed himself passes
+ * untouched. Without this guard the custom look is never shown on that screen at all.
+ */
+function installEditLookGuard(undos: Array<(() => void) | null>): boolean {
+	let holder: Any | undefined
+	let name: string | undefined
+	for (const candidate of UPDATE_ACTIONS) {
+		try {
+			const found = lookupModule(withProps(candidate))[0] as Any | undefined
+			if (found && typeof found[candidate] === 'function') {
+				holder = found
+				name = candidate
+				break
+			}
+		} catch {
+			// The next name.
+		}
+	}
+	if (!holder || !name) {
+		log(`edit look: no account update action found (tried ${UPDATE_ACTIONS.join(', ')})`)
+		return false
+	}
+	undos.push(
+		wrap(
+			holder,
+			name,
+			original =>
+				function (this: Any, ...args: unknown[]) {
+					try {
+						const mine = profileNow()
+						const real = realUser
+						if (mine && real) {
+							const customUsername = mine.username ? mine.username.toLowerCase() : undefined
+							const customGlobal = mine.globalName
+							for (const arg of args) {
+								if (!arg || typeof arg !== 'object') continue
+								const payload = arg as Any
+								if (customUsername && typeof payload.username === 'string' && payload.username.toLowerCase() === customUsername) {
+									payload.username = real.username
+								}
+								for (const key of ['global_name', 'globalName', 'displayName']) {
+									if (customGlobal && typeof payload[key] === 'string' && payload[key] === customGlobal) {
+										payload[key] = real.globalName ?? null
+									}
+								}
+							}
+						}
+					} catch {
+						// The request goes out as it was.
+					}
+					return original.apply(this, args)
+				},
+			'edit look',
+		),
+	)
+	log(`edit look: guard on ${name}`)
+	return true
+}
+
 export function installRenderPatches(cleanup: (undo: () => void) => void): void {
 	const undos: Array<(() => void) | null> = []
 
@@ -267,6 +334,31 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		)
 	} else {
 		log('UserStore: not found, names and avatars stay as they are')
+	}
+
+	if (users && installEditLookGuard(undos)) {
+		undos.push(
+			wrap(
+				users,
+				'getCurrentUser',
+				original =>
+					function (this: Any, ...rest: unknown[]) {
+						const user = original.call(this, ...rest)
+						if (user) realUser = user
+						try {
+							// Off unless he turned it on: the profile screen then shows the real account
+							if (settings().lookInEdit !== true) return user
+							const profile = profileNow()
+							if (!profile || !user) return user
+							return fakeUser(user, profile)
+						} catch (error) {
+							noteError('draw current user', error)
+							return user
+						}
+					},
+				'UserStore',
+			),
+		)
 	}
 
 	const profiles = findStore('UserProfileStore', ['getUserProfile'])
