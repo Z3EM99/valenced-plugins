@@ -18,6 +18,7 @@ import {
 	ScrollView,
 	Stores,
 	StyleSheet,
+	styles,
 	Switch,
 	Text,
 	TextInput,
@@ -734,7 +735,7 @@ export default function SettingsScreen() {
 
 /* ----------------------------------------------------------------- style --- */
 
-const st = StyleSheet.create({
+const st = styles({
 	page: { flex: 1, backgroundColor: C.page },
 	pageContent: { paddingHorizontal: 16, paddingBottom: 40 },
 	title: { color: C.text, fontSize: 22, fontWeight: '700', marginTop: 8, marginBottom: 10 },
