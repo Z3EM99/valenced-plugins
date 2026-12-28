@@ -73,6 +73,13 @@ export function choose(title: string, options: ChooseOption[], onPick: (value: s
 	show({ kind: 'choose', title, options, onPick })
 }
 
+/** Asks before something saved is thrown away: nothing is deleted until the confirm is tapped */
+export function confirmAction(title: string, confirmLabel: string, onYes: () => void, cancelLabel = 'Cancel'): void {
+	choose(title, [{ label: confirmLabel, value: 'yes' }, { label: cancelLabel, value: 'no' }], value => {
+		if (value === 'yes') onYes()
+	})
+}
+
 export function prompt(options: {
 	title: string
 	placeholder?: string
