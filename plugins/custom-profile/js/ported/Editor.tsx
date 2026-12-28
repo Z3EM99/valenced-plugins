@@ -325,28 +325,32 @@ const BadgePicker = remember(function BadgePicker({ set, ...data }: BadgeData & 
     const hasOldName = customIds.includes("oldname");
     // Discord shows one Gifting tier at a time, so the tiers are a single choice
     const giftId = customIds.find(x => GIFT_IDS.includes(x));
-    const toggleSpecial = (id: string) => set("customBadgeIds", customIds.includes(id) ? customIds.filter(x => x !== id) : [...customIds, id]);
     const styles = useStyles();
+    // One badge at a time: picking any badge clears every other kind, so two can never be on together
+    const ONLY = { badgeFlags: 0, nitroLevel: -1, customBadgeIds: [] as string[], boostMonths: -1, tieredBadges: {} as Record<string, number> };
+    const pickOnly = (patch: Partial<typeof ONLY>) => {
+        for (const [key, value] of Object.entries({ ...ONLY, ...patch })) set(key as any, value);
+    };
 
     return <Stack spacing={10}>
         <SectionLabel>{t("Badges")}</SectionLabel>
         <View style={styles.wrap}>
-            {BADGES.map(b => <Pill key={b.flag} label={t(b.label)} icon={b.icon} active={!!(selected & b.flag)} onPress={() => set("badgeFlags", selected ^ b.flag)} />)}
+            {BADGES.map(b => <Pill key={b.flag} label={t(b.label)} icon={b.icon} active={!!(selected & b.flag)} onPress={() => pickOnly({ badgeFlags: (selected & b.flag) ? 0 : b.flag })} />)}
         </View>
 
         <SectionLabel>{t("Evolving Nitro Badge")}</SectionLabel>
         <View style={styles.wrap}>
-            <Pill label={t("None")} active={nitroType === -1} onPress={() => set("nitroLevel", -1)} />
+            <Pill label={t("None")} active={nitroType === -1} onPress={() => pickOnly({ nitroLevel: -1 })} />
             {NITRO_LEVELS.map((n, i) => <Pill key={i} label={t(n.label)} icon={n.icon} active={nitroType === i} onPress={() => {
-                set("nitroLevel", i);
+                pickOnly({ nitroLevel: i });
                 if (i >= 1) set("nitro", true);
             }} />)}
         </View>
 
         <SectionLabel>{t("Special Badges")}</SectionLabel>
         <View style={styles.wrap}>
-            <Pill label={t("Old username")} icon={OLD_NAME_BADGE_ICON} active={hasOldName} onPress={() => toggleSpecial("oldname")} />
-            {(["quest", "meadow", "orbs"] as const).map(id => <Pill key={id} label={t(SPECIAL_BADGES[id].label)} icon={SPECIAL_BADGES[id].icon} active={customIds.includes(id)} onPress={() => toggleSpecial(id)} />)}
+            <Pill label={t("Old username")} icon={OLD_NAME_BADGE_ICON} active={hasOldName} onPress={() => pickOnly({ customBadgeIds: hasOldName ? [] : ["oldname"] })} />
+            {(["quest", "meadow", "orbs"] as const).map(id => <Pill key={id} label={t(SPECIAL_BADGES[id].label)} icon={SPECIAL_BADGES[id].icon} active={customIds.includes(id)} onPress={() => pickOnly({ customBadgeIds: customIds.includes(id) ? [] : [id] })} />)}
         </View>
         {hasOldName && <TextInput
             label={t("Old username displayed in tooltip")}
@@ -359,23 +363,20 @@ const BadgePicker = remember(function BadgePicker({ set, ...data }: BadgeData & 
 
         <SectionLabel>{t("Gifting")}</SectionLabel>
         <View style={styles.wrap}>
-            <Pill label={t("None")} active={!giftId} onPress={() => set("customBadgeIds", customIds.filter(x => !GIFT_IDS.includes(x)))} />
-            {GIFT_IDS.map((id, i) => <Pill key={id} label={t(GIFT_TIER_NAMES[i])} icon={SPECIAL_BADGES[id].icon} active={giftId === id} onPress={() => set("customBadgeIds", [...customIds.filter(x => !GIFT_IDS.includes(x)), id])} />)}
+            <Pill label={t("None")} active={!giftId} onPress={() => pickOnly({ customBadgeIds: [] })} />
+            {GIFT_IDS.map((id, i) => <Pill key={id} label={t(GIFT_TIER_NAMES[i])} icon={SPECIAL_BADGES[id].icon} active={giftId === id} onPress={() => pickOnly({ customBadgeIds: [id] })} />)}
         </View>
 
         <SectionLabel>{t("Boost Badge (Server Booster)")}</SectionLabel>
         <View style={styles.wrap}>
-            <Pill label={t("None")} active={boostLevel === -1} onPress={() => set("boostMonths", -1)} />
-            {BOOST_LABELS.map((label, i) => <Pill key={i} label={t(label)} icon={BOOST_ICONS[i]} active={boostLevel === i} onPress={() => set("boostMonths", i)} />)}
+            <Pill label={t("None")} active={boostLevel === -1} onPress={() => pickOnly({ boostMonths: -1 })} />
+            {BOOST_LABELS.map((label, i) => <Pill key={i} label={t(label)} icon={BOOST_ICONS[i]} active={boostLevel === i} onPress={() => pickOnly({ boostMonths: i })} />)}
         </View>
 
         {TIERED_BADGES.map(type => {
             const current = tiered[type.key] ?? -1;
             const pick = (tier: number) => {
-                const next = { ...tiered };
-                if (tier < 0) delete next[type.key];
-                else next[type.key] = tier;
-                set("tieredBadges", next);
+                pickOnly({ tieredBadges: tier < 0 ? {} : { [type.key]: tier } });
             };
             return <Stack key={type.key} spacing={10}>
                 <SectionLabel>{t(type.label)}</SectionLabel>
