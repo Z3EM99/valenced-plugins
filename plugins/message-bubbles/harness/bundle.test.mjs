@@ -236,6 +236,24 @@ check('the plugin options are on default, as a plain object', () => {
 	assert.notEqual(typeof exported, 'function')
 })
 
+check('the exports object carries default and nothing else', () => {
+	// The client walks what the script returns; an extra named export is what made
+	// 1.0.6 fail with "Plugin options must be an object" after 1.0.5 loaded.
+	const { completion } = makeWorld()
+	assert.deepEqual(Object.keys(completion), ['default'])
+})
+
+check('default is a plain object, not a class instance or a function', () => {
+	const { exported } = makeWorld()
+	const proto = Object.getPrototypeOf(exported)
+	// Cross-realm safe: the sandbox has its own Object.prototype.
+	const isPlain =
+		proto === null || Object.prototype.toString.call(exported) === '[object Object]'
+	assert.ok(isPlain, 'default must be a plain object')
+	assert.equal(Array.isArray(exported), false)
+	assert.notEqual(typeof exported, 'function')
+})
+
 check('the exported options match the live plugin key for key', () => {
 	const { exported } = makeWorld()
 	assert.deepEqual(Object.keys(exported).sort(), [
