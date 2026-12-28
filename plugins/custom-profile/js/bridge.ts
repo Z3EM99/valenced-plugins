@@ -20,15 +20,12 @@ import { hasAnything, saveProfile, settings, type PortedSaved, type Profile } fr
 
 let storage: JsonStorage<any> | null = null
 let started = false
-// What this run has written, so a section is read back the moment it is saved rather than when the disk catches up
-let written: Required<PortedSaved> | null = null
 
 const EMPTY: Required<PortedSaved> = { accounts: {}, enabled: {}, presets: {}, layouts: {} }
 
 /** Keeps the document for later. Reading it waits until a screen is opened. */
 export function bindPorted(next: JsonStorage<any> | null): void {
 	storage = next
-	written = null
 }
 
 /** The signed-in account, the only one this build draws over. */
@@ -49,7 +46,9 @@ export function signedInId(): string | undefined {
 }
 
 export function readPorted(): Required<PortedSaved> {
-	if (written) return written
+	// The document is the only place a section is read from. Its set() merges into the same cache before the disk write,
+	// so a section saved a moment ago is already here; a second copy of the record kept in this module could only ever
+	// disagree with it.
 	const saved = (storage?.cache as any)?.ported as PortedSaved | undefined
 	return {
 		accounts: { ...(saved?.accounts ?? EMPTY.accounts) },
@@ -84,6 +83,14 @@ export function portedLoaded(): boolean {
 	return !doc || doc.loaded === true || doc.cache?.ported !== undefined
 }
 
+/** What the document holds right now, one line, for the save trace */
+export function portedState(): string {
+	const doc: any = storage
+	const cache = doc?.cache
+	const accounts = Object.keys(cache?.ported?.accounts ?? {})
+	return `loaded=${doc?.loaded === true} document keys=${Object.keys(cache ?? {}).join(',') || 'none'} ported=${cache?.ported ? 'yes' : 'no'} accounts=${accounts.join(',') || 'none'}`
+}
+
 /** Writes several sections in one go: one write, one log line, one projection */
 export function writeSections(sections: Partial<Required<PortedSaved>>): void {
 	whenLoaded(() => writeSectionsNow(sections))
@@ -91,17 +98,21 @@ export function writeSections(sections: Partial<Required<PortedSaved>>): void {
 
 function writeSectionsNow(sections: Partial<Required<PortedSaved>>): void {
 	const next = { ...readPorted(), ...sections }
-	written = next
 	if (sections.accounts) {
 		const ids = Object.keys(sections.accounts ?? {})
 		log(`save: wrote accounts: ${ids.join(', ') || 'none'}`)
 	}
 	try {
 		// A document that has not finished loading is written to only after it has: a merge into an unloaded document
-		// can land on top of nothing and take the saved profile with it
-		const ready = (storage as any)?.loaded === true
-		const loaded = ready ? Promise.resolve() : Promise.resolve((storage as any)?.get?.()).catch(() => undefined)
-		const write = loaded.then(() => (storage as any)?.set?.({ ported: next }))
+		// can land on top of nothing and take the saved profile with it. A loaded one is written to right here, because
+		// set() merges into the document's own copy before it returns, and the next read must see this write.
+		let write: any
+		if (portedLoaded()) {
+			write = (storage as any)?.set?.({ ported: next })
+		} else {
+			const loaded = Promise.resolve((storage as any)?.get?.()).catch(() => undefined)
+			write = loaded.then(() => (storage as any)?.set?.({ ported: next }))
+		}
 		// Said once the write has settled: what the document holds afterwards, not what it held before
 		Promise.resolve(write)
 			.then(() => {
