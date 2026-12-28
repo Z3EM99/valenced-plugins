@@ -12,10 +12,29 @@
  * taken out of the save request and the layout is kept locally instead.
  */
 
-import { instead } from "../adapters/patcher";
+import { instead as patchInstead } from "../adapters/patcher";
+import { log } from "../log";
 import { findByProps } from "../adapters/metro";
 
 import { getStore, moduleAt } from "../adapters/common";
+
+let shapeSaid = false;
+
+/**
+ * Endcord's patcher took the method name first; this client's takes the object first. Handing them round the wrong way
+ * put the property on the string "getBadges", which is what the log said. The holder is also checked first: a name is
+ * never something to assign onto.
+ */
+function instead(name: string, holder: any, hook: any): () => unknown {
+    if (!holder || (typeof holder !== "object" && typeof holder !== "function")) {
+        if (!shapeSaid) {
+            shapeSaid = true;
+            log(`badge panel: no object for ${name}, the panel keeps Discord's own badges`);
+        }
+        return () => { };
+    }
+    return patchInstead(holder, name, hook) as () => unknown;
+}
 
 export interface ManagedBadge {
     /** Stable key, lowercase letters, digits and underscores */
