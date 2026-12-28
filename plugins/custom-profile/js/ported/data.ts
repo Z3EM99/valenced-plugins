@@ -221,6 +221,12 @@ export const TIERED_BADGES: Array<{ key: string; label: string; tiers: BadgeTier
     },
 ];
 
+/**
+ * The Void badge's tiers, in the order Discord lists them. The pictures are not here: they come from Discord's own
+ * badge directory when the badge is drawn, the same way every other badge's do.
+ */
+export const VOID_TIERS = ["Eclipse", "Meteorite", "Comet", "Aurora", "Protostar", "Supergiant", "Nebula", "Magnetar", "Supernova", "Quasar"];
+
 export const AVATAR_DECORATIONS = [
     { id: "1144307957425778779", label: "Hearts" },
     { id: "1144308196723408958", label: "Hearts Animated" },
