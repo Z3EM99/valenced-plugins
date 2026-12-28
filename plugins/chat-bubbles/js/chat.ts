@@ -525,11 +525,15 @@ export async function pushChatToNative(): Promise<void> {
 	if (group) {
 		avatarUrl = groupIcon(channel)
 		if (!avatarUrl) {
+			// Every member, him included: this is the group's picture, not one sender's.
 			for (const id of recipients) {
-				if (id === me) continue
 				const url = avatarOf(userOf(id))
 				if (url) memberAvatars.push(url)
 				if (memberAvatars.length >= 4) break
+			}
+			if (memberAvatars.length === 0) {
+				const own = avatarOf(userOf(me))
+				if (own) memberAvatars.push(own)
 			}
 		}
 	} else {
@@ -559,6 +563,15 @@ export async function pushChatToNative(): Promise<void> {
 	const wanted = Math.min(100, Math.max(1, settings().messages))
 	const recent = sorted.slice(-wanted)
 	const incoming = sorted.filter((message) => message.author?.id !== me)
+
+	// Each sender's own picture, looked up once per author and reused for their messages.
+	const senderAvatars = new Map<string, string>()
+	for (const message of recent) {
+		const author = typeof message?.author?.id === 'string' ? message.author.id : ''
+		if (!author || author === me || senderAvatars.has(author)) continue
+		senderAvatars.set(author, avatarOf(userOf(author)))
+		if (senderAvatars.size >= 12) break
+	}
 
 	// The read marker Discord keeps, or the last message seen here, whichever is further along.
 	let marker = readMarker(channelId)
@@ -592,6 +605,7 @@ export async function pushChatToNative(): Promise<void> {
 	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
 	const signature =
 		`${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${memberAvatars.join(',')}|` +
+		`${[...senderAvatars.values()].join(',')}|` +
 		`${Math.min(unread, 99)}|${recent.length}|${newestId}|${unsent.map((sent) => sent.text).join('\u0002')}`
 	if (signature === lastPush) {
 		// One line when the pushes stop, one when they start again: not one every poll.
@@ -631,6 +645,7 @@ export async function pushChatToNative(): Promise<void> {
 				if (!text && !ORDINARY_TYPES.has(type)) text = `System message (type ${type})`
 				return {
 					author: message.author?.globalName ?? message.author?.username ?? '',
+					avatarUrl: mine ? '' : (senderAvatars.get(String(message.author?.id ?? '')) ?? ''),
 					text: text.slice(0, 300),
 					mine,
 					system,
@@ -646,6 +661,7 @@ export async function pushChatToNative(): Promise<void> {
 			.concat(
 				unsent.map((sent) => ({
 					author: 'You',
+					avatarUrl: '',
 					text: sent.text.slice(0, 300),
 					mine: true,
 					system: false,
