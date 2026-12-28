@@ -141,6 +141,7 @@ internal data class ChatSnapshot(
     val channelName: String,
     val avatarUrl: String,
     val myAvatarUrl: String = "",
+    val memberAvatars: List<String> = emptyList(),
     val newest: String = "",
     val unread: Int,
     val messages: List<ChatMessage>,
@@ -167,6 +168,7 @@ internal object Overlay {
     private var avatar: Bitmap? = null
     private var myAvatar: Bitmap? = null
     private var myAvatarFor: String = ""
+    private var groupFor: String = ""
     private var avatarFor: String = ""
     private var pendingSend: String? = null
     private var panelOpen = false
@@ -267,6 +269,9 @@ internal object Overlay {
 
         loadAvatar(parsed.avatarUrl)
         loadMyAvatar(parsed.myAvatarUrl)
+        if (parsed.avatarUrl.isEmpty() && parsed.memberAvatars.isNotEmpty()) {
+            loadGroupAvatar(parsed.memberAvatars)
+        }
 
         // A message is what the Hide button promises to wait for, so the newest message changing is
         // the signal; the unread count alone missed it whenever the count was already where it was.
@@ -288,7 +293,7 @@ internal object Overlay {
         main.post {
             bubbleView?.setUnread(parsed.unread)
             bubbleView?.invalidate()
-            if (panelOpen && changed) panelView?.show(parsed, avatar)
+            if (panelOpen && changed) panelView?.show(parsed, avatar, myAvatar)
             updateVisibility()
         }
 
@@ -448,6 +453,7 @@ internal object Overlay {
             channelName = root.optString("channelName", ""),
             avatarUrl = root.optString("avatarUrl", ""),
             myAvatarUrl = root.optString("myAvatarUrl", ""),
+            memberAvatars = stringsOf(root.optJSONArray("memberAvatars")),
             newest = root.optString("newest", ""),
             unread = root.optInt("unread", 0),
             messages = messages,
@@ -468,9 +474,52 @@ internal object Overlay {
         }.start()
     }
 
+    /**
+     * A group with no icon of its own: Discord draws one from the members' pictures, so this does
+     * the same, a two-by-two grid of their avatars in one bitmap.
+     */
+    private fun loadGroupAvatar(urls: List<String>) {
+        val key = urls.joinToString("|")
+        if (key.isEmpty() || key == groupFor) return
+        groupFor = key
+        Thread {
+            val pictures = urls.take(4).mapNotNull { download(it) }
+            if (pictures.isEmpty()) {
+                note("the group pictures did not download")
+                return@Thread
+            }
+            val side = 128
+            val made = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(made)
+            val columns = if (pictures.size == 1) 1 else 2
+            val cell = side / columns
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.isFilterBitmap = true
+            pictures.forEachIndexed { index, bitmap ->
+                val left = (index % columns) * cell
+                val top = (index / columns) * cell
+                canvas.drawBitmap(
+                    bitmap,
+                    Rect(0, 0, bitmap.width, bitmap.height),
+                    Rect(left, top, left + cell, top + cell),
+                    paint,
+                )
+            }
+            avatar = made
+            note("group icon composed from ${pictures.size} pictures")
+            main.post {
+                bubbleView?.setAvatar(made)
+                bubbleView?.invalidate()
+                if (panelOpen) chat?.let { current -> panelView?.show(current, made, myAvatar) }
+            }
+        }.start()
+    }
+
     /** Downloads the avatar once per URL, off the main thread. */
     private fun loadAvatar(url: String) {
-        if (url.isEmpty() || url == avatarFor) return
+        if (url.isEmpty()) return
+        groupFor = ""
+        if (url == avatarFor) return
         avatarFor = url
         Thread {
             val bitmap = download(url)
