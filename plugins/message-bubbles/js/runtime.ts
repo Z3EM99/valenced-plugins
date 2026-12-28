@@ -17,7 +17,12 @@ export const valenced: Any = V
 export const React: Any = V.react?.React
 export const RN: Any = V.react?.ReactNative ?? {}
 export const jsxRuntime: Any = V.react?.ReactJSXRuntime
+export const isValidElement: Any = V.react?.React?.isValidElement
+export const cloneElement: Any = V.react?.React?.cloneElement
 export const getModules: Any = V.modules?.finders?.getModules
+export const createFilterGenerator: Any =
+	V.modules?.finders?.filters?.createFilterGenerator
+export const FilterScopes: Any = V.modules?.finders?.filters?.FilterScopes
 export const filters: Any = V.modules?.finders?.filters ?? {}
 export const instead: Any = V.patcher?.instead
 export const Stores: Any = V.discord?.flux?.Stores ?? {}
