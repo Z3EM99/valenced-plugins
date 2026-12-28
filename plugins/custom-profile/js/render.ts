@@ -120,6 +120,7 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 		getModules(
 			withProps(),
 			(exports: Any) => {
+				if (!surfacesSaid) collectSurfaces(exports)
 				if (!left.size) return
 				try {
 					if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return
@@ -147,59 +148,51 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 	} catch (error) {
 		noteError('find modules', error)
 	}
+	saySurfaces()
 	return found
 }
 
-/**
- * One block, once: what this build's registry actually holds for the surfaces this plugin needs to reach. Export names
- * only, never values, so it is safe to print and short enough to read.
- */
-let diagnosed = false
-export function diagnoseSurfaces(): void {
-	if (diagnosed) return
-	diagnosed = true
-	const found: Record<string, string[]> = { jsx: [], avatar: [], banner: [], badge: [], decoration: [], name: [], userFunction: [] }
-	let modules = 0
+/** Collected during the walk's own pass, so it reports exactly the modules the walk looked at */
+const surfaces: Record<string, string[]> = { jsx: [], avatar: [], banner: [], badge: [], decoration: [], name: [], userFunction: [] }
+let surfacesModules = 0
+let surfacesSaid = false
+
+function collectSurfaces(exports: Any): void {
 	try {
-		getModules(
-			withProps(),
-			(exports: Any) => {
-				try {
-					if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return
-					modules++
-					const keys = Object.keys(exports)
-					// A helper nested under a module's default export is where several of these live
-					const inner = exports?.default && typeof exports.default === 'object' ? Object.keys(exports.default) : []
-					const list = [...keys, ...inner].join(",")
-					const lower = list.toLowerCase()
-					if (keys.includes('jsx') || keys.includes('jsxs')) found.jsx.push(list)
-					if (lower.includes('avatar')) found.avatar.push(list)
-					if (lower.includes('banner')) found.banner.push(list)
-					if (lower.includes('badge')) found.badge.push(list)
-					if (lower.includes('decoration')) found.decoration.push(list)
-					if (lower.includes('name')) found.name.push(list)
-					for (const key of keys) {
-						const value = (exports as Any)[key]
-						if (typeof value !== 'function' || value.length < 1) continue
-						let source = ''
-						try {
-							source = Function.prototype.toString.call(value)
-						} catch {
-							continue
-						}
-						if (source && /badge|avatar|banner|decoration/i.test(source)) found.userFunction.push(`${list} -> ${key}`)
-					}
-				} catch {
-					// One module that cannot be read says nothing about the rest.
-				}
-			},
-			{ max: 12000 },
-		)
-	} catch (error) {
-		noteError('diagnose', error)
+		if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return
+		surfacesModules++
+		const keys = Object.keys(exports)
+		const inner = exports?.default && typeof exports.default === 'object' ? Object.keys(exports.default) : []
+		const list = [...keys, ...inner].join(',')
+		const lower = list.toLowerCase()
+		if (keys.includes('jsx') || keys.includes('jsxs')) surfaces.jsx.push(list)
+		if (lower.includes('avatar')) surfaces.avatar.push(list)
+		if (lower.includes('banner')) surfaces.banner.push(list)
+		if (lower.includes('badge')) surfaces.badge.push(list)
+		if (lower.includes('decoration')) surfaces.decoration.push(list)
+		if (lower.includes('name')) surfaces.name.push(list)
+		for (const key of keys) {
+			const value = (exports as Any)[key]
+			if (typeof value !== 'function' || value.length < 1) continue
+			let source = ''
+			try {
+				source = Function.prototype.toString.call(value)
+			} catch {
+				continue
+			}
+			if (source && /badge|avatar|banner|decoration/i.test(source)) surfaces.userFunction.push(`${list} -> ${key}`)
+		}
+	} catch {
+		// One module that cannot be read says nothing about the rest.
 	}
-	log(`— surfaces — ${modules} modules`)
-	for (const [group, list] of Object.entries(found)) {
+}
+
+/** One block, once: what the walk itself saw, with the number of modules it looked at */
+function saySurfaces(): void {
+	if (surfacesSaid) return
+	surfacesSaid = true
+	log(`— surfaces — looked at ${surfacesModules} modules`)
+	for (const [group, list] of Object.entries(surfaces)) {
 		const shown = list.slice(0, 8).join(' | ')
 		log(`surfaces ${group}: ${shown || 'none'}${list.length > 8 ? ` (+${list.length - 8})` : ''}`)
 	}
