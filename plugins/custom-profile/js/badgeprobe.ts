@@ -7,8 +7,6 @@
  * reads, writes nothing, registers nothing, and prints one block into the log.
  */
 import { getStore } from './adapters/common'
-import { getModules } from '@valenced/modules/finders'
-import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
 import { myId } from './store'
 
@@ -89,87 +87,4 @@ export function probeBadges(force = false): void {
 	} catch (error) {
 		noteError('badge probe', error)
 	}
-}
-
-let probedActions = false
-
-/** The source of a function, or an empty string when this runtime hands out no source for it. */
-function sourceOf(fn: unknown): string {
-	try {
-		if (typeof fn !== 'function') return ''
-		const text = Function.prototype.toString.call(fn)
-		return text && text !== '[bytecode]' && text !== 'function () { [native code] }' ? text : ''
-	} catch {
-		return ''
-	}
-}
-
-const USERS_ME = /users\/@me|\/users\/\$\{|['"`]\/users\/['"`]/i
-const USERNAME = /username/i
-const WRITES = /patch|put\(|post\(|fetch\(|rest|request/i
-const NAMED = /user/i
-const NAMED_VERB = /update|save|patch|edit|change|modify|set[A-Z]/
-
-/**
- * Read-only: the functions on this build that send an account change, found by what their source does rather than by
- * the name the guard guessed. It reads every module's exports, reports the ones whose source touches the current user's
- * own record, and prints the whole export list of each so the action can be named from the log.
- */
-export function probeAccountActions(force = false): void {
-	if (probedActions && !force) return
-	probedActions = true
-	const bySource: string[] = []
-	const byName: string[] = []
-	let modules = 0
-	let functions = 0
-	let readable = 0
-	try {
-		getModules(
-			withProps(),
-			(exports: any) => {
-				try {
-					if (!exports || typeof exports !== 'object') return
-					modules++
-					const keys = Object.keys(exports)
-					const list = () => keys.slice(0, 24).join(', ')
-					for (const key of keys) {
-						const value = exports[key]
-						if (typeof value !== 'function') continue
-						functions++
-						const source = sourceOf(value)
-						if (source) readable++
-						const flat = source.replace(/\s+/g, ' ')
-						const touchesMe = source ? USERS_ME.test(source) : false
-						const carriesUsername = source ? USERNAME.test(source) && WRITES.test(source) : false
-						if (touchesMe || carriesUsername) {
-							bySource.push(
-								`module [${list()}] -> ${key}${touchesMe ? ' (users/@me)' : ' (username + write)'}: ${flat.slice(0, 150)}`,
-							)
-							continue
-						}
-						if (NAMED.test(key) && NAMED_VERB.test(key)) {
-							byName.push(`module [${list()}] -> ${key}${flat ? `: ${flat.slice(0, 90)}` : ''}`)
-						}
-					}
-				} catch {
-					// One module that cannot be read says nothing about the rest.
-				}
-			},
-			{ max: 12000 },
-		)
-	} catch (error) {
-		noteError('account action probe', error)
-	}
-	// The finder answers after an event loop, so the block is written a moment later
-	setTimeout(() => {
-		try {
-			log(`— account action probe — ${modules} modules, ${functions} functions, ${readable} with readable source`)
-			for (const line of bySource.slice(0, 20)) log(`account action probe: ${line}`)
-			if (!bySource.length) log('account action probe: no function source mentions the current user')
-			for (const line of byName.slice(0, 15)) log(`account action probe name: ${line}`)
-			if (!byName.length) log('account action probe: no function named for a user update either')
-		} catch (error) {
-			noteError('account action probe', error)
-		}
-	}, 600)
 }
