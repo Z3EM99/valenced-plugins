@@ -189,10 +189,35 @@ function isMessage(value: any): boolean {
 	return typeof channelId === 'string' && channelId.length > 0
 }
 
+/**
+ * Surfaces that are never dressed, whatever they carry. A menu, a sheet or a
+ * popup can hold a message object - the long press action sheet does - and a
+ * bubble round it is wrong.
+ */
+const NEVER_DRESS = /ActionSheet|Popup|Menu|Overlay|Modal|Coachmark|Tooltip|Sheet/i
+
+/** The first prop whose value really is a message, whatever the prop is called. */
+function findMessage(props: any): { prop: string; message: any } | null {
+	if (!props || typeof props !== 'object') return null
+	let keys: string[] = []
+	try {
+		keys = Object.keys(props)
+	} catch {
+		return null
+	}
+	for (const prop of keys) {
+		if (prop === 'children' || prop === 'style') continue
+		const value = (props as any)[prop]
+		if (isMessage(value)) return { prop, message: value }
+	}
+	return null
+}
+
 /** A message's facts, or null when this prop is not a message at all. */
 function factsOf(props: any): MessageFacts | null {
-	const message = props?.message
-	if (!isMessage(message)) return null
+	const found = findMessage(props)
+	if (!found) return null
+	const message = found.message
 
 	const channelId =
 		typeof message.channelId === 'string' ? message.channelId : message.channel_id
@@ -289,12 +314,31 @@ interface WalkResult {
  * the deepest element that carries a message for an avatar beside it, and round
  * the outermost one for an avatar inside it.
  */
-function walk(node: any, inside: boolean): WalkResult {
+const IN_MESSAGES = /MessagesConnected|MessageList|ChatList|MessageRowWrapper/i
+
+/** One line per row component found inside the messages list, with its props. */
+let rowPropsLines = 0
+const rowPropsSeen = new Set<string>()
+
+function noteRowProps(label: string, props: any): void {
+	if (rowPropsLines >= 2 || rowPropsSeen.has(label)) return
+	rowPropsSeen.add(label)
+	rowPropsLines++
+	let keys: string[] = []
+	try {
+		keys = Object.keys(props).slice(0, 18)
+	} catch {
+		keys = []
+	}
+	log(`row ${label} props: ${keys.join(', ') || 'none'}`)
+}
+
+function walk(node: any, inside: boolean, inList = false): WalkResult {
 	if (Array.isArray(node)) {
 		let changed = false
 		let wrapped = false
 		const next = node.map(child => {
-			const result = walk(child, inside)
+			const result = walk(child, inside, inList)
 			if (result.node !== child) changed = true
 			if (result.wrapped) wrapped = true
 			return result.node
@@ -306,6 +350,12 @@ function walk(node: any, inside: boolean): WalkResult {
 
 	const element = node as any
 	const props = element.props
+	const label = nameOf(element.type)
+
+	if (NEVER_DRESS.test(label)) return { node, wrapped: false }
+
+	const nowInList = inList || IN_MESSAGES.test(label)
+	if (nowInList && element.key != null) noteRowProps(label, props)
 
 	// An avatar inside the bubble means the whole row goes in it, so the outermost
 	// element that carries a message is the one to dress.
@@ -319,7 +369,7 @@ function walk(node: any, inside: boolean): WalkResult {
 	let wrapped = false
 
 	if (children !== undefined) {
-		const result = walk(children, inside)
+		const result = walk(children, inside, nowInList)
 		wrapped = result.wrapped
 		if (result.node !== children) {
 			try {
@@ -503,6 +553,7 @@ let probeLines = 0
 let rejected = 0
 const keyedCounts = new Map<string, number>()
 const probed = new Set<string>()
+const candidates = new Set<string>()
 
 /**
  * A message row is one of many elements in a list, so it carries a key and its
@@ -534,26 +585,30 @@ function dressElement(element: any): any {
 	if (!props || typeof props !== 'object') return element
 	if (props.__messageBubbles) return element
 
-	// What repeats in a list, with its prop names, so a log names the row.
 	const label = nameOf(element.type)
+	if (NEVER_DRESS.test(label)) return element
+
+	// What repeats in a list, with its prop names, so a log names the row.
 	probeKeyed(element, label, props)
 
-	if (!('message' in props)) return element
+	const found = findMessage(props)
+	if (!found) return element
 
-	if (!isMessage(props.message)) {
-		rejected++
-		if (rejected === 25) {
-			log(`skipped ${rejected} props named message that were not messages`)
-		}
-		return element
-	}
-
-	const facts = factsOf(props)
-	if (!facts) return element
+	// A row repeats in a list, so it carries a key. A popup that happens to hold a
+	// message does not.
+	if (element.key == null) return element
 
 	// An inside avatar is drawn by the chat walk, which can see the whole row.
 	if (settings().avatar === 'inside') return element
+
+	const facts = factsOf(props)
+	if (!facts) return element
 	if (!markDressed(facts.id)) return element
+
+	if (!candidates.has(label) && candidates.size < 3) {
+		candidates.add(label)
+		log(`row candidate ${label}: message under prop ${found.prop}`)
+	}
 
 	try {
 		return bubbleFor(element, facts)
@@ -613,7 +668,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.8 started')
+		log('Message Bubbles 1.0.9 started')
 
 		try {
 			const missing = missingRuntime()
@@ -637,6 +692,7 @@ export default plugin({
 			probeLines = 0
 			keyedCounts.clear()
 			probed.clear()
+			candidates.clear()
 		})
 
 		installElementHooks(cleanup)
