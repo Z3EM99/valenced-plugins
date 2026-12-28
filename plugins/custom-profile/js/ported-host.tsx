@@ -19,8 +19,13 @@ import { noteError } from './log'
 import CustomProfileEditor from './ported/Editor'
 
 function describe(error: unknown): string {
-	if (error instanceof Error) return `${error.name}: ${error.message}`
-	return String(error)
+	// Reading anything off the thrown value can itself throw, and this screen must still draw
+	try {
+		if (error instanceof Error) return `${error.name}: ${error.message}`
+		return String(error)
+	} catch {
+		return 'The editor stopped while it was drawing.'
+	}
 }
 
 class EditorBoundary extends Component<{ children: ReactNode; onClose: () => void }, { error: string | null }> {
@@ -36,13 +41,11 @@ class EditorBoundary extends Component<{ children: ReactNode; onClose: () => voi
 
 	render() {
 		if (this.state.error) {
+			// Only what cannot throw: a title, the message as plain text, and the button that leaves the screen
 			return (
 				<View style={s.failed}>
 					<Text style={s.failedTitle}>The editor could not open</Text>
 					<Text style={s.failedText}>{this.state.error}</Text>
-					<Text style={s.failedText}>
-						Your saved profile is untouched. Copy log on the settings screen has the details.
-					</Text>
 					<Pressable style={s.failedButton} onPress={this.props.onClose} accessibilityRole="button">
 						<Text style={s.failedButtonText}>Close</Text>
 					</Pressable>
