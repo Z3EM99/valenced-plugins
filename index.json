@@ -260,11 +260,11 @@
     },
     "com.z3em99.chat-bubbles": {
       "name": "Floating Bubbles",
-      "description": "A floating bubble over every app holding your most recent DM: tap it for the last messages and reply without opening Discord.",
+      "description": "A floating bubble over every app holding your newest DM, with a glass panel to read and reply without opening Discord.",
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.2"
+        "latest": "1.0.3"
       },
       "versions": {
         "1.0.0": {
@@ -297,6 +297,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.0.2.zip",
           "sha256": "9089b7049cabfa2f7d5aee63d7bba6d6827df5b599f0587e7944d30a597440f0",
           "size": 28706,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.3": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.0.3.zip",
+          "sha256": "7b3c293e9d5d764c2491ac7cb0418204724f5320166090cc2cade96635586fcf",
+          "size": 31103,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
