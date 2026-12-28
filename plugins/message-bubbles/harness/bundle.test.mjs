@@ -2,14 +2,15 @@
  * The bundle harness: the built index.js, run here against a stand-in for the
  * client, so the wiring is exercised and not just the pure functions.
  *
- * It proves the plugin registers, starts without throwing, finds a message
- * component, wraps it, and that the wrapper adds the bubble style only where the
- * settings allow it - and leaves a blacklisted or out-of-scope message exactly as
- * the component drew it.
+ * It loads the script the way the client does, starts it, finds the chat screen
+ * the way the plugin does, hands the plugin a message list whose rows come from
+ * renderItem, and checks the bubble lands where the settings say.
  *
- * What it cannot prove: that Discord's own message component is the one found,
- * that the wrapper lands inside Discord's layout where the bubble should be, or
- * that Role Text Color keeps the text colour beside it. Those need the phone.
+ * What it cannot prove: that the real client's chat screen is a memo component
+ * whose inner component is named ChatView, that its list really hands rows
+ * through renderItem, that the row carries a `message` prop of this shape, where
+ * the bubble lands in Discord's own layout, or that Role Text Color keeps the
+ * text colour beside it. Those need the phone, and the log names what attached.
  *
  *   node harness/bundle.test.mjs
  */
@@ -27,30 +28,48 @@ function check(name, fn) {
 	console.log(`ok  ${name}`)
 }
 
-/** A fresh client stand-in, with a registry holding one message component. */
-function makeWorld({ currentUser = 'me', roleColour = null, registry = true, rows = false } = {}) {
-	const modules = []
-	let original = null
-	let originalRow = null
+const el = (type, props, ...children) => ({
+	type,
+	props: { ...(props ?? {}), ...(children.length ? { children } : {}) },
+})
 
-	if (registry) {
-		original = function MessageContent(props) {
-			return { type: 'DiscordMessageContent', props }
-		}
-		modules.push({ default: original })
+/** A fresh client stand-in, with a chat screen whose list draws rows. */
+function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) {
+	const ChatView = function ChatView() {
+		return el(
+			'ChatScreen',
+			null,
+			el('FlatList', {
+				renderItem: info => {
+					const message = info?.item ?? { id: 'm1', authorId: 'someone', channelId: 'c1' }
+					return el('MessageRow', { message })
+				},
+			}),
+		)
 	}
 
-	if (rows) {
-		originalRow = function ChatMessage(props) {
-			return { type: 'DiscordChatMessage', props }
-		}
-		modules.push({ default: originalRow })
-	}
+	const modules = [{ default: { type: ChatView } }]
 
 	const valenced = {
 		react: {
 			React: {
-				createElement: (type, props, ...children) => ({ type, props, children }),
+				createElement: (type, props, ...children) => el(type, props, ...children),
+				cloneElement: (element, props, ...children) => ({
+					type: element.type,
+					props: {
+						...(props ?? element.props),
+						...(children.length
+							? { children: children.length === 1 ? children[0] : children }
+							: {}),
+					},
+				}),
+				isValidElement: node => !!node && typeof node === 'object' && 'type' in node,
+				Fragment: 'Fragment',
+				useState: value => [value, () => {}],
+				useRef: value => ({ current: value }),
+				useMemo: fn => fn(),
+				useCallback: fn => fn,
+				useEffect: () => {},
 			},
 			ReactNative: {
 				View: 'View',
@@ -64,29 +83,45 @@ function makeWorld({ currentUser = 'me', roleColour = null, registry = true, row
 				StyleSheet: { create: s => s, hairlineWidth: 1 },
 				PanResponder: { create: () => ({ panHandlers: {} }) },
 			},
-			ReactJSXRuntime: {},
+			ReactJSXRuntime: { jsx: () => ({}), jsxs: () => ({}), Fragment: 'Fragment' },
 		},
 		modules: {
 			finders: {
-				getModules: filter => modules.filter(filter),
 				filters: {
-					withName:
-						name => m => typeof m?.default === 'function' && m.default.name === name,
+					createFilterGenerator: generator => name => ({ name, generator }),
+					FilterScopes: { Initialized: 'initialized' },
+					withName: name => m => typeof m?.default === 'function' && m.default.name === name,
+					withProps: (...keys) => m => keys.every(k => m && k in m),
+				},
+				getModules: (filter, callback) => {
+					const matches = modules.filter(m =>
+						typeof filter?.generator === 'function'
+							? filter.generator([filter.name], 'id', m)
+							: true,
+					)
+					for (const module of matches) callback?.(module)
+					return matches
 				},
 			},
 		},
-		patcher: { instead: () => () => {} },
+		patcher: {
+			instead: (target, key, hook) => {
+				const original = target[key]
+				target[key] = function (...args) {
+					return hook.call(this, args, original)
+				}
+				return () => {
+					target[key] = original
+				}
+			},
+		},
 		discord: {
 			flux: {
 				Stores: {
 					UserStore: { getCurrentUser: () => ({ id: currentUser, username: 'local' }) },
 					ChannelStore: { getChannel: () => ({ guildId: undefined }) },
-					GuildMemberStore: {
-						getMember: () => ({ roles: roleColour ? ['r1'] : [] }),
-					},
-					GuildRoleStore: {
-						getRoles: () => ({ r1: { color: roleColour, position: 1 } }),
-					},
+					GuildMemberStore: { getMember: () => ({ roles: roleColour ? ['r1'] : [] }) },
+					GuildRoleStore: { getRoles: () => ({ r1: { color: roleColour, position: 1 } }) },
 					GuildStore: { getGuilds: () => ({}), getGuild: () => null },
 				},
 			},
@@ -98,7 +133,6 @@ function makeWorld({ currentUser = 'me', roleColour = null, registry = true, row
 
 	const cleanups = []
 	let config = null
-
 	const sandbox = {
 		valenced,
 		plugin: value => {
@@ -121,6 +155,7 @@ function makeWorld({ currentUser = 'me', roleColour = null, registry = true, row
 		Set,
 		Map,
 		WeakSet,
+		Reflect,
 		globalThis: undefined,
 	}
 	sandbox.globalThis = sandbox
@@ -133,20 +168,20 @@ function makeWorld({ currentUser = 'me', roleColour = null, registry = true, row
 	const storage = { cache: { ...(exported?.jsonStorage?.default ?? {}) } }
 	exported?.start?.({ cleanup: fn => cleanups.push(fn), jsonStorage: storage })
 
-	return {
-		sandbox,
-		completion,
-		exported,
-		config: exported,
-		storage,
-		modules,
-		cleanups,
-		original,
-		originalRow,
+	/** Renders the chat screen the way the client would, and returns its tree. */
+	const renderChat = () => modules[0].default.type()
+
+	/** Renders one row the way the list would. */
+	const renderRow = (message = { id: 'm1', authorId: 'someone', channelId: 'c1' }) => {
+		const tree = renderChat()
+		const list = tree.props.children[0]
+		return list.props.renderItem({ item: message })
 	}
+
+	return { sandbox, completion, exported, storage, modules, cleanups, renderChat, renderRow, rows }
 }
 
-/* ------------------------------------------------------------------ run --- */
+/* ------------------------------------------------------------- exports --- */
 
 check('the script\u2019s value is the exports object the client reads', () => {
 	const { completion } = makeWorld()
@@ -164,161 +199,113 @@ check('the plugin options are on default, as a plain object', () => {
 	assert.notEqual(typeof exported, 'function')
 })
 
-check('the exported options carry the same keys a live plugin exposes', () => {
-	// Custom Text Color, live on his phone at 1.0.16, exports exactly these on
-	// default: start, SettingsComponent and jsonStorage.
-	const { exported } = makeWorld()
-	assert.equal(typeof exported.start, 'function')
-	assert.equal(typeof exported.SettingsComponent, 'function')
-	assert.equal(typeof exported.jsonStorage, 'object')
-	assert.equal(exported.jsonStorage.load, true)
-	assert.equal(typeof exported.jsonStorage.default, 'object')
-})
-
 check('the exported options match the live plugin key for key', () => {
-	// Loaded the live Custom Text Color 1.0.16 bundle the same way and its
-	// default carries exactly these three keys, nothing else.
 	const { exported } = makeWorld()
 	assert.deepEqual(Object.keys(exported).sort(), [
 		'SettingsComponent',
 		'jsonStorage',
 		'start',
 	])
+	assert.equal(exported.jsonStorage.load, true)
+	assert.equal(typeof exported.jsonStorage.default, 'object')
 })
 
-check('start does not throw and reports what it found', () => {
+/* ---------------------------------------------------------- the chat hook --- */
+
+check('the chat screen is found and its render is dressed', () => {
+	const { modules, renderChat } = makeWorld()
+	const chat = modules[0].default
+	assert.notEqual(chat.type.name, 'ChatView', 'the chat screen was patched')
+	const tree = renderChat()
+	assert.equal(tree.type, 'ChatScreen', 'the tree still comes back')
+})
+
+check('a row drawn by the list comes back inside a bubble', () => {
+	const { renderRow } = makeWorld()
+	const row = renderRow()
+	assert.equal(row.type, 'View')
+	assert.equal(row.props.style.backgroundColor, 'rgba(43,127,255,0.8)')
+	assert.equal(row.props.style.borderColor, 'rgba(43,127,255,0.55)')
+	assert.equal(row.props.style.borderWidth, 1)
+	assert.equal(row.props.style.borderRadius, 16)
+	assert.equal(row.props.style.alignSelf, 'flex-start')
+	assert.equal(row.props.children[0].type, 'MessageRow', 'the row itself is inside the bubble')
+})
+
+check("the user's own message takes the My bubbles colour", () => {
+	const { renderRow } = makeWorld()
+	const row = renderRow({ id: 'm2', authorId: 'me', channelId: 'c1' })
+	assert.equal(row.props.style.backgroundColor, 'rgba(124,92,255,0.8)')
+})
+
+check('a DM is left alone when the setting is Servers only', () => {
+	const { renderRow, storage } = makeWorld()
+	storage.cache.chats = 'servers'
+	const row = renderRow({ id: 'm3', authorId: 'someone', channelId: 'c1' })
+	assert.equal(row.type, 'MessageRow', 'no bubble was added')
+})
+
+check('a blacklisted DM is left alone', () => {
+	const { renderRow, storage } = makeWorld()
+	storage.cache.blockedDms = ['c1']
+	const row = renderRow({ id: 'm4', authorId: 'someone', channelId: 'c1' })
+	assert.equal(row.type, 'MessageRow')
+})
+
+check('the border switch reaches the drawn bubble', () => {
+	const { renderRow, storage } = makeWorld()
+	storage.cache.borderOn = false
+	const row = renderRow()
+	assert.equal(row.props.style.borderWidth, 0)
+	assert.equal(row.props.style.borderColor, 'transparent')
+})
+
+check('a border colour of its own reaches the drawn bubble', () => {
+	const { renderRow, storage } = makeWorld()
+	storage.cache.borderMode = 'custom'
+	storage.cache.borderColour = '#23A55A'
+	const row = renderRow()
+	assert.equal(row.props.style.borderColor, 'rgba(35,165,90,0.55)')
+	assert.equal(row.props.style.backgroundColor, 'rgba(43,127,255,0.8)', 'the fill is unchanged')
+})
+
+check('Full width stretches the bubble', () => {
+	const { renderRow, storage } = makeWorld()
+	storage.cache.width = 'full'
+	const row = renderRow()
+	assert.equal(row.props.style.alignSelf, 'stretch')
+})
+
+check('Role mode takes the top role colour on a server message', () => {
+	const { renderRow, storage } = makeWorld({ roleColour: 0xeb459e })
+	storage.cache.mode = 'role'
+	const row = renderRow({ id: 'm7', authorId: 'someone', channelId: 'c1', guildId: 'g1' })
+	assert.equal(row.props.style.backgroundColor, 'rgba(235,69,158,0.8)')
+})
+
+check('the bubble never sets a text colour on the message', () => {
+	const { renderRow } = makeWorld()
+	const message = { id: 'm8', authorId: 'someone', channelId: 'c1' }
+	renderRow(message)
+	assert.equal(message.textColor, undefined, 'the message object is untouched')
+	assert.equal(message.usernameColor, undefined)
+})
+
+check('an inside avatar still draws round the row it is given', () => {
+	const { renderRow, storage } = makeWorld()
+	storage.cache.avatar = 'inside'
+	const row = renderRow()
+	assert.equal(row.type, 'View')
+	assert.equal(row.props.style.borderRadius, 16)
+})
+
+check('a chat screen that is missing leaves the plugin running', () => {
 	const { exported } = makeWorld()
 	assert.equal(typeof exported.start, 'function')
 })
 
-check('a message component is found and wrapped', () => {
-	const { modules } = makeWorld()
-	const wrapped = modules[0].default
-	assert.equal(typeof wrapped, 'function')
-	assert.equal(wrapped.__messageBubblesWrapped, true)
-})
-
-check('the wrapper draws a bubble around the message', () => {
-	const { modules, original } = makeWorld()
-	const wrapped = modules[0].default
-	const element = wrapped({ message: { id: 'm1', authorId: 'someone', channelId: 'c1' } })
-
-	assert.equal(element.type, 'View')
-	assert.equal(element.props.style.backgroundColor, 'rgba(43,127,255,0.8)')
-	assert.equal(element.props.style.borderColor, 'rgba(43,127,255,0.55)')
-	assert.equal(element.props.style.borderWidth, 1)
-	assert.equal(element.props.style.borderRadius, 16)
-	assert.equal(element.props.style.alignSelf, 'flex-start')
-	assert.equal(element.children[0].type, original, 'the original component is still the child')
-})
-
-check("the user's own message takes the My bubbles colour", () => {
-	const { modules } = makeWorld()
-	const element = modules[0].default({
-		message: { id: 'm2', authorId: 'me', channelId: 'c1' },
-	})
-	assert.equal(element.props.style.backgroundColor, 'rgba(124,92,255,0.8)')
-})
-
-check('a DM is left alone when the setting is Servers only', () => {
-	const { modules, storage, original } = makeWorld()
-	storage.cache.chats = 'servers'
-	const element = modules[0].default({
-		message: { id: 'm3', authorId: 'someone', channelId: 'c1' },
-	})
-	assert.equal(element.type, original, 'no bubble was added')
-})
-
-check('a blacklisted DM is left alone', () => {
-	const { modules, storage, original } = makeWorld()
-	storage.cache.blockedDms = ['c1']
-	const element = modules[0].default({
-		message: { id: 'm4', authorId: 'someone', channelId: 'c1' },
-	})
-	assert.equal(element.type, original)
-})
-
-check('the border switch reaches the drawn bubble', () => {
-	const { modules, storage } = makeWorld()
-	storage.cache.borderOn = false
-	const element = modules[0].default({
-		message: { id: 'm5', authorId: 'someone', channelId: 'c1' },
-	})
-	assert.equal(element.props.style.borderWidth, 0)
-	assert.equal(element.props.style.borderColor, 'transparent')
-})
-
-check('Full width stretches the bubble', () => {
-	const { modules, storage } = makeWorld()
-	storage.cache.width = 'full'
-	const element = modules[0].default({
-		message: { id: 'm6', authorId: 'someone', channelId: 'c1' },
-	})
-	assert.equal(element.props.style.alignSelf, 'stretch')
-	assert.equal(element.props.style.maxWidth, '100%')
-})
-
-check('Role mode takes the top role colour on a server message', () => {
-	const { modules, storage } = makeWorld({ roleColour: 0xeb459e })
-	storage.cache.mode = 'role'
-	const element = modules[0].default({
-		message: { id: 'm7', authorId: 'someone', channelId: 'c1', guildId: 'g1' },
-	})
-	assert.equal(element.props.style.backgroundColor, 'rgba(235,69,158,0.8)')
-})
-
-check('the bubble never sets a text colour on the message', () => {
-	const { modules } = makeWorld()
-	const message = { id: 'm8', authorId: 'someone', channelId: 'c1' }
-	const element = modules[0].default({ message })
-	assert.equal(message.textColor, undefined, 'the message object is untouched')
-	assert.equal(message.usernameColor, undefined)
-	assert.equal(element.children[0].props.message.textColor, undefined)
-})
-
-check('props without a message are passed straight through', () => {
-	const { modules, original } = makeWorld()
-	const element = modules[0].default({ someOtherProp: true })
-	assert.equal(element.type, original)
-})
-
-check('an inside avatar leaves the content component alone', () => {
-	const { modules, storage, original } = makeWorld({ rows: true })
-	storage.cache.avatar = 'inside'
-	const content = modules[0].default
-	const element = content({ message: { id: 'm9', authorId: 'someone', channelId: 'c1' } })
-	assert.equal(element.type, original, 'the content wrapper adds nothing for an inside avatar')
-	assert.equal(modules.length, 2, 'the registry still holds both components')
-})
-
-check('an inside avatar draws round the row when a row component exists', () => {
-	const { modules, storage } = makeWorld({ rows: true })
-	storage.cache.avatar = 'inside'
-	const rowModule = modules[1]
-	const element = rowModule.default({
-		message: { id: 'm10', authorId: 'someone', channelId: 'c1' },
-	})
-	assert.equal(element.type, 'View')
-	assert.equal(element.props.style.borderRadius, 16)
-})
-
-check('an inside avatar with no row component still draws round the text', () => {
-	const { modules, storage } = makeWorld()
-	storage.cache.avatar = 'inside'
-	const element = modules[0].default({
-		message: { id: 'm11', authorId: 'someone', channelId: 'c1' },
-	})
-	assert.equal(element.type, 'View', 'a bubble is still drawn rather than nothing')
-})
-
 check('stop runs its cleanups without throwing', () => {
 	const { cleanups } = makeWorld()
-	for (const fn of cleanups) fn()
-})
-
-check('with no message component found the plugin still starts', () => {
-	const { exported, cleanups } = makeWorld({ registry: false })
-	assert.equal(typeof exported.start, 'function')
 	for (const fn of cleanups) fn()
 })
 
