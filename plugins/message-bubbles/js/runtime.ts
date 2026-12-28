@@ -37,3 +37,16 @@ export const TextInput: Any = RN.TextInput ?? (() => null)
 export const StyleSheet: Any = RN.StyleSheet ?? { create: (s: Any) => s, absoluteFill: {} }
 export const PanResponder: Any = RN.PanResponder
 export const Dimensions: Any = RN.Dimensions
+
+/**
+ * Builds a style sheet, and falls back to the plain object if the client's
+ * StyleSheet is missing or refuses it, so a style never stops the plugin from
+ * loading.
+ */
+export function styles<T extends object>(definition: T): T {
+	try {
+		return (StyleSheet.create(definition) as T) ?? definition
+	} catch {
+		return definition
+	}
+}
