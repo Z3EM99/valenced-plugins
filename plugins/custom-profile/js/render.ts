@@ -117,11 +117,13 @@ function wrap(module: Any, key: string, build: (original: Any) => Any, where: st
  * that used it read nothing and returned before a single module arrived: that is why the surfaces block counted zero
  * modules and why the badge hook and the element creator were never found on his phone.
  */
-function walkAll(visit: (exports: Any) => void): number {
+function walkAll(visit: (exports: Any) => boolean | void): number {
 	let looked = 0
 	const see = (exports: Any) => {
 		looked++
-		if (surfacesSaid) return
+		// The surfaces block is collected once, in the first walk that sees modules: every pass after it costs the
+		// whole registry for nothing
+		if (surfacesSaid || surfacesWalked) return
 		collectSurfaces(exports)
 	}
 	try {
@@ -131,11 +133,12 @@ function walkAll(visit: (exports: Any) => void): number {
 				const exports = Array.isArray(entry) ? entry[0] : entry
 				try {
 					see(exports)
-					visit(exports)
+					if (visit(exports) === false) break
 				} catch {
 					// One module that cannot be read says nothing about the rest.
 				}
 			}
+			surfacesWalked = true
 			return looked
 		}
 	} catch (error) {
@@ -156,7 +159,7 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 	if (!left.size) return found
 	try {
 		walkAll((exports: Any) => {
-				if (!left.size) return
+				if (!left.size) return false
 				try {
 					if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return
 					const fallback = exports?.default
@@ -177,6 +180,7 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 				} catch {
 					// One module that cannot be read says nothing about the rest.
 				}
+				return left.size > 0
 		})
 	} catch (error) {
 		noteError('find modules', error)
@@ -188,6 +192,7 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 const surfaces: Record<string, string[]> = { jsx: [], avatar: [], banner: [], badge: [], decoration: [], name: [], userFunction: [] }
 let surfacesModules = 0
 let surfacesSaid = false
+let surfacesWalked = false
 let sawAttach = false
 
 function collectSurfaces(exports: Any): void {
@@ -239,7 +244,8 @@ function findBadgeHook(): { holder: Any; key: string; } | null {
 	let found: { holder: Any; key: string; } | null = null
 	try {
 		walkAll((exports: Any) => {
-				if (found || !exports || typeof exports !== 'object') return
+				if (found) return false
+				if (!exports || typeof exports !== 'object') return
 				try {
 					for (const [key, value] of Object.entries(exports)) {
 						if (typeof value !== 'function' || value.length < 1) continue
@@ -259,6 +265,7 @@ function findBadgeHook(): { holder: Any; key: string; } | null {
 				} catch {
 					// One module that cannot be read says nothing about the rest.
 				}
+				return !found
 		})
 	} catch (error) {
 		noteError('find badge hook', error)
@@ -274,7 +281,8 @@ function findBadgeHook(): { holder: Any; key: string; } | null {
 let directoryCache: { version: number; entries: Any[]; } | null = null
 
 function directoryEntries(): Any[] {
-	if (directoryCache && directoryCache.version === dataVersion()) return directoryCache.entries
+	const cached = directoryCache
+	if (cached && cached.version === dataVersion()) return cached.entries
 	const entries: Any[] = []
 	try {
 		const store = findStore('BadgeDirectoryStore', ['getBadges'])
@@ -295,7 +303,13 @@ function directoryEntries(): Any[] {
 		noteError('badge directory', error)
 	}
 	// An empty answer is not kept: the directory fills as the app starts, and the next read may have it
-	if (entries.length) directoryCache = { version: dataVersion(), entries }
+	if (entries.length) {
+		directoryCache = { version: dataVersion(), entries }
+		return entries
+	}
+	// A read that comes back empty after a good one keeps the good one: that is what emptied the badge pictures and
+	// the picker on the second open of the screen
+	if (cached?.entries?.length) return cached.entries
 	return entries
 }
 
@@ -383,9 +397,8 @@ function badgeEntry(names: string[], description: string, tierName?: string, fal
 function badgeList(profile: Profile): Any[] | undefined {
 	const badges = profile.badges
 	if (!badges) return undefined
-	// Never drawn from an empty directory: an id Discord cannot place draws the placeholder, so the real badges stay
-	// until the directory has been read, and the profile is redrawn the moment it is.
-	if (!directoryEntries().length) return undefined
+	// Answered even when the directory has not been read: a badge it does not carry is kept with our own id and
+	// picture, and passing nothing on let Discord's own badges through with a count he never configured.
 	const list: Any[] = []
 	const add = (entry: Any | undefined) => {
 		if (entry) list.push(entry)
@@ -535,7 +548,8 @@ function fakeProfile(record: Any, profile: Profile): Any {
 	const badges = badgeList(profile)
 	// The record carries the list as well as the hook answering it: his build draws the row from one of the two, and
 	// an empty record was what let the real badges through instead of ours.
-	if (badges) overrides.badges = badges
+	// Only when the hook is not answering the row: both together showed every badge twice and doubled the overflow
+	if (badges && !attached.has('badges')) overrides.badges = badges
 	if (record.user && typeof record.user === 'object') {
 		// The sheet draws the avatar, the name and the decoration from the profile's own user record
 		try {
@@ -1054,17 +1068,13 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						return
 					}
 					// the banner: the record carries the marker, the picture is the one saved here
-					if (props.banner === CUSTOM_BANNER && profile.banner && !props.source) {
+					const drawsUser = 'user' in props || 'userId' in props || 'avatar' in props
+					if (props.banner === CUSTOM_BANNER && profile.banner && !props.source && !drawsUser) {
 						args[1] = { ...props, source: { uri: profile.banner } }
 						return
 					}
-					// the avatar decoration, which the sheet draws from the asset
-					const asset = profile.cosmetics?.decorationHash || profile.cosmetics?.decoration
-					const worn = props.avatarDecorationData ?? props.avatarDecoration ?? props.decoration
-					const wornAsset = typeof worn === 'string' ? worn : worn?.asset
-					if (asset && wornAsset === asset && !props.source) {
-						args[1] = { ...props, source: { uri: `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${String(asset).startsWith('a_') ? 'animated' : 'static'}` } }
-					}
+					// A decoration is not handled here: an avatar element carries the decoration as a prop, so writing a
+					// source onto it replaced the avatar's own picture with the ring and the avatar disappeared.
 				} catch {
 					// The element goes out as it was.
 				}
@@ -1303,6 +1313,7 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 	// Attached now, and again until every module has appeared: this registry fills long after the plugin starts
 	let lateAttempts = 0
 	let lateTimer: any = null
+	let redrawnOnce = false
 	const runLate = () => {
 		lateAttempts++
 		let missing = 0
@@ -1313,9 +1324,12 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 			noteError('late patches', error)
 		}
 		// A wrap that lands after the screen drew takes effect on the next draw, so one is asked for here
-		if (attached.size > before && lateAttempts > 1) setTimeout(() => { try { redraw() } catch { } }, 0)
+		if (attached.size > before && lateAttempts > 1 && !redrawnOnce) {
+			redrawnOnce = true
+			setTimeout(() => { try { redraw() } catch { } }, 0)
+		}
 		if (missing > 0 && lateAttempts < 24) {
-			lateTimer = setTimeout(runLate, lateAttempts < 20 ? 700 : 5000)
+			lateTimer = setTimeout(runLate, lateAttempts < 9 ? 700 : 2500)
 		} else if (missing > 0) {
 			// Nothing ever attached: one block, from the last attempt, so the count is there either way
 			saySurfaces()
