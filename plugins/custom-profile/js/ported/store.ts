@@ -9,7 +9,7 @@
 
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "../adapters/storage";
 
-import { drawnData, whenLoaded, writeSections, writeSection } from "../bridge";
+import { drawnData, portedState, whenLoaded, writeSections, writeSection } from "../bridge";
 import { getStore } from "../adapters/common";
 import { log } from "../log";
 import type { BadgeLayout } from "./badges";
@@ -100,11 +100,15 @@ export function saveAccount(id: string, patch: CustomProfileData) {
         // The record as it stands. When the document had not been read, the drawn profile is that record, so it stands
         // in rather than the save starting from nothing and taking every field the screen did not touch with it.
         let record: Record<string, any> = { ...(accounts[id] ?? {}) };
+        // What the document held at the moment of the merge, so a record that reads empty says why
+        log(`save: merging into ${id}; ${portedState()}; record fields: ${Object.keys(record).join(", ") || "none"}`);
         if (!Object.keys(record).length) {
             const drawn = drawnData();
             if (drawn && Object.keys(drawn).length) {
                 record = { ...(drawn as Record<string, any>) };
                 log(`save: record for ${id} was empty, carried ${Object.keys(record).length} fields over from the drawn profile`);
+            } else {
+                log(`save: record for ${id} was empty and nothing is drawn, this save starts the record`);
             }
         }
         for (const [key, value] of Object.entries(patch)) {
@@ -152,7 +156,11 @@ export function repair() {
 export const presetsOf = (id: string): SavedPreset[] => plain(saved.presets?.[id] ?? []);
 
 export function setPresets(id: string, list: SavedPreset[]) {
-    whenLoaded(() => writeSection("presets", { ...plain(saved.presets ?? {}), [id]: plain(list) }));
+    whenLoaded(() => {
+        const all = { ...plain(saved.presets ?? {}), [id]: plain(list) };
+        writeSection("presets", all);
+        log(`presets: stored ${Object.keys(all).length} account(s), ${plain(saved.presets?.[id] ?? []).length} for ${id}`);
+    });
 }
 
 export const layoutOf = (id: string | undefined): BadgeLayout => (id && plain(saved.layouts?.[id])) || {};
