@@ -51,3 +51,4 @@ export const takeSend = (): Promise<string | null> => call<string | null>('takeS
 export const setOptions = (options: Record<string, unknown>): Promise<Snapshot> =>
 	call<Snapshot>('setOptions', [JSON.stringify(options)])
 export const closePanel = (): Promise<null> => call<null>('closePanel')
+export const takeHideRequest = (): Promise<boolean> => call<boolean>('takeHideRequest')

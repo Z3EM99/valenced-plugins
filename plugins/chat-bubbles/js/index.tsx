@@ -1,8 +1,8 @@
 import { log, noteError } from './log'
 import { clearUnread, flushPendingSend, pushChatToNative } from './chat'
-import { closePanel, getState, setOptions } from './native'
+import { closePanel, getState, setOptions, takeHideRequest } from './native'
 import Settings from './settings'
-import { settings } from './store'
+import { settings, update } from './store'
 
 /**
  * Floating Bubbles.
@@ -42,6 +42,11 @@ export default plugin({
 			try {
 				await pushChatToNative()
 				const state = await getState()
+				if (await takeHideRequest()) {
+					// The panel's Hide bubble button is the same switch as the one on the settings page.
+					update({ bubble: false })
+					log('hidden from the panel; the switch in settings is now off')
+				}
 				if (state.panel && !lastPanel) {
 					clearUnread()
 					log('panel opened')
