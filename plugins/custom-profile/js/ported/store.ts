@@ -48,6 +48,23 @@ export function syncFromStorage() {
     version++;
 }
 
+/**
+ * The record as the document holds it, read again when this module was filled before the document was ready. A start
+ * that read an unloaded document left the saved look invisible, and a save from that screen wrote the empty look back.
+ */
+function ensureSynced(): void {
+    if (Object.keys(accounts).length) return;
+    try {
+        const stored = plain(saved.accounts ?? {});
+        if (!Object.keys(stored).length) return;
+        accounts = stored;
+        enabled = plain(saved.enabled ?? {});
+        version++;
+    } catch {
+        // Nothing read is nothing to add.
+    }
+}
+
 export const myId = (): string | undefined => getStore("AuthenticationStore")?.getId?.() ?? undefined;
 
 /** Another Endcord user's shared profile, while they're shown; set by CustomProfile when sharing starts */
@@ -69,6 +86,7 @@ export function bumpDataVersion() {
  */
 export function getProfileDataFor(userId: string | null | undefined): CustomProfileData | null {
     if (!userId) return null;
+    ensureSynced();
     if (enabled[userId]) {
         const data = accounts[userId];
         return hasAnyCustomData(data) ? data : null;
@@ -79,16 +97,24 @@ export function getProfileDataFor(userId: string | null | undefined): CustomProf
 }
 
 /** Whether the profile shown for a user is one saved on this phone, rather than one they shared */
-export const isSavedHere = (userId: string | null | undefined) => !!userId && !!enabled[userId];
+export const isSavedHere = (userId: string | null | undefined) => {
+    if (!userId) return false;
+    ensureSynced();
+    return !!enabled[userId];
+};
 
 /** The signed-in account and the profile it has on, to share with other Endcord users */
 export function currentSharable(): { id: string; data: CustomProfileData | null; } | null {
+    ensureSynced();
     const id = myId();
     if (!id) return null;
     return { id, data: enabled[id] && hasAnyCustomData(accounts[id]) ? plain(accounts[id]) : null };
 }
 
-export const accountData = (id: string): CustomProfileData => plain(accounts[id] ?? {});
+export const accountData = (id: string): CustomProfileData => {
+    ensureSynced();
+    return plain(accounts[id] ?? {});
+};
 
 /**
  * Merges the fields the screen touched into the account's record. A value is written, an empty one removes that one
@@ -129,7 +155,12 @@ export function saveAccount(id: string, patch: CustomProfileData) {
 
 export function replaceAccount(id: string, data: CustomProfileData) {
     whenLoaded(() => {
-        const accounts = { ...plain(saved.accounts ?? {}), [id]: plain(data) };
+        // The record is replaced by the look being loaded, but the presets saved under it are not part of that look:
+        // they were being dropped here, which is why the list was empty on the next run
+        const kept = plain(saved.accounts?.[id] ?? {});
+        const record: any = { ...plain(data) };
+        if (Array.isArray((kept as any).presets)) record.presets = (kept as any).presets;
+        const accounts = { ...plain(saved.accounts ?? {}), [id]: record };
         const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
         writeSections({ accounts, enabled });
         syncFromStorage();
