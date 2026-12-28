@@ -203,20 +203,48 @@ export function repair() {
  */
 /** The lists written this session, for the moment between a save and the document showing it */
 const pendingPresets = new Map<string, SavedPreset[]>();
+let presetsUnderSaid = false;
 
-export function presetsOf(id: string): SavedPreset[] {
-    // The account record is the one part of this document that survives a restart on his phone, so a preset is kept
-    // there as well as under its own section: the section is where Endcord PC keeps them, the record is what holds.
-    let kept: any = null;
+/** The presets saved under one id, from the account record first and its own section second */
+function presetsUnder(id: string): SavedPreset[] {
     try {
         const record = (saved.accounts as any)?.[id];
-        if (record && Array.isArray(record.presets)) kept = plain(record.presets);
+        if (record && Array.isArray(record.presets) && record.presets.length) return plain(record.presets);
     } catch {
-        kept = null;
+        // The section below still answers.
     }
-    if (Array.isArray(kept) && kept.length) {
-        pendingPresets.set(id, kept);
-        return kept;
+    try {
+        const value = plain((saved.presets as any)?.[id] ?? []);
+        if (Array.isArray(value) && value.length) return value;
+        if (value && typeof value === "object") {
+            const list = Object.values(value) as SavedPreset[];
+            if (list.length) return list;
+        }
+    } catch {
+        // Nothing saved under that id.
+    }
+    return [];
+}
+
+export function presetsOf(id: string): SavedPreset[] {
+    // The screen's id and the id the record is stored under can differ: the signed-in account is not always the one the
+    // editor was handed. The document holds the list either way, so it is looked for by its fields, not by one id.
+    const direct = presetsUnder(id);
+    if (direct.length) {
+        pendingPresets.set(id, direct);
+        return direct;
+    }
+    for (const other of [myId(), ...Object.keys(plain(saved.accounts ?? {}))]) {
+        if (!other || other === id) continue;
+        const found = presetsUnder(other);
+        if (found.length) {
+            if (!presetsUnderSaid) {
+                presetsUnderSaid = true;
+                log(`presets: the list is stored under ${other}, not ${id || "no id"}`);
+            }
+            pendingPresets.set(id, found);
+            return found;
+        }
     }
     const value = plain(saved.presets?.[id] ?? []);
     const list = Array.isArray(value) ? value : value && typeof value === "object" ? (Object.values(value) as SavedPreset[]) : [];
