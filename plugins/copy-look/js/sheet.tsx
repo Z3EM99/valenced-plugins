@@ -6,7 +6,6 @@
  * and Apply is the single place that writes to the account.
  */
 
-import { ToastActionCreators } from '@valenced/discord/actions'
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
@@ -43,6 +42,7 @@ import {
 } from './look'
 import { clearUnowned } from './state'
 import { hex, palette } from './theme'
+import { openToast } from './toast'
 
 function openGuild(guildId: string) {
 	try {
@@ -84,7 +84,7 @@ function openCollectibleShop(skuId: string, name: string) {
 	}
 
 	try {
-		ToastActionCreators.open('com.z3em99.copy-look.shop', {
+		openToast('com.z3em99.copy-look.shop', {
 			text: `The shop could not be opened from here. Look for ${name} in the shop.`,
 		})
 	} catch {
@@ -216,7 +216,7 @@ export default function CopySheet({
 			setSteps(result)
 			const failed = result.filter(step => !step.ok).length
 			try {
-				ToastActionCreators.open('com.z3em99.copy-look.result', {
+				openToast('com.z3em99.copy-look.result', {
 					text:
 						failed === 0
 							? 'Look copied to your profile'
@@ -665,7 +665,7 @@ export default function CopySheet({
 										: 'Copy Look: no run yet.'
 								try {
 									Clipboard.setString(body)
-									ToastActionCreators.open('com.z3em99.copy-look.log', {
+									openToast('com.z3em99.copy-look.log', {
 										text: runLog.length > 0 ? 'Log copied' : 'Nothing run yet',
 									})
 								} catch {

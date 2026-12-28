@@ -6,7 +6,6 @@
  * draws the sheet. The row only sets the target; the host, mounted on the
  * profile header, draws it. Both are kept here so index.tsx stays about wiring.
  */
-import { ToastActionCreators } from '@valenced/discord/actions'
 import { getModules } from '@valenced/modules/finders'
 import { withName } from '@valenced/modules/finders/filters'
 import { after, before } from '@valenced/patcher'
@@ -14,6 +13,7 @@ import { findInReactFiber } from '@valenced/utils/react'
 import { useEffect, useState } from 'react'
 import { CopySheetModal } from './sheet'
 import type { ReactElement } from 'react'
+import { openToast } from './toast'
 
 type Any = Record<string, any>
 
@@ -45,7 +45,7 @@ export function openSheet(userId: string): void {
 	if (target.listeners.size === 0) {
 		// The host is not mounted on this screen; say so rather than doing nothing.
 		try {
-			ToastActionCreators.open('com.z3em99.copy-look', {
+			openToast('com.z3em99.copy-look', {
 				text: 'Open a profile first, then Copy look',
 			})
 		} catch {
