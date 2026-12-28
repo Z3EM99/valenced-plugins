@@ -26,7 +26,7 @@ import {
     AVATAR_DECORATIONS, BADGES, BOOST_ICONS, BOOST_LABELS, CollectibleType, type CustomProfileData, type DisplayNameStyles, getDecorationUrl,
     GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
 } from "./data";
-import { nameEffects, nameFonts } from "./discordTables";
+import { knownStyle, nameEffects, nameFonts } from "./discordTables";
 import JoinCard from "./JoinCard";
 import { directoryTierIcons } from "../render";
 import { shareMyProfile } from "./publish";
@@ -993,9 +993,19 @@ const NameplatePicker = remember(function NameplatePicker({ selected, shop, set,
 
 const NAME_COLOR = 0x9ccbff;
 
+const StyleCard = remember(function StyleCard({ label, active, sample, color, onPress }: { label: string; active: boolean; sample: string; color?: string; onPress: () => void; }) {
+    const styles = useStyles();
+    return <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.tile, STYLE_TILE, active && styles.pillOn]}>
+        <PlainText style={[{ fontSize: 22, color: color ?? "#ffffff" }, styles.pillLabel]} numberOfLines={1}>{sample}</PlainText>
+        <PlainText style={[styles.pillLabel, { fontSize: 11, marginTop: 4, opacity: 0.85 }]} numberOfLines={1}>{label}</PlainText>
+    </Pressable>;
+});
+
+const STYLE_TILE = { width: 78, height: 64, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: 4 };
+
 const NameStylePicker = remember(function NameStylePicker({ value, previewName, set }: { value?: DisplayNameStyles; previewName: string; set: Setter; }) {
     const styles = useStyles();
-    // Discord's own fonts and effects, read from its enums so new ones show up by themselves
+    // Discord's own fonts and effects, read from its enums so the two lists cannot drift apart from what it can apply
     const fonts = useMemo(nameFonts, []);
     const effects = useMemo(nameEffects, []);
     if (!fonts.length || !effects.length) return <Stack spacing={10}>
@@ -1008,23 +1018,37 @@ const NameStylePicker = remember(function NameStylePicker({ value, previewName, 
         effectId: effects.find(effect => effect.name === "Solid")?.id ?? effects[0].id,
         colors: [NAME_COLOR],
     };
-    const update = (patch: Partial<DisplayNameStyles>) => set("displayNameStyles", { ...current, ...patch });
+    const update = (patch: Partial<DisplayNameStyles>) => {
+        const next = { ...current, ...patch };
+        // Only what the client can apply is stored: a font id it has no font for is a blank card on its own screen
+        const clean: DisplayNameStyles = { ...next, colors: next.colors.filter((color): color is number => typeof color === "number") };
+        if (!knownStyle("font", next.fontId)) delete clean.fontId;
+        if (!knownStyle("effect", next.effectId)) delete clean.effectId;
+        set("displayNameStyles", clean);
+    };
     const first = current.colors[0] ?? NAME_COLOR;
     const second = current.colors[1];
+    const gradient = second != null;
+    // The sample is drawn in the colour he picked, so the cards answer to his changes as he makes them
+    const sample = (label: string) => label;
 
     return <Stack spacing={10}>
         <SectionLabel>{t("Display name style")}</SectionLabel>
         <PlainText style={[styles.namePreview, { color: toHex(first) }]} numberOfLines={1}>{previewName}</PlainText>
         <View style={styles.wrap}>
-            <Pill label={t("None")} active={!value} onPress={() => set("displayNameStyles", undefined)} />
-            {fonts.map(font => <Pill key={font.id} label={font.name} active={value?.fontId === font.id} onPress={() => update({ fontId: font.id })} />)}
+            <StyleCard label={t("None")} sample="Aa" active={!value} onPress={() => set("displayNameStyles", undefined)} />
         </View>
+        <SectionLabel>{t("Font")}</SectionLabel>
         <View style={styles.wrap}>
-            {effects.map(effect => <Pill key={effect.id} label={effect.name} active={value?.effectId === effect.id} onPress={() => update({ effectId: effect.id })} />)}
+            {fonts.map(font => <StyleCard key={font.id} label={font.name} sample="Gg" active={value?.fontId === font.id} color={toHex(first)} onPress={() => update({ fontId: font.id })} />)}
+        </View>
+        <SectionLabel>{t("Effect")}</SectionLabel>
+        <View style={styles.wrap}>
+            {effects.map(effect => <StyleCard key={effect.id} label={effect.name} sample={gradient && (effect.name === "Gradient" || effect.name === "Glow" || effect.name === "Prism") ? "Gg" : "Gg"} active={value?.effectId === effect.id} color={toHex(gradient && effect.name !== "Solid" ? (second ?? first) : first)} onPress={() => update({ effectId: effect.id })} />)}
         </View>
         <ColorField label={t("Color 1")} value={first} placeholder={toHex(NAME_COLOR)} onChange={v => v != null && update({ colors: [v, ...current.colors.slice(1)] })} />
         <ColorField label={t("Color 2")} value={second} placeholder={`${toHex(first)} (${t("optional")})`} onChange={v => update({ colors: v != null ? [first, v] : [first] })} />
-        <Text variant="text-xs/medium" color="text-muted">{t("The second color is for Gradient, Glow and Prism.")}</Text>
+        <Text variant="text-xs/medium" color={toHex(first)}>{sample(previewName)}</Text>
     </Stack>;
 });
 
