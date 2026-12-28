@@ -303,13 +303,22 @@ function findBadgeHook(): { holder: Any; key: string; } | null {
  * transparent until now.
  */
 let directoryCache: { version: number; entries: Any[]; } | null = null
+let directoryShapeSaid = false
 
 function directoryEntries(): Any[] {
 	const cached = directoryCache
 	if (cached && cached.version === dataVersion()) return cached.entries
 	const entries: Any[] = []
 	try {
-		const store = findStore('BadgeDirectoryStore', ['getBadges'])
+		let store = findStore('BadgeDirectoryStore', ['getBadges'])
+		if (!store) {
+			try {
+				const direct = (Stores as Any)?.BadgeDirectoryStore
+				if (direct && (typeof direct.getBadges === 'function' || direct.badges)) store = direct
+			} catch {
+				// Nothing to fall back to.
+			}
+		}
 		let list: Any[] | undefined
 		try {
 			const value = store?.getBadges?.(myId())
@@ -323,6 +332,17 @@ function directoryEntries(): Any[] {
 			else if (raw && typeof raw === 'object') list = Object.values(raw)
 		}
 		if (Array.isArray(list)) entries.push(...list)
+		// Said once, so the next log shows whether the store was there at all and what it holds
+		if (!entries.length && !directoryShapeSaid) {
+			directoryShapeSaid = true
+			let shape = 'no store'
+			try {
+				shape = store ? `store keys ${Object.keys(store).slice(0, 8).join(',') || 'none'}` : 'no store'
+			} catch {
+				shape = 'store unreadable'
+			}
+			log(`badge directory: nothing to read (${shape})`)
+		}
 	} catch (error) {
 		noteError('badge directory', error)
 	}
@@ -472,7 +492,7 @@ function badgeList(profile: Profile): Any[] | undefined {
 		if (key === 'the_void') {
 			// The Orbs line's Void badge: its tiers and their pictures are Discord's own, read from its directory
 			const tierName = VOID_TIERS[tier] ?? String(tier)
-			add(badgeEntry(['The Void'], `The Void ${tierName}`, tierName, 'the_void'))
+			add(badgeEntry(['The Void'], `The Void ${tierName}`, tierName, 'the_void', VOID_TIER_ART[String(tierName).toLowerCase()]))
 			continue
 		}
 		const group = TIERED_BADGES.find(badge => badge.key === key)
