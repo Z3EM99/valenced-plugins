@@ -59,8 +59,37 @@ export function readPorted(): Required<PortedSaved> {
 	}
 }
 
+/**
+ * Runs the work once the document has been read, straight away when it already has. A merge or a write worked out
+ * before the document is loaded reads an empty record, and a save then replaces what was there instead of adding to it.
+ */
+export function whenLoaded(run: () => void): void {
+	const doc: any = storage
+	if (!doc || doc.loaded === true || doc.cache?.ported !== undefined) {
+		run()
+		return
+	}
+	try {
+		Promise.resolve(doc.get?.())
+			.then(() => run())
+			.catch(() => run())
+	} catch {
+		run()
+	}
+}
+
+/** Whether the document this run reads has been read yet. */
+export function portedLoaded(): boolean {
+	const doc: any = storage
+	return !doc || doc.loaded === true || doc.cache?.ported !== undefined
+}
+
 /** Writes several sections in one go: one write, one log line, one projection */
 export function writeSections(sections: Partial<Required<PortedSaved>>): void {
+	whenLoaded(() => writeSectionsNow(sections))
+}
+
+function writeSectionsNow(sections: Partial<Required<PortedSaved>>): void {
 	const next = { ...readPorted(), ...sections }
 	written = next
 	if (sections.accounts) {
@@ -68,7 +97,11 @@ export function writeSections(sections: Partial<Required<PortedSaved>>): void {
 		log(`save: wrote accounts: ${ids.join(', ') || 'none'}`)
 	}
 	try {
-		const write = (storage as any)?.set?.({ ported: next })
+		// A document that has not finished loading is written to only after it has: a merge into an unloaded document
+		// can land on top of nothing and take the saved profile with it
+		const ready = (storage as any)?.loaded === true
+		const loaded = ready ? Promise.resolve() : Promise.resolve((storage as any)?.get?.()).catch(() => undefined)
+		const write = loaded.then(() => (storage as any)?.set?.({ ported: next }))
 		// Said once the write has settled: what the document holds afterwards, not what it held before
 		Promise.resolve(write)
 			.then(() => {
@@ -104,6 +137,10 @@ export function writeSection(section: string, value: unknown): void {
 export function startPorted(): void {
 	if (started || !storage) return
 	started = true
+	whenLoaded(startPortedNow)
+}
+
+function startPortedNow(): void {
 	try {
 		const id = signedInId()
 		const ported = readPorted()
@@ -129,6 +166,11 @@ export function startPorted(): void {
 
 /** Copies the signed-in account's saved profile into the shape the drawing code reads. */
 export function projectToProfile(): void {
+	// An unread document is not an empty profile: wait for it rather than drawing nothing and saving that
+	if (!portedLoaded()) {
+		whenLoaded(() => projectToProfile())
+		return
+	}
 	const id = signedInId()
 	if (!id) {
 		log("project: no account signed in, nothing to draw")
@@ -154,6 +196,18 @@ function put<T extends object>(target: T, key: string, value: unknown): void {
 	if (Array.isArray(value) && value.length === 0) return
 	if (typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).length === 0) return
 	;(target as any)[key] = value
+}
+
+/** The drawn profile in the screen's shape: what stands in for the record when the document has not been read yet. */
+export function drawnData(): CustomProfileData | null {
+	try {
+		const profile = settings().profile
+		if (!hasAnything(profile)) return null
+		const data = profileToData(profile)
+		return Object.keys(data).length ? data : null
+	} catch {
+		return null
+	}
 }
 
 /** The screen's profile, as the shape that is drawn. */
