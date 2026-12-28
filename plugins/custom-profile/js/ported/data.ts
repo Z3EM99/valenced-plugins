@@ -32,6 +32,8 @@ export interface CustomProfileData {
     tieredBadges?: Record<string, number>;
     oldName?: string;
     decorationAsset?: string;
+    /** The decoration's own asset, which is what Discord builds its picture from */
+    decorationAssetHash?: string;
     profileEffectId?: string;
     /** When the Nitro badge says they subscribed, as YYYY-MM-DD; without it, as long ago as the level takes */
     nitroSince?: string;
