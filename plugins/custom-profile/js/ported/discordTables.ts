@@ -52,8 +52,39 @@ function options(values: unknown): NameStyleOption[] {
     return pairs.map(([key, id]) => ({ id, name: key.toLowerCase().split("_").filter(Boolean).map(word => word[0].toUpperCase() + word.slice(1)).join(" ") }));
 }
 
-export const nameFonts = () => options(enumOf("DisplayNameFont"));
-export const nameEffects = () => options(enumOf("DisplayNameEffect"));
+/**
+ * The two enums, split apart. On this client both names can answer from one module, and the lists then carry each
+ * other's entries: that is where the fonts list got Solid, Gradient, Neon, Toon, Pop, Glow, Prism and Gummy, and why
+ * picking one of them stored a font id Discord has no font for and its own screen drew blank cards.
+ */
+const EFFECT_NAMES = new Set(["Solid", "Gradient", "Neon", "Toon", "Pop", "Glow", "Prism"]);
+
+function both(): { fonts: NameStyleOption[]; effects: NameStyleOption[]; } {
+    const fonts = options(enumOf("DisplayNameFont"));
+    const effects = options(enumOf("DisplayNameEffect"));
+    // One table answering for both: the effect names are known, so the split is made by name
+    if (fonts.length && effects.length && fonts.length === effects.length && fonts.every((font, at) => font.id === effects[at].id && font.name === effects[at].name)) {
+        return {
+            fonts: fonts.filter(font => !EFFECT_NAMES.has(font.name)),
+            effects: fonts.filter(font => EFFECT_NAMES.has(font.name)),
+        };
+    }
+    const effectNames = new Set(effects.map(effect => effect.name));
+    const fontNames = new Set(fonts.map(font => font.name));
+    return {
+        fonts: fonts.filter(font => !effectNames.has(font.name)),
+        effects: effects.filter(effect => !fontNames.has(effect.name)),
+    };
+}
+
+export const nameFonts = () => both().fonts;
+export const nameEffects = () => both().effects;
+
+/** Whether an id is one the client can actually apply, so nothing is stored that its own screen cannot draw */
+export function knownStyle(kind: "font" | "effect", id: number | undefined): boolean {
+    if (typeof id !== "number") return false;
+    return (kind === "font" ? nameFonts() : nameEffects()).some(option => option.id === id);
+}
 
 /** Discord's nameplate color names, from its own table, or null while that can't be found */
 export function nameplatePalettes(): Set<string> | null {
