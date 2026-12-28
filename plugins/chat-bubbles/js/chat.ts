@@ -8,17 +8,27 @@ import { settings } from './store'
 /**
  * The chat the bubble stands for, read from Discord's own stores.
  *
- * The most recent DM is picked on start. Everything here is defensive: a store that answers with a
- * different shape is logged and skipped rather than thrown, so a Discord update shows up in the log
- * as one line instead of breaking the bubble.
+ * Every poll picks the DM with the newest message, so the bubble moves to the conversation that
+ * just lit up instead of staying on whatever was newest when the plugin started. The unread count
+ * comes from that DM's read marker, which Discord moves when he opens the chat; tapping the panel
+ * also clears it locally, the way opening the chat would.
+ *
+ * Everything here is defensive: a store that answers with a different shape is logged and skipped
+ * rather than thrown, so a Discord update shows up in the log as one line instead of breaking the
+ * bubble.
  */
 
 type Any = Record<string, any>
 
-const counted = new Set<string>()
-let seeded = false
+const DM_SCAN_LIMIT = 40
+
 let channelId = ''
 let channelName = ''
+let localMarker = ''
+let fallbackUnread = 0
+let seededFor = ''
+let lastLoggedUnread = -1
+const counted = new Set<string>()
 
 function store(name: string): Any | undefined {
 	try {
@@ -28,11 +38,11 @@ function store(name: string): Any | undefined {
 	}
 }
 
-function recentDmId(): string | null {
+function dmIds(): string[] {
 	const sort = store('PrivateChannelSortStore')
 	try {
 		const ids = sort?.getPrivateChannelIds?.()
-		if (Array.isArray(ids) && ids.length > 0) return ids[0]
+		if (Array.isArray(ids) && ids.length > 0) return ids as string[]
 	} catch (error) {
 		noteError('getPrivateChannelIds', error)
 	}
@@ -40,11 +50,11 @@ function recentDmId(): string | null {
 	const channels = store('ChannelStore')
 	try {
 		const ids = channels?.getDMChannelIds?.()
-		if (Array.isArray(ids) && ids.length > 0) return ids[0]
+		if (Array.isArray(ids) && ids.length > 0) return ids as string[]
 	} catch (error) {
 		noteError('getDMChannelIds', error)
 	}
-	return null
+	return []
 }
 
 function channelOf(id: string): Any | undefined {
@@ -100,6 +110,48 @@ function rawMessages(id: string): Any[] {
 	return []
 }
 
+/** Message ids are snowflakes: longer is newer, same length compares as text. */
+function newer(a: string, b: string): boolean {
+	if (!b) return true
+	if (a.length !== b.length) return a.length > b.length
+	return a > b
+}
+
+function newestMessageId(messages: Any[]): string {
+	let best = ''
+	for (const message of messages) {
+		const id = typeof message?.id === 'string' ? message.id : ''
+		if (id && newer(id, best)) best = id
+	}
+	return best
+}
+
+/** The DM holding the newest message, so the bubble follows the conversation that just moved. */
+function newestDm(): { id: string; messages: Any[] } | null {
+	let best: { id: string; messages: Any[]; stamp: string } | null = null
+	for (const id of dmIds().slice(0, DM_SCAN_LIMIT)) {
+		const messages = rawMessages(id)
+		// The channel carries its last message id even when this session never loaded that chat.
+		const channel = channelOf(id)
+		const stamp = newestMessageId(messages) || (typeof channel?.lastMessageId === 'string' ? channel.lastMessageId : '')
+		if (!stamp) continue
+		if (!best || newer(stamp, best.stamp)) best = { id, messages, stamp }
+	}
+	return best ? { id: best.id, messages: best.messages } : null
+}
+
+/** Where Discord says this chat was last read. */
+function readMarker(id: string): string {
+	try {
+		const state = store('ReadStateStore')?.getReadState?.(id)
+		const marker = state?.lastMessageId ?? state?.lastMessageIdSnowflake ?? ''
+		return typeof marker === 'string' ? marker : ''
+	} catch (error) {
+		noteError('getReadState', error)
+		return ''
+	}
+}
+
 function displayName(channel: Any | undefined, other: Any | undefined): string {
 	const candidate =
 		other?.globalName ?? other?.username ?? channel?.name ?? channel?.recipients?.[0] ?? ''
@@ -108,13 +160,30 @@ function displayName(channel: Any | undefined, other: Any | undefined): string {
 
 /** Builds the payload the native half draws, and hands it over. */
 export async function pushChatToNative(): Promise<void> {
-	if (!channelId) {
-		const id = recentDmId()
-		if (!id) return
-		channelId = id
-		const channel = channelOf(id)
+	const newest = newestDm()
+
+	if (!newest) {
+		if (channelId) {
+			channelId = ''
+			channelName = ''
+			localMarker = ''
+			fallbackUnread = 0
+			log('no direct messages found; the bubble has no chat to hold')
+		}
+		await call('pushChat', [
+			JSON.stringify({ channelId: '', channelName: '', avatarUrl: '', unread: 0, messages: [] }),
+		])
+		return
+	}
+
+	if (newest.id !== channelId) {
+		channelId = newest.id
+		const channel = channelOf(newest.id)
 		const other = userOf(channel?.recipients?.[0] ?? '')
 		channelName = displayName(channel, other)
+		localMarker = ''
+		fallbackUnread = 0
+		lastLoggedUnread = -1
 		log(`chat picked: ${channelName} (${channelId})`)
 	}
 
@@ -130,39 +199,51 @@ export async function pushChatToNative(): Promise<void> {
 	}
 	if (typeof avatarUrl !== 'string') avatarUrl = ''
 
-	const messages = rawMessages(channelId)
-	const sorted = messages
+	const sorted = newest.messages
 		.filter((message) => typeof message?.id === 'string')
-		.sort((a, b) => (a.id > b.id ? 1 : a.id < b.id ? -1 : 0))
+		.sort((a, b) => (newer(String(b.id), String(a.id)) ? -1 : 1))
 	const recent = sorted.slice(-Math.max(1, settings().messages))
+	const incoming = sorted.filter((message) => message.author?.id !== me)
 
-	if (!seeded) {
-		for (const message of sorted) counted.add(message.id)
-		seeded = true
-	}
+	// The read marker Discord keeps, or the last message seen here, whichever is further along.
+	let marker = readMarker(channelId)
+	if (localMarker && newer(localMarker, marker)) marker = localMarker
 
 	let unread = 0
-	for (const message of sorted) {
-		if (counted.has(message.id)) continue
-		counted.add(message.id)
-		if (message.author?.id !== me) unread += 1
+	if (marker) {
+		unread = incoming.filter((message) => newer(String(message.id), marker)).length
+	} else {
+		if (seededFor !== channelId) {
+			for (const message of incoming) counted.add(message.id)
+			seededFor = channelId
+		} else {
+			for (const message of incoming) {
+				if (counted.has(message.id)) continue
+				counted.add(message.id)
+				fallbackUnread += 1
+			}
+		}
+		unread = fallbackUnread
 	}
 
-	if (unread > 0) log(`${unread} new message(s)`)
-
-	const payload = {
-		channelId,
-		channelName,
-		avatarUrl,
-		unread: Math.min(unread, 99),
-		messages: recent.map((message) => ({
-			author: message.author?.globalName ?? message.author?.username ?? '',
-			text: typeof message.content === 'string' ? message.content.slice(0, 300) : '',
-			mine: message.author?.id === me,
-		})),
+	if (unread !== lastLoggedUnread) {
+		log(`unread ${unread} (marker ${marker || 'none'}, ${incoming.length} incoming messages)`)
+		lastLoggedUnread = unread
 	}
 
-	await call('pushChat', [JSON.stringify(payload)])
+	await call('pushChat', [
+		JSON.stringify({
+			channelId,
+			channelName,
+			avatarUrl,
+			unread: Math.min(unread, 99),
+			messages: recent.map((message) => ({
+				author: message.author?.globalName ?? message.author?.username ?? '',
+				text: typeof message.content === 'string' ? message.content.slice(0, 300) : '',
+				mine: message.author?.id === me,
+			})),
+		}),
+	])
 }
 
 /** Takes a reply typed in the panel, if there is one, and sends it through Discord. */
@@ -189,15 +270,22 @@ export async function flushPendingSend(): Promise<void> {
 			false,
 			{},
 		)
-		log(`reply sent (${text.length} characters)`)
+		log(`reply sent to ${channelName} (${text.length} characters)`)
 	} catch (error) {
 		noteError('sending the reply', error)
 	}
 }
 
-/** The panel opening clears the count, the same way opening the chat would. */
+/** The panel opening clears the count, the way opening the chat would. */
 export function clearUnread(): void {
-	for (const message of rawMessages(channelId)) {
+	const messages = rawMessages(channelId)
+	const me = currentUserId()
+	const marker = newestMessageId(messages.filter((message) => message.author?.id !== me))
+	if (marker) localMarker = marker
+	fallbackUnread = 0
+	for (const message of messages) {
 		if (typeof message?.id === 'string') counted.add(message.id)
 	}
+	lastLoggedUnread = -1
+	log(`unread cleared (marker now ${localMarker || 'none'})`)
 }
