@@ -972,6 +972,30 @@
         }
       }
     },
+    "com.z3em99.custom-profile": {
+      "name": "Custom Profile",
+      "description": "Set your own name, avatar, banner, bio, colours and pronouns. Only you see the changes.",
+      "author": "Z3EM_EGY",
+      "icon": "UserCircleIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.custom-profile@1.0.0.zip",
+          "sha256": "ab3f9936680e8b3c6391278e9f77588a19558e7a6d565f3b469862d41bd4ea9a",
+          "size": 7195,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.custom-sounds": {
       "name": "Custom Sounds",
       "description": "Beta: replace any Discord sound with your own link, switch between seasonal packs, browse server soundboards and share packs.",
