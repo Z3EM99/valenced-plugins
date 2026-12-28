@@ -304,6 +304,12 @@ function fakeUser(user: Any, profile: Profile): Any {
 	if (profile.avatar) overrides.avatar = profile.avatar
 	// The nameplate is drawn from the user record, not from the profile: the member list, the DM list and the sheet all
 	// read it from there, so it goes on the record itself.
+	const decoration = profile.cosmetics?.decoration
+	if (decoration) {
+		const asset = profile.cosmetics?.decorationHash || decoration
+		overrides.avatarDecoration = asset
+		overrides.avatarDecorationData = { asset, skuId: decoration }
+	}
 	const nameplate = profile.cosmetics?.nameplateSku
 	if (nameplate) {
 		overrides.collectibles = {
@@ -362,8 +368,10 @@ function fakeProfile(record: Any, profile: Profile): Any {
 		// A decoration, effect, frame or nameplate is a Nitro cosmetic to Discord: without this it draws none of them
 		if (shop.decoration || shop.effect || shop.frame || shop.nameplateSku) overrides.premiumType = 2
 		if (shop.decoration) {
-			overrides.avatarDecorationData = { asset: shop.decoration, skuId: shop.decoration }
-			overrides.avatarDecoration = shop.decoration
+			// Discord looks the decoration up by sku and builds its picture from the asset
+			const asset = shop.decorationHash || shop.decoration
+			overrides.avatarDecorationData = { asset, skuId: shop.decoration }
+			overrides.avatarDecoration = asset
 		}
 		if (shop.effect) overrides.profileEffect = { skuId: shop.effect }
 		if (shop.frame) overrides.profileFrame = { skuId: shop.frame }
@@ -435,15 +443,13 @@ function askingScreen(): 'account' | 'profile' | 'unknown' {
 
 let saidScreen = ''
 function wantCustomHere(): boolean {
-	const { lookInEdit, lookInAccount } = settings()
+	const { lookInEdit } = settings()
 	const screen = askingScreen()
 	if (saidScreen !== screen) {
 		saidScreen = screen
 		log(`edit look: the screen asking is ${screen}`)
 	}
-	if (screen === 'account') return lookInAccount === true
-	// The profile screen, or a caller the stack cannot name: the profile switch decides, and the account screen is
-	// never faked without being named
+	// One switch, and it only ever means the Edit Profile screen
 	return lookInEdit === true
 }
 
@@ -748,6 +754,35 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		}
 	} catch (error) {
 		noteError('find profile sheet banner', error)
+	}
+
+	// A decoration's picture is built from its asset, not from the sku the record names
+	let decorations: Any | undefined
+	try {
+		decorations = lookupModule(withProps('getAvatarDecorationURL'))[0] as Any | undefined
+	} catch (error) {
+		noteError('find decoration links', error)
+	}
+	if (decorations && typeof decorations.getAvatarDecorationURL === 'function') {
+		undos.push(
+			wrap(
+				decorations,
+				'getAvatarDecorationURL',
+				original =>
+					function (this: Any, options: Any, ...rest: unknown[]) {
+						const profile = profileNow()
+						const asset = profile?.cosmetics?.decorationHash
+						const id = options?.userId ?? options?.user?.id ?? options?.id
+						if (asset && (id === undefined || isMe(id))) {
+							return `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${asset.startsWith('a_') ? 'animated' : 'static'}`
+						}
+						return original.call(this, options, ...rest)
+					},
+				'decoration links',
+			),
+		)
+	} else {
+		log('decoration links: not found, the decoration keeps Discord\'s picture')
 	}
 
 	// The account's age is worked out from its id, so the chosen date is
