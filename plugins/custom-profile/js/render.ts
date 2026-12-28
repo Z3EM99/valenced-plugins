@@ -17,7 +17,7 @@ import { getModules, lookupModule, lookupModules } from '@valenced/modules/finde
 import { withName, withProps } from '@valenced/modules/finders/filters'
 import { dataToProfile, projectToProfile, signedInId } from './bridge'
 import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
-import { setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
+import { applyLayout, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
@@ -500,7 +500,15 @@ function badgeList(profile: Profile): Any[] | undefined {
 		add(badgeEntry([group?.label ?? key], `${key} ${tierLabel}`, tierLabel, key, group?.tiers[tier]?.icon))
 	}
 
-	return list.length ? list : undefined
+	if (!list.length) return undefined
+	// The order and the hidden ones he set in Discord's badge panel are kept per account: the row follows them
+	try {
+		const saved = layoutOf(myId())
+		if (saved && (saved.order?.length || saved.hidden?.length)) return applyLayout(list)
+	} catch {
+		// The row keeps the order it was built in.
+	}
+	return list
 }
 
 /**
