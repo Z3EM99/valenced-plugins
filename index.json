@@ -2891,6 +2891,30 @@
         }
       }
     },
+    "com.z3em99.plugin-doctor": {
+      "name": "Plugin Doctor",
+      "description": "Records why a plugin failed to load or start, and copies the report.",
+      "author": "Z3EM_EGY",
+      "icon": "WrenchIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-doctor@1.0.0.zip",
+          "sha256": "dc50a7bb4b8f6cca9725f631a111a1b7279ebfe6705731f4f6a0c6efc225a8bb",
+          "size": 3071,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.plugin-information": {
       "name": "Plugins Information",
       "description": "The plugins and themes you have installed, newest release first, with the date each version was published.",
