@@ -909,11 +909,18 @@ const DecorationPicker = remember(function DecorationPicker({ selected, shop, se
         const seen = new Set<string>();
         return [...shop.map(dec => ({ id: dec.skuId, label: dec.name, item: dec.item })), ...AVATAR_DECORATIONS]
             .filter(dec => !seen.has(dec.id) && !!seen.add(dec.id))
-            .map(dec => ({ id: dec.id, name: dec.label, thumbnail: shopThumbnail(shopPicture((dec as any).item) ?? getDecorationUrl(dec.id), thumbSizes().decoration, thumbSizes().decoration) }));
+            .map(dec => ({ id: dec.id, name: dec.label, asset: (dec as any).item?.asset as string | undefined, thumbnail: shopThumbnail(shopPicture((dec as any).item) ?? getDecorationUrl(dec.id), thumbSizes().decoration, thumbSizes().decoration) }));
     }, [shop]);
-    const pick = useCallback((id: string) => attempt("pick decoration", () => set("decorationAsset", selected === id ? undefined : id)), [selected, set]);
+    // The sku is what the record names, and the asset is what Discord draws the picture from: both are kept, because
+    // Discord looks the decoration up by sku and builds its image from the asset.
+    const pick = useCallback((id: string) => attempt("pick decoration", () => {
+        const off = selected === id;
+        const asset = items.find(item => item.id === id)?.asset;
+        set("decorationAsset", off ? undefined : id);
+        set("decorationAssetHash", off ? undefined : (asset ?? id));
+    }), [selected, set, items]);
     return <ShopSection loading={loading} label={t("Avatar decoration")} items={items} tile={DECORATION_TILE} selected={selected} fit="contain" named={false}
-        onPick={pick} onNone={() => set("decorationAsset", undefined)} />;
+        onPick={pick} onNone={() => { set("decorationAsset", undefined); set("decorationAssetHash", undefined); }} />;
 });
 
 const EffectPicker = remember(function EffectPicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
