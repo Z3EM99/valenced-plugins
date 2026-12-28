@@ -5,11 +5,52 @@
  * The editor screen takes the whole screen: a black bar with a bare X on the
  * left to leave it, and the editor under it, with the dialogs it opens drawn
  * over the top.
+ *
+ * The screen is held inside a boundary: if anything in it throws while drawing,
+ * the throw stops here and the message is shown on our own screen, so the app
+ * and its settings stay usable.
  */
+import { Component, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { DialogHost } from './adapters/dialogs'
 import { useEdgeInsets } from './adapters/insets'
+import { noteError } from './log'
 import CustomProfileEditor from './ported/Editor'
+
+function describe(error: unknown): string {
+	if (error instanceof Error) return `${error.name}: ${error.message}`
+	return String(error)
+}
+
+class EditorBoundary extends Component<{ children: ReactNode; onClose: () => void }, { error: string | null }> {
+	state: { error: string | null } = { error: null }
+
+	static getDerivedStateFromError(error: unknown) {
+		return { error: describe(error) }
+	}
+
+	componentDidCatch(error: unknown) {
+		noteError('editor screen', error)
+	}
+
+	render() {
+		if (this.state.error) {
+			return (
+				<View style={s.failed}>
+					<Text style={s.failedTitle}>The editor could not open</Text>
+					<Text style={s.failedText}>{this.state.error}</Text>
+					<Text style={s.failedText}>
+						Your saved profile is untouched. Copy log on the settings screen has the details.
+					</Text>
+					<Pressable style={s.failedButton} onPress={this.props.onClose} accessibilityRole="button">
+						<Text style={s.failedButtonText}>Close</Text>
+					</Pressable>
+				</View>
+			)
+		}
+		return this.props.children
+	}
+}
 
 export default function PortedEditorHost({ onClose }: { onClose: () => void }) {
 	const insets = useEdgeInsets()
@@ -28,7 +69,9 @@ export default function PortedEditorHost({ onClose }: { onClose: () => void }) {
 				<Text style={s.title}>Custom Profile</Text>
 			</View>
 			<View style={s.body}>
-				<CustomProfileEditor onClose={onClose} />
+				<EditorBoundary onClose={onClose}>
+					<CustomProfileEditor onClose={onClose} />
+				</EditorBoundary>
 			</View>
 			<DialogHost />
 		</View>
@@ -56,4 +99,18 @@ const s = StyleSheet.create({
 	},
 	closeMark: { color: '#f2f3f5', fontSize: 20, fontWeight: '500' },
 	body: { flex: 1, backgroundColor: '#000000' },
+	failed: { flex: 1, padding: 20, gap: 10 },
+	failedTitle: { color: '#f2f3f5', fontSize: 17, fontWeight: '600' },
+	failedText: { color: '#8a8d93', fontSize: 13, lineHeight: 19 },
+	failedButton: {
+		marginTop: 8,
+		alignSelf: 'flex-start',
+		paddingHorizontal: 18,
+		height: 42,
+		borderRadius: 10,
+		backgroundColor: '#5865f2',
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	failedButtonText: { color: '#ffffff', fontSize: 15, fontWeight: '600' },
 })
