@@ -16,6 +16,7 @@ import { Stores } from '@valenced/discord/flux'
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
+import { probeBadges } from './badgeprobe'
 import { BADGES, BOOST_ICONS, GIFT_IDS, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES } from './ported/data'
 import {
 	dataVersion,
@@ -496,6 +497,13 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		)
 	} else {
 		log('account age: not found, the creation date stays Discord\'s')
+	}
+
+	// Read-only: what the badge directory holds for the Orbs line, once per run
+	try {
+		probeBadges()
+	} catch (error) {
+		noteError('badge probe', error)
 	}
 
 	cleanup(() => {
