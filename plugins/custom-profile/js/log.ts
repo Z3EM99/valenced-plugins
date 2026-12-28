@@ -8,7 +8,7 @@
  */
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 
-const MAX = 400
+const MAX = 120
 const lines: string[] = []
 
 function stamp(): string {
@@ -46,15 +46,8 @@ export function log(message: string): void {
 
 export function noteError(where: string, error: unknown): void {
 	const message = error instanceof Error ? error.message : String(error)
+	// The message alone: the frames made the log too long to send from a phone
 	log(`${where}: ${message}`)
-	// The frames name the call that threw, which the message alone never does
-	const stack = error instanceof Error ? error.stack : undefined
-	if (stack) {
-		for (const line of stack.split('\n').slice(1, 8)) {
-			const frame = line.trim()
-			if (frame) log(`  ${frame.startsWith('at ') ? frame : `at ${frame}`}`)
-		}
-	}
 }
 
 /**
