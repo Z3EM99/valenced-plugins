@@ -112,6 +112,7 @@ function addRow(groups: Any[][], userId: string): boolean {
 export function patchProfileMenu(
 	cleanup: (fn: () => unknown) => unknown,
 	report: (line: string) => void,
+	note: (line: string) => void = () => {},
 ): void {
 	for (const name of MENU_NAMES) {
 		try {
@@ -120,7 +121,7 @@ export function patchProfileMenu(
 				(module: Any) => {
 					try {
 						if (typeof module?.default !== 'function') {
-							report(`menu: ${name} has no default export`)
+							note(`menu: ${name} has no default export`)
 							return
 						}
 						let lastProps: Any | undefined
@@ -143,7 +144,7 @@ export function patchProfileMenu(
 									)
 									const items = holder?.props?.items
 									if (!Array.isArray(items)) {
-										report('menu: no item groups on the menu')
+										note('menu: no item groups on the menu')
 										return menu
 									}
 									const groups = (items as unknown[]).filter(group =>
@@ -156,7 +157,7 @@ export function patchProfileMenu(
 								return menu
 							}),
 						)
-						report(`menu: hooked ${name}`)
+						note(`menu: hooked ${name}`)
 					} catch (error) {
 						report(`menu ${name}: ${String(error)}`)
 					}

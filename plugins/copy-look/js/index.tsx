@@ -11,6 +11,7 @@ import { createFilterGenerator } from '@valenced/modules/finders/filters'
 import { after } from '@valenced/patcher'
 import { cloneElement } from 'react'
 import SettingsComponent from './settings'
+import { runLog } from './apply'
 import { copyLookHost, patchProfileMenu } from './sheet-host'
 import { DefaultSettings, type Settings, state } from './state'
 import type { ReactElement, ReactNode } from 'react'
@@ -67,7 +68,21 @@ export default plugin<{ jsonStorage: Settings }>({
 			return
 		}
 
+		// A failure is worth a plugin error; a step that went right is not. Everything
+		// goes in the Copy log, and only what actually broke reaches reportError.
+		const seen = new Set<string>()
+		const note = (line: string) => {
+			try {
+				// A line that repeats on every render says nothing new.
+				if (seen.has(line)) return
+				seen.add(line)
+				runLog.push(line)
+			} catch {
+				// The log is a convenience; never let it stop start().
+			}
+		}
 		const report = (line: string) => {
+			note(line)
 			try {
 				plugin.reportError?.(`copy look: ${line}`)
 			} catch {
@@ -90,7 +105,7 @@ export default plugin<{ jsonStorage: Settings }>({
 						if (!key) return
 
 						cleanup(after(host, key, tree => withHost(tree)))
-						report('host on the profile header')
+						note('host on the profile header')
 					},
 					{ returnNamespace: true, max: 1 },
 				),
@@ -101,7 +116,7 @@ export default plugin<{ jsonStorage: Settings }>({
 
 		// The way in: a row in the profile ••• menu, like Profile Actions.
 		try {
-			patchProfileMenu(cleanup, report)
+			patchProfileMenu(cleanup, report, note)
 		} catch (error) {
 			report(`menu: ${String(error)}`)
 		}
