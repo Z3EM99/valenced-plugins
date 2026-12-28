@@ -15,7 +15,10 @@
 import { Stores } from '@valenced/discord/flux'
 import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
-import { projectToProfile } from './bridge'
+import { dataToProfile, projectToProfile, signedInId } from './bridge'
+import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
+import { setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
+import { hasAnyCustomData } from './ported/data'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
 import {
@@ -34,8 +37,18 @@ const userCache = new WeakMap<object, { version: number; fake: Any }>()
 const profileCache = new WeakMap<object, { version: number; fake: Any }>()
 
 let healedAt = 0
+/**
+ * The look being drawn, read from the plugin's own document every time: a user record refetched from the server, a
+ * reload, or a fresh start all leave the saved record where it is, so the drawing does not depend on a projection that
+ * may not have run yet.
+ */
 function profileNow(): Profile | null {
 	try {
+		const id = signedInId()
+		if (id && isSavedHere(id)) {
+			const data = accountData(id)
+			if (hasAnyCustomData(data)) return dataToProfile(data)
+		}
 		let { enabled, profile } = settings()
 		if ((!enabled || !hasAnything(profile)) && Date.now() - healedAt > 2000) {
 			// A start that read the document before it was loaded drew nothing and saved that: the record is projected
@@ -1079,8 +1092,16 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						return isMe(value.id ?? value.userId ?? value.user?.id)
 					}
 					// A badge of ours, drawn from its own picture
-					if (typeof props.id === 'string' && props.id.startsWith(PROFILE_BADGE_PREFIX) && props.iconSrc && !props.source) {
-						args[1] = { ...props, source: { uri: props.iconSrc } }
+					const badgePicture = (value: Any): string | undefined => {
+						if (!value || typeof value !== 'object') return undefined
+						const id = typeof value.id === 'string' ? value.id : ''
+						if (!id.startsWith(PROFILE_BADGE_PREFIX)) return undefined
+						const picture = value.iconSrc ?? value.simple_icon_url ?? value.simple_icon_raster_url
+						return typeof picture === 'string' && picture.startsWith('https://') ? picture : undefined
+					}
+					const own = badgePicture(props) ?? badgePicture(props.badge) ?? badgePicture(props.item) ?? badgePicture(props.data)
+					if (own && !props.source) {
+						args[1] = { ...props, source: { uri: own } }
 						return
 					}
 					let next: Any = props
@@ -1102,7 +1123,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					}
 					// The ring around the avatar: the element carries the decoration it was given, so it is given ours
 					const worn = profile.cosmetics?.decoration
-					if (worn && (props.avatarDecoration || props.avatarDecorationData || props.decoration)) {
+					if (worn && (props.avatarDecoration || props.avatarDecorationData)) {
 						const asset = profile.cosmetics?.decorationHash || worn
 						const ring = { asset, skuId: worn, expiresAt: null }
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
@@ -1115,7 +1136,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.avatar } }
 						} else if (uri.includes('/banners/') && uri.includes(me) && profile.banner) {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.banner } }
-						} else if (worn && /avatar-decoration|collectibles-shop/.test(uri)) {
+						} else if (worn && /avatar-decoration/.test(uri)) {
 							const asset = profile.cosmetics?.decorationHash || worn
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${String(asset).startsWith('a_') ? 'animated' : 'static'}` } }
 						}
@@ -1488,7 +1509,39 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 }
 
 /** Makes Discord draw the signed-in user again after a save. */
+/**
+ * Discord's own badge panel ("Customize your badges") lists the badges it knows. Our badges are registered with it so
+ * the panel can reorder and hide the ones he actually set, instead of listing Discord's own and offering them again as
+ * unlockable.
+ */
+let badgePanelStarted = false
+function refreshManagedBadges(): void {
+	try {
+		if (!badgePanelStarted) {
+			badgePanelStarted = true
+			startBadgeManagement({
+				currentUser: () => myId(),
+				saveLayout: layout => {
+					const id = myId()
+					if (id) saveLayout(id, layout)
+				},
+			})
+			setBadgeLayout(layoutOf(myId()))
+		}
+		const profile = profileNow()
+		const list = profile ? badgeList(profile) ?? [] : []
+		setManagedBadges(list.map(entry => ({
+			key: String(entry.id ?? '').replace(PROFILE_BADGE_PREFIX, ''),
+			label: String(entry.name ?? entry.description ?? ''),
+			icon: String(entry.iconSrc ?? entry.simple_icon_url ?? ''),
+		})).filter(badge => !!badge.key && !!badge.icon))
+	} catch (error) {
+		noteError('badge panel', error)
+	}
+}
+
 export function redraw(): void {
+	refreshManagedBadges()
 	for (const name of ['UserStore', 'UserProfileStore']) {
 		try {
 			const store = (Stores as Any)?.[name]
