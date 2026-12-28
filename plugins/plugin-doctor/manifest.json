@@ -5,7 +5,7 @@
 	"description": "Records why a plugin failed to load or start, and copies the report.",
 	"author": "Z3EM_EGY",
 	"icon": "WrenchIcon",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
