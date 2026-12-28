@@ -602,6 +602,306 @@ function installEditLookGuard(undos: Array<(() => void) | null>): boolean {
 	return true
 }
 
+/**
+ * The patches that need a module found by hand. They are attached here rather than once at install, because the
+ * registry is nearly empty a second after the app starts: the modules a prop filter cannot see are not initialized
+ * yet, so the walk found nothing and every one of these was skipped for good. This runs again until all have attached.
+ */
+const attached = new Set<string>()
+
+function attachModulePatches(undos: Array<(() => void) | null>): number {
+	let holders: Record<string, { holder: Any; key: string; }> = {}
+	// One pass over the registry for what a prop filter cannot see: the banner helper, the profile sheet's own class,
+	// the names module, and the two pieces the badge row is drawn from.
+	holders = findHolders(['getUserBannerURL', 'DisplayProfile', 'useName', 'getGlobalName', 'getUserTag', 'useBadges', 'ProfileBadge', 'resolveProfileBadgeId', 'jsx'])
+
+	// Banners: the profile record says there is one, and this is the helper that turns it into a link
+	let banners: Any | undefined
+	let bannerKey = 'getUserBannerURL'
+	try {
+		banners = lookupModule(withProps('getUserBannerURL'))[0] as Any | undefined
+	} catch (error) {
+		noteError('find banner links', error)
+	}
+	if (!banners && holders.getUserBannerURL) {
+		banners = holders.getUserBannerURL.holder
+		bannerKey = holders.getUserBannerURL.key
+	}
+	if (!attached.has('banner') && banners && typeof banners[bannerKey] === 'function') {
+			attached.add('banner')
+		undos.push(
+			wrap(
+				banners,
+				bannerKey,
+				original =>
+					function (this: Any, user: Any, ...rest: unknown[]) {
+						const profile = profileNow()
+						if (profile?.banner && isMe(user?.id ?? user?.userId)) return profile.banner
+						return original.call(this, user, ...rest)
+					},
+				'banner links',
+			),
+		)
+	} else {
+		log('banner links: not found, the banner stays Discord\'s')
+	}
+
+	// The profile sheet draws the banner with a method of its own, keyed by the user it belongs to
+	try {
+		let target: Any
+		const sheet = holders.DisplayProfile
+		if (sheet) target = sheet.holder?.[sheet.key]
+		if (!target) target = (lookupModule(withName('DisplayProfile'))[0] as Any)?.default
+		const proto = target?.prototype
+		if (!attached.has('sheet banner') && proto && typeof proto.getBannerURL === 'function') {
+				attached.add('sheet banner')
+			undos.push(
+				wrap(
+					proto,
+					'getBannerURL',
+					original =>
+						function (this: Any, ...args: unknown[]) {
+							const profile = profileNow()
+							if (profile?.banner && isMe((this as Any)?.userId ?? (this as Any)?.user?.id)) return profile.banner
+							return original.apply(this, args)
+						},
+					'profile sheet banner',
+				),
+			)
+		} else {
+			log('profile sheet banner: not found, that sheet keeps Discord\'s banner')
+		}
+	} catch (error) {
+		noteError('find profile sheet banner', error)
+	}
+
+	// Names: the You bar, the member list and every row that shows a name ask these, not the user record
+	try {
+		let names: Any | undefined
+		try {
+			names = lookupModule(withProps('useName', 'getGlobalName'))[0] as Any | undefined
+		} catch {
+			// The next shape.
+		}
+		if (!names) {
+			const holder = holders.useName ?? holders.getGlobalName ?? holders.getUserTag
+			if (holder) names = holder.holder
+		}
+		const mine = (user: Any): Profile | null => {
+			const profile = profileNow()
+			if (!profile || !isMe(user?.id ?? user?.userId)) return null
+			return profile
+		}
+		if (!attached.has('names') && names) {
+			attached.add('names')
+			for (const key of ['getName', 'useName']) {
+				if (typeof names[key] !== 'function') continue
+				undos.push(
+					wrap(
+						names,
+						key,
+						original =>
+							function (this: Any, user: Any, ...rest: unknown[]) {
+								const profile = mine(user)
+								if (!profile) return original.call(this, user, ...rest)
+								const name = profile.globalName || profile.username
+								return name || original.call(this, user, ...rest)
+							},
+						'names',
+					),
+				)
+			}
+			if (typeof names.getGlobalName === 'function') {
+				undos.push(
+					wrap(
+						names,
+						'getGlobalName',
+						original =>
+							function (this: Any, user: Any, ...rest: unknown[]) {
+								const profile = mine(user)
+								if (profile?.globalName) return profile.globalName
+								return original.call(this, user, ...rest)
+							},
+						'display name',
+					),
+				)
+			}
+			if (typeof names.getUserTag === 'function') {
+				undos.push(
+					wrap(
+						names,
+						'getUserTag',
+						original =>
+							function (this: Any, user: Any, ...rest: unknown[]) {
+								const profile = mine(user)
+								if (profile?.username) return profile.username
+								return original.call(this, user, ...rest)
+							},
+						'username',
+					),
+				)
+			}
+			log(`names: ${Object.keys(names).filter(key => typeof names[key] === 'function').slice(0, 6).join(', ')}`)
+		} else {
+			log('names: not found, names keep Discord\'s')
+		}
+	} catch (error) {
+		noteError('names', error)
+	}
+
+	// The badge row: Discord asks useBadges for a profile's badges and draws each from its icon hash. A badge of ours
+	// carries its own picture, so the list is answered here and the picture handed to the component.
+	try {
+		const badges = holders.useBadges
+		if (badges && !attached.has('badges')) {
+			attached.add('badges')
+			undos.push(
+				wrap(
+					badges.holder,
+					badges.key,
+					original =>
+						function (this: Any, ...args: unknown[]) {
+							const result = original.apply(this, args)
+							try {
+								// The hook is called with an object on some builds and with a bare id on others
+								const who = args[0] as Any
+								const id = typeof who === 'string' ? who : who?.userId ?? who?.id ?? who?.user?.id
+								const profile = profileNow()
+								if (!profile || !isMe(id) || !Array.isArray(result)) return result
+								const ours = badgeList(profile)
+								if (!ours || !ours.length) return result
+								return ours
+							} catch {
+								return result
+							}
+						},
+					'profile badges',
+				),
+			)
+			log('profile badges: useBadges wrapped')
+		} else {
+			log('profile badges: useBadges not found, the profile record carries them')
+		}
+		const component = holders.ProfileBadge
+		const runtime = holders.jsx
+		if (!component && runtime && !attached.has('badge picture')) {
+			attached.add('badge picture')
+			// The component's name is lost on a minified build: every element the app creates is checked instead
+			const withSource = (props: Any) => {
+				try {
+					return props?.iconSrc && !props?.source ? { ...props, source: { uri: props.iconSrc } } : props
+				} catch {
+					return props
+				}
+			}
+			const check = (args: Any[]) => {
+				try {
+					const type = args[0]
+					const name = typeof type === 'function' ? type.name : type?.type?.name
+					if (name === 'ProfileBadge') args[1] = withSource(args[1])
+				} catch {
+					// The element goes out as it was.
+				}
+			}
+			for (const key of ['jsx', 'jsxs']) {
+				if (typeof runtime.holder?.[key] !== 'function') continue
+				undos.push(
+					wrap(
+						runtime.holder,
+						key,
+						original =>
+							function (this: Any, ...args: unknown[]) {
+								check(args)
+								return original.apply(this, args)
+							},
+						`badge picture (${key})`,
+					),
+				)
+			}
+			log('badge picture: drawn through the element creator')
+		}
+		if (component && !attached.has('badge picture')) {
+			attached.add('badge picture')
+			undos.push(
+				wrap(
+					component.holder,
+					component.key,
+					original =>
+						function (this: Any, props: Any, ...rest: unknown[]) {
+							let next = props
+							try {
+								if (props?.iconSrc && !props?.source) next = { ...props, source: { uri: props.iconSrc } }
+							} catch {
+								// The props stay as they are.
+							}
+							return original.call(this, next, ...rest)
+						},
+					'badge picture',
+				),
+			)
+			log('badge picture: ProfileBadge wrapped')
+		} else {
+			log('badge picture: ProfileBadge not found')
+		}
+		const ids = holders.resolveProfileBadgeId
+		if (ids) {
+			undos.push(
+				wrap(
+					ids.holder,
+					ids.key,
+					original =>
+						function (this: Any, ...args: unknown[]) {
+							// Our ids are strings Discord does not know: it must keep them as they are
+							if (typeof args[0] === 'string' && args[0].startsWith(PROFILE_BADGE_PREFIX)) return args[0]
+							return original.apply(this, args)
+						},
+					'badge ids',
+				),
+			)
+		}
+	} catch (error) {
+		noteError('badge row', error)
+	}
+
+	// A decoration's picture is built from its asset, not from the sku the record names
+	let decorations: Any | undefined
+	try {
+		decorations = lookupModule(withProps('getAvatarDecorationURL'))[0] as Any | undefined
+	} catch (error) {
+		noteError('find decoration links', error)
+	}
+	if (!attached.has('decoration') && decorations && typeof decorations.getAvatarDecorationURL === 'function') {
+		attached.add('decoration')
+		undos.push(
+			wrap(
+				decorations,
+				'getAvatarDecorationURL',
+				original =>
+					function (this: Any, options: Any, ...rest: unknown[]) {
+						const profile = profileNow()
+						const asset = profile?.cosmetics?.decorationHash
+						const id = options?.userId ?? options?.user?.id ?? options?.id
+						if (asset && (id === undefined || isMe(id))) {
+							return `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${asset.startsWith('a_') ? 'animated' : 'static'}`
+						}
+						return original.call(this, options, ...rest)
+					},
+				'decoration links',
+			),
+		)
+	} else {
+		log('decoration links: not found, the decoration keeps Discord\'s picture')
+	}
+
+
+	// What is still missing, so the caller knows whether another pass is worth it
+	let missing = 0
+	for (const name of ['banner', 'sheet banner', 'names', 'badges', 'badge picture', 'decoration']) {
+		if (!attached.has(name)) missing++
+	}
+	return missing
+}
+
 export function installRenderPatches(cleanup: (undo: () => void) => void): void {
 	const undos: Array<(() => void) | null> = []
 
@@ -805,280 +1105,25 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		)
 	}
 
-	// One pass over the registry for what a prop filter cannot see: the banner helper, the profile sheet's own class,
-	// the names module, and the two pieces the badge row is drawn from.
-	const holders = findHolders(['getUserBannerURL', 'DisplayProfile', 'useName', 'getGlobalName', 'getUserTag', 'useBadges', 'ProfileBadge', 'resolveProfileBadgeId', 'jsx'])
-
-	// Banners: the profile record says there is one, and this is the helper that turns it into a link
-	let banners: Any | undefined
-	let bannerKey = 'getUserBannerURL'
-	try {
-		banners = lookupModule(withProps('getUserBannerURL'))[0] as Any | undefined
-	} catch (error) {
-		noteError('find banner links', error)
-	}
-	if (!banners && holders.getUserBannerURL) {
-		banners = holders.getUserBannerURL.holder
-		bannerKey = holders.getUserBannerURL.key
-	}
-	if (banners && typeof banners[bannerKey] === 'function') {
-		undos.push(
-			wrap(
-				banners,
-				bannerKey,
-				original =>
-					function (this: Any, user: Any, ...rest: unknown[]) {
-						const profile = profileNow()
-						if (profile?.banner && isMe(user?.id ?? user?.userId)) return profile.banner
-						return original.call(this, user, ...rest)
-					},
-				'banner links',
-			),
-		)
-	} else {
-		log('banner links: not found, the banner stays Discord\'s')
-	}
-
-	// The profile sheet draws the banner with a method of its own, keyed by the user it belongs to
-	try {
-		let target: Any
-		const sheet = holders.DisplayProfile
-		if (sheet) target = sheet.holder?.[sheet.key]
-		if (!target) target = (lookupModule(withName('DisplayProfile'))[0] as Any)?.default
-		const proto = target?.prototype
-		if (proto && typeof proto.getBannerURL === 'function') {
-			undos.push(
-				wrap(
-					proto,
-					'getBannerURL',
-					original =>
-						function (this: Any, ...args: unknown[]) {
-							const profile = profileNow()
-							if (profile?.banner && isMe((this as Any)?.userId ?? (this as Any)?.user?.id)) return profile.banner
-							return original.apply(this, args)
-						},
-					'profile sheet banner',
-				),
-			)
-		} else {
-			log('profile sheet banner: not found, that sheet keeps Discord\'s banner')
-		}
-	} catch (error) {
-		noteError('find profile sheet banner', error)
-	}
-
-	// Names: the You bar, the member list and every row that shows a name ask these, not the user record
-	try {
-		let names: Any | undefined
+	// Attached now, and again until every module has appeared: this registry fills long after the plugin starts
+	let lateAttempts = 0
+	let lateTimer: any = null
+	const runLate = () => {
+		lateAttempts++
+		let missing = 0
 		try {
-			names = lookupModule(withProps('useName', 'getGlobalName'))[0] as Any | undefined
-		} catch {
-			// The next shape.
+			missing = attachModulePatches(undos)
+		} catch (error) {
+			noteError('late patches', error)
 		}
-		if (!names) {
-			const holder = holders.useName ?? holders.getGlobalName ?? holders.getUserTag
-			if (holder) names = holder.holder
+		if (missing > 0 && lateAttempts < 80) {
+			lateTimer = setTimeout(runLate, lateAttempts < 12 ? 5000 : 20000)
 		}
-		const mine = (user: Any): Profile | null => {
-			const profile = profileNow()
-			if (!profile || !isMe(user?.id ?? user?.userId)) return null
-			return profile
-		}
-		if (names) {
-			for (const key of ['getName', 'useName']) {
-				if (typeof names[key] !== 'function') continue
-				undos.push(
-					wrap(
-						names,
-						key,
-						original =>
-							function (this: Any, user: Any, ...rest: unknown[]) {
-								const profile = mine(user)
-								if (!profile) return original.call(this, user, ...rest)
-								const name = profile.globalName || profile.username
-								return name || original.call(this, user, ...rest)
-							},
-						'names',
-					),
-				)
-			}
-			if (typeof names.getGlobalName === 'function') {
-				undos.push(
-					wrap(
-						names,
-						'getGlobalName',
-						original =>
-							function (this: Any, user: Any, ...rest: unknown[]) {
-								const profile = mine(user)
-								if (profile?.globalName) return profile.globalName
-								return original.call(this, user, ...rest)
-							},
-						'display name',
-					),
-				)
-			}
-			if (typeof names.getUserTag === 'function') {
-				undos.push(
-					wrap(
-						names,
-						'getUserTag',
-						original =>
-							function (this: Any, user: Any, ...rest: unknown[]) {
-								const profile = mine(user)
-								if (profile?.username) return profile.username
-								return original.call(this, user, ...rest)
-							},
-						'username',
-					),
-				)
-			}
-			log(`names: ${Object.keys(names).filter(key => typeof names[key] === 'function').slice(0, 6).join(', ')}`)
-		} else {
-			log('names: not found, names keep Discord\'s')
-		}
-	} catch (error) {
-		noteError('names', error)
 	}
-
-	// The badge row: Discord asks useBadges for a profile's badges and draws each from its icon hash. A badge of ours
-	// carries its own picture, so the list is answered here and the picture handed to the component.
-	try {
-		const badges = holders.useBadges
-		if (badges) {
-			undos.push(
-				wrap(
-					badges.holder,
-					badges.key,
-					original =>
-						function (this: Any, ...args: unknown[]) {
-							const result = original.apply(this, args)
-							try {
-								// The hook is called with an object on some builds and with a bare id on others
-								const who = args[0] as Any
-								const id = typeof who === 'string' ? who : who?.userId ?? who?.id ?? who?.user?.id
-								const profile = profileNow()
-								if (!profile || !isMe(id) || !Array.isArray(result)) return result
-								const ours = badgeList(profile)
-								if (!ours || !ours.length) return result
-								return ours
-							} catch {
-								return result
-							}
-						},
-					'profile badges',
-				),
-			)
-			log('profile badges: useBadges wrapped')
-		} else {
-			log('profile badges: useBadges not found, the profile record carries them')
-		}
-		const component = holders.ProfileBadge
-		const runtime = holders.jsx
-		if (!component && runtime) {
-			// The component's name is lost on a minified build: every element the app creates is checked instead
-			const withSource = (props: Any) => {
-				try {
-					return props?.iconSrc && !props?.source ? { ...props, source: { uri: props.iconSrc } } : props
-				} catch {
-					return props
-				}
-			}
-			const check = (args: Any[]) => {
-				try {
-					const type = args[0]
-					const name = typeof type === 'function' ? type.name : type?.type?.name
-					if (name === 'ProfileBadge') args[1] = withSource(args[1])
-				} catch {
-					// The element goes out as it was.
-				}
-			}
-			for (const key of ['jsx', 'jsxs']) {
-				if (typeof runtime.holder?.[key] !== 'function') continue
-				undos.push(
-					wrap(
-						runtime.holder,
-						key,
-						original =>
-							function (this: Any, ...args: unknown[]) {
-								check(args)
-								return original.apply(this, args)
-							},
-						`badge picture (${key})`,
-					),
-				)
-			}
-			log('badge picture: drawn through the element creator')
-		}
-		if (component) {
-			undos.push(
-				wrap(
-					component.holder,
-					component.key,
-					original =>
-						function (this: Any, props: Any, ...rest: unknown[]) {
-							let next = props
-							try {
-								if (props?.iconSrc && !props?.source) next = { ...props, source: { uri: props.iconSrc } }
-							} catch {
-								// The props stay as they are.
-							}
-							return original.call(this, next, ...rest)
-						},
-					'badge picture',
-				),
-			)
-			log('badge picture: ProfileBadge wrapped')
-		} else {
-			log('badge picture: ProfileBadge not found')
-		}
-		const ids = holders.resolveProfileBadgeId
-		if (ids) {
-			undos.push(
-				wrap(
-					ids.holder,
-					ids.key,
-					original =>
-						function (this: Any, ...args: unknown[]) {
-							// Our ids are strings Discord does not know: it must keep them as they are
-							if (typeof args[0] === 'string' && args[0].startsWith(PROFILE_BADGE_PREFIX)) return args[0]
-							return original.apply(this, args)
-						},
-					'badge ids',
-				),
-			)
-		}
-	} catch (error) {
-		noteError('badge row', error)
-	}
-
-	// A decoration's picture is built from its asset, not from the sku the record names
-	let decorations: Any | undefined
-	try {
-		decorations = lookupModule(withProps('getAvatarDecorationURL'))[0] as Any | undefined
-	} catch (error) {
-		noteError('find decoration links', error)
-	}
-	if (decorations && typeof decorations.getAvatarDecorationURL === 'function') {
-		undos.push(
-			wrap(
-				decorations,
-				'getAvatarDecorationURL',
-				original =>
-					function (this: Any, options: Any, ...rest: unknown[]) {
-						const profile = profileNow()
-						const asset = profile?.cosmetics?.decorationHash
-						const id = options?.userId ?? options?.user?.id ?? options?.id
-						if (asset && (id === undefined || isMe(id))) {
-							return `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${asset.startsWith('a_') ? 'animated' : 'static'}`
-						}
-						return original.call(this, options, ...rest)
-					},
-				'decoration links',
-			),
-		)
-	} else {
-		log('decoration links: not found, the decoration keeps Discord\'s picture')
-	}
+	runLate()
+	cleanup(() => {
+		if (lateTimer) clearTimeout(lateTimer)
+	})
 
 	// The account's age is worked out from its id, so the chosen date is
 	// answered here: only for the signed-in account's own id.
