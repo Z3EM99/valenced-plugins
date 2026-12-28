@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.plugin-doctor",
+	"name": "Plugin Doctor",
+	"description": "Records why a plugin failed to load or start, and copies the report.",
+	"author": "Z3EM_EGY",
+	"icon": "WrenchIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": "*"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
