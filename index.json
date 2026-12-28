@@ -321,8 +321,8 @@
         },
         "1.0.4": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.0.4.zip",
-          "sha256": "f7cab2c86c22e01cdabc00f3bc394140e247fc0b3f1fcf78edb290a232b9b06d",
-          "size": 31377,
+          "sha256": "984d77c0fef753a1b2437d9b07ad1e75a2d17b563816283799e7004551c31fa9",
+          "size": 32828,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
