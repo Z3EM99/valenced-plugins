@@ -609,6 +609,9 @@ export default function SettingsScreen() {
 			}),
 		)
 
+	log('settings: drawing the screen')
+
+	try {
 	if (page === 'blacklist') {
 		return React.createElement(BlacklistPage, {
 			current,
@@ -767,6 +770,20 @@ export default function SettingsScreen() {
 			onClose: () => setPicking(null),
 		}),
 	)
+	} catch (error) {
+		const message = String((error as any)?.message ?? error)
+		log(`settings: could not draw: ${message}`)
+		return React.createElement(
+			View,
+			{ style: st.page },
+			React.createElement(Text, { style: st.title }, 'Message Bubbles'),
+			React.createElement(
+				Text,
+				{ style: st.hint },
+				`The screen could not be drawn: ${message}`,
+			),
+		)
+	}
 }
 
 /* ----------------------------------------------------------------- style --- */
