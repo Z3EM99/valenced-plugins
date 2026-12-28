@@ -68,14 +68,44 @@ export const ToastActionCreators: Any = lazy(['discord', 'actions', 'ToastAction
 export const Design: Any = lazy(['discord', 'design', 'Design'])
 export const Clipboard: Any = lazy(['externals', 'ReactNativeClipboard', 'Clipboard'])
 
-export const View: Any = lazy(['react', 'ReactNative', 'View'])
-export const Text: Any = lazy(['react', 'ReactNative', 'Text'])
-export const Pressable: Any = lazy(['react', 'ReactNative', 'Pressable'])
-export const ScrollView: Any = lazy(['react', 'ReactNative', 'ScrollView'])
-export const Image: Any = lazy(['react', 'ReactNative', 'Image'])
-export const Switch: Any = lazy(['react', 'ReactNative', 'Switch'])
-export const Modal: Any = lazy(['react', 'ReactNative', 'Modal'])
-export const TextInput: Any = lazy(['react', 'ReactNative', 'TextInput'])
+/**
+ * A component that is resolved when React renders it, not when this module
+ * loads. It is a real function component, so React gets a stable type and the
+ * client's own View is what actually draws; handing React the lazy view itself
+ * would leave it with something it cannot render, which is how a settings screen
+ * ends up blank.
+ */
+function componentAt(path: string[], label: string): Any {
+	const read = (): Any => {
+		let value: Any = root()
+		for (const key of path) {
+			if (value == null) return undefined
+			value = value[key]
+		}
+		return value
+	}
+
+	const Lazy = function LazyRuntimeComponent(props: Any) {
+		const Real = read()
+		if (Real == null) return null
+		try {
+			return React.createElement(Real, props)
+		} catch {
+			return null
+		}
+	}
+	;(Lazy as Any).displayName = label
+	return Lazy
+}
+
+export const View: Any = componentAt(['react', 'ReactNative', 'View'], 'MBView')
+export const Text: Any = componentAt(['react', 'ReactNative', 'Text'], 'MBText')
+export const Pressable: Any = componentAt(['react', 'ReactNative', 'Pressable'], 'MBPressable')
+export const ScrollView: Any = componentAt(['react', 'ReactNative', 'ScrollView'], 'MBScrollView')
+export const Image: Any = componentAt(['react', 'ReactNative', 'Image'], 'MBImage')
+export const Switch: Any = componentAt(['react', 'ReactNative', 'Switch'], 'MBSwitch')
+export const Modal: Any = componentAt(['react', 'ReactNative', 'Modal'], 'MBModal')
+export const TextInput: Any = componentAt(['react', 'ReactNative', 'TextInput'], 'MBTextInput')
 export const StyleSheet: Any = lazy(['react', 'ReactNative', 'StyleSheet'])
 export const PanResponder: Any = lazy(['react', 'ReactNative', 'PanResponder'])
 export const Dimensions: Any = lazy(['react', 'ReactNative', 'Dimensions'])
@@ -85,6 +115,33 @@ export const Dimensions: Any = lazy(['react', 'ReactNative', 'Dimensions'])
  * fills the runtime late still gets real styles. Falls back to the plain object
  * if StyleSheet is missing or refuses it.
  */
+/** Which parts of the runtime are not there yet, named for the log. */
+export function missingRuntime(): string[] {
+	const wanted: [string, string[]][] = [
+		['react', ['react', 'React']],
+		['View', ['react', 'ReactNative', 'View']],
+		['Text', ['react', 'ReactNative', 'Text']],
+		['Pressable', ['react', 'ReactNative', 'Pressable']],
+		['ScrollView', ['react', 'ReactNative', 'ScrollView']],
+		['StyleSheet', ['react', 'ReactNative', 'StyleSheet']],
+		['PanResponder', ['react', 'ReactNative', 'PanResponder']],
+		['getModules', ['modules', 'finders', 'getModules']],
+		['createFilterGenerator', ['modules', 'finders', 'filters', 'createFilterGenerator']],
+		['instead', ['patcher', 'instead']],
+		['Stores', ['discord', 'flux', 'Stores']],
+	]
+	const missing: string[] = []
+	for (const [label, path] of wanted) {
+		let value: Any = root()
+		for (const key of path) {
+			if (value == null) break
+			value = value[key]
+		}
+		if (value == null) missing.push(label)
+	}
+	return missing
+}
+
 export function styles<T extends object>(definition: T): T {
 	let built: T | null = null
 	const build = (): T => {
