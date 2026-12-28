@@ -14,17 +14,21 @@ import { Stores } from '@valenced/discord/flux'
 import type { JsonStorage } from '@valenced/json-storage'
 import type { CustomProfileData } from './ported/data'
 import { syncFromStorage } from './ported/store'
+import { log } from './log'
 import { redraw } from './render'
 import { hasAnything, saveProfile, settings, type PortedSaved, type Profile } from './store'
 
 let storage: JsonStorage<any> | null = null
 let started = false
+// What this run has written, so a section is read back the moment it is saved rather than when the disk catches up
+let written: Required<PortedSaved> | null = null
 
 const EMPTY: Required<PortedSaved> = { accounts: {}, enabled: {}, presets: {}, layouts: {} }
 
 /** Keeps the document for later. Reading it waits until a screen is opened. */
 export function bindPorted(next: JsonStorage<any> | null): void {
 	storage = next
+	written = null
 }
 
 /** The signed-in account, the only one this build draws over. */
@@ -45,6 +49,7 @@ export function signedInId(): string | undefined {
 }
 
 export function readPorted(): Required<PortedSaved> {
+	if (written) return written
 	const saved = (storage?.cache as any)?.ported as PortedSaved | undefined
 	return {
 		accounts: { ...(saved?.accounts ?? EMPTY.accounts) },
@@ -56,6 +61,7 @@ export function readPorted(): Required<PortedSaved> {
 
 export function writeSection(section: string, value: unknown): void {
 	const next = { ...readPorted(), [section]: value }
+	written = next
 	try {
 		void storage?.set?.({ ported: next } as any)
 	} catch {
@@ -107,13 +113,21 @@ export function startPorted(): void {
 /** Copies the signed-in account's saved profile into the shape the drawing code reads. */
 export function projectToProfile(): void {
 	const id = signedInId()
-	if (!id) return
+	if (!id) {
+		log("project: no account signed in, nothing to draw")
+		return
+	}
 	const ported = readPorted()
 	const data = ported.accounts[id]
 	const next = data && ported.enabled[id] ? dataToProfile(data) : {}
+	const fields = Object.keys(next).length
 	const current = settings().profile
-	if (JSON.stringify(current) === JSON.stringify(next)) return
+	if (JSON.stringify(current) === JSON.stringify(next)) {
+		log(`project: ${id} already drawn (${fields} fields)`)
+		return
+	}
 	saveProfile(next)
+	log(`project: ${id} saved and drawn (${fields} fields: ${Object.keys(next).join(", ") || "none"})`)
 	redraw()
 }
 
