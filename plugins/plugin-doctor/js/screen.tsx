@@ -88,7 +88,7 @@ export default function DoctorScreen() {
 				</View>
 
 				<Text style={s.foot}>
-					Plugin Doctor 1.0.0. It only watches: it never changes another plugin or the app.
+					Plugin Doctor 1.0.1. It only watches: it never changes another plugin or the app.
 				</Text>
 			</ScrollView>
 		</View>
