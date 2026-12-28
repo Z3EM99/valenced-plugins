@@ -1031,7 +1031,8 @@ const StyleCard = remember(function StyleCard({ label, active, sample, color, co
 
 const STYLE_TILE = { width: 78, height: 64, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: 4 };
 
-const NameStylePicker = remember(function NameStylePicker({ value, previewName, set }: { value?: DisplayNameStyles; previewName: string; set: Setter; }) {
+// Not memoised: the preview and the tiles have to follow every change on the spot
+const NameStylePicker = function NameStylePicker({ value, previewName, set }: { value?: DisplayNameStyles; previewName: string; set: Setter; }) {
     const styles = useStyles();
     // Discord's own fonts and effects, read from its enums so the two lists cannot drift apart from what it can apply
     const fonts = useMemo(nameFonts, []);
@@ -1076,9 +1077,8 @@ const NameStylePicker = remember(function NameStylePicker({ value, previewName, 
         </View>
         <ColorField label={t("Color 1")} value={first} placeholder={toHex(NAME_COLOR)} onChange={v => v != null && update({ colors: [v, ...current.colors.slice(1)] })} />
         <ColorField label={t("Color 2")} value={second} placeholder={`${toHex(first)} (${t("optional")})`} onChange={v => update({ colors: v != null ? [first, v] : [first] })} />
-        <Text variant="text-xs/medium" color={toHex(first)}>{sample(previewName)}</Text>
     </Stack>;
-});
+};
 
 function useAccounts(): any[] {
     return useMemo(() => {
