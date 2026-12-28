@@ -1,5 +1,12 @@
 import { log, noteError } from './log'
-import { canSend, clearUnread, flushPendingSend, pushChatToNative, resolveSendPath } from './chat'
+import {
+	canSend,
+	clearUnread,
+	flushPendingSend,
+	pushChatToNative,
+	resolveSendPath,
+	subscribeToMessages,
+} from './chat'
 import { closePanel, getState, setAppState, setOptions, setSendAvailable, takeHideRequest } from './native'
 import { AppState } from 'react-native'
 import Settings from './settings'
@@ -127,6 +134,12 @@ export default plugin({
 		void applyOptions()
 		void chatTick()
 
+		// Discord's own message events: the count has to move while Discord is in the background,
+		// where a timer is slowed down. The timer stays as the slow safety net underneath.
+		const unsubscribeEvents = subscribeToMessages(() => {
+			void chatTick()
+		})
+
 		chatTimer = setInterval(() => void chatTick(), CHAT_POLL_MS)
 		sendTimer = setInterval(() => void sendTick(), SEND_POLL_MS)
 		loops += 1
@@ -134,6 +147,7 @@ export default plugin({
 
 		cleanup(() => {
 			stopped = true
+			unsubscribeEvents()
 			stopLoops()
 			loops = Math.max(0, loops - 1)
 			log(`plugin stopped; poll loops running: ${loops}`)

@@ -35,6 +35,23 @@ let lastPush = ''
 let pushPaused = false
 const counted = new Set<string>()
 
+/**
+ * Replies sent from the panel that Discord's store may not hold yet.
+ *
+ * The send resolves before the message is always in MessageStore, so the poll could push a chat
+ * that does not contain it and the panel would look as if nothing was sent. Each entry is shown
+ * until a message with the same text from him is in the store, or until a minute passes.
+ */
+const sentHere: { text: string; at: number }[] = []
+
+/** Called once a send resolves: show it now, and make the next poll push even if nothing moved. */
+export function rememberSent(text: string): void {
+	sentHere.push({ text, at: Date.now() })
+	while (sentHere.length > 5) sentHere.shift()
+	lastPush = ''
+	void pushChatToNative().catch((error) => noteError('pushing after a send', error))
+}
+
 function store(name: string): Any | undefined {
 	try {
 		return (Stores as unknown as Record<string, Any>)[name]
@@ -342,8 +359,9 @@ function isGroup(channel: Any | undefined, recipients: string[]): boolean {
 /** The members of a private channel, as ids. A group DM answers here; a one-to-one DM has one. */
 function recipientsOf(channel: Any | undefined): string[] {
 	const recipients = channel?.recipients
-	if (!Array.isArray(recipients)) return []
-	return recipients.filter((id: unknown) => typeof id === 'string' && id.length > 0) as string[]
+	if (!recipients) return []
+	const list = Array.isArray(recipients) ? recipients : Object.values(recipients as Any)
+	return list.filter((id: unknown) => typeof id === 'string' && id.length > 0) as string[]
 }
 
 /** A user's picture at panel size, or nothing when the store will not say. */
@@ -388,6 +406,75 @@ function displayName(channel: Any | undefined, other: Any | undefined): string {
 	if (isGroup(channel, recipients)) return groupTitle(channel, recipients, currentUserId())
 	const candidate = other?.globalName ?? other?.username ?? channel?.name ?? ''
 	return typeof candidate === 'string' && candidate.length > 0 ? candidate : 'Direct message'
+}
+
+/**
+ * Discord's own message events, so a message that arrives while Discord is in the background still
+ * moves the unread count.
+ *
+ * A timer is not enough: React Native slows timers down while the app is not in front, which is
+ * exactly when the count matters. The Flux dispatcher is part of Discord's JS runtime and fires
+ * MESSAGE_CREATE there whether or not anything is on screen, so the poll stays only as a slow
+ * safety net.
+ */
+export function subscribeToMessages(onMessage: () => void): () => void {
+	let dispatcher: Any | undefined
+	try {
+		const direct = (Stores as unknown as Record<string, Any>).FluxDispatcher
+		if (direct && typeof direct.subscribe === 'function') dispatcher = direct
+	} catch (error) {
+		noteError('FluxDispatcher', error)
+	}
+	if (!dispatcher) {
+		try {
+			for (const found of lookupModules(withProps('subscribe', 'dispatch')) as any) {
+				const candidate = (Array.isArray(found) ? found[0] : found) as Any
+				const target =
+					candidate && typeof candidate.subscribe === 'function' ? candidate : candidate?.default
+				if (target && typeof target.subscribe === 'function' && typeof target.dispatch === 'function') {
+					dispatcher = target
+					break
+				}
+			}
+		} catch (error) {
+			noteError('finding the dispatcher', error)
+		}
+	}
+	if (!dispatcher) {
+		log('no dispatcher found: only the timer carries the unread count')
+		return () => {}
+	}
+
+	let lastCall = 0
+	const handler = (event: Any) => {
+		const type = typeof event?.type === 'string' ? event.type : ''
+		if (!type.startsWith('MESSAGE_')) return
+		if (type === 'MESSAGE_CREATE') log('a message arrived (event)')
+		const now = Date.now()
+		if (now - lastCall < 250) return
+		lastCall = now
+		try {
+			onMessage()
+		} catch (error) {
+			noteError('handling a message event', error)
+		}
+	}
+
+	try {
+		dispatcher.subscribe('CHAT_BUBBLES_MESSAGES', handler)
+		log('listening to Discord message events (MESSAGE_CREATE, MESSAGE_UPDATE, MESSAGE_DELETE)')
+	} catch (error) {
+		noteError('subscribing to message events', error)
+		return () => {}
+	}
+	return () => {
+		try {
+			dispatcher?.unsubscribe('CHAT_BUBBLES_MESSAGES')
+			log('stopped listening to Discord message events')
+		} catch (error) {
+			noteError('unsubscribing from message events', error)
+		}
+	}
 }
 
 /** Builds the payload the native half draws, and hands it over. */
@@ -455,6 +542,19 @@ export async function pushChatToNative(): Promise<void> {
 	const sorted = newest.messages
 		.filter((message) => typeof message?.id === 'string')
 		.sort((a, b) => (newer(String(b.id), String(a.id)) ? -1 : 1))
+
+	// Anything sent from the panel that Discord has not stored yet is kept on screen.
+	const unsent = sentHere
+		.filter((sent) => Date.now() - sent.at < 60_000)
+		.filter(
+			(sent) =>
+				!sorted.some(
+					(message) =>
+						message?.author?.id === me &&
+						typeof message?.content === 'string' &&
+						message.content === sent.text,
+				),
+		)
 	// The whole conversation he asked for, up to a hundred messages.
 	const wanted = Math.min(100, Math.max(1, settings().messages))
 	const recent = sorted.slice(-wanted)
@@ -492,7 +592,7 @@ export async function pushChatToNative(): Promise<void> {
 	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
 	const signature =
 		`${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${memberAvatars.join(',')}|` +
-		`${Math.min(unread, 99)}|${recent.length}|${newestId}`
+		`${Math.min(unread, 99)}|${recent.length}|${newestId}|${unsent.map((sent) => sent.text).join('\u0002')}`
 	if (signature === lastPush) {
 		// One line when the pushes stop, one when they start again: not one every poll.
 		if (!pushPaused) {
@@ -541,7 +641,18 @@ export async function pushChatToNative(): Promise<void> {
 				}
 			})
 			// A message with nothing readable at all is dropped rather than drawn as an empty row.
-			.filter((message) => message.text.length > 0),
+			.filter((message) => message.text.length > 0)
+			// His own replies from here go last, so one sent a moment ago is in the list at once.
+			.concat(
+				unsent.map((sent) => ({
+					author: 'You',
+					text: sent.text.slice(0, 300),
+					mine: true,
+					system: false,
+					images: [],
+					emojis: [],
+				})),
+			),
 		}),
 		]),
 		new Promise((resolve) =>
@@ -641,7 +752,10 @@ export async function flushPendingSend(): Promise<void> {
 				log(`the reply went in through ${shape.label} (found at ${fn.label}, called with its own object as receiver)`)
 				if (result && typeof (result as Promise<unknown>).then === 'function') {
 					void (result as Promise<unknown>).then(
-						() => log('the send resolved'),
+						() => {
+							log('the send resolved')
+							rememberSent(text)
+						},
 						(error: unknown) => {
 							noteError('the send rejected', error)
 							log(`the send error was: ${(error as Error)?.stack ?? String(error)}`)
