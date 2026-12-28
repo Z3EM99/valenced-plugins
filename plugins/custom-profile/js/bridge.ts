@@ -59,11 +59,12 @@ export function readPorted(): Required<PortedSaved> {
 	}
 }
 
-export function writeSection(section: string, value: unknown): void {
-	const next = { ...readPorted(), [section]: value }
+/** Writes several sections in one go: one write, one log line, one projection */
+export function writeSections(sections: Partial<Required<PortedSaved>>): void {
+	const next = { ...readPorted(), ...sections }
 	written = next
-	if (section === 'accounts') {
-		const ids = Object.keys((value as any) ?? {})
+	if (sections.accounts) {
+		const ids = Object.keys(sections.accounts ?? {})
 		log(`save: wrote accounts: ${ids.join(', ') || 'none'}`)
 	}
 	try {
@@ -79,7 +80,7 @@ export function writeSection(section: string, value: unknown): void {
 		noteError('save: write', error)
 		// A profile that cannot be stored still applies until the app closes.
 	}
-	if (section === 'accounts' || section === 'enabled') {
+	if (sections.accounts || sections.enabled) {
 		// Off this call's stack: the screen that saved redraws right after.
 		setTimeout(() => {
 			try {
@@ -89,6 +90,10 @@ export function writeSection(section: string, value: unknown): void {
 			}
 		}, 0)
 	}
+}
+
+export function writeSection(section: string, value: unknown): void {
+	writeSections({ [section]: value } as Partial<Required<PortedSaved>>)
 }
 
 /**
