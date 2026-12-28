@@ -16,7 +16,7 @@ import { Button, Stack, TableRow, TableRowGroup, TableSwitchRow, Text, TextInput
 import { semanticColorOf } from "../adapters/color";
 import { bottomBarPadding, layoutWidth, useEdgeInsets } from "../adapters/insets";
 import { createStyles, TextStyleSheet } from "../adapters/styles";
-import { memo as reactMemo, type ReactNode, startTransition, useCallback, useEffect, useMemo, useState } from "react";
+import { Component, memo as reactMemo, type ReactNode, startTransition, useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Image, PixelRatio, Pressable, ScrollView, Text as PlainText, useWindowDimensions, View } from "react-native";
 
 import { getStore } from "../adapters/common";
@@ -126,6 +126,23 @@ const useStyles = createStyles({
         gap: 8,
     },
 });
+
+/**
+ * One section of the screen, drawn on its own. A throw inside it is caught here, written to the log with the section's
+ * name, and the rest of the editor still opens: one broken part must never cost the whole screen.
+ */
+class Part extends Component<{ name: string; children: ReactNode; }, { failed: boolean; }> {
+    state = { failed: false };
+    static getDerivedStateFromError() {
+        return { failed: true };
+    }
+    componentDidCatch(error: unknown) {
+        noteError(`part ${this.props.name}`, error);
+    }
+    render() {
+        return this.state.failed ? null : this.props.children;
+    }
+}
 
 function SectionLabel({ children }: { children: ReactNode; }) {
     const styles = useStyles();
@@ -246,10 +263,27 @@ function DateField({ label, value, onChange }: { label: string; value: string; o
     </Stack>;
 }
 
+let presetsTraced = false;
+
 function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; currentData: CustomProfileData; onLoad: (data: CustomProfileData) => void; }) {
+    // The first section drawn inside the editor, so the first two lines of a log say how far the screen got
+    if (!presetsTraced) log("render: presets bar");
     const styles = useStyles();
-    const [presets, setLocal] = useState<SavedPreset[]>(() => presetsOf(accountId));
-    useEffect(() => setLocal(presetsOf(accountId)), [accountId]);
+    if (!presetsTraced) {
+        presetsTraced = true;
+        log("render: presets styles");
+    }
+    const readPresets = () => {
+        try {
+            const saved = presetsOf(accountId);
+            return Array.isArray(saved) ? saved : [];
+        } catch (error) {
+            noteError("presets: read", error);
+            return [];
+        }
+    };
+    const [presets, setLocal] = useState<SavedPreset[]>(readPresets);
+    useEffect(() => setLocal(readPresets()), [accountId]);
 
     const update = (next: SavedPreset[]) => {
         setPresets(accountId, next);
@@ -270,7 +304,7 @@ function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; cur
                 <Text variant="text-xs/semibold" color="text-default">{p.name}</Text>
             </Pressable>
             <Pressable onPress={() => update(presets.filter((_, j) => j !== i))} accessibilityLabel={t("Delete preset")} hitSlop={8} style={{ paddingHorizontal: 4 }}>
-                <Text variant="text-xs/bold" color="text-muted">✕</Text>
+                <Text variant="text-xs/bold" color="text-muted">x</Text>
             </Pressable>
         </View>)}
         <Pill label={`+ ${t("Save preset")}`} active={false} onPress={savePreset} />
@@ -862,7 +896,13 @@ const avatarOf = (user: any): string | undefined => {
 
 const LAST_STAGE = 5;
 
+let editorTraced = false;
+
 export default function CustomProfileEditor({ onClose }: { onClose: () => void; }) {
+    if (!editorTraced) {
+        editorTraced = true;
+        log("render: editor");
+    }
     const me = myId() ?? "";
     const accounts = useAccounts();
     const [accountId, setAccountId] = useState(me);
@@ -940,24 +980,28 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
     return <View style={{ flex: 1 }}>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 16 }} keyboardShouldPersistTaps="handled">
             <Stack spacing={18}>
-                {accounts.length > 1 && <TableRowGroup title={t("Select Account")}>
+                {accounts.length > 1 && <Part name="account chooser"><TableRowGroup title={t("Select Account")}>
                     <TableRow
                         label={account?.globalName || account?.username || t("Select Account")}
                         icon={accountAvatar ? <Image source={{ uri: accountAvatar }} style={{ width: 24, height: 24, borderRadius: 12 }} /> : undefined}
                         arrow={true}
                         onPress={() => choose(t("Select Account"), accounts.map(a => ({ label: a.globalName || a.username, value: a.id })), setAccountId)}
                     />
-                </TableRowGroup>}
+                </TableRowGroup></Part>}
 
-                <PresetsBar accountId={accountId} currentData={data} onLoad={setData} />
+                <Part name="presets"><PresetsBar accountId={accountId} currentData={data} onLoad={setData} /></Part>
 
+                <Part name="name and picture">
                 <TextInput label={t("Username")} value={data.username ?? ""} placeholder="my_username_00" autoCapitalize="none" autoCorrect={false} onChange={(v: string) => set("username", v)} />
                 <TextInput label={t("Display name")} value={data.globalName ?? ""} placeholder={t("My Name")} onChange={(v: string) => set("globalName", v)} />
                 <ImageField label={t("Profile picture")} value={data.avatar ?? ""} onChange={v => set("avatar", v)} isAvatar={true} />
+                </Part>
+                <Part name="nitro">
                 <TableRowGroup title={t("Nitro")}>
                     <TableSwitchRow label={t("Simulate Nitro")} subLabel={t("Enables gradient profile color")} value={data.nitro ?? false} onValueChange={(v: boolean) => set("nitro", v)} />
                 </TableRowGroup>
-                {stage >= 1 && <>
+                </Part>
+                {stage >= 1 && <Part name="details">
                     <ImageField label={t("Banner")} value={data.banner ?? ""} onChange={v => set("banner", v)} />
                     <Divider />
                     <TextInput label={t("Bio")} value={data.bio ?? ""} placeholder={t("My description...")} multiline={true} onChange={(v: string) => set("bio", v)} />
@@ -969,40 +1013,44 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
                     </Stack>
                     <DateField label={t("Account creation date")} value={data.createdAt ?? ""} onChange={v => set("createdAt", v)} />
                     <Divider />
-                </>}
-                {stage >= 2 ? <BadgePicker
-                    badgeFlags={data.badgeFlags}
-                    nitroLevel={data.nitroLevel}
-                    boostMonths={data.boostMonths}
-                    customBadgeIds={data.customBadgeIds}
-                    tieredBadges={data.tieredBadges}
-                    oldName={data.oldName}
-                    set={set}
-                /> : <ActivityIndicator style={{ marginVertical: 24 }} />}
-                {stage >= 2 && (data.nitroLevel ?? -1) >= 0 && <DateField label={t("Nitro date")} value={data.nitroSince ?? ""} onChange={v => set("nitroSince", v || undefined)} />}
-                {stage >= 3 && <>
+                </Part>}
+                {stage >= 2
+                    ? <Part name="badges"><BadgePicker
+                        badgeFlags={data.badgeFlags}
+                        nitroLevel={data.nitroLevel}
+                        boostMonths={data.boostMonths}
+                        customBadgeIds={data.customBadgeIds}
+                        tieredBadges={data.tieredBadges}
+                        oldName={data.oldName}
+                        set={set}
+                    /></Part>
+                    : <ActivityIndicator style={{ marginVertical: 24 }} />}
+                {stage >= 2 && (data.nitroLevel ?? -1) >= 0 && <Part name="nitro date"><DateField label={t("Nitro date")} value={data.nitroSince ?? ""} onChange={v => set("nitroSince", v || undefined)} /></Part>}
+                {stage >= 3 && <Part name="decorations">
                     <Divider />
                     {shop.loading && <Text variant="text-xs/medium" color="text-muted">{t("Reading the Discord shop…")}</Text>}
                     {shop.failed && <Text variant="text-xs/medium" color="text-muted">{t("The Discord shop could not be read here, so these lists hold the items this plugin knows.")}</Text>}
                     {!shop.loading && !shop.failed && <Text variant="text-xs/medium" color="text-muted">{t("From the Discord shop")}: {shop.total}</Text>}
                     <DecorationPicker selected={data.decorationAsset} shop={shop.byType[CollectibleType.AVATAR_DECORATION]} set={set} />
-                </>}
-                {stage >= 4 && <>
+                </Part>}
+                {stage >= 4 && <Part name="effects">
                     <Divider />
                     <EffectPicker selected={data.profileEffectId} shop={shop.byType[CollectibleType.PROFILE_EFFECT]} set={set} />
-                </>}
-                {stage >= LAST_STAGE && <>
+                </Part>}
+                {stage >= LAST_STAGE && <Part name="frames and names">
                     <Divider />
                     <FramePicker selected={data.profileFrameId} shop={shop.byType[CollectibleType.PROFILE_FRAME]} set={set} />
                     <Divider />
                     <NameplatePicker selected={data.nameplate?.skuId} shop={shop.byType[CollectibleType.NAMEPLATE]} set={set} />
                     <Divider />
                     <NameStylePicker value={data.displayNameStyles} previewName={previewName} set={set} />
-                </>}
+                </Part>}
 
-                <Text variant="text-xs/medium" color="text-muted">{t("Visual and local modifications only — persistent between restarts.")}</Text>
-                <Text variant="text-xs/medium" color="text-muted">{t("Only you see the changes. Nothing is sent anywhere.")}</Text>
-                <JoinCard />
+                <Part name="footer">
+                    <Text variant="text-xs/medium" color="text-muted">{t("Visual and local modifications only — persistent between restarts.")}</Text>
+                    <Text variant="text-xs/medium" color="text-muted">{t("Only you see the changes. Nothing is sent anywhere.")}</Text>
+                    <JoinCard />
+                </Part>
             </Stack>
         </ScrollView>
         <EditorFooter saving={saving} onCancel={onClose} onReset={reset} onRepair={runRepair} onSave={save} />
