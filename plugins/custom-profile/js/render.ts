@@ -356,9 +356,12 @@ function fakeUser(user: Any, profile: Profile): Any {
 	// read it from there, so it goes on the record itself.
 	const decoration = profile.cosmetics?.decoration
 	if (decoration) {
+		// Both fields carry the same object. A string here is what threw inside Discord's own avatar component:
+		// it checks `'expiresAt' in decoration`, and a string is not an object to check in.
 		const asset = profile.cosmetics?.decorationHash || decoration
-		overrides.avatarDecoration = asset
-		overrides.avatarDecorationData = { asset, skuId: decoration }
+		const worn = { asset, skuId: decoration }
+		overrides.avatarDecoration = worn
+		overrides.avatarDecorationData = worn
 	}
 	const nameplate = profile.cosmetics?.nameplateSku
 	if (nameplate) {
@@ -420,10 +423,12 @@ function fakeProfile(record: Any, profile: Profile): Any {
 		// A decoration, effect, frame or nameplate is a Nitro cosmetic to Discord: without this it draws none of them
 		if (shop.decoration || shop.effect || shop.frame || shop.nameplateSku) overrides.premiumType = 2
 		if (shop.decoration) {
-			// Discord looks the decoration up by sku and builds its picture from the asset
+			// Discord looks the decoration up by sku and builds its picture from the asset. Both fields are objects: an
+			// avatar component that checks a field of one throws when it is handed a string.
 			const asset = shop.decorationHash || shop.decoration
-			overrides.avatarDecorationData = { asset, skuId: shop.decoration }
-			overrides.avatarDecoration = asset
+			const worn = { asset, skuId: shop.decoration }
+			overrides.avatarDecorationData = worn
+			overrides.avatarDecoration = worn
 		}
 		if (shop.effect) overrides.profileEffect = { skuId: shop.effect }
 		if (shop.frame) overrides.profileFrame = { skuId: shop.frame }
