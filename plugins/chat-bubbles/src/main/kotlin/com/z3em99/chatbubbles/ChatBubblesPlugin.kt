@@ -5,39 +5,53 @@ package com.z3em99.chatbubbles
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.InputType
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import app.valenced.plugins.PluginScope
 import app.valenced.plugins.plugin
 import app.valenced.xposed.api.registerNativeMethod
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.abs
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * Chat Bubbles, proof of concept.
+ * Floating Bubbles, proof of concept, next build.
  *
- * The whole point of this build is one question: can a Valenced plugin's native half put a window
- * on top of other apps? Everything else here is the smallest thing that answers it - one round
- * bubble added to the WindowManager with TYPE_APPLICATION_OVERLAY, draggable, torn down when the
- * plugin stops or the switch is turned off.
+ * Two system windows: the round bubble (TYPE_APPLICATION_OVERLAY) and, when it is tapped, a panel
+ * holding the chat's recent messages and a field to reply in. The chat data comes from the plugin's
+ * JavaScript half, which reads Discord's own stores and hands it over as JSON; a reply typed in the
+ * panel is left in a slot the script picks up and sends.
  *
- * It never throws into Discord. A missing "Display over other apps" grant, a refused addView, a
- * missing WindowManager: each one is logged and the app carries on.
+ * Nothing here throws into Discord: every window call is caught and logged.
  */
 
 private const val TAG = "ChatBubbles"
@@ -49,7 +63,7 @@ private const val STATE_FILE = "state.txt"
 val chatBubbles = plugin {
     start {
         Overlay.start(this)
-        registerNativeMethod("$ID.state") { Overlay.snapshot() }
+        registerNativeMethod("$ID.state") { args -> Overlay.snapshot() }
         registerNativeMethod("$ID.setEnabled") { args -> Overlay.setEnabled(args.firstOrNull() == true) }
         registerNativeMethod("$ID.openOverlaySettings") { args ->
             Overlay.openOverlaySettings()
@@ -61,12 +75,29 @@ val chatBubbles = plugin {
             null
         }
         registerNativeMethod("$ID.permission") { args -> Overlay.permissionOnly() }
+        registerNativeMethod("$ID.pushChat") { args -> Overlay.pushChat(args.firstOrNull() as? String) }
+        registerNativeMethod("$ID.takeSend") { args -> Overlay.takePendingSend() }
+        registerNativeMethod("$ID.setOptions") { args -> Overlay.setOptions(args.firstOrNull() as? String) }
+        registerNativeMethod("$ID.closePanel") { args ->
+            Overlay.closePanel("closed by the script")
+            null
+        }
     }
 
     stop {
         Overlay.stop()
     }
 }
+
+internal data class ChatMessage(val author: String, val text: String, val mine: Boolean)
+
+internal data class ChatSnapshot(
+    val channelId: String,
+    val channelName: String,
+    val avatarUrl: String,
+    val unread: Int,
+    val messages: List<ChatMessage>,
+)
 
 internal object Overlay {
     private val lock = Any()
@@ -76,11 +107,24 @@ internal object Overlay {
     private var scope: PluginScope? = null
     private var appContext: Context? = null
     private var activity: Activity? = null
-    private var manager: WindowManager? = null
-    private var params: WindowManager.LayoutParams? = null
-    private var bubble: View? = null
+    private var bubbleWindow: WindowManager? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var bubbleView: BubbleView? = null
+    private var panelWindow: WindowManager? = null
+    private var panelParams: WindowManager.LayoutParams? = null
+    private var panelView: PanelView? = null
+
     private var enabled = false
     private var lastError: String? = null
+    private var chat: ChatSnapshot? = null
+    private var avatar: Bitmap? = null
+    private var avatarFor: String = ""
+    private var pendingSend: String? = null
+    private var panelOpen = false
+    private var sizeDp = BUBBLE_DP
+    private var badge = true
+    private var opacity = 100
+    private var onlyUnread = false
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -103,6 +147,7 @@ internal object Overlay {
     }
 
     fun stop() {
+        closePanel("plugin stopped")
         removeBubble("plugin stopped")
         note("native half stopped")
         scope = null
@@ -113,30 +158,160 @@ internal object Overlay {
         writeEnabled(value)
         note(if (value) "switch on" else "switch off")
 
-        if (value) {
-            val act = activity
-            if (act != null) {
-                addBubble(act)
-            } else {
-                note("no activity yet; the bubble goes up as soon as one is ready")
-                scope?.withAppActivity { ready ->
-                    activity = ready
-                    if (enabled) addBubble(ready)
-                }
-            }
-        } else {
-            removeBubble("switch off")
+        if (!value) closePanel("switch off")
+        updateVisibility()
+
+        return snapshot()
+    }
+
+    // ------------------------------------------------------------------ chat data from the script
+
+    fun pushChat(json: String?): Map<String, Any?> {
+        if (json == null || json.isEmpty()) return snapshot()
+
+        val parsed = try {
+            parse(json)
+        } catch (t: Throwable) {
+            note("could not read the chat from the script: ${t.javaClass.simpleName}: ${t.message}")
+            return snapshot()
+        }
+
+        val previous = chat
+        chat = parsed
+        if (previous?.channelId != parsed.channelId) {
+            note("chat set to ${parsed.channelName} (${parsed.channelId}), ${parsed.messages.size} messages")
+        }
+
+        loadAvatar(parsed.avatarUrl)
+
+        main.post {
+            bubbleView?.setUnread(parsed.unread)
+            bubbleView?.invalidate()
+            if (panelOpen) panelView?.show(parsed, avatar)
+            updateVisibility()
         }
 
         return snapshot()
     }
 
-    // ------------------------------------------------------------------ the window
+    /** Size and badge, as the settings page sets them. */
+    fun setOptions(json: String?): Map<String, Any?> {
+        if (json == null || json.isEmpty()) return snapshot()
+        try {
+            val root = JSONObject(json)
+            if (root.has("sizeDp")) {
+                val wanted = root.optInt("sizeDp", sizeDp.toInt()).toFloat().coerceIn(40f, 72f)
+                if (wanted != sizeDp) {
+                    sizeDp = wanted
+                    note("bubble size set to ${sizeDp.toInt()} dp")
+                    val act = activity
+                    if (act != null && bubbleView != null) {
+                        removeBubble("size changed")
+                        main.postDelayed({ if (enabled) addBubble(act) }, 120)
+                    }
+                }
+            }
+            if (root.has("opacity")) {
+                val wanted = root.optInt("opacity", opacity).coerceIn(0, 100)
+                if (wanted != opacity) {
+                    opacity = wanted
+                    note("bubble opacity set to $opacity")
+                    main.post {
+                        bubbleView?.setOpacity(opacity)
+                        bubbleView?.invalidate()
+                    }
+                }
+            }
+            if (root.has("onlyUnread")) {
+                val wanted = root.optBoolean("onlyUnread", onlyUnread)
+                if (wanted != onlyUnread) {
+                    onlyUnread = wanted
+                    note(if (onlyUnread) "bubble shows only with unread messages" else "bubble always visible")
+                    updateVisibility()
+                }
+            }
+            if (root.has("badge")) {
+                badge = root.optBoolean("badge", badge)
+                note("unread badge ${if (badge) "on" else "off"}")
+                main.post {
+                    bubbleView?.setBadge(badge)
+                    bubbleView?.invalidate()
+                }
+            }
+        } catch (t: Throwable) {
+            note("could not read the options: ${t.javaClass.simpleName}: ${t.message}")
+        }
+        return snapshot()
+    }
+
+    fun takePendingSend(): String? {
+        val text = pendingSend
+        pendingSend = null
+        if (text != null) note("the script took the reply (${text.length} characters)")
+        return text
+    }
+
+    private fun parse(json: String): ChatSnapshot {
+        val root = JSONObject(json)
+        val array = root.optJSONArray("messages") ?: JSONArray()
+        val messages = ArrayList<ChatMessage>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            messages.add(
+                ChatMessage(
+                    author = item.optString("author", ""),
+                    text = item.optString("text", ""),
+                    mine = item.optBoolean("mine", false),
+                ),
+            )
+        }
+        return ChatSnapshot(
+            channelId = root.optString("channelId", ""),
+            channelName = root.optString("channelName", ""),
+            avatarUrl = root.optString("avatarUrl", ""),
+            unread = root.optInt("unread", 0),
+            messages = messages,
+        )
+    }
+
+    /** Downloads the avatar once per URL, off the main thread. */
+    private fun loadAvatar(url: String) {
+        if (url.isEmpty() || url == avatarFor) return
+        avatarFor = url
+        Thread {
+            val bitmap = download(url)
+            if (bitmap == null) {
+                note("the avatar did not download ($url)")
+                return@Thread
+            }
+            avatar = bitmap
+            note("avatar loaded (${bitmap.width}x${bitmap.height})")
+            main.post {
+                bubbleView?.setAvatar(bitmap)
+                bubbleView?.invalidate()
+                if (panelOpen) chat?.let { current -> panelView?.show(current, bitmap) }
+            }
+        }.start()
+    }
+
+    private fun download(url: String): Bitmap? = try {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            instanceFollowRedirects = true
+        }
+        connection.inputStream.use { BitmapFactory.decodeStream(it) }
+    } catch (t: Throwable) {
+        note("avatar download failed: ${t.javaClass.simpleName}: ${t.message}")
+        null
+    }
+
+    // ------------------------------------------------------------------ the bubble window
 
     private fun addBubble(act: Activity) {
         main.post {
             val context = appContext ?: act.applicationContext
-            if (bubble != null) {
+            if (bubbleView != null) {
                 note("bubble is already on screen")
                 return@post
             }
@@ -155,7 +330,7 @@ internal object Overlay {
                 return@post
             }
 
-            val size = (BUBBLE_DP * context.resources.displayMetrics.density).toInt()
+            val size = (sizeDp * context.resources.displayMetrics.density).toInt()
             val layout = WindowManager.LayoutParams(
                 size,
                 size,
@@ -169,13 +344,17 @@ internal object Overlay {
             layout.y = context.resources.displayMetrics.heightPixels / 3
 
             val view = BubbleView(context)
-            installDrag(view, windowManager, layout)
+            view.setUnread(chat?.unread ?: 0)
+            view.setBadge(badge)
+            view.setOpacity(opacity)
+            avatar?.let { view.setAvatar(it) }
+            installBubbleTouch(view, windowManager, layout)
 
             try {
                 windowManager.addView(view, layout)
-                manager = windowManager
-                params = layout
-                bubble = view
+                bubbleWindow = windowManager
+                bubbleParams = layout
+                bubbleView = view
                 lastError = null
                 note("window added: TYPE_APPLICATION_OVERLAY=${WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY}, layout.type=${layout.type}, ${size}px at (${layout.x},${layout.y})")
                 note("package=${context.packageName} canDrawOverlays=true")
@@ -187,13 +366,38 @@ internal object Overlay {
         }
     }
 
+    /** Adds or removes the bubble to match the switch, the unread count and the mode. */
+    private fun updateVisibility() {
+        main.post {
+            if (!enabled) {
+                removeBubble("switch off")
+                return@post
+            }
+            val shouldShow = !onlyUnread || (chat?.unread ?: 0) > 0 || panelOpen
+            if (shouldShow) {
+                val act = activity
+                if (act != null) {
+                    addBubble(act)
+                } else {
+                    note("no activity yet; the bubble goes up as soon as one is ready")
+                    scope?.withAppActivity { ready ->
+                        activity = ready
+                        if (enabled) addBubble(ready)
+                    }
+                }
+            } else {
+                removeBubble("no unread messages")
+            }
+        }
+    }
+
     private fun removeBubble(reason: String) {
         main.post {
-            val view = bubble
-            val windowManager = manager
-            bubble = null
-            params = null
-            manager = null
+            val view = bubbleView
+            val windowManager = bubbleWindow
+            bubbleView = null
+            bubbleParams = null
+            bubbleWindow = null
             if (view == null || windowManager == null) return@post
             try {
                 windowManager.removeView(view)
@@ -212,7 +416,7 @@ internal object Overlay {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-    private fun installDrag(view: View, windowManager: WindowManager, layout: WindowManager.LayoutParams) {
+    private fun installBubbleTouch(view: View, windowManager: WindowManager, layout: WindowManager.LayoutParams) {
         val slop = ViewConfiguration.get(view.context).scaledTouchSlop
         var startX = 0
         var startY = 0
@@ -254,11 +458,98 @@ internal object Overlay {
                         note("bubble dragged to (${layout.x},${layout.y})")
                     } else {
                         note("bubble tapped at (${layout.x},${layout.y})")
+                        togglePanel()
                     }
                     true
                 }
 
                 else -> false
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ the panel window
+
+    fun togglePanel() {
+        if (panelOpen) {
+            closePanel("bubble tapped again")
+        } else {
+            openPanel()
+        }
+    }
+
+    private fun openPanel() {
+        main.post {
+            val context = appContext ?: activity?.applicationContext ?: return@post
+            if (panelView != null) return@post
+
+            if (!Settings.canDrawOverlays(context)) {
+                note("the panel needs Display over other apps as well")
+                return@post
+            }
+
+            val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            if (windowManager == null) {
+                note("no WindowManager for the panel")
+                return@post
+            }
+
+            val metrics = context.resources.displayMetrics
+            val density = metrics.density
+            val width = (metrics.widthPixels - 32 * density).toInt().coerceAtMost((340 * density).toInt())
+            val height = (metrics.heightPixels * 0.55f).toInt()
+
+            val layout = WindowManager.LayoutParams(
+                width,
+                height,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            )
+            layout.gravity = Gravity.TOP or Gravity.START
+            val bubble = bubbleParams
+            layout.x = ((bubble?.x ?: 0) + (sizeDp * density).toInt() / 2 - width / 2)
+                .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
+            layout.y = ((bubble?.y ?: 0) + (sizeDp * density).toInt() + (8 * density).toInt())
+                .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+            layout.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+
+            val view = PanelView(context) { text ->
+                pendingSend = text
+                note("reply handed to the script (${text.length} characters)")
+            }
+            view.show(chat, avatar)
+
+            try {
+                windowManager.addView(view, layout)
+                panelWindow = windowManager
+                panelParams = layout
+                panelView = view
+                panelOpen = true
+                note("panel opened at (${layout.x},${layout.y}), ${width}x${height}px")
+            } catch (t: Throwable) {
+                note("the panel did not open: ${t.javaClass.simpleName}: ${t.message}")
+                Log.w(TAG, "panel addView failed", t)
+            }
+        }
+    }
+
+    fun closePanel(reason: String) {
+        main.post {
+            val view = panelView
+            val windowManager = panelWindow
+            panelView = null
+            panelParams = null
+            panelWindow = null
+            panelOpen = false
+            if (view == null || windowManager == null) return@post
+            try {
+                windowManager.removeView(view)
+                note("panel closed ($reason)")
+            } catch (t: Throwable) {
+                note("panel removeView failed: ${t.javaClass.simpleName}: ${t.message}")
             }
         }
     }
@@ -306,10 +597,18 @@ internal object Overlay {
         val granted = context != null && Settings.canDrawOverlays(context)
         return mapOf(
             "enabled" to enabled,
-            "window" to (bubble != null),
+            "window" to (bubbleView != null),
+            "panel" to panelOpen,
             "permission" to granted,
             "package" to (context?.packageName ?: ""),
             "type" to WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            "unread" to (chat?.unread ?: 0),
+            "channel" to (chat?.channelName ?: ""),
+            "channelId" to (chat?.channelId ?: ""),
+            "sizeDp" to sizeDp.toInt(),
+            "badge" to badge,
+            "opacity" to opacity,
+            "onlyUnread" to onlyUnread,
             "error" to lastError,
         )
     }
@@ -340,14 +639,14 @@ internal object Overlay {
 
     fun note(line: String) {
         synchronized(lock) {
-            lines.add("$line")
+            lines.add(line)
             while (lines.size > LOG_LIMIT) lines.removeAt(0)
         }
         Log.i(TAG, line)
     }
 
     fun logText(): String = synchronized(lock) {
-        if (lines.isEmpty()) "Chat Bubbles: nothing logged yet." else lines.joinToString("\n")
+        if (lines.isEmpty()) "Floating Bubbles: nothing logged yet." else lines.joinToString("\n")
     }
 
     fun clearLog() {
@@ -356,7 +655,7 @@ internal object Overlay {
     }
 }
 
-/** The bubble itself: a round badge with a placeholder avatar drawn on it. */
+/** The bubble: the chat's avatar in a circle, with the unread count on the corner. */
 internal class BubbleView(context: Context) : View(context) {
     private val density = context.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5865F2.toInt() }
@@ -365,13 +664,44 @@ internal class BubbleView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeWidth = 2f * density
     }
-    private val avatar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+    private val placeholder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+    }
+    private val avatarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+    private val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF23F43.toInt() }
+    private val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
     private val oval = RectF()
     private val clip = Path()
+    private var unread = 0
+    private var showBadge = true
+    private var fillOpacity = 100
+    private var avatar: Bitmap? = null
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
         isClickable = true
+    }
+
+    fun setUnread(count: Int) {
+        unread = count
+    }
+
+    fun setAvatar(bitmap: Bitmap?) {
+        avatar = bitmap
+    }
+
+    fun setBadge(show: Boolean) {
+        showBadge = show
+    }
+
+    fun setOpacity(value: Int) {
+        fillOpacity = value.coerceIn(0, 100)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -380,19 +710,147 @@ internal class BubbleView(context: Context) : View(context) {
         val inset = ring.strokeWidth / 2f + density
         oval.set(inset, inset, width - inset, height - inset)
 
+        // Only the bubble's own skin fades: the avatar and the badge stay readable.
+        val alpha = (255f * fillOpacity / 100f).toInt().coerceIn(0, 255)
+        fill.alpha = alpha
+        ring.alpha = alpha
+        placeholder.alpha = alpha
+
         canvas.drawOval(oval, fill)
 
         clip.reset()
         clip.addOval(oval, Path.Direction.CW)
         canvas.save()
         canvas.clipPath(clip)
-        val centreX = width / 2f
-        canvas.drawCircle(centreX, height * 0.38f, width * 0.14f, avatar)
-        oval.set(centreX - width * 0.25f, height * 0.60f, centreX + width * 0.25f, height * 0.95f)
-        canvas.drawOval(oval, avatar)
+        val picture = avatar
+        if (picture != null) {
+            val source = Rect(0, 0, picture.width, picture.height)
+            canvas.drawBitmap(picture, source, oval, avatarPaint)
+        } else {
+            val centreX = width / 2f
+            canvas.drawCircle(centreX, height * 0.38f, width * 0.14f, placeholder)
+            val shoulders = RectF(centreX - width * 0.25f, height * 0.60f, centreX + width * 0.25f, height * 0.95f)
+            canvas.drawOval(shoulders, placeholder)
+        }
         canvas.restore()
 
         oval.set(inset, inset, width - inset, height - inset)
         canvas.drawOval(oval, ring)
+
+        if (showBadge && unread > 0) {
+            val radius = width * 0.26f
+            val centreX = width - radius - 1f * density
+            val centreY = radius + 1f * density
+            canvas.drawCircle(centreX, centreY, radius, badgeFill)
+            badgeText.textSize = radius * (if (unread > 9) 0.85f else 1.05f)
+            val text = if (unread > 99) "99+" else unread.toString()
+            val baseline = centreY - (badgeText.descent() + badgeText.ascent()) / 2f
+            canvas.drawText(text, centreX, baseline, badgeText)
+        }
+    }
+}
+
+/** The panel: who the chat is with, the recent messages, and a field to reply in. */
+internal class PanelView(context: Context, private val onSend: (String) -> Unit) : LinearLayout(context) {
+    private val density = context.resources.displayMetrics.density
+    private val title = TextView(context)
+    private val list = LinearLayout(context)
+    private val scroll = ScrollView(context)
+    private val field = EditText(context)
+    private val send = TextView(context)
+
+    init {
+        orientation = VERTICAL
+        background = GradientDrawable().apply {
+            cornerRadius = 18f * density
+            setColor(0xF21E1F22.toInt())
+            setStroke((1f * density).toInt(), 0x33FFFFFF)
+        }
+        setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+
+        title.setTextColor(Color.WHITE)
+        title.textSize = 16f
+        title.typeface = Typeface.DEFAULT_BOLD
+        title.maxLines = 1
+        addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        list.orientation = VERTICAL
+        scroll.addView(list)
+        scroll.isFillViewport = true
+        val scrollParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        scrollParams.topMargin = (8 * density).toInt()
+        addView(scroll, scrollParams)
+
+        val row = LinearLayout(context)
+        row.orientation = HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+
+        field.hint = "Message"
+        field.setTextColor(Color.WHITE)
+        field.setHintTextColor(0xFFAAAAAA.toInt())
+        field.textSize = 14f
+        field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        field.imeOptions = EditorInfo.IME_ACTION_SEND
+        field.setBackgroundColor(0x00000000)
+        field.setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+        field.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                submit()
+                true
+            } else {
+                false
+            }
+        }
+        row.addView(field, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        send.text = "Send"
+        send.setTextColor(Color.WHITE)
+        send.textSize = 14f
+        send.typeface = Typeface.DEFAULT_BOLD
+        send.setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
+        send.background = GradientDrawable().apply {
+            cornerRadius = 16f * density
+            setColor(0xFF5865F2.toInt())
+        }
+        send.setOnClickListener { submit() }
+        row.addView(send, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        val rowParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        rowParams.topMargin = (8 * density).toInt()
+        addView(row, rowParams)
+    }
+
+    private fun submit() {
+        val text = field.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return
+        field.setText("")
+        onSend(text)
+    }
+
+    fun show(chat: ChatSnapshot?, avatar: Bitmap?) {
+        title.text = chat?.channelName?.takeIf { it.isNotEmpty() } ?: "No chat yet"
+        list.removeAllViews()
+
+        if (chat == null || chat.messages.isEmpty()) {
+            val empty = TextView(context)
+            empty.text = "No messages yet."
+            empty.setTextColor(0xFFAAAAAA.toInt())
+            empty.textSize = 13f
+            list.addView(empty)
+        } else {
+            for (message in chat.messages) {
+                val row = TextView(context)
+                val name = if (message.mine) "You" else message.author
+                row.text = "$name\n${message.text}"
+                row.setTextColor(if (message.mine) 0xFFB5C4FF.toInt() else 0xFFE3E5E8.toInt())
+                row.textSize = 13f
+                row.setLineSpacing(2f * density, 1f)
+                val params = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                params.topMargin = (6 * density).toInt()
+                list.addView(row, params)
+            }
+        }
+
+        post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 }
