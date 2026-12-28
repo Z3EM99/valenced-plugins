@@ -1004,7 +1004,7 @@
       "author": "Z3EM_EGY",
       "icon": "UserCircleIcon",
       "channels": {
-        "latest": "1.0.37"
+        "latest": "1.0.38"
       },
       "versions": {
         "1.0.0": {
@@ -1401,6 +1401,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.custom-profile@1.0.37.zip",
           "sha256": "30cb3dea58aa14d371eca3e821533f50a750ee7dbc252aae6ff8bb093fb21590",
           "size": 28130,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.38": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.custom-profile@1.0.38.zip",
+          "sha256": "29ae8c27fdaec1dee03d315f42b48ffc7ff6618f3d7d6d0d8d7c8682cccb882c",
+          "size": 28143,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
@@ -3263,56 +3276,6 @@
             },
             "discord": {
               "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
-    "com.z3em99.plugin-doctor": {
-      "name": "Plugin Doctor",
-      "description": "Records why a plugin failed to load or start, and copies the report.",
-      "author": "Z3EM_EGY",
-      "icon": "WrenchIcon",
-      "channels": {
-        "latest": "1.0.2"
-      },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-doctor@1.0.0.zip",
-          "sha256": "dc50a7bb4b8f6cca9725f631a111a1b7279ebfe6705731f4f6a0c6efc225a8bb",
-          "size": 3071,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-doctor@1.0.1.zip",
-          "sha256": "93b8144f5f1cf8439e8a3048805d14a7f402da0ce2c05d7f0bf6d11bd069a6ec",
-          "size": 4166,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
-            }
-          }
-        },
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-doctor@1.0.2.zip",
-          "sha256": "f9ccf7d878fa2f5a1f4deb271669d6011b45245e951753ccce264440969a212d",
-          "size": 4324,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": "*"
             }
           }
         }
