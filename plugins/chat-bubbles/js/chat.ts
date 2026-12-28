@@ -333,9 +333,60 @@ function bodyOf(message: Any, mine: boolean): string {
 	return ''
 }
 
+/** A group DM: Discord calls it type 3, and it is a private channel with more than one recipient. */
+function isGroup(channel: Any | undefined, recipients: string[]): boolean {
+	if (typeof channel?.type === 'number' && channel.type === 3) return true
+	return recipients.length > 1
+}
+
+/** The members of a private channel, as ids. A group DM answers here; a one-to-one DM has one. */
+function recipientsOf(channel: Any | undefined): string[] {
+	const recipients = channel?.recipients
+	if (!Array.isArray(recipients)) return []
+	return recipients.filter((id: unknown) => typeof id === 'string' && id.length > 0) as string[]
+}
+
+/** A user's picture at panel size, or nothing when the store will not say. */
+function avatarOf(user: Any | undefined): string {
+	if (!user) return ''
+	try {
+		const url = user.getAvatarURL?.(null, 128) ?? user.getAvatarURL?.(undefined, 128) ?? ''
+		return typeof url === 'string' ? url : ''
+	} catch (error) {
+		noteError('getAvatarURL', error)
+		return ''
+	}
+}
+
+/** The name a group goes by: its own name if it has one, otherwise the members, him aside. */
+function groupTitle(channel: Any | undefined, recipients: string[], me: string): string {
+	const own = typeof channel?.name === 'string' ? channel.name.trim() : ''
+	if (own) return own
+	const names: string[] = []
+	for (const id of recipients) {
+		if (id === me) continue
+		const user = userOf(id)
+		const name = user?.globalName ?? user?.username ?? ''
+		if (typeof name === 'string' && name.length > 0) names.push(name)
+		if (names.length >= 3) break
+	}
+	if (names.length > 0) return names.join(', ')
+	return 'Group'
+}
+
+/** The group's own icon, when it has one. Without it the members' pictures are composed instead. */
+function groupIcon(channel: Any | undefined): string {
+	const hash = typeof channel?.icon === 'string' ? channel.icon : ''
+	const id = typeof channel?.id === 'string' ? channel.id : ''
+	if (!hash || !id) return ''
+	const extension = hash.startsWith('a_') ? 'gif' : 'png'
+	return `https://cdn.discordapp.com/channel-icons/${id}/${hash}.${extension}?size=128`
+}
+
 function displayName(channel: Any | undefined, other: Any | undefined): string {
-	const candidate =
-		other?.globalName ?? other?.username ?? channel?.name ?? channel?.recipients?.[0] ?? ''
+	const recipients = recipientsOf(channel)
+	if (isGroup(channel, recipients)) return groupTitle(channel, recipients, currentUserId())
+	const candidate = other?.globalName ?? other?.username ?? channel?.name ?? ''
 	return typeof candidate === 'string' && candidate.length > 0 ? candidate : 'Direct message'
 }
 
@@ -343,6 +394,8 @@ function displayName(channel: Any | undefined, other: Any | undefined): string {
 export async function pushChatToNative(): Promise<void> {
 	const started = Date.now()
 	const newest = newestDm()
+	const picked = Date.now() - started
+	if (picked > 400) log(`picking the chat took ${picked}ms`)
 
 	if (!newest) {
 		if (channelId) {
@@ -360,9 +413,13 @@ export async function pushChatToNative(): Promise<void> {
 
 	if (newest.id !== channelId) {
 		channelId = newest.id
-		const channel = channelOf(newest.id)
-		const other = userOf(channel?.recipients?.[0] ?? '')
-		channelName = displayName(channel, other)
+		const pickedChannel = channelOf(newest.id)
+		const pickedRecipients = recipientsOf(pickedChannel)
+		const other = userOf(pickedRecipients[0] ?? '')
+		channelName = displayName(pickedChannel, other)
+		if (isGroup(pickedChannel, pickedRecipients)) {
+			log(`the picked conversation is a group: ${pickedRecipients.length} recipients`)
+		}
 		localMarker = ''
 		fallbackUnread = 0
 		lastLoggedUnread = -1
@@ -370,26 +427,30 @@ export async function pushChatToNative(): Promise<void> {
 	}
 
 	const channel = channelOf(channelId)
-	const other = userOf(channel?.recipients?.[0] ?? '')
 	const me = currentUserId()
+	const recipients = recipientsOf(channel)
+	const group = isGroup(channel, recipients)
 
+	// A group has no single other person: its own icon stands for it, and without one the native
+	// half composes the members' pictures. Either way the header follows the conversation picked.
 	let avatarUrl = ''
-	try {
-		avatarUrl = other?.getAvatarURL?.(null, 128) ?? other?.getAvatarURL?.(undefined, 128) ?? ''
-	} catch (error) {
-		noteError('getAvatarURL', error)
+	const memberAvatars: string[] = []
+	if (group) {
+		avatarUrl = groupIcon(channel)
+		if (!avatarUrl) {
+			for (const id of recipients) {
+				if (id === me) continue
+				const url = avatarOf(userOf(id))
+				if (url) memberAvatars.push(url)
+				if (memberAvatars.length >= 4) break
+			}
+		}
+	} else {
+		avatarUrl = avatarOf(userOf(recipients[0] ?? ''))
 	}
-	if (typeof avatarUrl !== 'string') avatarUrl = ''
 
 	// His own picture as well, so his own messages carry one in the panel.
-	let myAvatarUrl = ''
-	try {
-		const me = userOf(currentUserId())
-		myAvatarUrl = me?.getAvatarURL?.(null, 128) ?? me?.getAvatarURL?.(undefined, 128) ?? ''
-	} catch (error) {
-		noteError('his own getAvatarURL', error)
-	}
-	if (typeof myAvatarUrl !== 'string') myAvatarUrl = ''
+	const myAvatarUrl = avatarOf(userOf(me))
 
 	const sorted = newest.messages
 		.filter((message) => typeof message?.id === 'string')
@@ -429,7 +490,9 @@ export async function pushChatToNative(): Promise<void> {
 	// hundred messages, so an unchanged chat is not pushed at all: that keeps the bridge quiet and
 	// the panel from rebuilding itself for nothing.
 	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
-	const signature = `${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${Math.min(unread, 99)}|${recent.length}|${newestId}`
+	const signature =
+		`${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${memberAvatars.join(',')}|` +
+		`${Math.min(unread, 99)}|${recent.length}|${newestId}`
 	if (signature === lastPush) {
 		// One line when the pushes stop, one when they start again: not one every poll.
 		if (!pushPaused) {
@@ -444,12 +507,16 @@ export async function pushChatToNative(): Promise<void> {
 	}
 	lastPush = signature
 
-	await call('pushChat', [
+	// The bridge must never hold the poll: if the native half does not answer, the loop carries on
+	// and the log says so, instead of the panel freezing on whatever it was showing.
+	await Promise.race([
+		call('pushChat', [
 		JSON.stringify({
 			channelId,
 			channelName,
 			avatarUrl,
 			myAvatarUrl,
+			memberAvatars,
 			newest: newestId,
 			unread: Math.min(unread, 99),
 			messages: recent
@@ -476,6 +543,13 @@ export async function pushChatToNative(): Promise<void> {
 			// A message with nothing readable at all is dropped rather than drawn as an empty row.
 			.filter((message) => message.text.length > 0),
 		}),
+		]),
+		new Promise((resolve) =>
+			setTimeout(() => {
+				log('the push did not come back in 3s; the poll carried on')
+				resolve(null)
+			}, 3000),
+		),
 	])
 	log(
 		`push sent: ${recent.length} messages, read and handover took ${Date.now() - started}ms`,
