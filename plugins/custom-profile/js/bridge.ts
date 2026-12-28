@@ -5,18 +5,27 @@
  * The editor screen keeps its profile in its own shape, per account. The
  * drawing side keeps one profile in the shape it draws from. This file is the
  * join: the screen's record lives in the same document as everything else, and
- * every save is copied across into the profile that is drawn, so a save shows
- * on the account straight away.
+ * every save is copied across into the profile that is drawn.
+ *
+ * Nothing here runs while the app is starting. The reference to the storage
+ * document is kept, and the rest happens the first time a screen is opened.
  */
 import { Stores } from '@valenced/discord/flux'
 import type { JsonStorage } from '@valenced/json-storage'
 import type { CustomProfileData } from './ported/data'
+import { syncFromStorage } from './ported/store'
 import { redraw } from './render'
 import { hasAnything, saveProfile, settings, type PortedSaved, type Profile } from './store'
 
 let storage: JsonStorage<any> | null = null
+let started = false
 
 const EMPTY: Required<PortedSaved> = { accounts: {}, enabled: {}, presets: {}, layouts: {} }
+
+/** Keeps the document for later. Reading it waits until a screen is opened. */
+export function bindPorted(next: JsonStorage<any> | null): void {
+	storage = next
+}
 
 /** The signed-in account, the only one this build draws over. */
 export function signedInId(): string | undefined {
@@ -31,10 +40,10 @@ export function signedInId(): string | undefined {
 export function readPorted(): Required<PortedSaved> {
 	const saved = (storage?.cache as any)?.ported as PortedSaved | undefined
 	return {
-		accounts: { ...(saved?.accounts ?? {}) },
-		enabled: { ...(saved?.enabled ?? {}) },
-		presets: { ...(saved?.presets ?? {}) },
-		layouts: { ...(saved?.layouts ?? {}) },
+		accounts: { ...(saved?.accounts ?? EMPTY.accounts) },
+		enabled: { ...(saved?.enabled ?? EMPTY.enabled) },
+		presets: { ...(saved?.presets ?? EMPTY.presets) },
+		layouts: { ...(saved?.layouts ?? EMPTY.layouts) },
 	}
 }
 
@@ -45,7 +54,47 @@ export function writeSection(section: string, value: unknown): void {
 	} catch {
 		// A profile that cannot be stored still applies until the app closes.
 	}
-	if (section === 'accounts' || section === 'enabled') projectToProfile()
+	if (section === 'accounts' || section === 'enabled') {
+		// Off this call's stack: the screen that saved redraws right after.
+		setTimeout(() => {
+			try {
+				projectToProfile()
+			} catch {
+				// The drawing side catches up on the next save.
+			}
+		}, 0)
+	}
+}
+
+/**
+ * What the screen needs before it can show anything: an older saved profile
+ * carried into its shape, and its own cache filled. Called once, from a timer,
+ * the first time a screen is opened. Never from start.
+ */
+export function startPorted(): void {
+	if (started || !storage) return
+	started = true
+	try {
+		const id = signedInId()
+		const ported = readPorted()
+		const current = settings().profile
+		if (id && !ported.accounts[id] && hasAnything(current)) {
+			writeSection('accounts', { ...ported.accounts, [id]: profileToData(current) })
+			writeSection('enabled', { ...ported.enabled, [id]: true })
+		}
+	} catch {
+		// Nothing saved yet is not a failure.
+	}
+	try {
+		syncFromStorage()
+	} catch {
+		// The screen starts empty rather than not at all.
+	}
+	try {
+		projectToProfile()
+	} catch {
+		// The drawing side catches up on the next save.
+	}
 }
 
 /** Copies the signed-in account's saved profile into the shape the drawing code reads. */
@@ -157,23 +206,4 @@ export function profileToData(profile: Profile): CustomProfileData {
 		}
 	}
 	return data
-}
-
-/** Called once the document is loaded: keeps an older saved profile, and shows the current one. */
-export function bindPorted(next: JsonStorage<any> | null): void {
-	storage = next
-	if (!next) return
-	try {
-		const id = signedInId()
-		const ported = readPorted()
-		const current = settings().profile
-		// A profile saved before this editor existed is still the user's profile.
-		if (id && !ported.accounts[id] && hasAnything(current)) {
-			writeSection('accounts', { ...ported.accounts, [id]: profileToData(current) })
-			writeSection('enabled', { ...ported.enabled, [id]: true })
-		}
-		projectToProfile()
-	} catch {
-		// Nothing saved yet is not a failure.
-	}
 }

@@ -126,6 +126,21 @@ export function bind(next: JsonStorage<Settings> | null): void {
 	storage = next
 }
 
+/**
+ * The document is handed over while the app is starting, where nothing may be
+ * read, and bound the first time a screen is opened.
+ */
+let pending: JsonStorage<Settings> | null = null
+
+export function keepStorage(next: JsonStorage<Settings> | null): void {
+	pending = next
+	if (!next) storage = null
+}
+
+export function ensureBound(): void {
+	if (pending && !storage) bind(pending)
+}
+
 /** Runs after every save, so open screens redraw. */
 export function setChangeHandler(handler: () => void): void {
 	onChange = handler

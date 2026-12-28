@@ -17,9 +17,8 @@ import {
 } from 'react-native'
 import PortedEditorHost from './ported-host'
 import { copyLog, log } from './log'
-import { runProbe } from './probe'
 import { redraw } from './render'
-import { hasAnything, setEnabled, useSettings, type Profile } from './store'
+import { ensureBound, hasAnything, setEnabled, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -50,6 +49,9 @@ function Row(props: {
 }
 
 export default function SettingsScreen() {
+	// The storage document is bound here, the first time this screen is drawn,
+	// rather than while the app was starting.
+	ensureBound()
 	const settings = useSettings()
 	const [editing, setEditing] = useState(false)
 	const [copied, setCopied] = useState(false)
@@ -74,22 +76,7 @@ export default function SettingsScreen() {
 						hint={summary}
 						onPress={() => setEditing(true)}
 					/>
-					<View style={s.divider} />
-					<Row
-						title="Show my custom profile"
-						hint="Only you see it. Off keeps what you saved."
-						right={
-							<Switch
-								value={settings.enabled}
-								onValueChange={value => {
-									setEnabled(value)
-									redraw()
-								}}
-								trackColor={{ false: '#3a3c42', true: BLUE }}
-							/>
-						}
-					/>
-					<View style={s.divider} />
+					
 					<Row
 						title="Run probe"
 						hint="Reads what this Discord build has for badges and the shop, and copies it."
