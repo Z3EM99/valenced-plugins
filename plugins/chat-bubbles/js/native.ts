@@ -8,7 +8,6 @@ export interface Snapshot {
 	panel: boolean
 	permission: boolean
 	package: string
-	usage?: boolean
 	type: number
 	unread: number
 	channel: string
@@ -66,12 +65,6 @@ export const setSettingsOpen = (open: boolean): Promise<null> =>
 /** Tells the native half whether a reply has any route on this build, so the panel can say so. */
 export const setSendAvailable = (available: boolean): Promise<null> =>
 	call<null>('setSendAvailable', [available])
-
-/** True once when the panel's call button was pressed. */
-export const takeCallRequest = (): Promise<boolean> => call<boolean>('takeCallRequest')
-
-/** Opens the system Usage access screen, which the front-app check needs. */
-export const openUsageSettings = (): Promise<null> => call<null>('openUsageSettings')
 
 /** The app's own state, from React Native: active when Discord is in front, background when not. */
 export const setAppState = (state: string): Promise<null> => call<null>('setAppState', [state])
