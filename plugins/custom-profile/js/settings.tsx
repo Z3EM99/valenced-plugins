@@ -7,10 +7,11 @@
  * know how to host it.
  */
 import { useState, type ReactNode } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import PortedEditorHost from './ported-host'
 import { copyLog } from './log'
-import { ensureBound, hasAnything, useSettings, type Profile } from './store'
+import { redraw } from './render'
+import { ensureBound, hasAnything, setLookInEdit, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -70,6 +71,25 @@ export default function SettingsScreen() {
 					/>
 					<View style={s.divider} />
 					<Row
+						title="Custom look in Edit"
+						hint={
+							settings.lookInEdit
+								? 'On: your profile screen shows your custom look.'
+								: 'Off: your profile screen shows the real one.'
+						}
+						right={
+							<Switch
+								value={settings.lookInEdit}
+								onValueChange={next => {
+									setLookInEdit(next)
+									// Screens already open read the new setting on their next draw
+									redraw()
+								}}
+							/>
+						}
+					/>
+					<View style={s.divider} />
+					<Row
 						title="Copy log"
 						hint={copied ? 'Copied to the clipboard' : 'What the plugin found and did.'}
 						onPress={() => {
@@ -80,7 +100,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.24</Text>
+				<Text style={s.foot}>Custom Profile 1.0.25</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
