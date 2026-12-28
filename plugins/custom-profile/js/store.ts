@@ -74,6 +74,9 @@ export interface Profile {
 	color2?: number
 	/** Shown as the account's age, YYYY-MM-DD. */
 	createdAt?: string
+	/** Local display only: never drawn from anyone else's profile, never sent anywhere. */
+	email?: string
+	phone?: string
 	badges?: Badges
 	cosmetics?: Cosmetics
 }

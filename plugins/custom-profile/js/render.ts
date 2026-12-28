@@ -371,6 +371,43 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 	})
 }
 
+/**
+ * Fills the badge library from profiles the client already holds, so the chips
+ * carry real badge pictures the first time the screen is opened instead of
+ * waiting for him to browse. His own profile is read first.
+ */
+export function seedBadgeLibrary(limit = 40): void {
+	try {
+		const store = (Stores as Any)?.UserProfileStore
+		const users = (Stores as Any)?.UserStore
+		if (!store?.getUserProfile) return
+		const ids: string[] = []
+		const mine = myId()
+		if (mine) ids.push(mine)
+		try {
+			const all = users?.getUsers?.()
+			if (all && typeof all === 'object') {
+				for (const id of Object.keys(all)) {
+					if (ids.length >= limit) break
+					if (!ids.includes(id)) ids.push(id)
+				}
+			}
+		} catch {
+			// Without a user map, his own profile is still read below.
+		}
+		for (const id of ids) {
+			try {
+				collectBadges(store.getUserProfile(id))
+			} catch {
+				// One profile that will not load does not stop the rest.
+			}
+		}
+		log(`badges: library seeded from ${ids.length} profiles`)
+	} catch (error) {
+		noteError('seed badges', error)
+	}
+}
+
 /** Makes Discord draw the signed-in user again after a save. */
 export function redraw(): void {
 	for (const name of ['UserStore', 'UserProfileStore']) {

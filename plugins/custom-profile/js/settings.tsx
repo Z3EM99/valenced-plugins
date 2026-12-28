@@ -18,7 +18,7 @@ import {
 import Editor from './editor'
 import { copyLog, log } from './log'
 import { runProbe } from './probe'
-import { redraw } from './render'
+import { redraw, seedBadgeLibrary } from './render'
 import {
 	addPreset,
 	hasAnything,
@@ -61,6 +61,14 @@ export default function SettingsScreen() {
 	const settings = useSettings()
 	const [editing, setEditing] = useState(false)
 	const [copied, setCopied] = useState(false)
+	const [, bump] = useState(0)
+
+	// Fills the badge pictures from profiles Discord already holds, so the
+	// chips have real art the first time the editor opens.
+	useEffect(() => {
+		seedBadgeLibrary()
+		bump(1)
+	}, [])
 
 	const onSave = (profile: Profile) => {
 		saveProfile(profile)
@@ -76,6 +84,11 @@ export default function SettingsScreen() {
 				presets={settings.presets}
 				badgeArt={settings.badgeArt}
 				onSave={onSave}
+				onRepair={() => {
+					saveProfile(settings.profile)
+					redraw()
+					log('repair: profile applied again')
+				}}
 				onSavePreset={(name, profile) => {
 					addPreset(name, profile)
 					log(`preset saved: ${name}`)
@@ -142,7 +155,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.4</Text>
+				<Text style={s.foot}>Custom Profile 1.0.5</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
