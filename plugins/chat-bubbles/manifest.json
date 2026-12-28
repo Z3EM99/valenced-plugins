@@ -1,7 +1,7 @@
 {
 	"format": 1,
 	"id": "com.z3em99.chat-bubbles",
-	"name": "Chat Bubbles",
+	"name": "Floating Bubbles",
 	"description": "A floating chat bubble that stays on screen over other apps. Proof of concept for a native overlay window.",
 	"author": "Z3EM_EGY",
 	"icon": "SparklesIcon",
