@@ -16,7 +16,7 @@ import { Button, Stack, TableRow, TableRowGroup, TableSwitchRow, Text, TextInput
 import { semanticColorOf } from "../adapters/color";
 import { bottomBarPadding, layoutWidth, useEdgeInsets } from "../adapters/insets";
 import { createStyles, TextStyleSheet } from "../adapters/styles";
-import { memo, type ReactNode, startTransition, useCallback, useEffect, useMemo, useState } from "react";
+import { memo as reactMemo, type ReactNode, startTransition, useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Image, PixelRatio, Pressable, ScrollView, Text as PlainText, useWindowDimensions, View } from "react-native";
 
 import { getStore } from "../adapters/common";
@@ -136,7 +136,20 @@ function Divider() {
     return <View style={useStyles().divider} />;
 }
 
-const Pill = memo(function Pill({ label, icon, active, onPress }: { label: string; icon?: string; active: boolean; onPress: () => void; }) {
+/**
+ * A component that only redraws when its props change, where the runtime offers
+ * that, and the plain component where it does not: the call is made while the
+ * plugin is loading, so it must never be the thing that throws there.
+ */
+function remember<T>(component: T): T {
+    try {
+        return typeof reactMemo === "function" ? reactMemo(component as never) as unknown as T : component;
+    } catch {
+        return component;
+    }
+}
+
+const Pill = remember(function Pill({ label, icon, active, onPress }: { label: string; icon?: string; active: boolean; onPress: () => void; }) {
     const styles = useStyles();
     return <Pressable onPress={onPress} style={[styles.pill, active && styles.pillOn]} accessibilityRole="button" accessibilityState={{ selected: active }}>
         {icon ? <Image source={{ uri: icon }} style={{ width: 16, height: 16 }} resizeMode="contain" resizeMethod="resize" /> : null}
@@ -305,7 +318,7 @@ type Setter = <K extends keyof CustomProfileData>(key: K, val: CustomProfileData
 type BadgeData = Pick<CustomProfileData, "badgeFlags" | "nitroLevel" | "boostMonths" | "customBadgeIds" | "tieredBadges" | "oldName">;
 
 // Drawn again only when the badges change, not on every letter typed elsewhere in the editor
-const BadgePicker = memo(function BadgePicker({ set, ...data }: BadgeData & { set: Setter; }) {
+const BadgePicker = remember(function BadgePicker({ set, ...data }: BadgeData & { set: Setter; }) {
     const selected = data.badgeFlags ?? 0;
     const nitroType = data.nitroLevel ?? -1;
     const boostLevel = data.boostMonths ?? -1;
@@ -436,7 +449,7 @@ interface GridItem {
 
 const GRID_GAP = 6;
 
-const GridTile = memo(function GridTile({ item, size, active, fit, named, onPick }: {
+const GridTile = remember(function GridTile({ item, size, active, fit, named, onPick }: {
     item: GridItem;
     size: { width: number; height: number; };
     active: boolean;
@@ -461,7 +474,7 @@ const GridTile = memo(function GridTile({ item, size, active, fit, named, onPick
 });
 
 // The shop has hundreds of items: a list that only draws the rows on screen, in a box like Endcord PC's
-const ShopGrid = memo(function ShopGrid({ items, tile, selected, fit, named, onPick }: {
+const ShopGrid = remember(function ShopGrid({ items, tile, selected, fit, named, onPick }: {
     items: GridItem[];
     tile: { width: number; height: number; };
     selected?: string;
@@ -556,7 +569,7 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone 
     </Stack>;
 }
 
-const DecorationPicker = memo(function DecorationPicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
+const DecorationPicker = remember(function DecorationPicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
     // The shop's decorations, then the ones it no longer sells that Endcord still knows, as on Endcord PC
     const items = useMemo(() => {
         const seen = new Set<string>();
@@ -569,7 +582,7 @@ const DecorationPicker = memo(function DecorationPicker({ selected, shop, set }:
         onPick={pick} onNone={() => set("decorationAsset", undefined)} />;
 });
 
-const EffectPicker = memo(function EffectPicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
+const EffectPicker = remember(function EffectPicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
     const items = useMemo(() => shop.map(({ skuId, name, item }) => {
         // The shop's preview, like Endcord PC, but shrunk to the tile: the originals are over a megabyte each, and the
         // list shows dozens at once
@@ -591,7 +604,7 @@ function frameThumbnail(frame: ShopCollectible): string | undefined {
     return layer ? `https://cdn.discordapp.com/media/v1/collectibles-shop/${frame.skuId}/${layer.id}/static` : undefined;
 }
 
-const FramePicker = memo(function FramePicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
+const FramePicker = remember(function FramePicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
     const items = useMemo(() => shop.map(frame => {
         const image = shopThumbnail(getDecorationUrl(frame.skuId), thumbSizes().frame.width, thumbSizes().frame.height);
         const layer = frameThumbnail(frame);
@@ -602,7 +615,7 @@ const FramePicker = memo(function FramePicker({ selected, shop, set }: { selecte
         onPick={pick} onNone={() => set("profileFrameId", undefined)} />;
 });
 
-const NameplatePicker = memo(function NameplatePicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
+const NameplatePicker = remember(function NameplatePicker({ selected, shop, set }: { selected?: string; shop: ShopCollectible[]; set: Setter; }) {
     const items = useMemo(() => shop.map(plate => ({
         id: plate.skuId,
         name: plate.name,
@@ -619,7 +632,7 @@ const NameplatePicker = memo(function NameplatePicker({ selected, shop, set }: {
 
 const NAME_COLOR = 0x9ccbff;
 
-const NameStylePicker = memo(function NameStylePicker({ value, previewName, set }: { value?: DisplayNameStyles; previewName: string; set: Setter; }) {
+const NameStylePicker = remember(function NameStylePicker({ value, previewName, set }: { value?: DisplayNameStyles; previewName: string; set: Setter; }) {
     const styles = useStyles();
     // Discord's own fonts and effects, read from its enums so new ones show up by themselves
     const fonts = useMemo(nameFonts, []);
