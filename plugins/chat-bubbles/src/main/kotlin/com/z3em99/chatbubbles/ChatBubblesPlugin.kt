@@ -61,6 +61,7 @@ import org.json.JSONObject
 private const val TAG = "ChatBubbles"
 private const val ID = "com.z3em99.chat-bubbles"
 private const val BUBBLE_DP = 56f
+private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
 private const val STATE_FILE = "state.txt"
 
@@ -232,11 +233,14 @@ internal object Overlay {
                 }
             }
             if (root.has("badge")) {
-                badge = root.optBoolean("badge", badge)
-                note("unread badge ${if (badge) "on" else "off"}")
-                main.post {
-                    bubbleView?.setBadge(badge)
-                    bubbleView?.invalidate()
+                val wanted = root.optBoolean("badge", badge)
+                if (wanted != badge) {
+                    badge = wanted
+                    note("unread badge ${if (badge) "on" else "off"}")
+                    main.post {
+                        bubbleView?.setBadge(badge)
+                        bubbleView?.invalidate()
+                    }
                 }
             }
         } catch (t: Throwable) {
@@ -329,7 +333,9 @@ internal object Overlay {
                 return@post
             }
 
-            val size = (sizeDp * context.resources.displayMetrics.density).toInt()
+            // The window stays at the largest bubble size and the circle is drawn inside it, so the
+            // slider only redraws: no window churn, no flicker, and the picture and badge scale with it.
+            val size = (MAX_BUBBLE_DP * context.resources.displayMetrics.density).toInt()
             val layout = WindowManager.LayoutParams(
                 size,
                 size,
@@ -339,10 +345,12 @@ internal object Overlay {
                 PixelFormat.TRANSLUCENT,
             )
             layout.gravity = Gravity.TOP or Gravity.START
-            layout.x = 0
-            layout.y = context.resources.displayMetrics.heightPixels / 3
+            val metrics = context.resources.displayMetrics
+            layout.x = (metrics.widthPixels - size - (16 * metrics.density).toInt()).coerceAtLeast(0)
+            layout.y = metrics.heightPixels / 3
 
             val view = BubbleView(context)
+            view.setSize(sizeDp)
             view.setUnread(chat?.unread ?: 0)
             view.setBadge(badge)
             view.setOpacity(opacity)
@@ -365,24 +373,12 @@ internal object Overlay {
         }
     }
 
-    /** Gives the window a new size without moving it off the spot the user put it on. */
+    /** Draws the bubble at its new size where it stands. The window itself never changes. */
     private fun resizeBubble() {
         val view = bubbleView ?: return
-        val windowManager = bubbleWindow ?: return
-        val layout = bubbleParams ?: return
-        val context = appContext ?: return
-        val size = (sizeDp * context.resources.displayMetrics.density).toInt()
-        val metrics = context.resources.displayMetrics
-        layout.width = size
-        layout.height = size
-        layout.x = layout.x.coerceIn(0, (metrics.widthPixels - size).coerceAtLeast(0))
-        layout.y = layout.y.coerceIn(0, (metrics.heightPixels - size).coerceAtLeast(0))
-        try {
-            windowManager.updateViewLayout(view, layout)
-            view.invalidate()
-        } catch (t: Throwable) {
-            note("resize failed: ${t.javaClass.simpleName}: ${t.message}")
-        }
+        view.setSize(sizeDp)
+        view.requestLayout()
+        view.invalidate()
     }
 
     /** Adds or removes the bubble to match the switch, the unread count and the mode. */
@@ -546,7 +542,9 @@ internal object Overlay {
             val bubbleSize = (sizeDp * density).toInt()
             val gap = (10 * density).toInt()
             val keyboard = (metrics.heightPixels * 0.32f).toInt()
-            val bubbleTop = bubbleParams?.y ?: 0
+            val windowSize = (MAX_BUBBLE_DP * density).toInt()
+            val windowInset = ((windowSize - bubbleSize) / 2).coerceAtLeast(0)
+            val bubbleTop = (bubbleParams?.y ?: 0) + windowInset
             val bubbleBottom = bubbleTop + bubbleSize
             val roomBelow = metrics.heightPixels - keyboard - bubbleBottom - gap
             val roomAbove = bubbleTop - gap
@@ -566,8 +564,8 @@ internal object Overlay {
             )
             layout.gravity = Gravity.TOP or Gravity.START
             val bubble = bubbleParams
-            layout.x = ((bubble?.x ?: 0) + bubbleSize / 2 - width / 2)
-                .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
+            val bubbleCentre = (bubble?.x ?: 0) + (MAX_BUBBLE_DP * density).toInt() / 2
+            layout.x = (bubbleCentre - width / 2).coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
             var top = if (below) bubbleBottom + gap else bubbleTop - gap - height
             top = top.coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
             if (top < bubbleBottom && top + height > bubbleTop) {
@@ -752,6 +750,12 @@ internal class BubbleView(context: Context) : View(context) {
     }
     private val avatarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
     private val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF23F43.toInt() }
+    private val badgeRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+    }
+    private val badgeRect = RectF()
     private val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
@@ -761,6 +765,7 @@ internal class BubbleView(context: Context) : View(context) {
     private val clip = Path()
     private var unread = 0
     private var showBadge = true
+    private var circleSize = 56f * density
     private var fillOpacity = 100
     private var avatar: Bitmap? = null
 
@@ -771,6 +776,11 @@ internal class BubbleView(context: Context) : View(context) {
 
     fun setUnread(count: Int) {
         unread = count
+    }
+
+    /** The bubble's diameter in dp, drawn inside a window that always holds the largest one. */
+    fun setSize(dp: Float) {
+        circleSize = dp * density
     }
 
     fun setAvatar(bitmap: Bitmap?) {
@@ -786,10 +796,14 @@ internal class BubbleView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val width = width.toFloat()
-        val height = height.toFloat()
+        // The circle sits centred in the window, whatever size the slider asks for.
+        val diameter = circleSize.coerceIn(0f, minOf(width.toFloat(), height.toFloat()))
+        val left = (width - diameter) / 2f
+        val top = (height - diameter) / 2f
+        val width = left + diameter
+        val height = top + diameter
         val inset = ring.strokeWidth / 2f + density
-        oval.set(inset, inset, width - inset, height - inset)
+        oval.set(left + inset, top + inset, width - inset, height - inset)
 
         // Only the bubble's own skin fades: the avatar and the badge stay readable.
         val alpha = (255f * fillOpacity / 100f).toInt().coerceIn(0, 255)
@@ -821,14 +835,23 @@ internal class BubbleView(context: Context) : View(context) {
         canvas.drawOval(oval, ring)
 
         if (showBadge && unread > 0) {
-            val radius = width * 0.26f
-            val centreX = width - radius - 1f * density
-            val centreY = radius + 1f * density
-            canvas.drawCircle(centreX, centreY, radius, badgeFill)
-            badgeText.textSize = radius * (if (unread > 9) 0.85f else 1.05f)
+            // Small enough to sit in the corner instead of eating the picture: a circle of about
+            // a third of the bubble's width, a thin white ring, and a number at 10sp.
             val text = if (unread > 99) "99+" else unread.toString()
-            val baseline = centreY - (badgeText.descent() + badgeText.ascent()) / 2f
-            canvas.drawText(text, centreX, baseline, badgeText)
+            badgeText.textSize = 10f * resources.displayMetrics.scaledDensity
+            val diameter = (width - left) * 0.30f
+            val pad = 3f * density
+            val badgeWidth = maxOf(diameter, badgeText.measureText(text) + pad * 2f)
+            val radius = diameter / 2f
+            val right = width - 1f * density
+            val badgeTop = top + 1f * density
+            badgeRect.set(right - badgeWidth, badgeTop, right, badgeTop + diameter)
+
+            canvas.drawRoundRect(badgeRect, radius, radius, badgeFill)
+            canvas.drawRoundRect(badgeRect, radius, radius, badgeRing)
+
+            val baseline = badgeRect.centerY() - (badgeText.descent() + badgeText.ascent()) / 2f
+            canvas.drawText(text, badgeRect.centerX(), baseline, badgeText)
         }
     }
 }
@@ -837,6 +860,7 @@ internal class BubbleView(context: Context) : View(context) {
 internal class PanelView(context: Context, private val onSend: (String) -> Unit) : LinearLayout(context) {
     private val density = context.resources.displayMetrics.density
     private val title = TextView(context)
+    private val face = AvatarView(context)
     private val list = LinearLayout(context)
     private val scroll = ScrollView(context)
     private val field = EditText(context)
@@ -847,11 +871,22 @@ internal class PanelView(context: Context, private val onSend: (String) -> Unit)
         background = GlassBackground(density, 22f)
         setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
 
+        val header = LinearLayout(context)
+        header.orientation = HORIZONTAL
+        header.gravity = Gravity.CENTER_VERTICAL
+
+        val faceSize = (36 * density).toInt()
+        val faceParams = LayoutParams(faceSize, faceSize)
+        faceParams.rightMargin = (10 * density).toInt()
+        header.addView(face, faceParams)
+
         title.setTextColor(Color.WHITE)
         title.textSize = 16f
         title.typeface = Typeface.DEFAULT_BOLD
         title.maxLines = 1
-        addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        header.addView(title, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         list.orientation = VERTICAL
         scroll.addView(list)
@@ -908,6 +943,7 @@ internal class PanelView(context: Context, private val onSend: (String) -> Unit)
 
     fun show(chat: ChatSnapshot?, avatar: Bitmap?) {
         title.text = chat?.channelName?.takeIf { it.isNotEmpty() } ?: "No chat yet"
+        face.setPicture(avatar)
         list.removeAllViews()
 
         if (chat == null || chat.messages.isEmpty()) {
@@ -1007,4 +1043,44 @@ internal class GlassBackground(private val density: Float, private val radiusDp:
 
     @Deprecated("Deprecated in Drawable")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/** The chat partner's picture, round, in the panel header. */
+internal class AvatarView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+    private val fallback = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5865F2.toInt() }
+    private val fallbackMark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * context.resources.displayMetrics.density
+    }
+    private val rect = RectF()
+    private val clip = Path()
+    private var picture: Bitmap? = null
+
+    fun setPicture(bitmap: Bitmap?) {
+        picture = bitmap
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val width = width.toFloat()
+        val height = height.toFloat()
+        rect.set(0f, 0f, width, height)
+        canvas.drawOval(rect, fallback)
+
+        clip.reset()
+        clip.addOval(rect, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(clip)
+        val current = picture
+        if (current != null) {
+            val source = Rect(0, 0, current.width, current.height)
+            canvas.drawBitmap(current, source, rect, paint)
+        } else {
+            canvas.drawCircle(width / 2f, height * 0.38f, width * 0.16f, fallbackMark)
+            canvas.drawOval(RectF(width * 0.24f, height * 0.60f, width * 0.76f, height * 0.95f), fallbackMark)
+        }
+        canvas.restore()
+    }
 }
