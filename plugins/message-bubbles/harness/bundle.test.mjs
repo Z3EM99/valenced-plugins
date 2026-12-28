@@ -91,7 +91,11 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 				StyleSheet: { create: s => s, hairlineWidth: 1 },
 				PanResponder: { create: () => ({ panHandlers: {} }) },
 			},
-			ReactJSXRuntime: { jsx: () => ({}), jsxs: () => ({}), Fragment: 'Fragment' },
+			ReactJSXRuntime: {
+				jsx: (type, props) => el(type, props),
+				jsxs: (type, props) => el(type, props),
+				Fragment: 'Fragment',
+			},
 		},
 		modules: {
 			finders: {
@@ -113,6 +117,24 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 			},
 		},
 		patcher: {
+			after: (target, key, hook) => {
+				const original = target[key]
+				target[key] = function (...args) {
+					return hook(original.apply(this, args))
+				}
+				return () => {
+					target[key] = original
+				}
+			},
+			before: (target, key, hook) => {
+				const original = target[key]
+				target[key] = function (...args) {
+					return original.apply(this, hook(args))
+				}
+				return () => {
+					target[key] = original
+				}
+			},
 			instead: (target, key, hook) => {
 				const original = target[key]
 				target[key] = function (...args) {
@@ -166,6 +188,8 @@ function makeWorld({ currentUser = 'me', roleColour = null, rows = true } = {}) 
 		Map,
 		WeakSet,
 		Reflect,
+		setTimeout,
+		clearTimeout,
 		globalThis: undefined,
 	}
 	sandbox.globalThis = sandbox
@@ -312,6 +336,48 @@ check('an inside avatar still draws round the row it is given', () => {
 	assert.equal(typeof row.type, 'function')
 	assert.notEqual(row.type, 'MessageRow')
 	assert.equal(row.props.style.borderRadius, 16)
+})
+
+check('an element carrying a message is dressed as it is created', () => {
+	// This is the route that does not need a component name: the element comes
+	// straight out of the client's JSX runtime, the way a row does on the phone.
+	const { sandbox } = makeWorld()
+	const runtime = sandbox.valenced.react.ReactJSXRuntime
+	const element = runtime.jsx('MessageRow', {
+		message: { id: 'm20', authorId: 'someone', channelId: 'c1' },
+	})
+	assert.equal(typeof element.type, 'function', 'a bubble view came back')
+	assert.notEqual(element.type, 'MessageRow')
+	assert.equal(element.props.style.backgroundColor, 'rgba(43,127,255,0.8)')
+	assert.equal(element.props.children[0].type, 'MessageRow')
+})
+
+check('the same message is not dressed twice in one pass', () => {
+	const { sandbox } = makeWorld()
+	const runtime = sandbox.valenced.react.ReactJSXRuntime
+	const message = { id: 'm21', authorId: 'someone', channelId: 'c1' }
+	const first = runtime.jsx('MessageContent', { message })
+	const second = runtime.jsx('MessageRow', { message })
+	assert.notEqual(first.type, 'MessageContent', 'the first is dressed')
+	assert.equal(second.type, 'MessageRow', 'the second is left alone')
+})
+
+check('an element made with createElement is dressed too', () => {
+	const { sandbox } = makeWorld()
+	const element = sandbox.valenced.react.React.createElement('MessageRow', {
+		message: { id: 'm22', authorId: 'someone', channelId: 'c1' },
+	})
+	assert.equal(typeof element.type, 'function')
+	assert.equal(element.props.style.borderRadius, 16)
+})
+
+check('a blacklisted message is not dressed at the element hook', () => {
+	const { sandbox, storage } = makeWorld()
+	storage.cache.blockedDms = ['c1']
+	const element = sandbox.valenced.react.ReactJSXRuntime.jsx('MessageRow', {
+		message: { id: 'm23', authorId: 'someone', channelId: 'c1' },
+	})
+	assert.equal(element.type, 'MessageRow')
 })
 
 check('a chat screen that is missing leaves the plugin running', () => {
