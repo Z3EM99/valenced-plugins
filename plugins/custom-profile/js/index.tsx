@@ -7,6 +7,7 @@
  * nothing is sent anywhere.
  */
 import { log } from './log'
+import { installProbe } from './probe'
 import { installRenderPatches } from './render'
 import SettingsScreen from './settings'
 import { bind, DEFAULTS, type Settings } from './store'
@@ -18,12 +19,13 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Custom Profile 1.0.2 started')
+		log('Custom Profile 1.0.3 started')
 		cleanup(() => bind(null))
 
 		if (plugin?.startedLate) plugin.requireReload?.()
 
 		installRenderPatches(cleanup)
+		installProbe(cleanup)
 	},
 	SettingsComponent: SettingsScreen,
 })

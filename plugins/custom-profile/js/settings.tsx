@@ -17,6 +17,7 @@ import {
 } from 'react-native'
 import Editor from './editor'
 import { copyLog, log } from './log'
+import { runProbe } from './probe'
 import { redraw } from './render'
 import {
 	addPreset,
@@ -51,7 +52,7 @@ function Row(props: {
 				<Text style={s.rowTitle}>{props.title}</Text>
 				{props.hint ? <Text style={s.rowHint}>{props.hint}</Text> : null}
 			</View>
-			{props.right ?? <Text style={s.chevron}>›</Text>}
+			{props.right ?? null}
 		</Pressable>
 	)
 }
@@ -59,6 +60,7 @@ function Row(props: {
 export default function SettingsScreen() {
 	const settings = useSettings()
 	const [editing, setEditing] = useState(false)
+	const [copied, setCopied] = useState(false)
 
 	const onSave = (profile: Profile) => {
 		saveProfile(profile)
@@ -118,10 +120,28 @@ export default function SettingsScreen() {
 						}
 					/>
 					<View style={s.divider} />
-					<Row title="Copy log" hint="What the plugin found and did." onPress={copyLog} />
+					<Row
+						title="Run probe"
+						hint="Reads what this Discord build has for badges and the shop, and copies it."
+						onPress={() => {
+							const lines = runProbe()
+							log(`probe run: ${lines} lines`)
+							copyLog()
+						}}
+					/>
+					<View style={s.divider} />
+					<Row
+						title="Copy log"
+						hint={copied ? 'Copied to the clipboard' : 'What the plugin found and did.'}
+						onPress={() => {
+							copyLog()
+							setCopied(true)
+							setTimeout(() => setCopied(false), 2000)
+						}}
+					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.2</Text>
+				<Text style={s.foot}>Custom Profile 1.0.3</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items. Nothing leaves this phone.
 				</Text>
@@ -145,12 +165,12 @@ const s = StyleSheet.create({
 		alignItems: 'center',
 		paddingHorizontal: 14,
 		paddingVertical: 14,
-		minHeight: 62,
+		minHeight: 64,
 	},
 	rowText: { flex: 1, paddingRight: 12 },
 	rowTitle: { color: TEXT, fontSize: 15, fontWeight: '600' },
 	rowHint: { color: MUTED, fontSize: 12, marginTop: 3 },
-	chevron: { color: '#5c5f66', fontSize: 20 },
+
 	divider: {
 		height: StyleSheet.hairlineWidth,
 		backgroundColor: LINE,

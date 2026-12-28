@@ -101,7 +101,7 @@ function ColourRow(props: {
 		<View style={s.colourWrap}>
 			<View style={s.colourRow}>
 				<Pressable
-					style={[s.swatch, { backgroundColor: toHex(props.value) || '#232428' }]}
+					style={[s.swatch, { backgroundColor: toHex(props.value) || BLUE }]}
 					onPress={props.onToggle}
 				/>
 				<TextInput
@@ -119,7 +119,7 @@ function ColourRow(props: {
 				</Pressable>
 				{props.value !== undefined ? (
 					<Pressable style={s.clear} onPress={props.onClear}>
-						<Text style={s.clearText}>✕</Text>
+						<Text style={s.clearText}>X</Text>
 					</Pressable>
 				) : null}
 			</View>
@@ -142,7 +142,13 @@ function ColourRow(props: {
 function Banner({ profile }: { profile: Profile }) {
 	const pair = gradientPair(profile)
 	if (profile.banner) {
-		return <Image source={{ uri: profile.banner }} style={s.bannerImage} />
+		return (
+			<Image
+				source={{ uri: profile.banner }}
+				style={s.bannerImage}
+				resizeMode="cover"
+			/>
+		)
 	}
 	if (!pair) return <View style={[s.bannerFill, { backgroundColor: BLUE }]} />
 	return (
@@ -168,7 +174,11 @@ export default function Editor({
 	onDeletePreset,
 	onClose,
 }: Props) {
-	const [draft, setDraft] = useState<Profile>(profile)
+	const [draft, setDraft] = useState<Profile>(() =>
+		profile.color1 === undefined && profile.color2 === undefined
+			? { ...profile, color1: 0x5865f2, color2: 0xeb459e }
+			: profile,
+	)
 	const [openPalette, setOpenPalette] = useState<'color1' | 'color2' | null>(null)
 	const [presetName, setPresetName] = useState('')
 	const [naming, setNaming] = useState(false)
@@ -234,7 +244,7 @@ export default function Editor({
 			<View style={s.header}>
 				<Text style={s.title}>Custom Profile</Text>
 				<Pressable style={s.close} onPress={onClose}>
-					<Text style={s.closeText}>✕</Text>
+					<Text style={s.closeText}>X</Text>
 				</Pressable>
 			</View>
 
@@ -289,14 +299,14 @@ export default function Editor({
 				<Field
 					label="Profile picture"
 					value={draft.avatar ?? ''}
-					placeholder="Image URL…"
+					placeholder="Image URL..."
 					onChange={value => set({ avatar: value.trim() ? value.trim() : undefined })}
 					onPaste={() => paste('avatar')}
 				/>
 				<Field
 					label="Banner"
 					value={draft.banner ?? ''}
-					placeholder="Image URL…"
+					placeholder="Image URL..."
 					onChange={value => set({ banner: value.trim() ? value.trim() : undefined })}
 					onPaste={() => paste('banner')}
 				/>
@@ -304,7 +314,7 @@ export default function Editor({
 					label="Bio"
 					hint="Up to 190 characters."
 					value={draft.bio ?? ''}
-					placeholder="My description…"
+					placeholder="My description..."
 					multiline
 					onChange={value => set({ bio: value.slice(0, 190) })}
 				/>
@@ -403,7 +413,7 @@ export default function Editor({
 					label="Avatar decoration"
 					hint="The decoration's asset."
 					value={shop.decoration ?? ''}
-					placeholder="a_abc123…"
+					placeholder="a_abc123..."
 					onChange={value => setShop({ decoration: value.trim() || undefined })}
 				/>
 				<Field
@@ -472,7 +482,7 @@ export default function Editor({
 							>
 								<Text style={s.presetText}>{preset.name}</Text>
 								<Pressable style={s.presetX} onPress={() => onDeletePreset(index)}>
-									<Text style={s.clearText}>✕</Text>
+									<Text style={s.clearText}>X</Text>
 								</Pressable>
 							</Pressable>
 						))
@@ -483,7 +493,7 @@ export default function Editor({
 						<TextInput
 							style={[s.input, s.presetInput]}
 							value={presetName}
-							placeholder="Preset name…"
+							placeholder="Preset name..."
 							placeholderTextColor="#5c5f66"
 							onChangeText={setPresetName}
 							autoFocus
@@ -536,7 +546,7 @@ export default function Editor({
 }
 
 const s = StyleSheet.create({
-	root: { flex: 1, backgroundColor: BG },
+	root: { flex: 1, backgroundColor: BG, overflow: 'hidden' },
 	header: {
 		height: 56,
 		flexDirection: 'row',
@@ -557,7 +567,7 @@ const s = StyleSheet.create({
 	},
 	closeText: { color: '#b7bac0', fontSize: 16 },
 	body: { flex: 1 },
-	bodyContent: { padding: 16, paddingBottom: 32 },
+	bodyContent: { padding: 16, paddingBottom: 40 },
 	card: {
 		backgroundColor: CARD,
 		borderRadius: 14,
@@ -565,9 +575,15 @@ const s = StyleSheet.create({
 		borderWidth: StyleSheet.hairlineWidth,
 		borderColor: '#232428',
 	},
-	banner: { height: 110, justifyContent: 'flex-start', alignItems: 'flex-end' },
+	banner: {
+		height: 120,
+		justifyContent: 'flex-start',
+		alignItems: 'flex-end',
+		overflow: 'hidden',
+		backgroundColor: BLUE,
+	},
 	bannerFill: { ...StyleSheet.absoluteFillObject },
-	bannerImage: { width: '100%', height: '100%' },
+	bannerImage: { width: '100%', height: 120 },
 	tag: {
 		margin: 8,
 		backgroundColor: 'rgba(0,0,0,0.45)',
@@ -608,15 +624,15 @@ const s = StyleSheet.create({
 		fontSize: 12,
 		letterSpacing: 1.1,
 		textTransform: 'uppercase',
-		marginTop: 22,
-		marginBottom: 10,
+		marginTop: 30,
+		marginBottom: 14,
 	},
-	field: { marginBottom: 14 },
+	field: { marginBottom: 18 },
 	label: { color: TEXT, fontSize: 14, fontWeight: '600', marginBottom: 6 },
 	inputRow: { flexDirection: 'row', alignItems: 'stretch' },
 	input: {
 		flex: 1,
-		height: 46,
+		height: 44,
 		backgroundColor: CARD,
 		borderWidth: StyleSheet.hairlineWidth,
 		borderColor: LINE,
@@ -635,7 +651,7 @@ const s = StyleSheet.create({
 		justifyContent: 'center',
 	},
 	sideText: { color: '#dcddde', fontSize: 13 },
-	hint: { color: MUTED, fontSize: 11, marginTop: 6 },
+	hint: { color: MUTED, fontSize: 11, marginTop: 8, lineHeight: 15 },
 	colourWrap: { marginBottom: 10 },
 	colourRow: { flexDirection: 'row', alignItems: 'center' },
 	swatch: {

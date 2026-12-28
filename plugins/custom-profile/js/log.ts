@@ -8,7 +8,7 @@
  */
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 
-const MAX = 250
+const MAX = 400
 const lines: string[] = []
 
 function stamp(): string {
