@@ -104,12 +104,17 @@ function Settings() {
 			const next = await setEnabledNative(value)
 			setState(next)
 			log(`switch turned ${value ? 'on' : 'off'}`)
+			// The window is added on the UI thread just after this call returns, so the
+			// status row is read again once it has had a moment to happen.
+			setTimeout(() => {
+				void refresh()
+			}, 700)
 		} catch (error) {
 			noteError('turning the bubble on or off', error)
 		} finally {
 			setBusy(false)
 		}
-	}, [])
+	}, [refresh])
 
 	const allow = useCallback(async () => {
 		try {
