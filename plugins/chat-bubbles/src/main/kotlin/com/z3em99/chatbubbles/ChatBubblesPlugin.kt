@@ -169,6 +169,7 @@ internal object Overlay {
     private var myAvatar: Bitmap? = null
     private var myAvatarFor: String = ""
     private var groupFor: String = ""
+    private val avatarCache = HashMap<String, Bitmap>()
     private var avatarFor: String = ""
     private var pendingSend: String? = null
     private var panelOpen = false
@@ -463,10 +464,29 @@ internal object Overlay {
 
     /** His own picture, downloaded once per URL, off the main thread. */
     private fun loadMyAvatar(url: String) {
-        if (url.isEmpty() || url == myAvatarFor) return
+        if (url.isEmpty()) {
+            note("his picture: no url from the script; keeping the one on screen")
+            return
+        }
+        val cached = avatarCache[url]
+        if (cached != null) {
+            if (cached !== myAvatar) {
+                myAvatar = cached
+                main.post { if (panelOpen) panelView?.show(chat, avatar, cached) }
+            }
+            myAvatarFor = url
+            return
+        }
+        if (url == myAvatarFor) return
         myAvatarFor = url
         Thread {
             val bitmap = download(url)
+            if (bitmap == null) {
+                note("his picture did not download ($url)")
+                return@Thread
+            }
+            remember(url, bitmap)
+            note("his picture loaded (${bitmap.width}x${bitmap.height})")
             main.post {
                 myAvatar = bitmap
                 if (panelOpen) panelView?.show(chat, avatar, myAvatar)
@@ -506,6 +526,7 @@ internal object Overlay {
                 )
             }
             avatar = made
+            remember(key, made)
             note("group icon composed from ${pictures.size} pictures")
             main.post {
                 bubbleView?.setAvatar(made)
@@ -515,20 +536,48 @@ internal object Overlay {
         }.start()
     }
 
+    /**
+     * Pictures are kept by url, so a rebuild after a send or a style change draws the bitmap that is
+     * already in hand. Nothing here ever blanks a picture: an empty url leaves the last one alone,
+     * which is what keeps the avatar on screen when Discord is in the background and a fresh
+     * download would fail.
+     */
+    private fun remember(url: String, bitmap: Bitmap) {
+        if (avatarCache.size > 12) avatarCache.clear()
+        avatarCache[url] = bitmap
+    }
+
     /** Downloads the avatar once per URL, off the main thread. */
     private fun loadAvatar(url: String) {
-        if (url.isEmpty()) return
+        if (url.isEmpty()) {
+            note("their picture: no url from the script; keeping the one on screen")
+            return
+        }
         groupFor = ""
+        val cached = avatarCache[url]
+        if (cached != null) {
+            if (cached !== avatar) {
+                avatar = cached
+                main.post {
+                    bubbleView?.setAvatar(cached)
+                    bubbleView?.invalidate()
+                    if (panelOpen) chat?.let { current -> panelView?.show(current, cached, myAvatar) }
+                }
+            }
+            avatarFor = url
+            return
+        }
         if (url == avatarFor) return
         avatarFor = url
         Thread {
             val bitmap = download(url)
             if (bitmap == null) {
-                note("the avatar did not download ($url)")
+                note("their picture did not download ($url)")
                 return@Thread
             }
+            remember(url, bitmap)
             avatar = bitmap
-            note("avatar loaded (${bitmap.width}x${bitmap.height})")
+            note("their picture loaded (${bitmap.width}x${bitmap.height})")
             main.post {
                 bubbleView?.setAvatar(bitmap)
                 bubbleView?.invalidate()
@@ -2200,9 +2249,9 @@ internal class PanelView(
 	fun show(chat: ChatSnapshot?, avatar: Bitmap?, myAvatar: Bitmap? = null) {
 		lastMyAvatar = myAvatar ?: lastMyAvatar
 		lastChat = chat
-		lastAvatar = avatar
+		lastAvatar = avatar ?: lastAvatar
 		title?.text = chat?.channelName?.takeIf { it.isNotEmpty() } ?: "No chat yet"
-		face?.setPicture(avatar)
+		face?.setPicture(lastAvatar)
 		val messages = list ?: return
 		messages.removeAllViews()
 
