@@ -57,7 +57,20 @@ function options(values: unknown): NameStyleOption[] {
  * other's entries: that is where the fonts list got Solid, Gradient, Neon, Toon, Pop, Glow, Prism and Gummy, and why
  * picking one of them stored a font id Discord has no font for and its own screen drew blank cards.
  */
-const EFFECT_NAMES = new Set(["Solid", "Gradient", "Neon", "Toon", "Pop", "Glow", "Prism"]);
+// Discord's own tables, as the desktop client's enum has them: sixteen fonts and seven effects. The client's enum is
+// still read first for the names, but the set of styles is this one, so a merged table cannot put an effect in the fonts.
+const FONT_IDS: Array<[number, string]> = [
+    [1, "Bangers"], [2, "Bio Rhyme"], [3, "Cherry Bomb"], [4, "Chicle"], [5, "Compagnon"], [6, "Museo Moderno"],
+    [7, "Neo Castel"], [8, "Pixelify"], [9, "Ribes"], [10, "Sinistre"], [11, "Default"], [12, "Zilla Slab"],
+    [13, "Playpen Sans"], [14, "Orbitron"], [15, "New Rocker"], [16, "Kalam"],
+];
+const EFFECT_IDS: Array<[number, string]> = [
+    [1, "Solid"], [2, "Gradient"], [3, "Neon"], [4, "Toon"], [5, "Pop"], [6, "Gummy"], [7, "Prism"],
+];
+
+const EFFECT_NAMES = new Set(EFFECT_IDS.map(([, name]) => name));
+// Names that are never a font, including the effect names older builds used ("Glow" is a Neon variant there)
+const NEVER_FONT = new Set([...EFFECT_NAMES, "Glow"]);
 
 function both(): { fonts: NameStyleOption[]; effects: NameStyleOption[]; } {
     const fonts = options(enumOf("DisplayNameFont"));
@@ -78,8 +91,27 @@ function both(): { fonts: NameStyleOption[]; effects: NameStyleOption[]; } {
 }
 
 // Discord's own display name fonts are twelve, and this client's table answers with more once both enums are merged
-export const nameFonts = () => both().fonts.slice(0, 12);
-export const nameEffects = () => both().effects;
+/**
+ * The client's own name for a style id, when its enum has one and it is the right kind of style: a merged table names a
+ * font id after an effect, and taking that name is what put Solid and Glow back in the fonts list.
+ */
+function named(table: NameStyleOption[], id: number, fallback: string, kind: "font" | "effect"): string {
+    const name = table.find(option => option.id === id)?.name;
+    if (!name) return fallback;
+    const isEffect = EFFECT_NAMES.has(name);
+    if (kind === "font" ? NEVER_FONT.has(name) : !isEffect) return fallback;
+    return name;
+}
+
+export const nameFonts = () => {
+    const table = both().fonts;
+    return FONT_IDS.map(([id, name]) => ({ id, name: named(table, id, name, "font") }));
+};
+
+export const nameEffects = () => {
+    const table = both().effects;
+    return EFFECT_IDS.map(([id, name]) => ({ id, name: named(table, id, name, "effect") }));
+};
 
 /** Whether an id is one the client can actually apply, so nothing is stored that its own screen cannot draw */
 export function knownStyle(kind: "font" | "effect", id: number | undefined): boolean {
