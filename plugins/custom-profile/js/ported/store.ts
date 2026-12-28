@@ -171,7 +171,10 @@ export const presetKeys = (): string => Object.keys(plain(saved.presets ?? {})).
 
 export function setPresets(id: string, list: SavedPreset[]) {
     whenLoaded(() => {
-        const all = { ...plain(saved.presets ?? {}), [id]: plain(list) };
+        // Only a list is ever stored: a value that is not one (an older build could leave a flag there) is dropped
+        const safe = Array.isArray(list) ? plain(list) : [];
+        if (!Array.isArray(list)) log(`presets: not a list (${typeof list}), storing an empty one`);
+        const all = { ...plain(saved.presets ?? {}), [id]: safe };
         writeSection("presets", all);
         // What the document holds now, not what it held a moment before the write
         const now = presetsOf(id).length;
@@ -183,7 +186,7 @@ export function setPresets(id: string, list: SavedPreset[]) {
         } catch {
             shape = "unreadable";
         }
-        log(`presets: stored ${now} for ${id}; value in document: ${shape}`);
+        log(`presets: stored ${now} for ${id}; value in document: ${shape}; ${portedState()}`);
         if (now !== list.length) {
             // A write that did not land is tried once more, before the screen is closed on it
             setTimeout(() => {
