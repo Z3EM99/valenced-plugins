@@ -77,6 +77,7 @@ export default plugin({
 		let stopped = false
 		let lastPanel = false
 		let ticks = 0
+		let pickBridgeWarned = false
 
 		const applyOptions = async () => {
 			try {
@@ -100,8 +101,18 @@ export default plugin({
 		const chatTick = async () => {
 			if (stopped) return
 			try {
-				const picked = await takePickedChannel()
-				if (picked) pinChannel(picked)
+				// A missing bridge method must never take the tick down with it: one line, then carry on.
+				try {
+					const picked = await takePickedChannel()
+					if (picked) pinChannel(picked)
+				} catch (error) {
+					if (!pickBridgeWarned) {
+						pickBridgeWarned = true
+						log(
+							`picking a conversation is not available on this build: ${String((error as Error)?.message ?? error)}`,
+						)
+					}
+				}
 				await pushChatToNative()
 				ticks += 1
 				if (ticks % 10 === 0) void pushDmsToNative()

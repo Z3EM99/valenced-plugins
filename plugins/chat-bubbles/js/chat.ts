@@ -34,6 +34,7 @@ let lastLoggedUnread = -1
 let lastPush = ''
 let pushPaused = false
 let groupSkipLogged = false
+let dmsBridgeWarned = false
 
 // The conversation he picked from the panel's list. While it is set the bubble stays on it: a
 // message somewhere else shows in the count, not by pulling the panel off the chat he chose.
@@ -547,7 +548,12 @@ export async function pushDmsToNative(): Promise<void> {
 		])
 		log(`DM list sent: ${rows.length} conversations`)
 	} catch (error) {
-		noteError('sending the DM list', error)
+		// A native half that does not know this call is not a reason to stop trying: say it once and
+		// carry on, so the bubble keeps working on a build without the list.
+		if (!dmsBridgeWarned) {
+			dmsBridgeWarned = true
+			log(`the DM list is not available on this build: ${String((error as Error)?.message ?? error)}`)
+		}
 	}
 }
 
