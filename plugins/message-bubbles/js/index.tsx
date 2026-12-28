@@ -170,7 +170,7 @@ function roleColourFor(
  * body, an icon's label - so a prop that merely exists is not a message. A real
  * one has an id, an author with an id, and a channel.
  */
-export function isMessage(value: any): boolean {
+function isMessage(value: any): boolean {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return false
 
 	const id = value.id
@@ -589,7 +589,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.6 started')
+		log('Message Bubbles 1.0.7 started')
 
 		try {
 			const missing = missingRuntime()
