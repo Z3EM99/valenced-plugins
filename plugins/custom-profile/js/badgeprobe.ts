@@ -7,6 +7,8 @@
  * reads, writes nothing, registers nothing, and prints one block into the log.
  */
 import { getStore } from './adapters/common'
+import { getModules } from '@valenced/modules/finders'
+import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
 import { myId } from './store'
 
@@ -76,18 +78,57 @@ export function probeBadges(force = false): void {
 		}
 		probed = true
 		log(`— badge directory probe — ${entries.length} entries`)
-		let shown = 0
-		for (const entry of entries) {
-			const haystack = [entry?.badge_id, entry?.id, entry?.name, entry?.description, entry?.label]
-				.map(value => text(value))
-				.join(' ')
-			if (!MATCH.test(haystack)) continue
-			log(`badge probe: ${describe(entry)}`)
-			shown++
-			if (shown >= 10) break
+		// The first of them, by name and id, with their tiers: enough to see what our badges are matched against
+		for (const entry of entries.slice(0, 20)) {
+			const id = entry?.badge_id ?? entry?.id ?? entry?.badgeId ?? '?'
+			const name = text(entry?.name) || text(entry?.label) || '?'
+			const tiers: Any[] = Array.isArray(entry?.tiers) ? entry.tiers : []
+			const tierNames = tiers.map(tier => text(tier?.name) || text(tier?.label)).filter(Boolean).join(', ')
+			log(`badge probe: ${name} | id=${String(id)} | ${urlsOf(entry) || 'no urls'}${tierNames ? ` | tiers: ${tierNames}` : ''}`)
 		}
-		if (!shown) log('badge probe: nothing in the directory matches void, orb or apex')
 	} catch (error) {
 		noteError('badge probe', error)
 	}
+}
+
+let probedActions = false
+
+/**
+ * Read-only: the functions on this build that look like they send an account change, with the module that holds them.
+ * Written for the two switches, whose guard could not find the action by any of the five names it knew.
+ */
+export function probeAccountActions(force = false): void {
+	if (probedActions && !force) return
+	probedActions = true
+	const hits: string[] = []
+	try {
+		getModules(
+			withProps(),
+			(exports: any) => {
+				try {
+					if (!exports || typeof exports !== 'object') return
+					const keys = Object.keys(exports)
+					if (!keys.some(key => /user|account|profile/i.test(key))) return
+					const fns = keys.filter(key => typeof exports[key] === 'function' && /update|save|patch|submit|edit/i.test(key))
+					if (!fns.length) return
+					hits.push(`module [${keys.slice(0, 8).join(', ')}] -> ${fns.join(', ')}`)
+				} catch {
+					// One module that cannot be read says nothing about the rest.
+				}
+			},
+			{ max: 6000 },
+		)
+	} catch (error) {
+		noteError('account action probe', error)
+	}
+	// The finder answers after an event loop, so the block is written a moment later
+	setTimeout(() => {
+		try {
+			log(`— account action probe — ${hits.length} modules`)
+			for (const line of hits.slice(0, 25)) log(`account action probe: ${line}`)
+			if (!hits.length) log('account action probe: nothing that looks like an account update')
+		} catch (error) {
+			noteError('account action probe', error)
+		}
+	}, 600)
 }
