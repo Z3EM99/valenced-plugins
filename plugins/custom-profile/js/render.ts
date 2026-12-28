@@ -151,6 +151,61 @@ function findHolders(wanted: string[]): Record<string, { holder: Any; key: strin
 }
 
 /**
+ * One block, once: what this build's registry actually holds for the surfaces this plugin needs to reach. Export names
+ * only, never values, so it is safe to print and short enough to read.
+ */
+let diagnosed = false
+export function diagnoseSurfaces(): void {
+	if (diagnosed) return
+	diagnosed = true
+	const found: Record<string, string[]> = { jsx: [], avatar: [], banner: [], badge: [], decoration: [], name: [], userFunction: [] }
+	let modules = 0
+	try {
+		getModules(
+			withProps(),
+			(exports: Any) => {
+				try {
+					if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return
+					modules++
+					const keys = Object.keys(exports)
+					// A helper nested under a module's default export is where several of these live
+					const inner = exports?.default && typeof exports.default === 'object' ? Object.keys(exports.default) : []
+					const list = [...keys, ...inner].join(",")
+					const lower = list.toLowerCase()
+					if (keys.includes('jsx') || keys.includes('jsxs')) found.jsx.push(list)
+					if (lower.includes('avatar')) found.avatar.push(list)
+					if (lower.includes('banner')) found.banner.push(list)
+					if (lower.includes('badge')) found.badge.push(list)
+					if (lower.includes('decoration')) found.decoration.push(list)
+					if (lower.includes('name')) found.name.push(list)
+					for (const key of keys) {
+						const value = (exports as Any)[key]
+						if (typeof value !== 'function' || value.length < 1) continue
+						let source = ''
+						try {
+							source = Function.prototype.toString.call(value)
+						} catch {
+							continue
+						}
+						if (source && /badge|avatar|banner|decoration/i.test(source)) found.userFunction.push(`${list} -> ${key}`)
+					}
+				} catch {
+					// One module that cannot be read says nothing about the rest.
+				}
+			},
+			{ max: 12000 },
+		)
+	} catch (error) {
+		noteError('diagnose', error)
+	}
+	log(`— surfaces — ${modules} modules`)
+	for (const [group, list] of Object.entries(found)) {
+		const shown = list.slice(0, 8).join(' | ')
+		log(`surfaces ${group}: ${shown || 'none'}${list.length > 8 ? ` (+${list.length - 8})` : ''}`)
+	}
+}
+
+/**
  * Discord's badge hook, found by what it does rather than by its name: his build has no module called useBadges, but a
  * function whose source talks about badges and returns a list of them is the one the profile row asks.
  */
