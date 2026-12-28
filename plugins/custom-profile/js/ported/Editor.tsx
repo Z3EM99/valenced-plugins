@@ -687,7 +687,8 @@ const GridTile = remember(function GridTile({ item, size, active, fit, named, on
 });
 
 // The shop has hundreds of items: a list that only draws the rows on screen, in a box like Endcord PC's
-const MAX_TILES = 120;
+// A section shows this many at a time; the search above it is how the rest of the shop is reached
+const SHOWN = 10;
 
 // The shop has hundreds of items, so a section draws the first of them and says how many there are. The width comes
 // from the window rather than from a layout pass: a grid that waits for one draws nothing on a build where it never
@@ -707,15 +708,9 @@ const ShopGrid = remember(function ShopGrid({ items, tile, selected, fit, named,
     const tileWidth = Math.max(1, (available - GRID_GAP * (columns - 1)) / columns);
     const size = useMemo(() => ({ width: tileWidth, height: tileWidth * tile.height / tile.width }), [tileWidth, tile.width, tile.height]);
     if (!items.length) return null;
-    const shown = items.length > MAX_TILES ? items.slice(0, MAX_TILES) : items;
-    return <Stack spacing={6}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP }}>
-            {shown.map(item => <GridTile key={item.id} item={item} size={size} active={selected === item.id} fit={fit} named={named} onPick={onPick} />)}
-        </View>
-        {items.length > shown.length
-            ? <Text variant="text-xs/medium" color="text-muted">{t("Showing")} {shown.length} {t("of")} {items.length}</Text>
-            : null}
-    </Stack>;
+    return <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP }}>
+        {items.map(item => <GridTile key={item.id} item={item} size={size} active={selected === item.id} fit={fit} named={named} onPick={onPick} />)}
+    </View>;
 });
 
 const EFFECT_TILE = { width: 64, height: 86 };
@@ -765,12 +760,37 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone 
     onNone: () => void;
 }) {
     const styles = useStyles();
+    // A shop section holds hundreds: a search above it, then the first ten matches, is how one is found
+    const [query, setQuery] = useState("");
+    const matches = useMemo(() => {
+        const needle = query.trim().toLowerCase();
+        if (!needle) return items;
+        return items.filter(item => {
+            const name = item.name.toLowerCase();
+            if (name.includes(needle)) return true;
+            // The same letters in the name, in order: typing "drag" still finds "Dragon"
+            let at = 0;
+            for (const letter of needle) {
+                at = name.indexOf(letter, at);
+                if (at === -1) return false;
+                at++;
+            }
+            return true;
+        });
+    }, [items, query]);
+    const shown = matches.slice(0, SHOWN);
     return <Stack spacing={10}>
         <SectionLabel>{`${label} (${items.length})`}</SectionLabel>
+        <TextInput value={query} placeholder={t("Search")} onChange={setQuery} isClearable={true} />
         <View style={styles.wrap}>
             <Pill label={t("None")} active={!selected} onPress={onNone} />
         </View>
-        <ShopGrid items={items} tile={tile} selected={selected} fit={fit} named={named} onPick={onPick} />
+        {shown.length
+            ? <ShopGrid items={shown} tile={tile} selected={selected} fit={fit} named={named} onPick={onPick} />
+            : <Text variant="text-xs/medium" color="text-muted">{t("Nothing matches that name.")}</Text>}
+        {matches.length > shown.length
+            ? <Text variant="text-xs/medium" color="text-muted">{`${shown.length} ${t("of")} ${matches.length}`}</Text>
+            : null}
     </Stack>;
 }
 
