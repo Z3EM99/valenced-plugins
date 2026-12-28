@@ -28,21 +28,36 @@ export function bindPorted(next: JsonStorage<any> | null): void {
 	storage = next
 }
 
-/** The signed-in account, the only one this build draws over. */
+/**
+ * The signed-in account, the only one this build draws over. Discord does not always hand out the same id for it: the
+ * auth store and the user record can each carry a different one on a build like this, so an id that already has a
+ * saved record wins — that is the account this document belongs to.
+ */
 export function signedInId(): string | undefined {
+	const candidates: string[] = []
 	try {
 		const id = (Stores as any)?.AuthenticationStore?.getId?.()
-		if (typeof id === 'string' && id) return id
+		if (typeof id === 'string' && id) candidates.push(id)
 	} catch {
 		// The auth store is not there; the current user still is.
 	}
 	try {
 		const id = (Stores as any)?.UserStore?.getCurrentUser?.()?.id
-		if (typeof id === 'string' && id) return id
+		if (typeof id === 'string' && id) candidates.push(id)
 	} catch {
-		return undefined
+		// No user store either.
 	}
-	return undefined
+	try {
+		const accounts = readPorted().accounts
+		for (const id of candidates) {
+			if (Object.keys(accounts[id] ?? {}).length) return id
+		}
+		const saved = Object.keys(accounts).filter(id => Object.keys(accounts[id] ?? {}).length)
+		if (saved.length === 1) return saved[0]
+	} catch {
+		// Nothing saved yet.
+	}
+	return candidates[0]
 }
 
 export function readPorted(): Required<PortedSaved> {
@@ -98,10 +113,6 @@ export function writeSections(sections: Partial<Required<PortedSaved>>): void {
 
 function writeSectionsNow(sections: Partial<Required<PortedSaved>>): void {
 	const next = { ...readPorted(), ...sections }
-	if (sections.accounts) {
-		const ids = Object.keys(sections.accounts ?? {})
-		log(`save: wrote accounts: ${ids.join(', ') || 'none'}`)
-	}
 	try {
 		// A document that has not finished loading is written to only after it has: a merge into an unloaded document
 		// can land on top of nothing and take the saved profile with it. A loaded one is written to right here, because
@@ -113,13 +124,7 @@ function writeSectionsNow(sections: Partial<Required<PortedSaved>>): void {
 			const loaded = Promise.resolve((storage as any)?.get?.()).catch(() => undefined)
 			write = loaded.then(() => (storage as any)?.set?.({ ported: next }))
 		}
-		// Said once the write has settled: what the document holds afterwards, not what it held before
-		Promise.resolve(write)
-			.then(() => {
-				const cache: any = (storage as any)?.cache
-				log(`save: document now holds accounts ${Object.keys(cache?.ported?.accounts ?? {}).join(', ') || 'none'}`)
-			})
-			.catch(error => noteError('save: write', error))
+		Promise.resolve(write).catch(error => noteError('save: write', error))
 	} catch (error) {
 		noteError('save: write', error)
 		// A profile that cannot be stored still applies until the app closes.
@@ -189,16 +194,12 @@ export function projectToProfile(): void {
 	}
 	const ported = readPorted()
 	const data = ported.accounts[id]
-	log(`project: read accounts ${Object.keys(ported.accounts).join(', ') || 'none'}; enabled for ${id}: ${ported.enabled[id] ? 'yes' : 'no'}; record fields: ${Object.keys(data ?? {}).join(', ') || 'none'}`)
 	const next = data && ported.enabled[id] ? dataToProfile(data) : {}
 	const fields = Object.keys(next).length
 	const current = settings().profile
-	if (JSON.stringify(current) === JSON.stringify(next)) {
-		log(`project: ${id} already drawn (${fields} fields)`)
-		return
-	}
+	if (JSON.stringify(current) === JSON.stringify(next)) return
 	saveProfile(next)
-	log(`project: ${id} saved and drawn (${fields} fields: ${Object.keys(next).join(", ") || "none"})`)
+	log(`project: drew ${fields} fields`)
 	redraw()
 }
 
