@@ -9,7 +9,7 @@
 
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "../adapters/storage";
 
-import { writeSection } from "../bridge";
+import { writeSections, writeSection } from "../bridge";
 import { getStore } from "../adapters/common";
 import type { BadgeLayout } from "./badges";
 import { type CustomProfileData, hasAnyCustomData, type SavedPreset } from "./data";
@@ -94,8 +94,8 @@ export function saveAccount(id: string, data: CustomProfileData) {
     // memory and the projection onto the drawn profile all happen in one place, and the log says it landed.
     const accounts = { ...plain(saved.accounts ?? {}), [id]: plain(data) };
     const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
-    writeSection("accounts", accounts);
-    writeSection("enabled", enabled);
+    // One write for both sections: one entry in the document, one projection onto the drawn profile
+    writeSections({ accounts, enabled });
     syncFromStorage();
     onChange();
 }
@@ -105,8 +105,7 @@ export function resetAccount(id: string) {
     const nextEnabled = plain(saved.enabled ?? {});
     delete nextAccounts[id];
     delete nextEnabled[id];
-    writeSection("accounts", nextAccounts);
-    writeSection("enabled", nextEnabled);
+    writeSections({ accounts: nextAccounts, enabled: nextEnabled });
     syncFromStorage();
     onChange();
 }
