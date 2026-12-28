@@ -9,7 +9,7 @@
 
 import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "../adapters/storage";
 
-import { drawnData, portedState, readPorted, whenLoaded, writeSections, writeSection } from "../bridge";
+import { drawnData, portedLoaded, portedState, readPorted, whenLoaded, writeSections, writeSection } from "../bridge";
 import { getStore } from "../adapters/common";
 import { log, noteError } from "../log";
 import type { BadgeLayout } from "./badges";
@@ -122,6 +122,13 @@ export const accountData = (id: string): CustomProfileData => {
  */
 export function saveAccount(id: string, patch: CustomProfileData) {
     whenLoaded(() => {
+        // Nothing to merge into and nothing to merge: a screen that opened before the record was read saves nothing
+        const known = plain(saved.accounts ?? {});
+        const empty = !Object.keys(known[id] ?? {}).length && !Object.keys(known).some(key => Object.keys(known[key] ?? {}).length)
+        if (empty && !Object.keys(patch ?? {}).length) {
+            log("save: nothing read and nothing to write, the record is left alone");
+            return;
+        }
         const accounts = plain(saved.accounts ?? {});
         // The record may live under another id than the one the screen holds: the signed-in account is not always the
         // id the editor was given. Merging into the real record is the whole point, so it is looked for by its fields.
@@ -155,9 +162,13 @@ export function saveAccount(id: string, patch: CustomProfileData) {
 
 export function replaceAccount(id: string, data: CustomProfileData) {
     whenLoaded(() => {
+        if (!portedLoaded()) {
+            log("presets: the document is not read yet, the record is left as it is");
+            return;
+        }
         // The record is replaced by the look being loaded, but the presets saved under it are not part of that look:
         // they were being dropped here, which is why the list was empty on the next run
-        const kept = plain(saved.accounts?.[id] ?? {});
+        const kept = plain(saved.accounts?.[id] ?? readPorted().accounts?.[id] ?? {});
         const record: any = { ...plain(data) };
         if (Array.isArray((kept as any).presets)) record.presets = (kept as any).presets;
         const accounts = { ...plain(saved.accounts ?? {}), [id]: record };
@@ -223,6 +234,11 @@ export const presetKeys = (): string => Object.keys(plain(saved.presets ?? {})).
 
 export function setPresets(id: string, list: SavedPreset[]) {
     whenLoaded(() => {
+        // A write made before the document was read would store this screen's empty list over the saved one
+        if (!portedLoaded()) {
+            log("presets: the document is not read yet, nothing written");
+            return;
+        }
         // Only a list is ever stored: a value that is not one (an older build could leave a flag there) is dropped
         const safe = Array.isArray(list) ? plain(list) : [];
         if (!Array.isArray(list)) log(`presets: not a list (${typeof list}), storing an empty one`);
