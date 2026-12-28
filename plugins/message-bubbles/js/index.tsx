@@ -163,30 +163,53 @@ function roleColourFor(
 	}
 }
 
+/**
+ * Whether a value really is a Discord message.
+ *
+ * `message` is a very common prop name in this client - coachmark text, a card's
+ * body, an icon's label - so a prop that merely exists is not a message. A real
+ * one has an id, an author with an id, and a channel.
+ */
+export function isMessage(value: any): boolean {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+
+	const id = value.id
+	if (typeof id !== 'string' && typeof id !== 'number') return false
+
+	const author = value.author
+	const authorId =
+		author && typeof author === 'object' ? author.id : undefined
+	const fallbackAuthorId = value.authorId
+	const hasAuthor =
+		(typeof authorId === 'string' || typeof authorId === 'number') ||
+		(typeof fallbackAuthorId === 'string' || typeof fallbackAuthorId === 'number')
+	if (!hasAuthor) return false
+
+	const channelId = value.channelId ?? value.channel_id
+	return typeof channelId === 'string' && channelId.length > 0
+}
+
+/** A message's facts, or null when this prop is not a message at all. */
 function factsOf(props: any): MessageFacts | null {
 	const message = props?.message
-	if (!message || typeof message !== 'object') return null
-	const id = typeof message.id === 'string' ? message.id : undefined
-	const authorId =
-		typeof message.authorId === 'string'
-			? message.authorId
-			: typeof message.author?.id === 'string'
-				? message.author.id
-				: undefined
-	if (!id || !authorId) return null
+	if (!isMessage(message)) return null
+
 	const channelId =
-		typeof message.channelId === 'string'
-			? message.channelId
-			: typeof message.channel_id === 'string'
-				? message.channel_id
-				: undefined
+		typeof message.channelId === 'string' ? message.channelId : message.channel_id
+	const authorId =
+		typeof message.author?.id === 'string'
+			? message.author.id
+			: typeof message.authorId === 'string'
+				? message.authorId
+				: String(message.author?.id ?? message.authorId)
 	const guildId =
 		typeof message.guildId === 'string'
 			? message.guildId
 			: typeof message.guild_id === 'string'
 				? message.guild_id
 				: guildOf(channelId)
-	return { id, authorId, channelId, guildId }
+
+	return { id: String(message.id), authorId, channelId, guildId }
 }
 
 function nameOf(type: any): string {
@@ -461,26 +484,52 @@ function markDressed(id: string): boolean {
  * runtime or React.createElement, so a message element is caught wherever it is
  * rendered, the list's rows included.
  */
+/** Real messages named in the log, and the ones that were not messages. */
+let messageLines = 0
+let rejected = 0
+const surveyed = new Set<string>()
+
+/** At most three of these per run, one per component, so a log stays short. */
+function surveyProps(label: string, props: any): void {
+	if (messageLines >= 3 || surveyed.has(label)) return
+	surveyed.add(label)
+	messageLines++
+	let keys: string[] = []
+	try {
+		keys = Object.keys(props).slice(0, 14)
+	} catch {
+		keys = []
+	}
+	log(`message-like element ${label}: props ${keys.join(', ') || 'none'}`)
+}
+
 function dressElement(element: any): any {
 	if (!element || typeof element !== 'object') return element
 	const props = element.props
 	if (!props || typeof props !== 'object') return element
 	if (props.__messageBubbles) return element
 
-	// Named once per component, so a log says which element carried a message even
-	// when that message could not be read.
+	// One line, once, for a component that looks like it draws messages: the prop
+	// names it was given, so a log says where the message object actually is.
 	const label = nameOf(element.type)
-	once(`saw ${label}`, `an element carried a message: ${label}`)
+	if (/message|chaticon|chatt|row/i.test(label)) surveyProps(label, props)
 
-	const facts = factsOf(props)
-	if (!facts) {
-		once(`unreadable ${label}`, `the message on ${label} had no id or author, so it was left alone`)
+	if (!('message' in props)) return element
+
+	if (!isMessage(props.message)) {
+		rejected++
+		if (rejected === 25) {
+			log(`skipped ${rejected} props named message that were not messages`)
+		}
 		return element
 	}
 
+	const facts = factsOf(props)
+	if (!facts) return element
+
 	// An inside avatar is drawn by the chat walk, which can see the whole row.
 	if (settings().avatar === 'inside') return element
-	if (!markDressed(facts.id ?? '')) return element
+	if (!markDressed(facts.id)) return element
 
 	try {
 		return bubbleFor(element, facts)
@@ -540,7 +589,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.5 started')
+		log('Message Bubbles 1.0.6 started')
 
 		try {
 			const missing = missingRuntime()
@@ -560,6 +609,9 @@ export default plugin({
 			drawn = 0
 			skipped = 0
 			named.clear()
+			messageLines = 0
+			rejected = 0
+			surveyed.clear()
 		})
 
 		installElementHooks(cleanup)
