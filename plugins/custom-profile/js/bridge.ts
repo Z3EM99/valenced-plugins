@@ -14,7 +14,7 @@ import { Stores } from '@valenced/discord/flux'
 import type { JsonStorage } from '@valenced/json-storage'
 import type { CustomProfileData } from './ported/data'
 import { syncFromStorage } from './ported/store'
-import { log } from './log'
+import { log, noteError } from './log'
 import { redraw } from './render'
 import { hasAnything, saveProfile, settings, type PortedSaved, type Profile } from './store'
 
@@ -62,10 +62,21 @@ export function readPorted(): Required<PortedSaved> {
 export function writeSection(section: string, value: unknown): void {
 	const next = { ...readPorted(), [section]: value }
 	written = next
+	if (section === 'accounts') {
+		const ids = Object.keys((value as any) ?? {})
+		log(`save: wrote accounts: ${ids.join(', ') || 'none'}`)
+	}
 	try {
 		void storage?.set?.({ ported: next } as any)
-	} catch {
+	} catch (error) {
+		noteError('save: write', error)
 		// A profile that cannot be stored still applies until the app closes.
+	}
+	try {
+		const cache: any = (storage as any)?.cache
+		log(`save: document keys ${Object.keys(cache ?? {}).join(', ') || 'none'}; on disk accounts ${Object.keys(cache?.ported?.accounts ?? {}).join(', ') || 'none'}`)
+	} catch {
+		// Only the log line is lost.
 	}
 	if (section === 'accounts' || section === 'enabled') {
 		// Off this call's stack: the screen that saved redraws right after.
@@ -119,6 +130,7 @@ export function projectToProfile(): void {
 	}
 	const ported = readPorted()
 	const data = ported.accounts[id]
+	log(`project: read accounts ${Object.keys(ported.accounts).join(', ') || 'none'}; enabled for ${id}: ${ported.enabled[id] ? 'yes' : 'no'}; record fields: ${Object.keys(data ?? {}).join(', ') || 'none'}`)
 	const next = data && ported.enabled[id] ? dataToProfile(data) : {}
 	const fields = Object.keys(next).length
 	const current = settings().profile
