@@ -74,6 +74,9 @@ private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
 private const val STATE_FILE = "state.txt"
 
+/** How long the native half waits for a word from the script before it closes the bubble. */
+private const val SCRIPT_SILENCE_MS = 20_000L
+
 val chatBubbles = plugin {
     start {
         Overlay.start(this)
@@ -207,6 +210,12 @@ internal object Overlay {
     private var lastChatSignature = ""
     private var lastNewest = ""
 
+    // The script pings on every poll. Silence means Discord is gone, and a bubble that can never
+    // update again is worse than no bubble, so it closes itself and comes back with the script.
+    private var lastScriptPing = 0L
+    private var scriptGone = false
+    private var watchdog: Runnable? = null
+
     // ------------------------------------------------------------------ lifecycle
 
     fun start(pluginScope: PluginScope) {
@@ -215,6 +224,7 @@ internal object Overlay {
         note("native half loaded (${pluginScope.manifest.id}, package ${pluginScope.appInfo.packageName})")
         note("saved switch: ${if (enabled) "on" else "off"}")
 
+        startWatchdog()
         readPanelPosition()
         pluginScope.withAppContext { context ->
             appContext = context.applicationContext
@@ -230,7 +240,36 @@ internal object Overlay {
         }
     }
 
+    /**
+     * The bubble's liveness check: the script talks to the native half on every poll, so a long
+     * silence means the app it belongs to is gone. The bubble closes and returns with the script.
+     */
+    private fun startWatchdog() {
+        stopWatchdog()
+        val tick = object : Runnable {
+            override fun run() {
+                if (lastScriptPing > 0 && System.currentTimeMillis() - lastScriptPing > SCRIPT_SILENCE_MS) {
+                    if (!scriptGone) {
+                        scriptGone = true
+                        note("the script went away; the bubble is closing")
+                        closePanel("the script went away")
+                        removeBubble("the script went away")
+                    }
+                }
+                main.postDelayed(this, 5000)
+            }
+        }
+        watchdog = tick
+        main.postDelayed(tick, 5000)
+    }
+
+    private fun stopWatchdog() {
+        watchdog?.let { main.removeCallbacks(it) }
+        watchdog = null
+    }
+
     fun stop() {
+        stopWatchdog()
         closeConfirm()
         closeColorWheel()
         closePanel("plugin stopped")
@@ -254,6 +293,13 @@ internal object Overlay {
 
     fun pushChat(json: String?): Map<String, Any?> {
         if (json == null || json.isEmpty()) return snapshot()
+
+        lastScriptPing = System.currentTimeMillis()
+        if (scriptGone) {
+            scriptGone = false
+            note("the script is back; the bubble can show again")
+            main.post { updateVisibility() }
+        }
 
         val parsed = try {
             parse(json)
@@ -853,12 +899,12 @@ internal object Overlay {
             // Discord being in front only hides the bubble when he turned that on; the shipped
             // default is that nothing but the switch, a Hide tap or the unread filter hides it.
             val frontHides = inForeground && autoHideInDiscord
-            val shouldShow = (!frontHides || settingsOpen) && !muted &&
+            val shouldShow = !scriptGone && (!frontHides || settingsOpen) && !muted &&
                 (!onlyUnread || (chat?.unread ?: 0) > 0 || panelOpen)
             // One line per change of mind, with every input in it, so a missing bubble can be read
             // straight off the log instead of guessed at.
             val why = "in front=${inForeground} auto hide=${autoHideInDiscord} settings page=${settingsOpen} muted=${muted} " +
-                "unread only=${onlyUnread} unread=${chat?.unread ?: 0} panel=${panelOpen}"
+                "unread only=${onlyUnread} unread=${chat?.unread ?: 0} panel=${panelOpen} script gone=${scriptGone}"
             if (shouldShow != bubbleWanted) {
                 bubbleWanted = shouldShow
                 note(
@@ -1517,6 +1563,9 @@ internal object Overlay {
     }
 
     fun snapshot(): Map<String, Any?> {
+        // Every bridge call from the script is a heartbeat, not only a push: the poll asks for the
+        // state every few seconds even when the chat has not changed.
+        lastScriptPing = System.currentTimeMillis()
         val context = appContext ?: activity?.applicationContext
         val granted = context != null && Settings.canDrawOverlays(context)
         return mapOf(
