@@ -17,7 +17,7 @@ import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
 import { probeBadges } from './badgeprobe'
-import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES } from './ported/data'
+import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS } from './ported/data'
 import {
 	dataVersion,
 	hasAnything,
@@ -169,6 +169,23 @@ function directoryBadge(names: string[], tierName?: string): Any | undefined {
 
 const firstWord = (value: string) => value.split(/[\s(]/)[0]
 
+/** The pictures a directory entry's tiers carry, by tier name, for the editor's pills */
+export function directoryTierIcons(entryName: string): Record<string, string> {
+	const icons: Record<string, string> = {}
+	try {
+		const entry = directoryBadge([entryName])
+		const tiers: Any[] = Array.isArray(entry?.tiers) ? entry.tiers : []
+		for (const tier of tiers) {
+			const name = normal(tier?.name ?? tier?.label ?? tier?.description)
+			const picture = tier?.simple_icon_url ?? tier?.simple_icon_raster_url
+			if (name && typeof picture === 'string' && picture.startsWith('https://')) icons[name] = picture
+		}
+	} catch {
+		// No pictures means the pills are drawn without them.
+	}
+	return icons
+}
+
 /**
  * One badge, as Discord draws it: the directory's own id and picture when the badge is in it, and nothing at all when
  * the directory is readable and has no such badge. An id Discord does not know draws an empty slot, so a badge we
@@ -241,6 +258,12 @@ function badgeList(profile: Profile): Any[] | undefined {
 	}
 
 	for (const [key, tier] of Object.entries(badges.tiered ?? {})) {
+		if (key === 'the_void') {
+			// The Orbs line's Void badge: its tiers and their pictures are Discord's own, read from its directory
+			const tierName = VOID_TIERS[tier] ?? String(tier)
+			add(badgeEntry(['The Void'], `The Void ${tierName}`, tierName, 'the_void'))
+			continue
+		}
 		const group = TIERED_BADGES.find(badge => badge.key === key)
 		const tierLabel = group?.tiers[tier]?.label ?? String(tier)
 		add(badgeEntry([group?.label ?? key], `${key} ${tierLabel}`, tierLabel, key, group?.tiers[tier]?.icon))
