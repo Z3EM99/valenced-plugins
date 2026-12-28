@@ -1032,10 +1032,23 @@ const NAME_COLOR = 0x9ccbff;
  * gives it, and an effect tile carries that effect's own look (a neon glow, a gradient between the two colours, a
  * solid colour). A family the client does not have falls back to the default one rather than failing.
  */
-const StyleCard = remember(function StyleCard({ label, active, sample, color, color2, font, effect, onPress }: {
-    label: string; active: boolean; sample: string; color?: string; color2?: string; font?: string; effect?: string; onPress: () => void;
-}) {
-    const styles = useStyles();
+/**
+ * One pick applied to the current style. Only what the client can apply is kept: a font id it has no font for is a
+ * blank card on its own screen. Kept as a plain function so a harness can check a pick without a screen.
+ */
+export function pickStyle(current: DisplayNameStyles, patch: Partial<DisplayNameStyles>): DisplayNameStyles {
+    const next = { ...current, ...patch };
+    const clean: DisplayNameStyles = { ...next, colors: next.colors.filter((color): color is number => typeof color === "number") };
+    if (!knownStyle("font", next.fontId)) delete clean.fontId;
+    if (!knownStyle("effect", next.effectId)) delete clean.effectId;
+    return clean;
+}
+
+/**
+ * How a styled name is drawn, for the preview and for the cards alike: the font by family, the colour, and the effect
+ * as the closest a plain text can come to it. One function, so what the preview shows is what a card shows.
+ */
+function styleText({ font, effect, color, color2 }: { font?: string; effect?: string; color?: string; color2?: string; }): any {
     const text: any = { fontSize: 22, color: color ?? "#ffffff" };
     if (font) text.fontFamily = font;
     if (effect === "Neon" || effect === "Glow") {
@@ -1057,6 +1070,14 @@ const StyleCard = remember(function StyleCard({ label, active, sample, color, co
         text.textShadowRadius = 0;
         text.textShadowOffset = { width: 1, height: 1 };
     }
+    return text;
+}
+
+const StyleCard = remember(function StyleCard({ label, active, sample, color, color2, font, effect, onPress }: {
+    label: string; active: boolean; sample: string; color?: string; color2?: string; font?: string; effect?: string; onPress: () => void;
+}) {
+    const styles = useStyles();
+    const text: any = styleText({ font, effect, color, color2 });
     return <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.tile, STYLE_TILE, active && styles.pillOn]}>
         <PlainText style={[text, styles.pillLabel]} numberOfLines={1}>{sample}</PlainText>
         <PlainText style={[styles.pillLabel, { fontSize: 11, marginTop: 4, opacity: 0.85 }]} numberOfLines={1}>{label}</PlainText>
@@ -1066,7 +1087,7 @@ const StyleCard = remember(function StyleCard({ label, active, sample, color, co
 const STYLE_TILE = { width: 78, height: 64, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: 4 };
 
 // Not memoised: the preview and the tiles have to follow every change on the spot
-const NameStylePicker = function NameStylePicker({ value, previewName, set }: { value?: DisplayNameStyles; previewName: string; set: Setter; }) {
+export const NameStylePicker = function NameStylePicker({ value, previewName, set }: { value?: DisplayNameStyles; previewName: string; set: Setter; }) {
     const styles = useStyles();
     // Discord's own fonts and effects, read from its enums so the two lists cannot drift apart from what it can apply
     const fonts = useMemo(nameFonts, []);
@@ -1076,38 +1097,45 @@ const NameStylePicker = function NameStylePicker({ value, previewName, set }: { 
         <Text variant="text-xs/medium" color="text-muted">{t("This version of Discord has no display name styles.")}</Text>
     </Stack>;
 
-    const current: DisplayNameStyles = value ?? {
+    // The picker keeps its own copy: the screen's data is written through `set`, and a preview that waited for that
+    // write to come back never moved. Every pick updates this state first, so the preview follows the tap.
+    const [local, setLocal] = useState<DisplayNameStyles | undefined>(value);
+    const current: DisplayNameStyles = local ?? value ?? {
         fontId: fonts.find(font => font.name === "Default")?.id ?? fonts[0].id,
         effectId: effects.find(effect => effect.name === "Solid")?.id ?? effects[0].id,
         colors: [NAME_COLOR],
     };
     const update = (patch: Partial<DisplayNameStyles>) => {
-        const next = { ...current, ...patch };
-        // Only what the client can apply is stored: a font id it has no font for is a blank card on its own screen
-        const clean: DisplayNameStyles = { ...next, colors: next.colors.filter((color): color is number => typeof color === "number") };
-        if (!knownStyle("font", next.fontId)) delete clean.fontId;
-        if (!knownStyle("effect", next.effectId)) delete clean.effectId;
+        const clean = pickStyle(current, patch);
+        setLocal(clean);
         set("displayNameStyles", clean);
     };
     const first = current.colors[0] ?? NAME_COLOR;
     const second = current.colors[1];
     const gradient = second != null;
+    // The preview is drawn by the same function as the cards, so a font, an effect or a colour shows in it at once
+    const previewText = styleText({
+        font: fonts.find(font => font.id === current.fontId)?.name,
+        effect: effects.find(effect => effect.id === current.effectId)?.name,
+        color: toHex(first),
+        color2: toHex(second ?? first),
+    });
     // The sample is drawn in the colour he picked, so the cards answer to his changes as he makes them
     const sample = (label: string) => label;
 
     return <Stack spacing={10}>
         <SectionLabel>{t("Display name style")}</SectionLabel>
-        <PlainText style={[styles.namePreview, { color: toHex(first) }]} numberOfLines={1}>{previewName}</PlainText>
+        <PlainText testID="name-preview" style={[styles.namePreview, previewText]} numberOfLines={1}>{previewName}</PlainText>
         <View style={styles.wrap}>
-            <StyleCard label={t("None")} sample="Aa" active={!value} onPress={() => set("displayNameStyles", undefined)} />
+            <StyleCard label={t("None")} sample="Aa" active={!current} onPress={() => { setLocal(undefined); set("displayNameStyles", undefined); }} />
         </View>
         <SectionLabel>{t("Font")}</SectionLabel>
         <View style={styles.wrap}>
-            {fonts.map(font => <StyleCard key={font.id} label={font.name} sample="Gg" font={font.name} active={value?.fontId === font.id} color={toHex(first)} color2={second != null ? toHex(second) : undefined} onPress={() => update({ fontId: font.id })} />)}
+            {fonts.map(font => <StyleCard key={font.id} label={font.name} sample="Gg" font={font.name} active={current?.fontId === font.id} color={toHex(first)} color2={second != null ? toHex(second) : undefined} onPress={() => update({ fontId: font.id })} />)}
         </View>
         <SectionLabel>{t("Effect")}</SectionLabel>
         <View style={styles.wrap}>
-            {effects.map(effect => <StyleCard key={effect.id} label={effect.name} sample="Gg" effect={effect.name} font={fonts.find(font => font.id === current.fontId)?.name} active={value?.effectId === effect.id} color={toHex(effect.name === "Gradient" || effect.name === "Prism" ? first : gradient ? (second ?? first) : first)} color2={toHex(first)} onPress={() => update({ effectId: effect.id })} />)}
+            {effects.map(effect => <StyleCard key={effect.id} label={effect.name} sample="Gg" effect={effect.name} font={fonts.find(font => font.id === current.fontId)?.name} active={current?.effectId === effect.id} color={toHex(effect.name === "Gradient" || effect.name === "Prism" ? first : gradient ? (second ?? first) : first)} color2={toHex(first)} onPress={() => update({ effectId: effect.id })} />)}
         </View>
         <ColorField label={t("Color 1")} value={first} placeholder={toHex(NAME_COLOR)} onChange={v => v != null && update({ colors: [v, ...current.colors.slice(1)] })} />
         <ColorField label={t("Color 2")} value={second} placeholder={`${toHex(first)} (${t("optional")})`} onChange={v => update({ colors: v != null ? [first, v] : [first] })} />
