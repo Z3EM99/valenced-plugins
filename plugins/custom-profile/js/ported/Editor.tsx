@@ -693,7 +693,9 @@ function useShopCollectibles() {
             return;
         }
         const fromStore = productsFromStore();
-        if (fromStore.length) {
+        // A store that has only just been filled holds a handful: that is not the catalogue, and taking it stopped the
+        // read for good with two products in the grid
+        if (fromStore.length >= 20) {
             shopCatalogue = { at: Date.now(), products: fromStore };
             setProducts(fromStore);
             setLoading(false);
