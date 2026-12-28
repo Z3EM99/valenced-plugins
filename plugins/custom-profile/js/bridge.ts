@@ -67,16 +67,17 @@ export function writeSection(section: string, value: unknown): void {
 		log(`save: wrote accounts: ${ids.join(', ') || 'none'}`)
 	}
 	try {
-		void storage?.set?.({ ported: next } as any)
+		const write = (storage as any)?.set?.({ ported: next })
+		// Said once the write has settled: what the document holds afterwards, not what it held before
+		Promise.resolve(write)
+			.then(() => {
+				const cache: any = (storage as any)?.cache
+				log(`save: document now holds accounts ${Object.keys(cache?.ported?.accounts ?? {}).join(', ') || 'none'}`)
+			})
+			.catch(error => noteError('save: write', error))
 	} catch (error) {
 		noteError('save: write', error)
 		// A profile that cannot be stored still applies until the app closes.
-	}
-	try {
-		const cache: any = (storage as any)?.cache
-		log(`save: document keys ${Object.keys(cache ?? {}).join(', ') || 'none'}; on disk accounts ${Object.keys(cache?.ported?.accounts ?? {}).join(', ') || 'none'}`)
-	} catch {
-		// Only the log line is lost.
 	}
 	if (section === 'accounts' || section === 'enabled') {
 		// Off this call's stack: the screen that saved redraws right after.
