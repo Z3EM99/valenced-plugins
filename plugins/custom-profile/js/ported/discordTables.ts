@@ -77,7 +77,8 @@ function both(): { fonts: NameStyleOption[]; effects: NameStyleOption[]; } {
     };
 }
 
-export const nameFonts = () => both().fonts;
+// Discord's own display name fonts are twelve, and this client's table answers with more once both enums are merged
+export const nameFonts = () => both().fonts.slice(0, 12);
 export const nameEffects = () => both().effects;
 
 /** Whether an id is one the client can actually apply, so nothing is stored that its own screen cannot draw */
