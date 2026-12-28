@@ -142,6 +142,12 @@ export function keepStorage(next: JsonStorage<Settings> | null): void {
 	if (!next) storage = null
 }
 
+/** Lets go of one document, and only if it is still the one bound. */
+export function releaseStorage(which: JsonStorage<Settings> | null): void {
+	if (storage === which) storage = null
+	if (pending === which) pending = null
+}
+
 export function ensureBound(): void {
 	if (pending && !storage) bind(pending)
 }
