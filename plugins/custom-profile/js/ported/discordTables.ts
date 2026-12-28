@@ -20,31 +20,40 @@ export interface NameStyleOption {
 export const KNOWN_PALETTES: ReadonlySet<string> = new Set(["crimson", "berry", "sky", "teal", "forest", "bubble_gum", "violet", "cobalt", "clover", "lemon", "white", "black"]);
 
 /**
- * An enum of Discord's: newer builds keep these as DisplayNameFont and DisplayNameEffect of one module, older ones as
- * modules of their own (found by their members)
+ * An enum of Discord's, read by its own name: newer builds keep DisplayNameFont and DisplayNameEffect on one module,
+ * so the name is looked for on any module that carries it. Nothing is guessed from member names: a module found that
+ * way can be any table that happens to share them, and its entries are not styles Discord has.
  */
-function enumOf(named: string, ...members: string[]): unknown {
+function enumOf(named: string): unknown {
     try {
-        return findByProps(named)?.[named] ?? findByProps(...members);
+        const found = findByProps(named)?.[named];
+        if (found && typeof found === "object") return found;
     } catch {
-        return undefined;
+        // Not on this build.
     }
+    return undefined;
 }
 
 /**
  * A TypeScript enum's names and numbers. It also maps the numbers back to the names, and holds TEST_ entries and an
- * UNSPECIFIED of Discord's own, none of which are a style anyone picks
+ * UNSPECIFIED of Discord's own, none of which are a style anyone picks.
+ *
+ * What comes back is checked before it is offered: a list that does not look like one of Discord's small enums (names
+ * in capitals, small whole numbers, a few dozen at most) is not offered at all, because offering a name Discord has no
+ * entry for lets a profile be saved that cannot be drawn.
  */
 function options(values: unknown): NameStyleOption[] {
     if (!values || typeof values !== "object") return [];
-    return Object.entries(values)
-        .filter((entry): entry is [string, number] => Number.isInteger(entry[1]) && Number.isNaN(Number(entry[0]))
-            && !entry[0].startsWith("TEST") && entry[0] !== "UNSPECIFIED")
-        .map(([key, id]) => ({ id, name: key.toLowerCase().split("_").filter(Boolean).map(word => word[0].toUpperCase() + word.slice(1)).join(" ") }));
+    const pairs = Object.entries(values)
+        .filter((entry): entry is [string, number] => Number.isInteger(entry[1]) && /^[A-Z][A-Z0-9_]*$/.test(entry[0])
+            && !entry[0].startsWith("TEST") && entry[0] !== "UNSPECIFIED");
+    if (!pairs.length || pairs.length > 40) return [];
+    if (pairs.some(([, id]) => id < 0 || id > 99)) return [];
+    return pairs.map(([key, id]) => ({ id, name: key.toLowerCase().split("_").filter(Boolean).map(word => word[0].toUpperCase() + word.slice(1)).join(" ") }));
 }
 
-export const nameFonts = () => options(enumOf("DisplayNameFont", "CHICLE", "DEFAULT"));
-export const nameEffects = () => options(enumOf("DisplayNameEffect", "SOLID", "GRADIENT", "NEON", "GUMMY"));
+export const nameFonts = () => options(enumOf("DisplayNameFont"));
+export const nameEffects = () => options(enumOf("DisplayNameEffect"));
 
 /** Discord's nameplate color names, from its own table, or null while that can't be found */
 export function nameplatePalettes(): Set<string> | null {
