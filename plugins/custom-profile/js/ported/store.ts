@@ -11,7 +11,7 @@ import { awaitStorage, createMMKVBackend, createStorage, wrapSync } from "../ada
 
 import { drawnData, portedState, whenLoaded, writeSections, writeSection } from "../bridge";
 import { getStore } from "../adapters/common";
-import { log } from "../log";
+import { log, noteError } from "../log";
 import type { BadgeLayout } from "./badges";
 import { type CustomProfileData, hasAnyCustomData, type SavedPreset } from "./data";
 
@@ -155,7 +155,16 @@ export function repair() {
     onChange();
 }
 
-export const presetsOf = (id: string): SavedPreset[] => plain(saved.presets?.[id] ?? []);
+/**
+ * The presets saved for an account. An older write could leave an index-keyed object where the list should be, so an
+ * object is read as its values: the presets are in the document either way, and this is what makes them show up.
+ */
+export function presetsOf(id: string): SavedPreset[] {
+    const value = plain(saved.presets?.[id] ?? []);
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === "object") return Object.values(value) as SavedPreset[];
+    return [];
+}
 
 /** Which accounts the document actually holds presets for, for the read line in the log */
 export const presetKeys = (): string => Object.keys(plain(saved.presets ?? {})).join(", ") || "none";
@@ -164,7 +173,20 @@ export function setPresets(id: string, list: SavedPreset[]) {
     whenLoaded(() => {
         const all = { ...plain(saved.presets ?? {}), [id]: plain(list) };
         writeSection("presets", all);
-        log(`presets: stored ${Object.keys(all).length} account(s), ${plain(saved.presets?.[id] ?? []).length} for ${id}`);
+        // What the document holds now, not what it held a moment before the write
+        const now = presetsOf(id).length;
+        log(`presets: stored ${now} for ${id}`);
+        if (now !== list.length) {
+            // A write that did not land is tried once more, before the screen is closed on it
+            setTimeout(() => {
+                try {
+                    writeSection("presets", { ...plain(saved.presets ?? {}), [id]: plain(list) });
+                    log(`presets: retried, ${presetsOf(id).length} for ${id}`);
+                } catch (error) {
+                    noteError("presets: retry", error);
+                }
+            }, 300);
+        }
     });
 }
 
