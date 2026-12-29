@@ -80,6 +80,20 @@ const SWATCHES = [
  */
 const PICTURE_SUPPORTED = true
 
+/**
+ * Whether the two "messages without text" switches are on the screen.
+ *
+ * They are only true switches once the jar reads mediaImages and mediaStickers and
+ * can dress a row that has no text in it - a sticker, a picture, a message that is
+ * nothing but emoji. The jar beside this build (0.36.0) does neither: its dex has no
+ * sticker, emoji or attachment string at all, it parses neither key, and it only
+ * dresses a MessageContentView, which a media row does not have. So this is false,
+ * because a switch that changes nothing is the one thing he does not accept. Flip it
+ * the moment a jar takes the two keys; the rows, their storage and their harness
+ * checks are all here and already tested.
+ */
+const MEDIA_SWITCHES_SUPPORTED = false
+
 function Section({ label }: { label: string }) {
 	return React.createElement(
 		Text,
@@ -913,6 +927,38 @@ export default function SettingsScreen() {
 				// colour. Role Text Color and Custom Text Color own it, and two plugins
 				// writing one field would fight without saying so.
 			),
+
+			// What else gets a bubble. Text always does and has no switch; these two are
+			// his, both off, so a fresh install is text only. Each one is a press row for
+			// the same reason the Bubble row is: a host switch reports its own state back
+			// on every redraw, and every one of those echoes was a write and a style sent.
+			MEDIA_SWITCHES_SUPPORTED
+				? React.createElement(Section, { label: 'Messages without text' })
+				: null,
+			MEDIA_SWITCHES_SUPPORTED
+				? React.createElement(
+				Card,
+				null,
+				React.createElement(
+					Pressable,
+					{
+						style: st.pressRow,
+						onPress: () => apply({ mediaImages: settings().mediaImages !== true }),
+					},
+					React.createElement(Text, { style: st.label }, 'Images'),
+					React.createElement(Text, { style: st.value }, current.mediaImages ? 'On' : 'Off'),
+				),
+				React.createElement(
+					Pressable,
+					{
+						style: st.pressRow,
+						onPress: () => apply({ mediaStickers: settings().mediaStickers !== true }),
+					},
+					React.createElement(Text, { style: st.label }, 'Stickers and emojis'),
+					React.createElement(Text, { style: st.value }, current.mediaStickers ? 'On' : 'Off'),
+				),
+			)
+				: null,
 
 			React.createElement(Section, { label: 'Styles' }),
 			React.createElement(

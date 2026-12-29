@@ -26,6 +26,20 @@ export interface Settings {
 	padding: number
 	/** A link to a picture drawn inside the pill instead of its colour. */
 	imageUrl: string
+	/**
+	 * Whether a message that carries only a picture gets a bubble.
+	 *
+	 * Off by default, so a fresh install is text only. The jar is what decides
+	 * whether it can dress one, and it reads this key to know whether it should.
+	 */
+	mediaImages: boolean
+	/**
+	 * Whether a sticker, or a message that is nothing but emoji, gets a bubble.
+	 *
+	 * Off by default, and its own switch: a sticker and a picture are not the same
+	 * thing to want bubbles on. Same rule as mediaImages - the jar decides.
+	 */
+	mediaStickers: boolean
 	/** Where a bubble's colour comes from. */
 	mode: Mode
 	/**
@@ -63,6 +77,8 @@ export const DEFAULTS: Settings = {
 	borderWidth: 0,
 	padding: 8,
 	imageUrl: '',
+	mediaImages: false,
+	mediaStickers: false,
 	mode: 'custom',
 	colour: '#2B7FFF',
 	radius: 16,

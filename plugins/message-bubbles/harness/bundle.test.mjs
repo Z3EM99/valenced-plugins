@@ -49,6 +49,8 @@ function makeWorld({
 	noFinders = false,
 	echoControls = false,
 	lateStart = false,
+	hasRequireReload = true,
+	requireReloadThrows = false,
 	status = 'bubble status: binds=12 dressed=10 bare~=2 pushes=2 revived=2 rechecks=0 rejects[] bindExits[] bodyField=content bodySample=\'hi there\' strings=ok recycler=ok attachListener=ok',
 	statusImpl,
 } = {}) {
@@ -275,7 +277,21 @@ function makeWorld({
 	}
 	const manifest =
 		version === null ? undefined : { version: { nums: version.split('.').map(Number) } }
-	const pluginThis = { manifest, startedLate: lateStart }
+	// The client's own reload flow: a late start asks through this, and the client
+	// is what draws the prompt. A client without it has no flow to ask.
+	const reloads = []
+	const pluginThis = {
+		manifest,
+		startedLate: lateStart,
+		...(hasRequireReload
+			? {
+					requireReload: () => {
+						reloads.push(true)
+						if (requireReloadThrows) throw new Error('no reload here')
+					},
+				}
+			: {}),
+	}
 	exported?.start?.call(pluginThis, {
 		cleanup: fn => cleanups.push(fn),
 		jsonStorage: storage,
@@ -296,6 +312,7 @@ function makeWorld({
 		echoes,
 		timers,
 		config,
+		reloads,
 	}
 }
 
@@ -519,6 +536,8 @@ check('the style is the JSON the jar parses', () => {
 		'fill',
 		'imageUrl',
 		'initial',
+		'mediaImages',
+		'mediaStickers',
 		'mineColor',
 		'mineGradient',
 		'othersGradient',
@@ -1439,6 +1458,151 @@ check('the start line says whether the client started the plugin late', () => {
 check('stop runs its cleanups without throwing', () => {
 	const { cleanups } = makeWorld()
 	for (const fn of cleanups) fn()
+})
+
+/* -------------------------------------------------- messages without text --- */
+
+/** A press row on the settings screen, found by the label it shows. */
+function pressRow(world, label) {
+	return hosts(screen(world)).find(
+		node => typeof node.props?.onPress === 'function' && texts(node)[0] === label,
+	)
+}
+
+check('the media switches are either both working on the screen or both absent', () => {
+	// The rule he holds every control to: a switch that changes nothing is worse than
+	// no switch. A jar that cannot dress a row with no text in it (a sticker, a
+	// picture, a message that is only emoji) cannot honour either one, so the two
+	// must not be on the screen at all until it can - and the style must not claim
+	// them on either. When a jar does take the two keys, both rows appear together
+	// and each one reaches the jar on its own.
+	const world = makeWorld()
+	const images = pressRow(world, 'Images')
+	const stickers = pressRow(world, 'Stickers and emojis')
+
+	assert.equal(
+		Boolean(images),
+		Boolean(stickers),
+		'one media switch is on the screen and the other is not',
+	)
+
+	if (!images) {
+		const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE)[0].args[0])
+		assert.equal(style.mediaImages, false, 'a hidden pictures switch is on in the style')
+		assert.equal(style.mediaStickers, false, 'a hidden stickers switch is on in the style')
+		return
+	}
+
+	for (const label of ['Images', 'Stickers and emojis']) {
+		assert.equal(texts(pressRow(world, label)).at(-1), 'Off', `"${label}" does not start Off`)
+	}
+
+	images.props.onPress()
+	let style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
+	assert.equal(style.mediaImages, true, 'the pictures switch did not reach the jar')
+	assert.equal(style.mediaStickers, false, 'the pictures switch took stickers with it')
+	assert.equal(texts(pressRow(world, 'Images')).at(-1), 'On', 'the row still shows Off')
+
+	pressRow(world, 'Stickers and emojis').props.onPress()
+	style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
+	assert.equal(style.mediaStickers, true, 'the stickers switch did not reach the jar')
+	assert.equal(style.mediaImages, true, 'the pictures switch came back off')
+
+	pressRow(world, 'Images').props.onPress()
+	style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
+	assert.equal(style.mediaImages, false, 'the pictures switch did not turn off')
+	assert.equal(style.mediaStickers, true, 'turning pictures off turned stickers off too')
+})
+
+check('a storage that cannot say yes leaves both switches off', () => {
+	// An older save has no such field at all, and a hand-edited one may hold anything.
+	// Only a real true turns a switch on, so a stray value cannot start dressing rows
+	// the jar was never asked about.
+	for (const saved of [{}, { mediaImages: 'yes', mediaStickers: 1 }]) {
+		const world = makeWorld({ saved })
+		const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE)[0].args[0])
+		assert.equal(style.mediaImages, false, `pictures were on from ${JSON.stringify(saved)}`)
+		assert.equal(style.mediaStickers, false, `stickers were on from ${JSON.stringify(saved)}`)
+	}
+})
+
+/* ------------------------------------------------------------- reload --- */
+
+check('a start after the client\u2019s own asks for a reload, once', () => {
+	// He turns the plugin on from the plugins screen, so the client starts it after
+	// its own startup. The rows already on screen were drawn before the jar was
+	// there, and the jar only reaches a row when Discord builds it, so this is the
+	// one start that needs a reload. The ask is the client's own: it flags the
+	// plugin and the client raises its own Reload Required alert.
+	const world = makeWorld({ lateStart: true })
+	assert.equal(world.reloads.length, 1, `the client was asked ${world.reloads.length} times`)
+	assert.ok(
+		logAfterStart(world).includes('reload: asked the client for one'),
+		'the log does not say the reload was asked for',
+	)
+})
+
+check('a launch start never asks for a reload', () => {
+	// An already-enabled plugin at launch has nothing waiting for it: the jar is
+	// started before the chat is drawn. Asking there would be a prompt on every
+	// launch of a plugin that is working.
+	const world = makeWorld()
+	assert.equal(world.reloads.length, 0, 'a launch start asked for a reload')
+	assert.equal(
+		logAfterStart(world).includes('reload:'),
+		false,
+		'a launch start wrote a reload line',
+	)
+})
+
+check('the ask is not repeated by a redraw, a setting or the second look', () => {
+	// The client keeps the flag until the reload, so the prompt cannot come back
+	// while he uses the plugin. This holds the script to asking exactly once even
+	// when the screen is drawn and settings change underneath it.
+	const world = makeWorld({ lateStart: true })
+	for (let draw = 0; draw < 10; draw++) render(world.exported.SettingsComponent({}))
+
+	const radius = hosts(world.exported.SettingsComponent({})).find(
+		node => node.props?.label === 'Radius',
+	)
+	assert.ok(radius, 'the radius row is not on the screen')
+	radius.props.onChange(24)
+	runTimers(world)
+
+	assert.equal(world.reloads.length, 1, `the client was asked ${world.reloads.length} times`)
+})
+
+check('a late start still does everything the plugin does', () => {
+	// The ask is not instead of the work. The style still goes to the jar, the rows
+	// are still hooked and the status is still logged, so a plugin he chose not to
+	// reload keeps drawing bubbles where it can.
+	const world = makeWorld({ lateStart: true })
+	assert.equal(callsTo(world.nativeCalls, SET_STYLE).length, 1, 'the style was not pushed')
+	assert.ok(callsTo(world.nativeCalls, 'com.z3em99.message-bubbles.status').length >= 1)
+	assert.ok(
+		logAfterStart(world).includes('rows: every message row is noted for the jar'),
+		'the rows were not hooked on a late start',
+	)
+})
+
+check('a client with no reload flow still starts, and says so once', () => {
+	// An older client without requireReload must not lose the plugin over a prompt
+	// it cannot draw.
+	const world = makeWorld({ lateStart: true, hasRequireReload: false })
+	assert.equal(world.reloads.length, 0)
+	const copied = logAfterStart(world)
+	assert.ok(
+		copied.includes('reload: this client has no reload flow, so none was asked for'),
+		`the log does not explain the missing prompt: ${copied}`,
+	)
+	assert.equal(callsTo(world.nativeCalls, SET_STYLE).length, 1, 'the style was not pushed')
+})
+
+check('a reload ask that throws does not stop the start', () => {
+	const world = makeWorld({ lateStart: true, requireReloadThrows: true })
+	const copied = logAfterStart(world)
+	assert.ok(copied.includes('reload failed: no reload here'), `no failure line: ${copied}`)
+	assert.equal(callsTo(world.nativeCalls, SET_STYLE).length, 1, 'the style was not pushed')
 })
 
 console.log(`\n${checks} checks passed`)

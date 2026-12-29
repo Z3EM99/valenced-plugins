@@ -4,10 +4,41 @@
  * plugin options on `default`. The repo build gets there with rolldown; this does
  * the same with esbuild and a wrapper that returns the exports.
  */
-import { build } from '/workspace/tools/node_modules/esbuild/lib/main.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const OUT = 'js/index.js'
+
+/**
+ * esbuild, from wherever this machine keeps it.
+ *
+ * The path it used to be pinned to is one workspace's, and that workspace does not
+ * exist on every machine this runs on. So: a path in ESBUILD_MODULE first, then the
+ * old pinned path while it is still there, then the installed package by name.
+ */
+async function loadEsbuild() {
+	const candidates = [
+		process.env.ESBUILD_MODULE,
+		'/workspace/tools/node_modules/esbuild/lib/main.js',
+		'/usr/lib/node_modules/tsx/node_modules/esbuild/lib/main.js',
+		'esbuild',
+	].filter(Boolean)
+
+	const problems = []
+	for (const candidate of candidates) {
+		try {
+			const loaded = await import(candidate)
+			const api = loaded?.build ? loaded : loaded?.default
+			if (typeof api?.build === 'function') return api
+			problems.push(`${candidate}: no build export`)
+		} catch (error) {
+			problems.push(`${candidate}: ${error?.message ?? error}`)
+		}
+	}
+
+	throw new Error(`esbuild not found\n${problems.join('\n')}`)
+}
+
+const { build } = await loadEsbuild()
 
 // The version is baked in from the manifest that ships beside this script, so the
 // log can always name the build it is running even if the client hands the plugin

@@ -96,6 +96,12 @@ export function nativeStyle(current: Settings, initial = false): string {
 		// A link that cannot load falls back to the colour on the phone, so a broken
 		// link can never leave a message with no bubble at all.
 		imageUrl: typeof current.imageUrl === 'string' ? current.imageUrl.trim() : '',
+		// What else gets a bubble. Text always does; these two are his switches, both
+		// off until he turns them on. The jar is what decides whether it can dress a
+		// row with no text in it, so these are facts it reads, not promises this half
+		// makes: a jar that cannot dress one ignores the key and leaves the row bare.
+		mediaImages: current.mediaImages === true,
+		mediaStickers: current.mediaStickers === true,
 		// No text key at all. The message text belongs to his own Role Text Color
 		// plugin and to Custom Text Color, so this style says nothing about it and the
 		// jar paints no text colour of its own.

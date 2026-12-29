@@ -274,6 +274,8 @@ check('the style is the JSON the jar parses', () => {
 		'fill',
 		'imageUrl',
 		'initial',
+		'mediaImages',
+		'mediaStickers',
 		'mineColor',
 		'mineGradient',
 		'othersGradient',
@@ -623,6 +625,29 @@ check('the jar is never sent a value it cannot read', () => {
 	assert.equal(wild.padding, 8, 'a padding of nothing falls back to the jar default')
 })
 
+check('a media switch is only on when storage really says so', () => {
+	// Text always gets a bubble; pictures and stickers are his two switches, off out of
+	// the box. The jar decides whether it can dress such a row, so these are facts it
+	// reads: a hidden or half-written value must never read as on.
+	const off = JSON.parse(nativeStyle(styled({})))
+	assert.equal(off.mediaImages, false)
+	assert.equal(off.mediaStickers, false)
+
+	const pictures = JSON.parse(nativeStyle(styled({ mediaImages: true })))
+	assert.equal(pictures.mediaImages, true)
+	assert.equal(pictures.mediaStickers, false, 'the pictures switch took stickers with it')
+
+	const both = JSON.parse(nativeStyle(styled({ mediaImages: true, mediaStickers: true })))
+	assert.equal(both.mediaImages, true)
+	assert.equal(both.mediaStickers, true)
+
+	for (const junk of ['yes', 1, {}, null]) {
+		const odd = JSON.parse(nativeStyle(styled({ mediaImages: junk, mediaStickers: junk })))
+		assert.equal(odd.mediaImages, false, `pictures were on from ${JSON.stringify(junk)}`)
+		assert.equal(odd.mediaStickers, false, `stickers were on from ${JSON.stringify(junk)}`)
+	}
+})
+
 check('a padding he sets is what is sent', () => {
 	assert.equal(JSON.parse(nativeStyle(styled({ padding: 12 }))).padding, 12)
 	assert.equal(JSON.parse(nativeStyle(styled({ padding: 0 }))).padding, 8)
@@ -655,6 +680,8 @@ check('the defaults are what the approved design shows', () => {
 		borderWidth: 0,
 		padding: 8,
 		imageUrl: '',
+		mediaImages: false,
+		mediaStickers: false,
 		mode: 'custom',
 		colour: '#2B7FFF',
 		radius: 16,

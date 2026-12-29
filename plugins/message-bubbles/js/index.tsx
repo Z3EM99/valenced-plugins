@@ -118,6 +118,36 @@ function startedLate(self: any, api: any): boolean {
 }
 
 /**
+ * Asks for the reload that a start after the client's own needs.
+ *
+ * When the client starts a plugin after its startup it is because someone has just
+ * turned it on, and it marks that start late. That is the one moment a reload is
+ * worth asking for: every row on screen was drawn before the jar was there, and the
+ * jar only reaches a row when Discord builds it. The client has its own flow for
+ * exactly this - plugin.requireReload() flags the plugin, and the client raises its
+ * own "Reload Required" alert, naming the plugin, with Reload and Not now - so this
+ * asks through that and draws no prompt of its own. The flag is set once and stays
+ * until the reload, so the ask cannot repeat however often the screen is opened, and
+ * a launch start never asks: nothing is waiting for it there.
+ */
+function askForReload(self: any, api: any): void {
+	if (!startedLate(self, api)) return
+
+	try {
+		const owner = typeof self?.requireReload === 'function' ? self : api?.plugin
+		const ask = owner?.requireReload
+		if (typeof ask !== 'function') {
+			log('reload: this client has no reload flow, so none was asked for')
+			return
+		}
+		ask.call(owner)
+		log('reload: asked the client for one, because this start came after its own')
+	} catch (error) {
+		noteError('reload', error)
+	}
+}
+
+/**
  * How long after start the style is pushed a second time.
  *
  * The jar dresses a row at a bind and skips a bind whose text is not final yet,
@@ -141,6 +171,9 @@ export default plugin({
 		log(
 			`Message Bubbles ${runningVersion(api, this)} started${startedLate(this, api) ? ' late' : ''}`,
 		)
+
+		// The one thing a late start needs from the client: its own reload prompt.
+		askForReload(this, api)
 
 		try {
 			const missing = missingRuntime()
