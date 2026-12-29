@@ -896,6 +896,11 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone,
     const [visible, setVisible] = useState(SHOWN);
     // A search starts again from the first ten
     useEffect(() => setVisible(SHOWN), [query, items.length]);
+    // One line per section, so a log says whether the shop handed over pictures or only names
+    useEffect(() => {
+        if (loading) return;
+        log(`shop section: ${label} ${items.length}, ${items.filter(item => !!item.thumbnail).length} with a picture`)
+    }, [items, label, loading]);
     const shown = matches.slice(0, visible);
     return <Stack spacing={10}>
         <SectionLabel>{`${label} (${items.length})`}</SectionLabel>
@@ -957,7 +962,9 @@ const EffectPicker = remember(function EffectPicker({ selected, shop, set, loadi
         // The shop's preview, like Endcord PC, but shrunk to the tile: the originals are over a megabyte each, and the
         // list shows dozens at once
         const preview = item.thumbnailPreviewSrc ?? item.staticFrameSrc ?? item.reducedMotionSrc;
-        return { id: skuId, name, thumbnail: typeof preview === "string" ? shopThumbnail(preview, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
+        // A build that carries none of the preview fields still has the item's asset, and the cdn draws that
+        const built = typeof item.asset === "string" && item.asset ? getDecorationUrl(item.asset, true) : getDecorationUrl(skuId);
+        return { id: skuId, name, thumbnail: shopThumbnail(typeof preview === "string" ? preview : built, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT), fallback: typeof preview === "string" ? shopThumbnail(built, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick effect", () => set("profileEffectId", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection loading={loading} label={t("Profile Effect")} items={items} tile={EFFECT_TILE} selected={selected} fit="cover" named={true}
