@@ -828,14 +828,34 @@ function research(cleanup: (fn: () => void) => void): void {
  * beside this script, which hooks the Android message view, and all the JS does is
  * hand it the settings and take them back off on stop.
  */
+/**
+ * The version this build is running as, read from the manifest the client loaded.
+ *
+ * Never a literal: 1.2.0 shipped with "1.1.0" baked into the log, so an updated
+ * install looked stale and a stale one looked current. The manifest the client
+ * hands the plugin is the only thing that knows which build is actually running.
+ */
+function runningVersion(api: any, self: any): string {
+	const candidates = [
+		api?.plugin?.manifest?.version,
+		api?.manifest?.version,
+		self?.manifest?.version,
+	]
+	for (const value of candidates) {
+		if (typeof value === 'string' && value.trim()) return value.trim()
+	}
+	return 'version unknown'
+}
+
 export default plugin({
 	jsonStorage: {
 		load: true,
 		default: DEFAULTS,
 	},
-	start({ cleanup, jsonStorage }: any) {
+	start(this: any, api: any) {
+		const { cleanup, jsonStorage } = api ?? {}
 		bind(jsonStorage)
-		log('Message Bubbles 1.1.0 started')
+		log(`Message Bubbles ${runningVersion(api, this)} started`)
 
 		try {
 			const missing = missingRuntime()

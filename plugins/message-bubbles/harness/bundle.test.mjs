@@ -35,7 +35,7 @@ const el = (type, props, ...children) => ({
 })
 
 /** A fresh client stand-in, with the native bridge recording what JS sends it. */
-function makeWorld({ nativeBridge = true, saved = {}, nativeImpl } = {}) {
+function makeWorld({ nativeBridge = true, saved = {}, nativeImpl, version = '9.9.9' } = {}) {
 	const nativeCalls = []
 	const modules = {
 		native: nativeBridge
@@ -167,7 +167,11 @@ function makeWorld({ nativeBridge = true, saved = {}, nativeImpl } = {}) {
 	const storage = {
 		cache: { ...(exported?.jsonStorage?.default ?? {}), ...saved },
 	}
-	exported?.start?.({ cleanup: fn => cleanups.push(fn), jsonStorage: storage })
+	exported?.start?.({
+		cleanup: fn => cleanups.push(fn),
+		jsonStorage: storage,
+		plugin: version === null ? undefined : { manifest: { version } },
+	})
 
 	return {
 		sandbox,
@@ -261,6 +265,52 @@ check('default is a plain object with the three keys the client reads', () => {
 	])
 	assert.equal(exported.jsonStorage.load, true)
 	assert.equal(typeof exported.jsonStorage.default, 'object')
+})
+
+/* ------------------------------------------------------------ the version --- */
+
+/** Every line the log holds, read the way a user would: through Copy log. */
+function logAfterStart(world) {
+	const tree = render(world.exported.SettingsComponent({}))
+	for (const host of hosts(tree)) {
+		if (typeof host.props?.onPress !== 'function') continue
+		try {
+			host.props.onPress()
+		} catch {
+			// Rows that need the real client are not what this is about.
+		}
+	}
+	return world.clipboard[world.clipboard.length - 1] ?? ''
+}
+
+check('the start line names the version the client loaded', () => {
+	// 1.2.0 shipped with "1.1.0" written into the log, so an updated install looked
+	// stale and the user was told to update again. The version comes from the
+	// manifest the client hands the plugin, never from a string in the script.
+	const world = makeWorld({ version: '4.5.6' })
+	const copied = logAfterStart(world)
+	assert.ok(
+		copied.includes('Message Bubbles 4.5.6 started'),
+		`the log does not name 4.5.6: ${copied.split('\n')[0]}`,
+	)
+})
+
+check('a client that hands no manifest still starts, and says so', () => {
+	// No manifest means no version to name. The plugin still runs; the log says it
+	// does not know rather than naming a build it cannot vouch for.
+	const world = makeWorld({ version: null })
+	const copied = logAfterStart(world)
+	assert.ok(
+		copied.includes('Message Bubbles version unknown started'),
+		`the log does not admit it does not know: ${copied.split('\n')[0]}`,
+	)
+})
+
+check('the built script carries no version of its own', () => {
+	// The guard against this ever coming back: a version in the script is a version
+	// that can lie about which build is running.
+	const found = code.match(/\b\d+\.\d+\.\d+\b/g) ?? []
+	assert.deepEqual(found, [], `the bundle has version literals in it: ${found.join(', ')}`)
 })
 
 /* -------------------------------------------------------- the jar's API --- */
