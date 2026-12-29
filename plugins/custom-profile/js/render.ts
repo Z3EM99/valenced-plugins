@@ -1528,7 +1528,7 @@ const PROFILE_BADGE_PREFIX = 'cp_'
 function fakeUser(user: Any, profile: Profile): Any {
 	if (!user || typeof user !== 'object') return user
 	const cached = userCache.get(user)
-	if (cached && cached.version === dataVersion() && (cached as Any).look === previewLookStamp) return cached.fake
+	if (cached && cached.version === dataVersion()) return cached.fake
 	const overrides: Any = {}
 	if (profile.username) overrides.username = profile.username.toLowerCase()
 	if (profile.globalName) {
@@ -1563,36 +1563,6 @@ function fakeUser(user: Any, profile: Profile): Any {
 			colors: nameStyle.nameColors?.filter((value: Any) => typeof value === 'number') ?? [],
 		}
 	}
-	// The preview in the editor draws through this record: the name he typed and the style he is picking, before saving
-	const look = previewLook
-	if (look && isMe((user as Any).id ?? (user as Any).userId)) {
-		if (look.style && (typeof look.style.fontId === 'number' || typeof look.style.effectId === 'number')) {
-			// Every spelling of the two numbers the client might read, all at once: the style object under both names, and
-			// the font and the effect on their own fields as Copy Look writes them to the account
-			overrides.displayNameStyles = look.style
-			overrides.display_name_styles = look.style
-			overrides.displayNameFont = look.style.fontId
-			overrides.displayNameFontId = look.style.fontId
-			overrides.display_name_font_id = look.style.fontId
-			overrides.displayNameEffect = look.style.effectId
-			overrides.displayNameEffectId = look.style.effectId
-			overrides.display_name_effect_id = look.style.effectId
-			// The same values on their own fields, for a component that reads the record rather than the style object
-			overrides.font_id = look.style.fontId
-			overrides.font = familyFor(fontNameOf(look.style.fontId))
-			overrides.fontFamily = familyFor(fontNameOf(look.style.fontId))
-			overrides.font_family = familyFor(fontNameOf(look.style.fontId))
-			overrides.effect_id = look.style.effectId
-			overrides.effect = effectNameOf(look.style.effectId)
-			overrides.effectName = effectNameOf(look.style.effectId)
-		}
-		if (look.name) {
-			overrides.globalName = look.name
-			overrides.displayName = look.name
-		}
-		// The preview shows the name alone: a server tag, a clan badge and the guild they come from are all left off
-		for (const key of ['primaryGuild', 'primary_guild', 'clan', 'guildTag', 'guild_tag', 'guildId', 'guild_id']) overrides[key] = undefined
-	}
 	const nameplate = profile.cosmetics?.nameplateSku
 	if (nameplate) {
 		overrides.collectibles = {
@@ -1612,7 +1582,7 @@ function fakeUser(user: Any, profile: Profile): Any {
 	if (!fake || fake.id === undefined || fake.id === null) return user
 	if (typeof fake.username !== 'string') fake.username = String(user.username ?? '')
 	if (typeof fake.discriminator !== 'string') fake.discriminator = String(user.discriminator ?? '0')
-	userCache.set(user, { version: dataVersion(), fake, look: previewLookStamp } as Any)
+	userCache.set(user, { version: dataVersion(), fake })
 	return fake
 }
 
@@ -3346,19 +3316,58 @@ function findNameComponent(): Any | undefined {
  * His name, drawn by the client's own name component with the style being edited: what the editor shows is then what the
  * app draws, rather than our imitation of it. Returns nothing when the client carries no such component.
  */
-export function styledNameElement(style: Any, name: string): Any | undefined {
+/**
+ * The client's display-name component, handed the record itself: it reads `user` and threw on anything less. The record is
+ * a copy of his real one with only the name and the style changed, and it never leaves this element.
+ */
+export function styledDisplayNameElement(style: Any, name: string): Any | undefined {
+	const drawer = displayNameType
+	if (!drawer) return undefined
 	try {
-		// The client's own name component, drawn the way the client draws it: his id and the name he typed. It reads the
-		// style off the record by id, and the record our UserStore patch answers with carries the pick being edited.
-		const displayDrawer = displayNameType
-		const drawer = displayDrawer ?? findUsernameType()
+		const id = myId() ?? ''
+		const picked = handedStyle(style)
+		if (!displayNameSaid) {
+			displayNameSaid = true
+			log(`name preview: drew with ${labelOf(drawer) || 'the client display name component'} for userId ${id}`)
+		}
+		if (previewStyleSaid !== previewLookStamp) {
+			previewStyleSaid = previewLookStamp
+			log(`name preview: handed the drawer ${picked ? JSON.stringify({ fontId: picked.fontId, effectId: picked.effectId, colors: picked.colors, font: picked.fontFamily }) : 'no style'}`)
+		}
+		return createElement(drawer, {
+			user: previewUser(style, name),
+			userId: id,
+			username: name,
+			displayName: name,
+			globalName: name,
+			name,
+			displayNameStyles: picked,
+			displayNameStyle: picked,
+			fontId: picked?.fontId,
+			effectId: picked?.effectId,
+			key: `display-${previewLookStamp}`,
+			disableArrow: true,
+			showChevron: false,
+			hideChevron: true,
+			arrow: false,
+			showArrow: false,
+			hideArrow: true,
+			withArrow: false,
+			isArrowVisible: false,
+		} as Any)
+	} catch (error) {
+		noteError('name preview element', error)
+		return undefined
+	}
+}
+
+/** The client's username component: his id and the name he typed, which is the one that showed the effect */
+export function styledUsernameElement(style: Any, name: string): Any | undefined {
+	try {
+		const drawer = findUsernameType()
 		if (drawer) {
 			const id = myId() ?? ''
-			const picked = previewLook?.style
-			if (!displayNameSaid) {
-				displayNameSaid = true
-				log(`name preview: components — display name ${displayDrawer ? labelOf(displayDrawer) : 'none'}, username ${usernameType ? labelOf(usernameType) : 'none'}`)
-			}
+			const picked = previewLook?.style ?? handedStyle(style)
 			if (!usernameSaid) {
 				usernameSaid = true
 				log(`name preview: drew with ${labelOf(drawer) || 'the client name component'} for userId ${id}`)
@@ -3412,31 +3421,56 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
  * The editor tells the drawing side what its preview is showing: the name typed in the box and the style being picked.
  * The client's own name component reads the record by id, so the record is where the pick has to be while it is drawn.
  */
-export function setPreviewLook(name: string | undefined, style: Any | undefined): void {
-	// The style as it is handed to the client's own component: the numbers under every spelling, the names beside them for
-	// a component that takes a family straight, and a second colour that can be seen instead of the black one it may hold
-	const handed = style
-		? {
-			...style,
-			colors: visibleStyleColours(style.effectId, style.colors),
-			font_id: style.fontId,
-			// The family the client itself names for this font, when its table can be read: the one form it cannot ignore
-			font: familyFor(fontNameOf(style.fontId)),
-			fontFamily: familyFor(fontNameOf(style.fontId)),
-			font_family: familyFor(fontNameOf(style.fontId)),
-			effect_id: style.effectId,
-			effect: effectNameOf(style.effectId),
-			effectName: effectNameOf(style.effectId),
-		}
-		: style
-	const next = name || handed ? { name, style: handed } : null
-	previewLook = next
-	previewLookStamp++
-	try {
-		;(Stores as Any)?.UserStore?.emitChange?.()
-	} catch {
-		// A store that will not redraw catches up on the next change.
+/** The style as it is handed to the client's own component: every spelling, and a second colour that can be seen */
+function handedStyle(style: Any): Any {
+	if (!style) return style
+	return {
+		...style,
+		colors: visibleStyleColours(style.effectId, style.colors),
+		font_id: style.fontId,
+		// The family the tiles draw with, which is the one string the device resolves for any Text
+		font: familyFor(fontNameOf(style.fontId)),
+		fontFamily: familyFor(fontNameOf(style.fontId)),
+		font_family: familyFor(fontNameOf(style.fontId)),
+		effect_id: style.effectId,
+		effect: effectNameOf(style.effectId),
+		effectName: effectNameOf(style.effectId),
 	}
+}
+
+/**
+ * The editor tells the drawing side what its preview is showing. Nothing here is installed on the store: the preview's
+ * record is handed to the preview's own element, so the record every other surface reads stays exactly his real one.
+ */
+export function setPreviewLook(name: string | undefined, style: Any | undefined): void {
+	previewLook = name || style ? { name, style: handedStyle(style) } : null
+	previewLookStamp++
+}
+
+/** The record the preview's component is handed: his real record, with the name he typed and the style he is picking */
+function previewUser(style: Any, name: string): Any {
+	let base: Any
+	try {
+		// getUser is our own patched one, so this is his record with his own avatar, decoration, banner and badges
+		base = (Stores as Any)?.UserStore?.getUser?.(myId()) ?? (Stores as Any)?.UserStore?.getCurrentUser?.()
+	} catch {
+		base = undefined
+	}
+	const copy = base && typeof base === 'object' ? { ...base } : { id: myId() }
+	try {
+		copy.globalName = name
+		copy.displayName = name
+		copy.displayNameStyles = handedStyle(style)
+		copy.display_name_styles = handedStyle(style)
+		// The preview shows the name alone: the server tag and the clan badge are the only things taken off the copy, and
+		// the avatar, the decoration, the banner and the badges stay exactly as they are
+		for (const key of ['primaryGuild', 'primary_guild', 'clan', 'guildTag', 'guild_tag', 'guildId', 'guild_id']) {
+			delete copy[key]
+		}
+	} catch {
+		// A record that will not take the change is still his real record.
+	}
+	return copy
 }
 
 export function redraw(): void {

@@ -30,7 +30,7 @@ import { knownStyle, nameEffects, nameFonts } from "./discordTables";
 import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
-import { directoryTierIcons, logNameDiagnostics, onNameDrawerCaptured, setPreviewLook, styledNameElement } from "../render";
+import { directoryTierIcons, logNameDiagnostics, onNameDrawerCaptured, setPreviewLook, styledDisplayNameElement, styledUsernameElement } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
@@ -1217,14 +1217,20 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
     const ownPreview = <View style={styles.namePreviewBox}>
         <StyledSample sample={previewName} {...previewProps} size={22} />
     </View>;
-    const clientName = styledNameElement(current, previewName);
-    // The same drawing with an empty name: its width is what the client puts beside a name
-    const besideName = clientName ? styledNameElement(current, "") : undefined;
+    // The client's own drawing, in the order that keeps a working effect: the display-name component first, since it wants
+    // the record itself, then the username component that showed the effect, then our plain text. Each one is inside its own
+    // boundary, so a component that throws hands over to the next instead of leaving the preview plain.
+    const usernameDrawing = styledUsernameElement(current, previewName);
+    const displayDrawing = styledDisplayNameElement(current, previewName);
+    const usernamePreview = usernameDrawing
+        ? <NamePreviewBoundary fallback={ownPreview}><ClippedName element={usernameDrawing} beside={styledUsernameElement(current, "")} /></NamePreviewBoundary>
+        : ownPreview;
+    const clientPreview = displayDrawing
+        ? <NamePreviewBoundary fallback={usernamePreview}><ClippedName element={displayDrawing} beside={styledDisplayNameElement(current, "")} /></NamePreviewBoundary>
+        : usernamePreview;
     return <Stack spacing={10}>
         <SectionLabel>{t("Display name style")}</SectionLabel>
-        {clientName
-            ? <NamePreviewBoundary fallback={ownPreview}><ClippedName element={clientName} beside={besideName} /></NamePreviewBoundary>
-            : ownPreview}
+        {clientPreview}
         <View style={styles.wrap}>
             <StyleCard label={t("None")} sample="Aa" active={!current} onPress={() => { setLocal(undefined); set("displayNameStyles", undefined); }} />
         </View>
