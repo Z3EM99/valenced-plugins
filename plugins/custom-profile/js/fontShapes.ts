@@ -63,6 +63,24 @@ export function fontShapes(): Record<string, FontShape> {
  *   Gummy    a soft light halo around the letters, the gummy look
  *   Prism    the second colour two pixels behind, at an angle, for a faceted edge
  */
+/**
+ * Whether a colour can be seen as a glow or an edge: a black, near-black or unreadable colour cannot, so the effect's own
+ * default is used instead. His second colour is #000000 on his device, which made a black glow on a black background -
+ * the effect was applied and invisible at the same time.
+ */
+export function visibleColour(colour: string | undefined, fallback: string): string {
+	if (!colour || typeof colour !== 'string') return fallback;
+	const match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(colour.trim());
+	if (!match) return fallback;
+	const hex = match[1].length === 3 ? match[1].split('').map(part => part + part).join('') : match[1];
+	const r = parseInt(hex.slice(0, 2), 16) / 255;
+	const g = parseInt(hex.slice(2, 4), 16) / 255;
+	const b = parseInt(hex.slice(4, 6), 16) / 255;
+	// Perceived brightness: anything darker than this reads as black against a dark background
+	const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
+	return brightness < 0.15 ? fallback : colour;
+}
+
 export function nameTextStyle({ font, effect, color, color2 }: { font?: string; effect?: string; color?: string; color2?: string; }): any {
 	const text: any = { color: color ?? '#ffffff' };
 	const shape = fontShape(font);
@@ -76,7 +94,7 @@ export function nameTextStyle({ font, effect, color, color2 }: { font?: string; 
 	// An effect that needs a second colour gets a default of its own when none is set, rather than glowing or edging in
 	// the letter colour: a shadow the same colour as the letters reads as no effect at all, which is what he saw.
 	if (effect === 'Neon') {
-		text.textShadowColor = color2 ?? '#b46bff';
+		text.textShadowColor = visibleColour(color2, '#b46bff');
 		text.textShadowRadius = 8;
 		text.textShadowOffset = { width: 0, height: 0 };
 	} else if (effect === 'Toon') {
@@ -90,16 +108,16 @@ export function nameTextStyle({ font, effect, color, color2 }: { font?: string; 
 		text.textShadowRadius = 1;
 		text.textShadowOffset = { width: 3, height: 3 };
 	} else if (effect === 'Gummy') {
-		text.textShadowColor = color2 ?? '#ffb8dd';
+		text.textShadowColor = visibleColour(color2, '#ffb8dd');
 		text.textShadowRadius = 4;
 		text.textShadowOffset = { width: 0, height: 0 };
 	} else if (effect === 'Gradient') {
 		// Both colours have to show: the second one smeared behind the first, so the edge reads as a second tone
-		text.textShadowColor = color2 ?? '#ff7ad9';
+		text.textShadowColor = visibleColour(color2, '#ff7ad9');
 		text.textShadowRadius = 2;
 		text.textShadowOffset = { width: 1, height: 1 };
 	} else if (effect === 'Prism') {
-		text.textShadowColor = color2 ?? '#7ad7ff';
+		text.textShadowColor = visibleColour(color2, '#7ad7ff');
 		text.textShadowRadius = 1;
 		text.textShadowOffset = { width: 2, height: 2 };
 	}

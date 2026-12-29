@@ -1178,7 +1178,7 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
         font: fonts.find(font => font.id === current.fontId)?.name,
         effect: effects.find(effect => effect.id === current.effectId)?.name,
         color: toHex(first),
-        color2: toHex(second ?? first),
+        color2: second != null ? toHex(second) : undefined,
     };
     if (!previewStyleSaid.current) {
         previewStyleSaid.current = true;
@@ -1202,7 +1202,7 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
         </View>
         <SectionLabel>{t("Effect")}</SectionLabel>
         <View style={styles.wrap}>
-            {effects.map(effect => <StyleCard key={effect.id} label={effect.name} sample="Gg" effect={effect.name} font={fonts.find(font => font.id === current.fontId)?.name} active={current?.effectId === effect.id} color={toHex(effect.name === "Gradient" || effect.name === "Prism" ? first : gradient ? (second ?? first) : first)} color2={toHex(first)} onPress={() => chooseEffect(effect.id)} />)}
+            {effects.map(effect => <StyleCard key={effect.id} label={effect.name} sample="Gg" effect={effect.name} font={fonts.find(font => font.id === current.fontId)?.name} active={current?.effectId === effect.id} color={toHex(first)} color2={second != null ? toHex(second) : undefined} onPress={() => chooseEffect(effect.id)} />)}
         </View>
         <ColorField label={t("Color 1")} value={first} placeholder={toHex(NAME_COLOR)} onChange={v => {
             if (v == null) return;
