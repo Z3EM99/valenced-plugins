@@ -22,7 +22,7 @@ import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
 import { badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
 import { log, noteError } from './log'
-import { effectNameOf, fontNameOf, visibleStyleColours } from './fontShapes'
+import { effectNameOf, fontNameOf, tileFamily, tileShape, visibleStyleColours } from './fontShapes'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS, getDecorationUrl } from './ported/data'
 import {
 	bumpVersion,
@@ -3018,8 +3018,7 @@ let usernameSaid = false
 let displayNameType: Any
 let displayNameSaid = false
 /** The client's own font families, read from its tables: the form a component that maps an id cannot ignore */
-let fontFamilies: Record<string, string> | null = null
-let fontFamiliesLookedUp = false
+let familySaid = ''
 let usernameLookedUp = false
 let previewStyleSaid = -1
 /** What the editor's preview is drawing right now: the name he typed and the style he is picking, before either is saved */
@@ -3239,47 +3238,17 @@ function captureDisplayNameType(type: Any, props: Any): void {
 }
 
 /**
- * The client's own font families. Discord maps a font id to a family it has registered, so a table of those names exists
- * somewhere in the bundle: it is read once, and the family it names for the font he picked is handed over as well as the id.
+ * The family the tiles draw with, which is the one string we know the device resolves for any Text: the picker's own sample
+ * and the client's component then draw the same typeface. Logged once per pick so the log names the exact string.
  */
-function findFontFamilies(): Record<string, string> {
-	if (fontFamilies) return fontFamilies
-	if (fontFamiliesLookedUp) return {}
-	fontFamiliesLookedUp = true
-	const found: Record<string, string> = {}
-	try {
-		for (const [exports] of lookupModules(() => true) as unknown as Array<[Any, number]>) {
-			for (const holder of [exports, (exports as Any)?.default]) {
-				if (!holder || typeof holder !== 'object') continue
-				for (const [key, value] of Object.entries(holder)) {
-					if (typeof value === 'string') {
-						if (/bangers/i.test(value)) found[key] = value
-						continue
-					}
-					if (!value || typeof value !== 'object') continue
-					for (const [inner, innerValue] of Object.entries(value as Any)) {
-						if (typeof innerValue === 'string' && /bangers/i.test(innerValue)) found[inner] = innerValue
-					}
-				}
-			}
-		}
-	} catch (error) {
-		noteError('font families', error)
-	}
-	fontFamilies = found
-	const entries = Object.entries(found).slice(0, 6).map(([key, value]) => `${key}=${value}`)
-	log(`name preview: font families ${entries.length ? entries.join(',') : 'none found'}`)
-	return found
-}
-
-/** The family the client itself names for a font, or the font's own name when its table cannot be read */
 function familyFor(name: string | undefined): string | undefined {
-	if (!name) return undefined
-	const table = findFontFamilies()
-	for (const [key, value] of Object.entries(table)) {
-		if (key.toLowerCase() === name.toLowerCase() || value.toLowerCase() === name.toLowerCase()) return value
+	const family = tileFamily(name)
+	if (!family) return name
+	if (familySaid !== `${name}=${family}`) {
+		familySaid = `${name}=${family}`
+		log(`name preview: tile family for ${name} = ${family} (weight ${tileShape(name)?.weight ?? 'default'})`)
 	}
-	return name
+	return family
 }
 
 /** The same component when no element has been seen yet: looked up by its name across the registry */

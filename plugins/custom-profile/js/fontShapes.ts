@@ -45,6 +45,21 @@ export function fontShape(name?: string): FontShape | undefined {
 }
 
 /** Every shape, for a check that no two of the sixteen draw the same */
+/**
+ * The family the tiles draw a font with: the same string the picker's own sample uses, so the one form we know the device
+ * resolves is also the one handed to the client's component. These are the platform's own generic families, not assets
+ * registered for our own Text, so any Text in the app - the client's included - resolves them.
+ */
+export function tileFamily(name: string | undefined): string | undefined {
+	if (!name) return undefined
+	return SHAPES[name]?.family
+}
+
+/** The weight and the other shape fields the tiles draw with, for a component that takes them the same way */
+export function tileShape(name: string | undefined): FontShape | undefined {
+	return name ? SHAPES[name] : undefined
+}
+
 export function fontShapes(): Record<string, FontShape> {
 	return SHAPES;
 }
