@@ -26,11 +26,32 @@ const manifest = JSON.parse(
 )
 
 let checks = 0
+/** Checks that wait on a promise: the picture check asks a server before it applies. */
+const waiting = []
+const failures = []
+
 function check(name, fn) {
-	fn()
+	const result = fn()
+	if (result && typeof result.then === 'function') {
+		waiting.push(
+			result.then(
+				() => {
+					checks++
+					console.log(`ok  ${name}`)
+				},
+				error => {
+					failures.push({ name, error })
+				},
+			),
+		)
+		return
+	}
 	checks++
 	console.log(`ok  ${name}`)
 }
+
+/** Lets the bundle's promise chain finish: the picture check asks before it applies. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
 const el = (type, props, ...children) => ({
 	type,
@@ -764,7 +785,7 @@ check('changing a setting sends the new style to the jar', () => {
 	assert.equal(style.strokeColor, '#FFFFFF')
 })
 
-check('every row on the screen reaches the jar', () => {
+check('every row on the screen reaches the jar', async () => {
 	// He has said he hates a control that does nothing, so each slider is driven and
 	// its value has to arrive in the style JSON the jar parses.
 	const world = makeWorld()
@@ -848,7 +869,7 @@ check('thirty redraws write nothing and send nothing, even on a client that echo
 	)
 })
 
-check('the screen has two sections and the picture field the jar now draws', () => {
+check('the screen has two sections and the picture field the jar now draws', async () => {
 	const world = makeWorld()
 	const flat = hosts(screen(world))
 	const words = flat.filter(node => node.type === 'Text').flatMap(node => texts(node))
@@ -888,6 +909,7 @@ check('the screen has two sections and the picture field the jar now draws', () 
 	)
 	assert.ok(set, 'there is no Set button for the picture')
 	set.props.onPress()
+	await settle()
 	runTimers(world, 20)
 	const typed = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
 	assert.equal(typed.imageUrl, 'https://example.test/bubble', 'the link did not reach the jar')
@@ -1932,7 +1954,7 @@ check('a drag is quiet, and the jar hears one value when the finger comes up', (
 	assert.ok(line, 'the drag left no timing line in the log')
 	assert.match(
 		line,
-		/settings: drag took \d+ms, 10 changes, tree \d+ms in \d+ builds?, units \d+ new of \d+, handlers \d+ms, pushes 1 \(\d+ms, last \d+ms\)$/,
+		/settings: drag took \d+ms, 10 changes, tree \d+ms in \d+ builds?, units \d+ new of \d+, handlers \d+ms, pushes 1 \(\d+ms, last \d+ms\), gaps \d+ms avg \/ \d+ms max, js lag \d+ms max, picture \d+x$/,
 		`the timing line does not carry the numbers: ${line}`,
 	)
 })
@@ -1980,6 +2002,97 @@ check('a slider step rebuilds the preview and its own row, and nothing else', ()
 	assert.notEqual(radiusRow(after), row1, 'the radius row did not follow the value')
 	assert.notEqual(preview(after), preview1, 'the preview did not follow the value')
 	assert.equal(grid(after), grid1, 'a radius step rebuilt the style grid')
+})
+
+check('Set puts the picture in charge: it takes the style off and applies the link', async () => {
+	// A picked style brings a pattern and gradient stops, and those are painted over the
+	// fill, so a picture looked like it did nothing until he set the colour back to
+	// Default by hand. Set does that itself now.
+	const world = makeWorld({ saved: { preset: 'mango', colour: '#F59E0B', colourB: '#DB2777' } })
+	const tree = world.exported.SettingsComponent({})
+	const field = hosts(tree).find(node => node.props?.placeholder === 'Paste an image link')
+	const set = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Set'),
+	)
+	assert.ok(field && set, 'the picture field or its Set button is missing')
+
+	field.props.onChangeText('https://example.test/cat.jpg')
+	set.props.onPress()
+	await settle()
+
+	const saved = world.storage.cache
+	assert.equal(saved.imageUrl, 'https://example.test/cat.jpg', 'the link was not applied')
+	assert.equal(saved.preset, 'default', 'the style was not taken off')
+	assert.equal(saved.colourB, '', 'the second colour survived the picture')
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
+	assert.equal(style.pattern, '', 'a pattern is still painted over the picture')
+	assert.deepEqual(style.mineGradient, [], 'a gradient is still painted over the picture')
+	assert.equal(style.imageUrl, 'https://example.test/cat.jpg', 'the picture did not reach the jar')
+
+	// An emptied field applies as a clear, and leaves the colour alone.
+	const cleared = makeWorld({ saved: { imageUrl: 'https://example.test/cat.jpg', preset: 'pulse' } })
+	const clearTree = cleared.exported.SettingsComponent({})
+	const clearField = hosts(clearTree).find(
+		node => node.props?.placeholder === 'Paste an image link',
+	)
+	const clearSet = hosts(clearTree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Set'),
+	)
+	clearField.props.onChangeText('')
+	clearSet.props.onPress()
+	await settle()
+	assert.equal(cleared.storage.cache.imageUrl, '', 'an empty field did not clear the picture')
+	assert.equal(cleared.storage.cache.preset, 'pulse', 'clearing a picture changed the style')
+})
+
+check('a GIF or a broken link is refused with a reason, and nothing is applied', async () => {
+	// His two rules, checked before anything changes: no GIF, and nothing over a megabyte.
+	// A refusal has to say why on the screen; doing nothing silently is what he complained
+	// about. The harness has no fetch, so the network rules are checked in run.mjs and
+	// what is checked here is the wiring: a refused link changes nothing and writes a line.
+	const world = makeWorld({ saved: { imageUrl: '', preset: 'pulse' } })
+	const tree = world.exported.SettingsComponent({})
+	const field = hosts(tree).find(node => node.props?.placeholder === 'Paste an image link')
+	const set = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Set'),
+	)
+	assert.ok(field && set, 'the picture field or its Set button is missing')
+
+	const drawsBefore = world.stateCalls.length
+	field.props.onChangeText('https://example.test/loop.gif')
+	set.props.onPress()
+	await settle()
+
+	assert.equal(world.storage.cache.imageUrl ?? '', '', 'a GIF was applied')
+	assert.equal(world.storage.cache.preset, 'pulse', 'a refused link changed the style')
+	assert.ok(world.stateCalls.length > drawsBefore, 'a refused link said nothing on the screen')
+
+	// A link that is not a link is refused the same way, without asking anyone.
+	field.props.onChangeText('cat.jpg')
+	set.props.onPress()
+	await settle()
+	assert.equal(world.storage.cache.imageUrl ?? '', '', 'a link with no scheme was applied')
+})
+
+check('a picture takes the fill transparency, like a colour does', () => {
+	// The picture is the fill, so the transparency slider is the picture's too.
+	const pictureAt = fill => {
+		const world = makeWorld({
+			saved: { imageUrl: 'https://example.test/cat.jpg', preset: 'default', fill },
+		})
+		const image = hosts(render(world.exported.SettingsComponent({}))).find(
+			node =>
+				node.type === 'Image' &&
+				node.props?.source?.uri === 'https://example.test/cat.jpg' &&
+				Array.isArray(node.props?.style),
+		)
+		assert.ok(image, `no picture in the preview at fill ${fill}`)
+		return styleOf(image).opacity
+	}
+
+	assert.equal(pictureAt(0), 1, 'a solid picture is not solid')
+	assert.equal(pictureAt(60), 0.4, 'the picture does not follow the fill')
+	assert.equal(pictureAt(100), 0, 'a fully transparent picture is still drawn')
 })
 
 check('a cached control still works on a second visit to the screen', () => {
@@ -2214,4 +2327,13 @@ check('a reload ask that throws does not stop the start', () => {
 	assert.equal(callsTo(world.nativeCalls, SET_STYLE).length, 1, 'the style was not pushed')
 })
 
-console.log(`\n${checks} checks passed`)
+// Everything that waits on a promise is settled before the count is printed, so a
+// failure in one of those checks still fails the run.
+await Promise.all(waiting)
+if (failures.length > 0) {
+	for (const { name, error } of failures) console.error(`not ok  ${name}\n${error?.stack ?? error}`)
+	process.exitCode = 1
+	console.log(`\n${failures.length} failed of ${checks + failures.length}`)
+} else {
+	console.log(`\n${checks} checks passed`)
+}

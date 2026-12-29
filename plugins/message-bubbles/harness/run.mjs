@@ -23,6 +23,7 @@ import {
 } from '../js/bubble.ts'
 import { bind, DEFAULTS, flushStorage, settings, update } from '../js/store.ts'
 import { nativeStyle, paddingYDp } from '../js/style.ts'
+import { checkPicture, MAX_PICTURE_BYTES, pictureProblem } from '../js/picture.ts'
 import {
 	FAMILIES,
 	PRESETS,
@@ -664,6 +665,117 @@ check('a media switch is only on when storage really says so', () => {
 		const odd = JSON.parse(nativeStyle(styled({ mediaImages: junk, mediaStickers: junk })))
 		assert.equal(odd.mediaImages, false, `pictures were on from ${JSON.stringify(junk)}`)
 		assert.equal(odd.mediaStickers, false, `stickers were on from ${JSON.stringify(junk)}`)
+	}
+})
+
+/** A fake fetch: one answer per call, in order, and a count of what was asked. */
+function fakeFetch(answers) {
+	const calls = []
+	const fetch = async (url, init = {}) => {
+		calls.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {} })
+		const answer = answers.shift()
+		if (!answer) throw new Error('no answer left')
+		if (answer instanceof Error) throw answer
+		return answer
+	}
+	return { fetch, calls }
+}
+
+function reply({ ok = true, type = 'image/jpeg', length = null, range = null, bytes = null } = {}) {
+	return {
+		ok,
+		headers: {
+			get: name => {
+				const key = String(name).toLowerCase()
+				if (key === 'content-type') return type
+				if (key === 'content-length') return length === null ? null : String(length)
+				if (key === 'content-range') return range
+				return null
+			},
+		},
+		arrayBuffer: async () => (bytes ?? new Uint8Array([0xff, 0xd8, 0xff, 0xe0])).buffer,
+	}
+}
+
+check('a GIF is refused before anything is downloaded', () => {
+	// His rule: a GIF cannot be a bubble picture. The link says so, and the server would
+	// only say the same thing after a round trip he does not need to wait for.
+	assert.equal(pictureProblem('https://example.test/loop.gif'), 'A GIF cannot be a bubble picture')
+	assert.equal(pictureProblem('https://example.test/loop.GIF?size=large'), 'A GIF cannot be a bubble picture')
+	assert.equal(pictureProblem('https://example.test/cat.jpg'), null)
+	assert.equal(pictureProblem('not a link'), 'Use a link that starts with http')
+	assert.equal(pictureProblem(''), null)
+})
+
+check('a picture over a megabyte is refused, and the size is read, not downloaded', async () => {
+	// A HEAD carries no body: the type and the length are all that is needed, and on his
+	// connection that is the difference between a moment and a minute.
+	const big = fakeFetch([reply({ type: 'image/png', length: 5 * 1024 * 1024 })])
+	const refused = await checkPicture('https://example.test/big.png', big.fetch)
+	assert.equal(refused.ok, false)
+	assert.match(refused.reason, /5\.0 MB/, `the reason does not carry the size: ${refused.reason}`)
+	assert.match(refused.reason, /1 MB/, 'the reason does not say the limit')
+	assert.equal(big.calls.length, 1, 'a refused picture was asked about more than once')
+	assert.equal(big.calls[0].method, 'HEAD', 'the size was not asked for with a HEAD')
+
+	const fine = fakeFetch([reply({ type: 'image/jpeg', length: 200 * 1024 })])
+	assert.deepEqual(await checkPicture('https://example.test/cat.jpg', fine.fetch), { ok: true })
+
+	// Exactly at the limit is allowed; one byte over is not.
+	const edge = fakeFetch([reply({ length: MAX_PICTURE_BYTES })])
+	assert.equal((await checkPicture('https://example.test/edge.jpg', edge.fetch)).ok, true)
+	const over = fakeFetch([reply({ length: MAX_PICTURE_BYTES + 1 })])
+	assert.equal((await checkPicture('https://example.test/over.jpg', over.fetch)).ok, false)
+})
+
+check('a server that will not answer a HEAD is read from its first bytes instead', async () => {
+	// The range probe asks for 32 bytes and gets the total from the header, so a server
+	// that refuses HEAD still costs almost nothing.
+	const probe = fakeFetch([
+		new Error('HEAD not allowed'),
+		reply({ type: 'image/jpeg', range: 'bytes 0-31/3000000', bytes: new Uint8Array(32) }),
+	])
+	const refused = await checkPicture('https://example.test/big.jpg', probe.fetch)
+	assert.equal(refused.ok, false)
+	assert.match(refused.reason, /2\.9 MB/, `the range header was not read: ${refused.reason}`)
+	assert.equal(probe.calls[1].headers.Range, 'bytes=0-31', 'the probe did not ask for a range')
+
+	// A server that calls a GIF an image is caught by the bytes themselves.
+	const disguised = fakeFetch([
+		reply({ type: 'image/png', length: null }),
+		reply({ type: 'image/png', range: 'bytes 0-31/2048', bytes: new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]) }),
+	])
+	const gif = await checkPicture('https://example.test/picture.png', disguised.fetch)
+	assert.equal(gif.ok, false)
+	assert.match(gif.reason, /GIF/, `a GIF byte signature was accepted: ${JSON.stringify(gif)}`)
+
+	// And a small picture with no length is accepted from its probe.
+	const small = fakeFetch([
+		reply({ type: 'image/webp', length: null }),
+		reply({ type: 'image/webp', range: 'bytes 0-31/9000', bytes: new Uint8Array(32) }),
+	])
+	assert.equal((await checkPicture('https://example.test/small.webp', small.fetch)).ok, true)
+})
+
+check('a link that cannot be reached is a reason, not a broken screen', async () => {
+	const dead = fakeFetch([new Error('offline'), new Error('offline')])
+	const result = await checkPicture('https://example.test/gone.jpg', dead.fetch)
+	assert.equal(result.ok, false)
+	assert.match(result.reason, /Could not reach/, `the reason is not one he can act on: ${result.reason}`)
+
+	// A server that answers with an error status is the same.
+	const bad = fakeFetch([{ ok: false, headers: { get: () => null } }, { ok: false, headers: { get: () => null } }])
+	assert.equal((await checkPicture('https://example.test/404.jpg', bad.fetch)).ok, false)
+
+	// And with nothing to check with, his link is not refused for a missing tool. The
+	// fetch is removed for the length of this call rather than passed as null, because a
+	// null would fall through to the real one and this check would depend on a network.
+	const realFetch = globalThis.fetch
+	try {
+		globalThis.fetch = undefined
+		assert.deepEqual(await checkPicture('https://example.test/cat.jpg'), { ok: true })
+	} finally {
+		globalThis.fetch = realFetch
 	}
 })
 

@@ -37,6 +37,7 @@ import {
 	presetById,
 	presetsIn,
 } from './presets'
+import { checkPicture, pictureProblem } from './picture'
 import { bubbleColourOf, customStops, paddingYDp } from './style'
 import { copyLog, log, once } from './log'
 import { logStatus, pushCost, pushStyle, resetPushCost } from './native'
@@ -631,11 +632,24 @@ function BubblePreview({ current }: { current: Settings }) {
 				},
 			},
 			showPicture
-				? React.createElement(Image, {
+				? (gesture.pictures += 1) &&
+					React.createElement(Image, {
 						key: 'picture',
-						source: { uri: picture },
+						// The same object for the same link, so a drag does not hand the image
+						// view a new source thirty times, and no fade: Android fades every new
+						// image in over 300 ms, which on a drag is a flash per step.
+						source: pictureSource(picture),
+						fadeDuration: 0,
 						resizeMode: 'cover',
-						style: [st.bubblePicture, { borderRadius: radiusPx(current.radius) }],
+						// The picture is the fill, so it takes the fill's transparency the way a
+						// colour does: at 100 the pill is gone, and the picture with it.
+						style: [
+							st.bubblePicture,
+							{
+								borderRadius: radiusPx(current.radius),
+								opacity: 1 - Math.min(100, Math.max(0, current.fill)) / 100,
+							},
+						],
 						onError: () => setBrokenPicture(picture),
 					})
 				: null,
@@ -899,6 +913,8 @@ type LiveScreen = {
 	apply: (patch: Partial<Settings>, quiet?: boolean) => void
 	settle: () => void
 	pick: (which: 'colour' | 'colourB' | 'border' | null) => void
+	/** Checks a link and, when it passes, puts it in charge of the fill. */
+	setPicture: (url: string) => void
 }
 
 let liveScreen: LiveScreen | null = null
@@ -906,6 +922,26 @@ let liveScreen: LiveScreen | null = null
 const applyNow = (patch: Partial<Settings>, quiet?: boolean) => liveScreen?.apply(patch, quiet)
 const settleNow = () => liveScreen?.settle()
 const pickNow = (which: 'colour' | 'colourB' | 'border' | null) => liveScreen?.pick(which)
+const setPictureNow = (url: string) => liveScreen?.setPicture(url)
+
+/**
+ * One source object per picture link.
+ *
+ * A new `{ uri }` object on every build is a new source to the image view, and his
+ * connection is slow enough that a re-request per drag step would be felt: the object
+ * is made once per link and handed back, so the view sees the same source it already
+ * has. The same object also means no re-decode of a picture that has not changed.
+ */
+const sources = new Map<string, { uri: string }>()
+
+function pictureSource(url: string): { uri: string } {
+	const hit = sources.get(url)
+	if (hit) return hit
+	const made = { uri: url }
+	if (sources.size > 40) sources.clear()
+	sources.set(url, made)
+	return made
+}
 
 /**
  * The screen's reusable pieces.
@@ -963,6 +999,33 @@ const gesture = {
 	units: 0,
 	handlerMs: 0,
 	startedAt: 0,
+	/** When the last change landed, for the gap between two gesture callbacks. */
+	lastAt: 0,
+	gapMs: 0,
+	gapMax: 0,
+	/** How late a 0 ms timer fired: the JS thread's own backlog, whoever caused it. */
+	lagMs: 0,
+	lagMax: 0,
+	/** How many times the preview drew his picture during the gesture. */
+	pictures: 0,
+}
+
+/**
+ * How busy the JS thread is, measured from inside it.
+ *
+ * A 0 ms timer runs as soon as the thread is free. If it fires 300 ms late, the thread
+ * was busy with work that is not this screen's - another plugin's, or the client's - and
+ * nothing here would have helped. If it fires at once while the next gesture callback is
+ * still 300 ms away, the block is on the other side of the bridge: the UI thread, an
+ * image decode, or the gesture dispatch itself.
+ */
+function probeThread(): void {
+	const at = Date.now()
+	setTimeout(() => {
+		const late = Date.now() - at
+		gesture.lagMs += late
+		if (late > gesture.lagMax) gesture.lagMax = late
+	}, 0)
 }
 
 function beginChange(): void {
@@ -989,13 +1052,19 @@ function endGesture(where: string): void {
 		gesture.units = 0
 		gesture.handlerMs = 0
 		gesture.startedAt = 0
+		gesture.lastAt = 0
+		gesture.gapMs = 0
+		gesture.gapMax = 0
+		gesture.lagMs = 0
+		gesture.lagMax = 0
+		gesture.pictures = 0
 		resetPushCost()
 		return
 	}
 	const cost = pushCost()
 	const took = Date.now() - gesture.startedAt
 	log(
-		`settings: ${where} took ${took}ms, ${gesture.changes} change${gesture.changes === 1 ? '' : 's'}, tree ${gesture.buildMs}ms in ${gesture.builds} build${gesture.builds === 1 ? '' : 's'}, units ${gesture.units} new of ${units.size}, handlers ${gesture.handlerMs}ms, pushes ${cost.count} (${cost.totalMs}ms, last ${cost.lastMs}ms)`,
+		`settings: ${where} took ${took}ms, ${gesture.changes} change${gesture.changes === 1 ? '' : 's'}, tree ${gesture.buildMs}ms in ${gesture.builds} build${gesture.builds === 1 ? '' : 's'}, units ${gesture.units} new of ${units.size}, handlers ${gesture.handlerMs}ms, pushes ${cost.count} (${cost.totalMs}ms, last ${cost.lastMs}ms), gaps ${Math.round(gesture.gapMs / Math.max(1, gesture.changes - 1))}ms avg / ${gesture.gapMax}ms max, js lag ${gesture.lagMax}ms max, picture ${gesture.pictures}x`,
 	)
 	gesture.changes = 0
 	gesture.builds = 0
@@ -1003,6 +1072,12 @@ function endGesture(where: string): void {
 	gesture.units = 0
 	gesture.handlerMs = 0
 	gesture.startedAt = 0
+	gesture.lastAt = 0
+	gesture.gapMs = 0
+	gesture.gapMax = 0
+	gesture.lagMs = 0
+	gesture.lagMax = 0
+	gesture.pictures = 0
 	resetPushCost()
 }
 
@@ -1016,6 +1091,9 @@ export default function SettingsScreen() {
 	// The link as he is typing it. The field applies on Set, not on every keystroke: a
 	// half-typed link used to go straight to the jar and be saved.
 	const pictureDraft = React.useRef<string | null>(null)
+	// What the picture line says: a link being checked, or why it was refused.
+	const [pictureNote, setPictureNote] = React.useState('')
+	const checking = React.useRef(false)
 	const openedAt = React.useRef(0)
 	if (draws.current === 0) openedAt.current = Date.now()
 	draws.current++
@@ -1050,6 +1128,16 @@ export default function SettingsScreen() {
 		if (keys.every(key => before[key] === patch[key])) return
 
 		const started = Date.now()
+		// The gap between two gesture callbacks, and how busy the thread was in it. A
+		// drag that takes ten seconds with a few milliseconds of our work has to say
+		// where the rest went, and these two numbers are what say it.
+		if (gesture.changes > 0) {
+			const gap = started - gesture.lastAt
+			gesture.gapMs += gap
+			if (gap > gesture.gapMax) gesture.gapMax = gap
+		}
+		gesture.lastAt = started
+		probeThread()
 		const next = update(patch)
 		writes.current += 1
 		setCurrent(next)
@@ -1060,6 +1148,56 @@ export default function SettingsScreen() {
 		beginChange()
 		gesture.handlerMs += Date.now() - started
 		if (!quiet) endGesture('tap')
+	}, [])
+
+	/**
+	 * Set: check the link, then put it in charge of the fill.
+	 *
+	 * Two rules from him, both checked before anything is applied: no GIF, and nothing
+	 * over a megabyte. A refusal says why on the line under the field rather than doing
+	 * nothing, and the check asks the server for the type and the length instead of
+	 * pulling the file, because his connection is slow enough that a big link would
+	 * otherwise hold this screen for minutes.
+	 */
+	const setPicture = React.useCallback((url: string) => {
+		const link = url.trim()
+		if (link === '') {
+			setPictureNote('')
+			apply({ imageUrl: '' })
+			return
+		}
+		// The rules that need no network are decided here, so a GIF is refused at once
+		// instead of after a round trip that would say the same thing.
+		const problem = pictureProblem(link)
+		if (problem) {
+			setPictureNote(problem)
+			return
+		}
+		if (checking.current) return
+		checking.current = true
+		setPictureNote('Checking the link...')
+		checkPicture(link)
+			.then(result => {
+				if (!result.ok) {
+					setPictureNote(result.reason)
+					return
+				}
+				setPictureNote('')
+				// A picture is the fill, and a picked style paints its pattern and its
+				// stops over the fill, so the style comes off with it: Default is the one
+				// style that sends neither, which is what lets the picture show.
+				const plain = presetById('default')
+				apply({
+					imageUrl: link,
+					preset: plain ? plain.id : '',
+					colour: firstStop(plain),
+					colourB: '',
+				})
+			})
+			.catch(() => setPictureNote('Could not check that link'))
+			.then(() => {
+				checking.current = false
+			})
 	}, [])
 
 	/** The end of a drag: one push for the value he stopped on. */
@@ -1129,6 +1267,7 @@ export default function SettingsScreen() {
 	liveScreen = {
 		apply,
 		settle,
+		setPicture,
 		pick: which => {
 			if (which === 'colour' || which === 'colourB') setEnd(which)
 			setPicking(which)
@@ -1299,7 +1438,10 @@ export default function SettingsScreen() {
 								{ style: st.pictureThumbBox },
 								picture
 									? React.createElement(Image, {
-											source: { uri: picture },
+											// The same source object the preview uses, so the picture is
+											// decoded once for both.
+											source: pictureSource(picture),
+											fadeDuration: 0,
 											resizeMode: 'cover',
 											style: st.pictureThumb,
 										})
@@ -1331,7 +1473,7 @@ export default function SettingsScreen() {
 											style: st.clearButton,
 											onPress: () => {
 												pictureDraft.current = ''
-												applyNow({ imageUrl: '' })
+												setPictureNow('')
 											},
 										},
 										React.createElement(Text, { style: st.clearText }, 'Clear'),
@@ -1341,8 +1483,9 @@ export default function SettingsScreen() {
 								Pressable,
 								{
 									style: st.setButton,
-									onPress: () =>
-										applyNow({ imageUrl: (pictureDraft.current ?? picture).trim() }),
+									// The link is checked before it is applied, and the reason it was
+									// refused goes on the line under the field.
+									onPress: () => setPictureNow(pictureDraft.current ?? picture),
 								},
 								React.createElement(Text, { style: st.setText }, 'Set'),
 							),
@@ -1356,6 +1499,12 @@ export default function SettingsScreen() {
 							: null,
 					),
 				),
+				// Under the block rather than inside it: a kept piece cannot show a line
+				// that changes without being rebuilt, and rebuilding it would throw away
+				// what he has typed in the field.
+				pictureNote
+					? React.createElement(Text, { style: st.pictureNote }, pictureNote)
+					: null,
 				// The jar paints the fill and the border at these two percentages now,
 				// so both sliders change the pill on the phone, not only the preview.
 				slider('Fill transparency', 'fill', 100),
@@ -1641,6 +1790,13 @@ const st = styles({
 		backgroundColor: C.accent,
 	},
 	setText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+	pictureNote: {
+		color: '#F0B232',
+		fontSize: 12,
+		paddingHorizontal: 14,
+		paddingBottom: 10,
+		marginTop: -2,
+	},
 	clearButton: { paddingHorizontal: 4, paddingVertical: 8 },
 	clearText: { color: C.muted, fontSize: 13 },
 	presetStrip: { marginHorizontal: -4, marginBottom: 6 },
