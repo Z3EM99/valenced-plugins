@@ -40,7 +40,7 @@ import {
 } from './presets'
 import { bubbleColourOf, paddingYDp } from './style'
 import { copyLog, log, once } from './log'
-import { pushStyle } from './native'
+import { logStatus, pushStyle } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
 import { WHEEL_URI } from './wheel'
@@ -1012,7 +1012,15 @@ export default function SettingsScreen() {
 
 			React.createElement(
 				Pressable,
-				{ style: st.copyRow, onPress: () => copyLog() },
+				{
+					style: st.copyRow,
+					// The jar's status goes into the log immediately before the copy, so
+					// the text he pastes carries the jar's own numbers.
+					onPress: () => {
+						logStatus()
+						copyLog()
+					},
+				},
 				React.createElement(Text, { style: st.label }, 'Copy log'),
 			),
 		),

@@ -26,7 +26,7 @@
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { missingRuntime } from './runtime'
-import { clearStyle, logStyle, pushStyle } from './native'
+import { clearStyle, logStatus, logStyle, pushStyle } from './native'
 import { bind, DEFAULTS, settings } from './store'
 
 declare const plugin: any
@@ -151,6 +151,8 @@ export default plugin({
 		const current = settings()
 		log(current.bubbleOn === false ? 'bubble: off' : 'bubble: on, sent to the jar')
 		pushStyle(current, true)
+		// The jar's own count of what it has seen and dressed, right after the push.
+		logStatus()
 		logStyle(current)
 
 		// One more look at the rows that were on screen before the style arrived.

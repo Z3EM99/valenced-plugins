@@ -49,6 +49,8 @@ function makeWorld({
 	noFinders = false,
 	echoControls = false,
 	lateStart = false,
+	status = 'bubble status: binds=12 dressed=10 bare~=2 pushes=2 revived=2 rechecks=0 rejects[] bindExits[] bodyField=content bodySample=\'hi there\' strings=ok recycler=ok attachListener=ok',
+	statusImpl,
 } = {}) {
 	const nativeCalls = []
 
@@ -101,7 +103,12 @@ function makeWorld({
 						nativeImpl ??
 						((name, args) => {
 							nativeCalls.push({ name, args })
-							return name === 'com.z3em99.message-bubbles.mineMode' ? mineMode : null
+							if (name === 'com.z3em99.message-bubbles.mineMode') return mineMode
+							if (name === 'com.z3em99.message-bubbles.status') {
+								if (statusImpl) return statusImpl()
+								return status
+							}
+							return null
 						}),
 				}
 			: {},
@@ -760,12 +767,12 @@ check('the screen has two sections and the picture field the jar now draws', () 
 	assert.ok(field, 'there is no field for a bubble picture')
 	assert.equal(field.props.value, '', 'the picture starts from an empty link')
 	assert.equal(
-		JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0]).imageUrl,
+		JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0]).imageUrl,
 		'',
 		'the style does not carry an empty picture',
 	)
 	field.props.onChangeText('https://example.test/bubble.png')
-	const typed = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
+	const typed = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
 	assert.equal(typed.imageUrl, 'https://example.test/bubble.png', 'the link did not reach the jar')
 	assert.equal(world.storage.cache.imageUrl, 'https://example.test/bubble.png', 'the link was not saved')
 
@@ -1211,6 +1218,99 @@ check('nothing on the screen measures itself into state', () => {
 		stateCalls.length,
 		0,
 		`a layout pass wrote state ${stateCalls.length} times`,
+	)
+})
+
+const STATUS_LINE =
+	"bubble status: binds=12 dressed=10 bare~=2 pushes=2 revived=2 rechecks=0 rejects[] bindExits[] bodyField=content bodySample='hi there' strings=ok recycler=ok attachListener=ok"
+
+/** The log as a copy would hand it over, by pressing only the Copy log row. */
+function pressCopy(world) {
+	const copy = hosts(screen(world)).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Copy log'),
+	)
+	assert.ok(copy, 'there is no Copy log row')
+	copy.props.onPress()
+	return world.clipboard[world.clipboard.length - 1] ?? ''
+}
+
+check('the jar status is logged once at start, right after the first push, word for word', () => {
+	const world = makeWorld()
+	const lines = pressCopy(world).split('\n')
+	const statuses = lines.filter(line => line.endsWith(STATUS_LINE))
+	// Two: the one the start logs, and the one the copy logs just before it copies.
+	assert.equal(statuses.length, 2, `the status is on the log ${statuses.length} times, not twice`)
+	assert.equal(lines[lines.length - 1], statuses[1], 'the copied log does not end with the status')
+
+	// The start's one sits right after the line that says the style went out.
+	const push = lines.findIndex(line => line.includes('bubble: on, sent to the jar'))
+	assert.ok(push >= 0, 'the push line is not on the log')
+	assert.ok(
+		lines[push + 1].endsWith(STATUS_LINE),
+		`the status does not follow the push line: ${lines[push + 1]}`,
+	)
+	// Verbatim: nothing added, nothing trimmed.
+	assert.equal(statuses[0].slice(statuses[0].indexOf('bubble status:')), STATUS_LINE)
+
+	// And it was asked for right after the push, not later.
+	const calls = world.nativeCalls.map(call => call.name)
+	assert.equal(
+		calls.indexOf('com.z3em99.message-bubbles.status'),
+		calls.indexOf('com.z3em99.message-bubbles.setStyle') + 1,
+		'the status was not asked for right after the push',
+	)
+})
+
+check('the status is logged again immediately before the log is copied', () => {
+	const world = makeWorld()
+	const before = world.nativeCalls.filter(
+		call => call.name === 'com.z3em99.message-bubbles.status',
+	).length
+	assert.equal(before, 1, 'the start did not log the status once')
+
+	const copied = pressCopy(world)
+	const after = world.nativeCalls.filter(
+		call => call.name === 'com.z3em99.message-bubbles.status',
+	).length
+	assert.equal(after, 2, 'the copy did not ask the jar for its status')
+	assert.ok(copied.includes('bubble status: binds=12'), 'the copied log has no status line')
+	// It is the last line, because it is logged immediately before the copy.
+	assert.ok(copied.split('\n').at(-1).endsWith(STATUS_LINE), 'the status is not the last line')
+})
+
+check('a jar that cannot answer says so instead of swallowing it', () => {
+	const failed = makeWorld({
+		statusImpl: () => {
+			throw new Error('no such method')
+		},
+	})
+	assert.ok(
+		pressCopy(failed).includes('bubble status failed: no such method'),
+		'a throwing status call left no line',
+	)
+
+	const empty = makeWorld({ statusImpl: () => null })
+	assert.ok(
+		pressCopy(empty).includes('bubble status: the jar answered with nothing'),
+		'an empty answer left no line',
+	)
+})
+
+check('a jar that cannot answer says so instead of swallowing it', () => {
+	const failed = makeWorld({
+		statusImpl: () => {
+			throw new Error('no such method')
+		},
+	})
+	assert.ok(
+		logAfterStart(failed).includes('bubble status failed: no such method'),
+		'a throwing status call left no line',
+	)
+
+	const empty = makeWorld({ statusImpl: () => null })
+	assert.ok(
+		logAfterStart(empty).includes('bubble status: the jar answered with nothing'),
+		'an empty answer left no line',
 	)
 })
 

@@ -22,6 +22,7 @@ import type { Settings } from './store'
 
 export const SET_STYLE = 'com.z3em99.message-bubbles.setStyle'
 export const CLEAR = 'com.z3em99.message-bubbles.clear'
+export const STATUS = 'com.z3em99.message-bubbles.status'
 
 /** The bridge, or null when this build of the client has none. */
 function bridge(): any {
@@ -71,6 +72,38 @@ export function pushStyle(current: Settings, initial = false): void {
 		else call(SET_STYLE, [nativeStyle(current, initial)])
 	} catch (error) {
 		noteError('native style', error)
+	}
+}
+
+/**
+ * Writes the jar's own status line to the log, exactly as the jar hands it over.
+ *
+ * One plain string with the counts the jar keeps: binds, dressed rows, bare rows,
+ * pushes, revived rows, rechecks, rejects, the body selection. It is logged as it
+ * comes, never parsed, reformatted or trimmed, so the numbers he reads are the
+ * jar's own words. A jar that cannot answer says so plainly instead of leaving a
+ * gap where a line should be.
+ */
+export function logStatus(): void {
+	const call = bridge()
+	if (!call) {
+		log('bubble status: no native bridge in this client')
+		return
+	}
+
+	try {
+		const answer = call(STATUS, [])
+		if (typeof answer !== 'string' || answer.length === 0) {
+			log(`bubble status: the jar answered with ${answer === null ? 'nothing' : typeof answer}`)
+			return
+		}
+		log(answer)
+	} catch (error) {
+		const message =
+			(error as { body?: { message?: string }; message?: string })?.body?.message ??
+			(error as { message?: string })?.message ??
+			String(error)
+		log(`bubble status failed: ${message}`)
 	}
 }
 
