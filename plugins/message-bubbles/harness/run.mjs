@@ -289,7 +289,7 @@ check('the style is the JSON the jar parses', () => {
 	assert.equal(style.color, '#7C5CFF')
 	assert.equal(style.radius, 16)
 	assert.equal(style.strokeWidth, 0)
-	assert.equal(style.padding, 0)
+	assert.equal(style.padding, 8, 'the jar hugs the text, so it needs room inside')
 })
 
 check('a border brings its own colour, and no border is transparent', () => {
@@ -319,6 +319,13 @@ check('the jar is never sent a value it cannot read', () => {
 	assert.equal(wild.strokeWidth, 0, 'a negative border is no border')
 	assert.equal(wild.color, '#7C5CFF', 'an unreadable colour falls back to the approved one')
 	assert.equal(wild.strokeColor, '#00000000')
+	assert.equal(wild.padding, 8, 'a padding of nothing falls back to the jar default')
+})
+
+check('a padding he sets is what is sent', () => {
+	assert.equal(JSON.parse(nativeStyle(styled({ padding: 12 }))).padding, 12)
+	assert.equal(JSON.parse(nativeStyle(styled({ padding: 0 }))).padding, 8)
+	assert.equal(JSON.parse(nativeStyle(styled({ padding: 400 }))).padding, 24)
 })
 
 check('a bubble that is off still describes itself as off', () => {
@@ -331,6 +338,7 @@ check('the defaults are what the approved design shows', () => {
 		bubbleOn: true,
 		bubbleColour: '#7C5CFF',
 		borderWidth: 0,
+		padding: 8,
 		mode: 'custom',
 		mine: '#7C5CFF',
 		others: '#2B7FFF',

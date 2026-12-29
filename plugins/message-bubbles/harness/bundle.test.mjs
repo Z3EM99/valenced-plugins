@@ -291,7 +291,7 @@ check('the style is the JSON the jar parses', () => {
 	assert.equal(style.radius, 16)
 	assert.equal(style.strokeWidth, 0)
 	assert.equal(style.strokeColor, '#00000000', 'no border means a transparent one')
-	assert.equal(style.padding, 0, 'padding would push the text out of its row')
+	assert.equal(style.padding, 8, 'the jar needs room inside the bubble for the text')
 })
 
 check('the saved colour, radius and border width are what is sent', () => {

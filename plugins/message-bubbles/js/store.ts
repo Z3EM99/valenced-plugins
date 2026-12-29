@@ -18,6 +18,8 @@ export interface Settings {
 	bubbleColour: string
 	/** The border's width in dp. 0 is no border. */
 	borderWidth: number
+	/** Space between the text and the bubble's edge, in dp. */
+	padding: number
 	/** Where a bubble's colour comes from. */
 	mode: Mode
 	/** The colour of the user's own bubbles, in both modes. */
@@ -52,6 +54,7 @@ export const DEFAULTS: Settings = {
 	bubbleOn: true,
 	bubbleColour: '#7C5CFF',
 	borderWidth: 0,
+	padding: 8,
 	mode: 'custom',
 	mine: '#7C5CFF',
 	others: '#2B7FFF',

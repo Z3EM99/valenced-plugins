@@ -6,8 +6,10 @@
  * runtime, so the harness checks the exact JSON that reaches Android.
  *
  * The jar takes a fill colour, a corner radius in dp, a stroke with its own colour
- * and width, and a padding. Padding stays 0: the chat list measures its rows
- * natively, and a padding would push the text out of the row it was measured in.
+ * and width, and a padding. The bubble hugs the text using the view's own line
+ * rects, so the padding is what gives the text room inside it; the jar falls back
+ * to 8dp when it is sent 0 or left out, and 8dp is what this sends unless the
+ * setting says otherwise.
  */
 
 import type { Settings } from './store'
@@ -24,9 +26,13 @@ function dp(value: any, max: number): number {
 	return Math.max(0, Math.min(max, number))
 }
 
+/** The jar's own default, used when the setting is missing or unreadable. */
+const DEFAULT_PADDING = 8
+
 export function nativeStyle(current: Settings): string {
 	const width = dp(current.borderWidth, 8)
 	const radius = dp(current.radius, 34)
+	const padding = dp(current.padding, 24) || DEFAULT_PADDING
 
 	return JSON.stringify({
 		enabled: current.bubbleOn !== false,
@@ -34,6 +40,6 @@ export function nativeStyle(current: Settings): string {
 		radius,
 		strokeColor: width > 0 ? colourOf(current.borderColour, '#FFFFFF') : '#00000000',
 		strokeWidth: width,
-		padding: 0,
+		padding,
 	})
 }
