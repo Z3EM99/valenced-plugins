@@ -12,7 +12,8 @@
  * original function stays in place and the app behaves as if the plugin were
  * off. Copy log says which of them attached.
  */
-import { StyleSheet } from 'react-native'
+import { createElement } from 'react'
+import { Dimensions, StyleSheet, View } from 'react-native'
 import { Stores } from '@valenced/discord/flux'
 import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
@@ -230,6 +231,7 @@ let catalogSaid = false
 let rowPropsSaid = false
 let scrollerFoundSaid = false
 let scrollerMissSaid = false
+let rowChildrenSaid = false
 /** The list the row is answered with, and the data it was worked out from */
 let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
@@ -516,6 +518,56 @@ function fontNameOf(id?: number): string | undefined {
 
 function effectNameOf(id?: number): string | undefined {
 	return nameEffects().find(option => option.id === id)?.name
+}
+
+/**
+ * Whether the client carries a renderer for a display name style. Discord ships these as shop items, so a renderer
+ * that takes a style and draws the gradient or the outline may exist; this says once whether one was found, so the
+ * next log answers it instead of another guess.
+ */
+let nameRendererSaid = false
+function sayNameRenderer(): void {
+	if (nameRendererSaid) return
+	nameRendererSaid = true
+	const found: string[] = []
+	try {
+		for (const [exports] of lookupModules(() => true) as unknown as Array<[Any, number]>) {
+			for (const holder of [exports, exports?.default]) {
+				if (!holder || typeof holder !== 'object') continue
+				for (const key of Object.keys(holder)) {
+					if (!/displayname|namestyle|usernamestyle|styledname/i.test(key)) continue
+					found.push(key)
+					if (found.length >= 4) break
+				}
+				if (found.length >= 4) break
+			}
+			if (found.length >= 4) break
+		}
+	} catch (error) {
+		noteError('name style renderer', error)
+	}
+	log(found.length ? `name style renderer: found ${found.join(', ')}` : 'name style renderer: none found, the effects are drawn by us')
+}
+
+/** Whether a child of the row is one badge of ours, drawn as an element */
+function badgeChild(value: Any): boolean {
+	if (!value || typeof value !== 'object' || !value.props || typeof value.props !== 'object') return false
+	const props = value.props
+	const id = props.id ?? props.badge_id ?? props.badge?.id
+	return typeof id === 'string' && id.startsWith(PROFILE_BADGE_PREFIX)
+}
+
+/** A container of our own that wraps: the width is bounded so a row inside a scroller still has something to wrap to */
+function wrappingContainer(children: Any[]): Any {
+	let width = 0
+	try {
+		width = Math.max(120, Dimensions.get('window').width - 32)
+	} catch {
+		width = 0
+	}
+	const style: Any = { flexDirection: 'row', flexWrap: 'wrap', rowGap: 4, columnGap: 4 }
+	if (width) style.width = width
+	return createElement(View, { style }, ...children)
 }
 
 /** Whether a value holds one of our badges, looking through element props and one level of lists */
@@ -1516,9 +1568,25 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							}
 						}
 					}
-					// The row sits inside a horizontal scroller on his profile, which clips the extra badges instead of
-					// wrapping them. With Show all on, that scroller is turned upright and its content told to wrap, so the
-					// badges sit in rows inside the screen. Same element, same type: only props that lay it out change.
+					// The row's children are the badge elements. Its parent is a horizontal scroller we cannot see or reach,
+					// so the wrapping is done here: the same element keeps its type and is given one child of ours, a
+					// container that wraps, holding the badges in the order they came. Only when every child is one of our
+					// badges, only with Show all on, and on any error the children are left exactly as they were.
+					if (settings().showAllBadges === true && props.children !== undefined && props.horizontal === undefined) {
+						try {
+							const kids = Array.isArray(props.children) ? props.children.filter(Boolean) : [props.children]
+							if (kids.length && kids.every(badgeChild)) {
+								next = { ...next, children: wrappingContainer(kids) }
+								if (!rowChildrenSaid) {
+									rowChildrenSaid = true
+									log(`badges: show all wrapped ${kids.length} badge children in a container of our own`)
+								}
+							}
+						} catch (error) {
+							noteError('badges: show all children', error)
+						}
+					}
+					// A scroller, when one is reachable, is turned upright instead: same element, layout props only
 					if (settings().showAllBadges === true) {
 						const holds = holdsOurs(props.children) || holdsOurs(props.data) || holdsOurs(props.badges)
 						// Anything that can scroll or clip: a scroller says so with `horizontal`, a list with its
@@ -1893,6 +1961,11 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 		} catch (error) {
 			noteError('late patches', error)
 		}
+		try {
+			sayNameRenderer()
+		} catch {
+			// The line is a diagnostic and never stops the pass.
+		}
 		// A wrap that lands after the screen drew takes effect on the next draw, so one is asked for here
 		if (attached.size > before) {
 			const fresh = [...attached].join(', ')
@@ -2037,6 +2110,7 @@ export function redraw(): void {
 	rowPropsSaid = false
 	scrollerFoundSaid = false
 	scrollerMissSaid = false
+	rowChildrenSaid = false
 	refreshManagedBadges()
 	for (const name of ['UserStore', 'UserProfileStore']) {
 		try {
