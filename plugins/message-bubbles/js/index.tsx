@@ -491,21 +491,6 @@ function dressChat(tree: any): any {
 	const state = { found: false }
 	const withList = dressList(tree, state)
 
-	listRenders++
-	try {
-		const counts = { elements: 0, messages: 0, lists: 0 }
-		inspect(withList, counts)
-		rowsSeen += counts.messages
-		if (listRenders === 1 && counts.messages === 0) {
-			log('messages list rendered but no row carried a message on that render')
-		}
-		if (listRenders === 3 && rowsSeen === 0) {
-			log('messages list has drawn 3 times and still no row carried a message')
-		}
-	} catch (error) {
-		noteError('count', error)
-	}
-
 	scheduleInterceptionReport()
 
 	try {
@@ -519,51 +504,68 @@ function dressChat(tree: any): any {
 
 /* --------------------------------------------------------- element hook --- */
 
-/** How many elements the hooks have intercepted, and the first distinct types. */
+/** How many elements the hooks have intercepted, and the distinct types since the chat. */
 let intercepted = 0
 const interceptedTypes = new Map<string, string>()
+const messageShaped: string[] = []
 let reportedInterception = false
 
 /** A prop name that looks like it carries a message. */
-const MESSAGE_SHAPED = /^(message|item|msg|messageId|data|row|record)$/i
+const MESSAGE_SHAPED = /^(message|msg|messageId|item|record)$/i
 
 function noteIntercepted(element: any): void {
 	intercepted++
-	if (interceptedTypes.size >= 20) return
-	const label = nameOf(element?.type)
-	if (interceptedTypes.has(label)) return
 
 	let keys: string[] = []
 	try {
-		keys = Object.keys(element?.props ?? {}).slice(0, 6)
+		keys = Object.keys(element?.props ?? {}).slice(0, 4)
 	} catch {
 		keys = []
 	}
-	const marked = keys.some(key => MESSAGE_SHAPED.test(key))
-	interceptedTypes.set(label, `${keys.join(',')}${marked ? ' *' : ''}`)
+
+	// Whole session, not reset at the chat: has any element ever carried a message?
+	const carrying = keys.find(key => MESSAGE_SHAPED.test(key))
+	if (carrying && messageShaped.length < 3) {
+		const line = `${nameOf(element?.type)}:${carrying}`
+		if (!messageShaped.includes(line)) messageShaped.push(line)
+	}
+
+	if (interceptedTypes.size >= 40) return
+	const label = nameOf(element?.type)
+	if (interceptedTypes.has(label)) return
+
+	const kind = typeof element?.type === 'string' ? 'host' : 'js'
+	interceptedTypes.set(label, `${label}[${kind}](${keys.join(',')})`)
 }
 
 /**
  * Starts recording from the moment the chat is detected, and reports five seconds
- * later: how many elements have been intercepted since then, and the first twenty
- * distinct types with up to six prop keys each, a type marked * when one of those
- * keys looks like it carries a message.
+ * later: the first forty distinct types in two lines, whether any element in the
+ * session carried a message-shaped prop, and the count.
  */
 function scheduleInterceptionReport(): void {
 	if (reportedInterception) return
 	reportedInterception = true
 	intercepted = 0
 	interceptedTypes.clear()
+
+	const trim = (text: string): string =>
+		text.length > 700 ? `${text.slice(0, 700)}...` : text
+
 	try {
 		setTimeout(() => {
 			try {
-				log(`elements seen: ${intercepted}`)
-				const body = Array.from(interceptedTypes.entries())
-					.map(([label, keys]) => `${label}(${keys})`)
-					.join(' | ')
+				const all = Array.from(interceptedTypes.values())
+				const first = all.slice(0, 20).join(' | ')
+				const second = all.slice(20, 40).join(' | ')
+				log(`chat types 1-20: ${trim(first) || 'none'}`)
+				if (second) log(`chat types 21-40: ${trim(second)}`)
 				log(
-					`intercepted types: ${body.length > 600 ? `${body.slice(0, 600)}...` : body || 'none'}`,
+					messageShaped.length > 0
+						? `message-shaped props seen: ${messageShaped.join(', ')}`
+						: 'message-shaped props seen: none',
 				)
+				log(`elements seen since chat: ${intercepted}`)
 			} catch (error) {
 				noteError('interception report', error)
 			}
@@ -847,7 +849,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.16 started')
+		log('Message Bubbles 1.0.17 started')
 
 		try {
 			const missing = missingRuntime()
@@ -872,6 +874,7 @@ export default plugin({
 			rejected = 0
 			intercepted = 0
 			interceptedTypes.clear()
+			messageShaped.length = 0
 			reportedInterception = false
 			probeLines = 0
 			keyedCounts.clear()
