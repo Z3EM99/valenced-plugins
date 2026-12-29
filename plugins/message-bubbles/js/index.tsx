@@ -840,6 +840,108 @@ function installElementHooks(cleanup: (fn: () => void) => void): void {
 	}
 }
 
+
+/* --------------------------------------------------------------- research --- */
+
+/** One pass over the client for anything bubble-like, at most six log lines. */
+function research(cleanup: (fn: () => void) => void): void {
+	const lines: string[] = []
+	const say = (line: string): void => {
+		if (lines.length >= 6) return
+		lines.push(line)
+		log(line)
+	}
+
+	const names = (module: any): string => {
+		try {
+			return Object.keys(module ?? {})
+				.slice(0, 8)
+				.join(',')
+		} catch {
+			return 'unknown'
+		}
+	}
+
+	const scan = (needle: string): any => {
+		try {
+			const filter = createFilterGenerator(
+				([wanted]: any[], _id: string, exports: any) => {
+					try {
+						const keys = Object.keys(exports ?? {})
+						if (keys.length === 0 || keys.length > 400) return false
+						return keys.some(key => key.toLowerCase().includes(wanted))
+					} catch {
+						return false
+					}
+				},
+				([wanted]: any[]) => `com.z3em99.message-bubbles.scan(${wanted})`,
+				FilterScopes?.Initialized,
+			)
+			return filter(needle)
+		} catch (error) {
+			noteError('scan filter', error)
+			return null
+		}
+	}
+
+	try {
+		setTimeout(() => {
+			try {
+				// 1. The stores, which is where an experiment or a flag would live.
+				let storeKeys: string[] = []
+				try {
+					storeKeys = Object.keys(Stores ?? {})
+				} catch {
+					storeKeys = []
+				}
+				const interesting = storeKeys
+					.filter(key => /experiment|feature|bubble|appearance|theme/i.test(key))
+					.slice(0, 10)
+				say(`stores of interest: ${interesting.join(', ') || 'none'}`)
+
+				// 2. Anything exported under a bubble-like name.
+				let bubbleHits = 0
+				attach(scan('bubble'), (module: any) => {
+					if (bubbleHits >= 4) return
+					bubbleHits++
+					say(`bubble export: ${names(module)}`)
+				})
+				if (bubbleHits === 0) say('bubble export: none found')
+
+				// 3. Who owns roleStyle and officialMessageStyle.
+				for (const key of ['roleStyle', 'officialMessageStyle']) {
+					let found = false
+					attach(
+						filters?.withProps?.(key) ?? null,
+						(module: any) => {
+							if (found) return
+							found = true
+							say(`${key} owner: ${names(module)}`)
+						},
+					)
+					if (!found) say(`${key} owner: not found by that prop`)
+				}
+
+				// 4. The experiment getters themselves.
+				let getter = false
+				attach(
+					filters?.withProps?.('getExperimentBucket') ?? null,
+					(module: any) => {
+						if (getter) return
+						getter = true
+						say(`experiments: ${names(module)}`)
+					},
+				)
+				if (!getter) say('experiments: no getExperimentBucket module')
+			} catch (error) {
+				noteError('research', error)
+			}
+		}, 3000)
+	} catch {
+		// No timers: research is skipped rather than the plugin broken.
+	}
+}
+
 /* ----------------------------------------------------------------- start --- */
 
 export default plugin({
@@ -849,7 +951,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.17 started')
+		log('Message Bubbles 1.0.18 started')
 
 		try {
 			const missing = missingRuntime()
@@ -883,6 +985,7 @@ export default plugin({
 		})
 
 		installElementHooks(cleanup)
+		research(cleanup)
 
 		attach(withComponentNamed('MessagesConnected'), (exports: any) => {
 			if (listPatched) return
