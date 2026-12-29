@@ -658,6 +658,107 @@ function decorationEntry(name: string, original: Any): Any {
 	}
 }
 
+/**
+ * The exports that answer his picture and his ring, by the name the client knows them by. A props filter can initialize a
+ * module to check its exports, which a raw scan cannot: that is the whole difference between finding these at start and
+ * finding them only after some screen has required them.
+ */
+const NAMED_AVATAR_EXPORTS = ['getUserAvatarURL', 'getUserAvatarSource']
+const NAMED_DECORATION_EXPORTS = [
+	'getAvatarDecorationURL',
+	'getAvatarDecorationSource',
+	'getDecorationSizeForAvatarSize',
+	'getDecorationCutoutForAvatarCutout',
+	'useAvatarDecoration',
+	'getAvatarDecoration',
+	'useAvatarDecorationIfNotExpired',
+	'useUserAvatarDecoration',
+]
+/** The store-shaped ones are left to the retry: a purchases or settings store must not be forced to load early */
+const NAMED_STORE_EXPORTS = ['useAvatarDecorationSettings', 'getAvatarDecorations', 'getAvatarDecorationsFromPurchases', 'getAvatarDecorationsFromCategories']
+const namedAttached = new Set<string>()
+let namedSubscribed = false
+let namedSaid = ''
+
+/** Wraps one named export on the module that carries it, once */
+function wrapNamedExport(name: string, module: Any, undos: Array<(() => void) | null>): boolean {
+	if (!module || typeof module !== 'object' || typeof (module as Any)[name] !== 'function') return false
+	if (namedAttached.has(name)) return true
+	namedAttached.add(name)
+	const avatar = NAMED_AVATAR_EXPORTS.includes(name)
+	const undo = wrap(
+		module as Any,
+		name,
+		original =>
+			avatar
+				? name === 'getUserAvatarSource'
+					? function (this: Any, user: Any, ...rest: unknown[]) {
+						const profile = profileNow()
+						if (profile?.avatar && isMe(user?.id ?? user?.userId)) return { uri: profile.avatar }
+						return original.call(this, user, ...rest)
+					}
+					: function (this: Any, user: Any, ...rest: unknown[]) {
+						const profile = profileNow()
+						if (profile?.avatar && isMe(user?.id ?? user?.userId)) return profile.avatar
+						return original.call(this, user, ...rest)
+					}
+				: decorationEntry(name, original),
+		`named ${name}`,
+	)
+	undos.push(undo)
+	return true
+}
+
+/**
+ * Asks for each of those by name - which initializes its module - and subscribes to each one, so a module the client has
+ * not needed yet is wrapped the instant it exists and the screen that needs it draws the ring without a channel opening.
+ */
+function attachNamedExports(undos: Array<(() => void) | null>): number {
+	const names = [...NAMED_AVATAR_EXPORTS, ...NAMED_DECORATION_EXPORTS]
+	let count = 0
+	for (const name of names) {
+		if (namedAttached.has(name)) {
+			count++
+			continue
+		}
+		try {
+			const found = lookupModule(withProps(name)) as unknown as [Any]
+			if (wrapNamedExport(name, found?.[0], undos)) count++
+		} catch (error) {
+			noteError(`named export ${name}`, error)
+		}
+	}
+	if (!namedSubscribed) {
+		namedSubscribed = true
+		for (const name of names) {
+			try {
+				const off = getModules(withProps(name), (module: Any) => {
+					try {
+						if (!wrapNamedExport(name, module, undos)) return
+						bumpVersion()
+						redraw()
+						log(`named export: ${name} arrived, drawn again`)
+					} catch (error) {
+						noteError(`named export ${name} late`, error)
+					}
+				})
+				undos.push(typeof off === 'function' ? off : null)
+			} catch (error) {
+				noteError(`named export subscribe ${name}`, error)
+			}
+		}
+	}
+	if (NAMED_AVATAR_EXPORTS.some(name => namedAttached.has(name))) attached.add('avatar')
+	if (NAMED_DECORATION_EXPORTS.some(name => namedAttached.has(name))) attached.add('decoration')
+	const line = `${namedAttached.size} of ${names.length}`
+	if (line !== namedSaid) {
+		namedSaid = line
+		const out = names.filter(name => !namedAttached.has(name))
+		log(`named exports: ${line} wrapped${out.length ? `, still out: ${out.join(',')}` : ''} (left to the retry: ${NAMED_STORE_EXPORTS.join(',')})`)
+	}
+	return count
+}
+
 /** Wraps every entry point the registry carries that can answer a decoration, not only the one name we knew */
 function attachDecorationPatches(undos: Array<(() => void) | null>): number {
 	let count = 0
@@ -2630,6 +2731,14 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 		}
 	} catch (error) {
 		noteError('badge row', error)
+	}
+
+	// By name first, which initializes the module that carries it: the picture and the ring are wrapped at start, not when
+	// some screen happens to need them. The scan below still runs, so nothing the client adds later is missed.
+	try {
+		attachNamedExports(undos)
+	} catch (error) {
+		noteError('named exports', error)
 	}
 
 	// Every entry point the registry carries that can answer a decoration is wrapped, not only the one name we knew
