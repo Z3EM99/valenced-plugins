@@ -30,7 +30,7 @@ import { knownStyle, nameEffects, nameFonts } from "./discordTables";
 import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
-import { directoryTierIcons } from "../render";
+import { currentUserName, directoryTierIcons, styledNameElement } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
@@ -1083,6 +1083,23 @@ const StyleCard = remember(function StyleCard({ label, active, sample, color, co
     </Pressable>;
 });
 
+/**
+ * A boundary around the client's own name component: if it needs something a detached preview cannot give it, the
+ * preview falls back to ours instead of taking the editor screen down with it.
+ */
+class NamePreviewBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+    state = { failed: false };
+    static getDerivedStateFromError() {
+        return { failed: true };
+    }
+    componentDidCatch(error: any) {
+        noteError("name preview", error);
+    }
+    render() {
+        return this.state.failed ? this.props.fallback : this.props.children;
+    }
+}
+
 const STYLE_TILE = { width: 78, height: 64, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: 4 };
 
 // Not memoised: the preview and the tiles have to follow every change on the spot
@@ -1138,9 +1155,15 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
     // The sample is drawn in the colour he picked, so the cards answer to his changes as he makes them
     const sample = (label: string) => label;
 
+    // His real name, drawn by the client's own name component with the style being edited, so the preview shows what
+    // the app will actually draw. Our own drawing is only the fallback for a build with no such component.
+    const ownPreview = <PlainText testID="name-preview" style={[styles.namePreview, previewText]} numberOfLines={1}>{previewName}</PlainText>;
+    const clientName = styledNameElement(current, previewName);
     return <Stack spacing={10}>
         <SectionLabel>{t("Display name style")}</SectionLabel>
-        <PlainText testID="name-preview" style={[styles.namePreview, previewText]} numberOfLines={1}>{previewName}</PlainText>
+        {clientName
+            ? <NamePreviewBoundary fallback={ownPreview}>{clientName}</NamePreviewBoundary>
+            : ownPreview}
         <View style={styles.wrap}>
             <StyleCard label={t("None")} sample="Aa" active={!current} onPress={() => { setLocal(undefined); set("displayNameStyles", undefined); }} />
         </View>
@@ -1236,7 +1259,8 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
     const account = accounts.find(a => a?.id === accountId);
     const accountAvatar = useMemo(() => account && avatarOf(account), [account]);
     const shop = useShopCollectibles();
-    const previewName = data.globalName || account?.globalName || account?.username || "Your name";
+    // The name the client itself holds for him, so the preview is his real name and not one we keep
+    const previewName = currentUserName() ?? data.globalName ?? account?.globalName ?? account?.username ?? "Your name";
 
     const save = () => {
         try {

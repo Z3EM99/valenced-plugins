@@ -2934,6 +2934,81 @@ function refreshManagedBadges(): void {
 	}
 }
 
+/**
+ * The name the client itself holds for the signed-in account, so a preview can show his real name rather than one we keep.
+ */
+export function currentUserName(): string | undefined {
+	try {
+		const user = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
+		const name = user?.globalName ?? user?.displayName ?? user?.username
+		return typeof name === 'string' && name ? name : undefined
+	} catch {
+		return undefined
+	}
+}
+
+/** The client's own name component, found by name: the one that draws a display name style the way the app does */
+const nameComponents: Array<{ label: string; fn: Any; }> = []
+let nameComponentsWalked = false
+let nameComponentSaid = false
+
+function findNameComponent(): Any | undefined {
+	if (!nameComponentsWalked) {
+		nameComponentsWalked = true
+		try {
+			walkAll((exports: Any) => {
+				try {
+					if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return true
+					const fallback = exports?.default
+					const keys = new Set<string>(Object.keys(exports))
+					if (fallback && (typeof fallback === 'object' || typeof fallback === 'function')) {
+						for (const key of Object.keys(fallback)) keys.add(key)
+					}
+					for (const key of keys) {
+						const holder = typeof exports[key] === 'function' ? exports : typeof fallback?.[key] === 'function' ? fallback : undefined
+						if (!holder) continue
+						const fn = holder[key]
+						if (typeof fn !== 'function') continue
+						const label = String(fn.name || key)
+						if (!/^(Name|DisplayName|StyledName|UserName|NameText|DisplayNameText)$/.test(label) && !/^(Name|DisplayName|StyledName)$/.test(key)) continue
+						if (nameComponents.some(entry => entry.label === label)) continue
+						nameComponents.push({ label, fn })
+					}
+				} catch {
+					// One module that cannot be read says nothing about the rest.
+				}
+				return true
+			})
+		} catch (error) {
+			noteError('name component search', error)
+		}
+	}
+	const found = nameComponents[0]?.fn
+	if (!nameComponentSaid) {
+		nameComponentSaid = true
+		log(found ? `name preview: drawing with the client's own ${nameComponents[0].label} (${nameComponents.length} candidates)` : 'name preview: no client name component found, the preview stays ours')
+	}
+	return found
+}
+
+/**
+ * His name, drawn by the client's own name component with the style being edited: what the editor shows is then what the
+ * app draws, rather than our imitation of it. Returns nothing when the client carries no such component.
+ */
+export function styledNameElement(style: Any, name: string): Any | undefined {
+	try {
+		const component = findNameComponent()
+		if (!component) return undefined
+		const base = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
+		const user = base && typeof base === 'object' ? { ...base, globalName: name, displayName: name, displayNameStyles: style } : { globalName: name, displayName: name, username: name, displayNameStyles: style }
+		// Every prop name a name component might read is offered: a component ignores the ones it does not know
+		return createElement(component, { user, displayNameStyles: style, displayNameStyle: style, name, children: name } as Any)
+	} catch (error) {
+		noteError('name preview element', error)
+		return undefined
+	}
+}
+
 export function redraw(): void {
 	// A new draw logs the row's list again, so the log shows the count on every screen that drew
 	rowSaid = false
