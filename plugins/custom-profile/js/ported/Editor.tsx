@@ -27,10 +27,10 @@ import {
     GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
 } from "./data";
 import { knownStyle, nameEffects, nameFonts } from "./discordTables";
-import { effectCopies, nameTextStyle } from "../fontShapes";
+import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
-import { directoryTierIcons, onNameDrawerCaptured, styledNameElement } from "../render";
+import { directoryTierIcons, logNameDiagnostics, onNameDrawerCaptured, styledNameElement } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
@@ -1076,25 +1076,19 @@ function styleText({ font, effect, color, color2 }: { font?: string; effect?: st
 }
 
 /**
- * One styled name, drawn the one way it is ever drawn: a plain text carrying the effect style as its first entry, inside
- * a box that lets a glow or an edge overflow. The tiles and the preview both render THIS, with the same props, so the two
- * cannot drift apart again - four builds went into a difference between them that this removes by construction.
+ * One name, drawn the one way it is ever drawn: the font and colour on a plain text, inside a box that lets nothing clip
+ * it. The tiles and the preview both render THIS, with the same props, so the two cannot drift apart.
+ *
+ * The effect itself is not drawn here any more. Copies of the text laid behind the letters came out beside them on his
+ * phone, and a text shadow is dropped by this screen's container, so until the client's own drawer is in place the sample
+ * is plain text: no copies, no shadow, nothing that can look broken while that drawer is found.
  */
 const StyledSample = remember(function StyledSample({ sample, font, effect, color, color2, size }: {
     sample: string; font?: string; effect?: string; color?: string; color2?: string; size?: number;
 }) {
-    // The font and the letter colour, with no shadow: the effect is drawn as copies of the text behind the letters, which
-    // nothing that wraps the text can clip, flatten or drop the way it dropped a text shadow
     const text = styleText({ font, effect: undefined, color, color2 });
-    const copies = effectCopies(effect, color2);
     return <View style={{ overflow: "visible", padding: 6 }}>
-        {copies.map((copy, index) => (
-            <PlainText
-                key={`copy-${index}`}
-                style={[text, { color: copy.color, position: "absolute", left: copy.dx, top: copy.dy, width: "100%", textAlign: "center", fontSize: size ?? 20 }]}
-            >{sample}</PlainText>
-        ))}
-        <PlainText style={[text, { color: color ?? "#ffffff", width: "100%", textAlign: "center", fontSize: size ?? 20 }]}>{sample}</PlainText>
+        <PlainText style={[text, { fontSize: size ?? 20 }]}>{sample}</PlainText>
     </View>;
 });
 
@@ -1132,6 +1126,8 @@ const STYLE_TILE = { width: 78, height: 64, alignItems: "center" as const, justi
 // Not memoised: the preview and the tiles have to follow every change on the spot
 export const NameStylePicker = function NameStylePicker({ value, previewName, set, colorsByEffect }: { value?: DisplayNameStyles; previewName: string; set: Setter; colorsByEffect?: Record<string, number[]>; }) {
     const styles = useStyles();
+    // The four answers that name the client's own name drawer, written once when this page is first opened
+    useEffect(() => { logNameDiagnostics(); }, []);
     // Discord's own fonts and effects, read from its enums so the two lists cannot drift apart from what it can apply
     const fonts = useMemo(nameFonts, []);
     const effects = useMemo(nameEffects, []);

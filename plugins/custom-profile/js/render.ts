@@ -2063,6 +2063,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 			const holder = holders.useName ?? holders.getGlobalName ?? holders.getUserTag
 			if (holder) names = holder.holder
 		}
+		namesModule = names
 		const mine = (user: Any): Profile | null => {
 			const profile = profileNow()
 			if (!profile || !isMe(user?.id ?? user?.userId)) return null
@@ -2217,6 +2218,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				try {
 					const props = args[1]
 					if (!props || typeof props !== 'object') return
+					// Which element types the client hands his user to, once each: the drawer is one of these
+					traceNameElement(args[0], props)
 					// An element this file built is never wrapped again: the marker first, the props object second
 					if (props[OUR_ROW_MARK] === true) return
 					if (ourRowProps && ourRowProps.has(props)) return
@@ -2970,6 +2973,12 @@ let nameComponentsWalked = false
 let nameComponentSaid = false
 /** The component the client itself hands a displayNameStyles prop to: the one it draws a styled name with */
 let capturedNameComponent: Any
+/** The module the client's own name helpers live in, kept so the diagnostics can read all of its exports */
+let namesModule: Any
+/** One line per element type that carries his user: the log that names the drawer */
+const tracedNameTypes = new Set<Any>()
+let tracedNameLines = 0
+let nameDiagnosticsSaid = false
 /** Told when that capture lands, so an editor that is already open redraws its preview instead of waiting for a reopen */
 const nameDrawerListeners = new Set<() => void>()
 
@@ -3002,6 +3011,105 @@ function captureNameDrawer(type: Any, why: string): void {
 		} catch (error) {
 			noteError('name preview listener', error)
 		}
+	}
+}
+
+/** The shapes a component is carried in: a bare function, a class, or a memo/forwardRef object around one */
+function componentShapes(value: Any, label = '', depth = 0): Array<{ label: string; value: Any; }> {
+	if (!value || depth > 2) return []
+	if (typeof value === 'function') {
+		const own = String(value.displayName || value.name || label || 'an unnamed component')
+		const isClass = !!(value.prototype && typeof value.prototype.render === 'function')
+		return [{ label: isClass ? `${own} (class)` : own, value }]
+	}
+	if (typeof value === 'object') {
+		const wrapped = typeof value.displayName === 'string' && value.displayName ? value.displayName : label
+		if (typeof (value as Any).$$typeof === 'symbol' && (value as Any).type) return componentShapes((value as Any).type, wrapped, depth + 1)
+		if (typeof (value as Any).$$typeof === 'symbol' && (value as Any).render) return componentShapes((value as Any).render, wrapped, depth + 1)
+	}
+	return []
+}
+
+/** The style a record carries, whichever spelling this build uses */
+const STYLE_SPELLINGS = ['displayNameStyles', 'displayNameStyle', 'nameStyle', 'nameStyles', 'name_styles', 'display_name_styles']
+function styleIn(record: Any): Any | undefined {
+	try {
+		if (!record || typeof record !== 'object') return undefined
+		for (const key of STYLE_SPELLINGS) {
+			const value = record[key]
+			if (value && typeof value === 'object' && (typeof value.fontId === 'number' || typeof value.effectId === 'number')) return value
+		}
+	} catch {
+		// A record that cannot be read carries nothing.
+	}
+	return undefined
+}
+
+/**
+ * One line per element type the client draws that carries his user, with the keys it was handed: the name drawer is
+ * the one whose props look like a name, and this is the log that says which type that is. Once per type, never per frame.
+ */
+function traceNameElement(type: Any, props: Any): void {
+	if (!type || tracedNameLines >= 15) return
+	try {
+		const user = props?.user ?? props?.author ?? props?.profile?.user ?? props?.member?.user
+		if (!user || typeof user !== 'object' || !isMe(user.id ?? user.userId)) return
+		if (tracedNameTypes.has(type)) return
+		tracedNameTypes.add(type)
+		tracedNameLines++
+		const label = String(type.displayName || type.name || 'an unnamed component')
+		const keys = Object.keys(props).slice(0, 10).join(',')
+		const where = styleIn(props) ? 'prop' : styleIn(user) ? 'user' : 'none'
+		log(`name element: ${label} props=${keys} style=${where}`)
+	} catch {
+		// A trace that cannot be written says nothing about the drawing.
+	}
+}
+
+/**
+ * The four answers that name the client's own name drawer, once, short enough to paste: the exports of the module the
+ * name helpers live in, whether a function's own source is readable at all on this build, every export named after a
+ * name with memo and forwardRef unwrapped, and (from the element hook) one line per element type that carries his user.
+ */
+export function logNameDiagnostics(): void {
+	if (nameDiagnosticsSaid) return
+	nameDiagnosticsSaid = true
+	try {
+		const keys = namesModule && typeof namesModule === 'object' ? Object.keys(namesModule) : []
+		log(`name diagnostics: module keys ${keys.length ? keys.slice(0, 40).join(',') : 'none'}`)
+	} catch {
+		log('name diagnostics: module keys unreadable')
+	}
+	try {
+		const probe = [namesModule?.useName, namesModule?.getName, namesModule?.getGlobalName].find(value => typeof value === 'function') as Any
+		const source = probe ? String(probe) : ''
+		const first = source.replace(/\s+/g, ' ').slice(0, 60)
+		log(`name diagnostics: source len=${source.length} first=${first || 'nothing'}`)
+	} catch {
+		log('name diagnostics: source unreadable')
+	}
+	try {
+		const seen = new Set<Any>()
+		let lines = 0
+		for (const [exports] of lookupModules(() => true) as unknown as Array<[Any, number]>) {
+			for (const holder of [exports, (exports as Any)?.default]) {
+				if (!holder || typeof holder !== 'object') continue
+				for (const key of Object.keys(holder)) {
+					for (const shape of componentShapes(holder[key])) {
+						if (seen.has(shape.value)) continue
+						if (!/name/i.test(key) && !/name/i.test(shape.label)) continue
+						seen.add(shape.value)
+						if (lines >= 20) continue
+						lines++
+						log(`name candidate: ${shape.label} key=${key} module=${Object.keys(holder).slice(0, 8).join(',')}`)
+					}
+				}
+			}
+			if (lines >= 20) break
+		}
+		if (!lines) log('name candidate: none, no export in the registry is named after a name')
+	} catch (error) {
+		noteError('name diagnostics', error)
 	}
 }
 
