@@ -360,9 +360,28 @@ function patchCurrentUserRecord(why: string): boolean {
 			}
 			return false
 		}
+		// Written to a copy rather than to the store's own record would look exactly like this: success here, no picture
+		// there. So it is read back, and the store's own map is written too when it carries a different object.
+		let stuck = false
+		try {
+			const readBack = store?.getCurrentUser?.() as Any
+			stuck = readBack?.avatarDecoration?.asset === ring.asset
+			if (!stuck) {
+				const map = (store as Any)?.users ?? (store as Any)?._users ?? (store as Any)?.getUsers?.()
+				const id = myId()
+				const entry = id && map ? (typeof map.get === 'function' ? map.get(id) : map[id]) : undefined
+				if (entry && typeof entry === 'object') {
+					;(entry as Any).avatarDecoration = made.record
+					;(entry as Any).avatarDecorationData = made.record
+					stuck = true
+				}
+			}
+		} catch (error) {
+			noteError('decoration current user read back', error)
+		}
 		if (!currentUserSaid) {
 			currentUserSaid = true
-			log(`decoration current user: record written to the signed-in user (asset=${ring.asset} sku=${String(made.record.skuId ?? 'none')}, sku from ${made.from}, ${why})`)
+			log(`decoration current user: record written to the signed-in user (asset=${ring.asset} sku=${String(made.record.skuId ?? 'none')}, sku from ${made.from}, ${why}); read back ${stuck ? 'the same record' : 'nothing, the store gave back a copy'}`)
 		}
 		return true
 	} catch (error) {
@@ -636,8 +655,9 @@ function decorationEntry(name: string, original: Any): Any {
 		// A call with no arguments at all is about the signed-in account. A call that carries a record but names nobody is
 		// not: that is how the wide match painted his ring on every avatar, so it passes straight through.
 		const ours = !!ring && (isMe(id) || namesHisAsset || (id === undefined && args.length === 0))
-		if (!askedSaid.has(name)) {
-			askedSaid.add(name)
+		const askedKey = `${name}|${String(id ?? 'no id')}`
+		if (!askedSaid.has(askedKey) && askedSaid.size < 24) {
+			askedSaid.add(askedKey)
 			log(`decoration asked: ${name} for ${String(id ?? 'no id').slice(0, 20)} ready=${ours ? 'yes' : 'no'}`)
 		}
 		if (!ours) return original.apply(this, args)
@@ -1366,6 +1386,27 @@ function addressIn(value: Any, depth = 0): string | undefined {
 	return undefined
 }
 
+/** Every key of a value, nested, so a field we have never looked at can be seen in the log */
+function dumpKeys(value: Any, depth = 2): string {
+	try {
+		if (value === null || value === undefined) return String(value)
+		if (typeof value !== 'object') return `${typeof value}(${String(value).slice(0, 40)})`
+		if (depth <= 0) return `{${Object.keys(value).slice(0, 10).join(',')}}`
+		const parts: string[] = []
+		for (const key of Object.keys(value).slice(0, 24)) {
+			const inner = (value as Any)[key]
+			if (inner && typeof inner === 'object') {
+				parts.push(`${key}=${Array.isArray(inner) ? `[${inner.length}]${inner.length ? dumpKeys(inner[0], depth - 1) : ''}` : dumpKeys(inner, depth - 1)}`)
+			} else {
+				parts.push(`${key}=${String(inner).slice(0, 60)}`)
+			}
+		}
+		return `{${parts.join(', ')}}`
+	} catch {
+		return 'unreadable'
+	}
+}
+
 /** The shapes a resolver might be called in, most specific first */
 const PICTURE_CALLS: Array<{ label: string; args: (query: CollectibleQuery) => Any[]; }> = [
 	{ label: 'item', args: query => [query.item] },
@@ -1374,6 +1415,11 @@ const PICTURE_CALLS: Array<{ label: string; args: (query: CollectibleQuery) => A
 	{ label: 'asset', args: query => [query.asset] },
 	{ label: 'sku', args: query => [query.skuId] },
 	{ label: 'item,layers', args: query => [query.item, query.layers] },
+	{ label: 'item,layerId', args: query => [query.item, Array.isArray(query.layers) ? query.layers[0]?.id : undefined] },
+	{ label: 'item,asset', args: query => [query.item, query.asset] },
+	{ label: 'item,static', args: query => [query.item, 'static'] },
+	{ label: 'sku,layerId', args: query => [query.skuId, Array.isArray(query.layers) ? query.layers[0]?.id : undefined] },
+	{ label: 'record,layerId', args: query => [{ skuId: query.skuId, asset: query.asset }, Array.isArray(query.layers) ? query.layers[0]?.id : undefined] },
 ]
 
 /**
@@ -1384,15 +1430,20 @@ const PICTURE_CALLS: Array<{ label: string; args: (query: CollectibleQuery) => A
 export function collectiblePicture(query: CollectibleQuery): string | undefined {
 	try {
 		findPictureResolvers()
+		const first = !pictureAnswers.has(query.kind)
+		const attempts: string[] = []
 		for (const resolver of pictureResolvers) {
 			for (const call of PICTURE_CALLS) {
 				let answer: string | undefined
 				try {
 					answer = addressIn(resolver.fn.apply(resolver.holder, call.args(query)))
 				} catch {
+					attempts.push(`${resolver.label}(${call.label})=threw`)
 					continue
 				}
-				if (!answer || /\/avatars\/|\/banners\/|\/icons\//.test(answer)) continue
+				if (first && attempts.length < 10) attempts.push(`${resolver.label}(${call.label})=${answer ? answer.slice(0, 90) : 'none'}`)
+				// A segment that came out "undefined" is a call in the wrong shape: the address is real, the picture is not
+				if (!answer || /\/(undefined|null)(\/|$|\?)/.test(answer) || /\[object |%5Bobject/i.test(answer) || /\/avatars\/|\/banners\/|\/icons\//.test(answer)) continue
 				// The answer has to be about the thing we asked about: a helper called in the wrong shape happily returns
 				// an address with "[object Object]" where the id belongs, and that is a broken picture, not a picture
 				const wanted = [query.skuId, query.asset, ...(Array.isArray(query.layers) ? query.layers.map((layer: Any) => layer?.id) : [])]
@@ -1401,8 +1452,24 @@ export function collectiblePicture(query: CollectibleQuery): string | undefined 
 				if (!pictureAnswers.has(query.kind)) {
 					pictureAnswers.set(query.kind, answer)
 					log(`shop picture: ${query.kind} from ${resolver.label}(${call.label}) ${answer.slice(0, 90)}`)
+					// What that helper actually takes: its own parameter count and the head of its source, said once
+					try {
+						log(`shop picture: ${resolver.label} takes ${resolver.fn.length} arguments, source ${String(resolver.fn).slice(0, 220).replace(/\s+/g, ' ')}`)
+					} catch {
+						// A source that cannot be read says nothing.
+					}
 				}
 				return answer
+			}
+		}
+		if (first) {
+			log(`shop picture: ${query.kind} attempts ${attempts.join(' | ') || 'none'}`)
+			try {
+				log(`shop picture: ${query.kind} product ${dumpKeys(query.item, 2)}`)
+				const layer = Array.isArray(query.layers) ? query.layers[0] : undefined
+				if (layer) log(`shop picture: ${query.kind} first layer ${dumpKeys(layer, 2)}`)
+			} catch {
+				// A product that cannot be read says nothing.
 			}
 		}
 		if (!pictureAnswers.has(query.kind)) {
