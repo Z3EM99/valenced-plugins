@@ -17,7 +17,7 @@ import { bindPorted, projectToProfile } from './bridge'
 import { syncFromStorage } from './ported/store'
 import { log, noteError } from './log'
 import { installRenderPatches, redraw } from './render'
-import { installBadgeRows } from './badgeRows'
+import { searchBadgeRows } from './badgeRows'
 import SettingsScreen from './settings'
 import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
 
@@ -77,10 +77,10 @@ export default plugin<{ jsonStorage: Settings }>({
 				noteError('start: render patches', error)
 			}
 			try {
-				// The badge row's own component, wrapped so the badges can be laid out in rows
-				installBadgeRows(cleanup)
+				// A read-only walk that says where the badge row component lives. Nothing is wrapped in this build.
+				searchBadgeRows()
 			} catch (error) {
-				noteError('start: badge rows', error)
+				noteError('start: badge search', error)
 			}
 			try {
 				// Whatever the editor saved before this start, drawn again now
@@ -90,7 +90,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		}, 1000)
 
-		log('Custom Profile 1.0.74 started')
+		log('Custom Profile 1.0.75 started')
 	},
 	SettingsComponent: SettingsScreen,
 })

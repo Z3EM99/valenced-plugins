@@ -358,6 +358,7 @@ export function dataToProfile(data: CustomProfileData): Profile {
 	put(cosmetics, 'nameFont', data.displayNameStyles?.fontId)
 	put(cosmetics, 'nameEffect', data.displayNameStyles?.effectId)
 	put(cosmetics, 'nameColors', data.displayNameStyles?.colors)
+	put(cosmetics, 'nameColorsByEffect', data.displayNameColors)
 	if (Object.keys(cosmetics).length > 0) profile.cosmetics = cosmetics as Profile['cosmetics']
 
 	return profile
@@ -409,6 +410,9 @@ export function profileToData(profile: Profile): CustomProfileData {
 			effectId: cosmetics.nameEffect ?? 0,
 			colors: cosmetics.nameColors ?? [],
 		}
+	}
+	if (cosmetics.nameColorsByEffect && typeof cosmetics.nameColorsByEffect === 'object') {
+		data.displayNameColors = cosmetics.nameColorsByEffect as Record<string, number[]>
 	}
 	return data
 }

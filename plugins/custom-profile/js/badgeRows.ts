@@ -260,3 +260,56 @@ function say(line: string): void {
 	said = line
 	log(line)
 }
+
+/**
+ * A bounded walk of the registry that only reports where a badge row component could be: its module id, the export
+ * key and the function's name. Nothing is wrapped here. A module that is too big to look through is skipped, and the
+ * report stops at ten lines.
+ */
+export function searchBadgeRows(): void {
+	const hits: string[] = []
+	try {
+		// The first pass asks for nothing, which is the one filter that matches every module; the second is a fallback
+		const passes: Array<() => Iterable<[Any, number]>> = [
+			() => lookupModules(withProps()) as unknown as Iterable<[Any, number]>,
+			() => lookupModules(withProps('default')) as unknown as Iterable<[Any, number]>,
+		]
+		for (const pass of passes) {
+			for (const [exports, id] of pass()) {
+			if (hits.length >= 10) break
+			try {
+				if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) continue
+				const keys = typeof exports === 'function' ? [''] : Object.keys(exports)
+				// A module with hundreds of exports is a namespace, not the row's own module
+				if (keys.length > 200) continue
+				for (const key of keys) {
+					if (hits.length >= 10) break
+					const value = key ? (exports as Any)[key] : exports
+					if (typeof value !== 'function') continue
+					const name = String(value.name ?? '')
+					let source = ''
+					try {
+						source = Function.prototype.toString.call(value).slice(0, 4000)
+					} catch {
+						source = ''
+					}
+					if (/BadgeRow|ProfileBadge/.test(name) || source.includes('ProfileBadgeRows')) {
+						hits.push(`module ${id} key ${key} name ${name || 'anonymous'}`)
+					}
+				}
+			} catch {
+				// One module that cannot be read says nothing about the rest.
+			}
+			}
+			if (hits.length) break
+		}
+	} catch (error) {
+		noteError('badge search', error)
+	}
+	if (hits.length) {
+		for (const hit of hits) log(`badge search: ${hit}`)
+		log(`badge search: ${hits.length} candidate(s), nothing wrapped in this build`)
+	} else {
+		log('badge search: no candidate in the registry, nothing wrapped in this build')
+	}
+}

@@ -41,6 +41,8 @@ export interface CustomProfileData {
     profileFrameId?: string;
     nameplate?: NameplateData;
     displayNameStyles?: DisplayNameStyles;
+    /** The colours he picked for each effect, by effect id: two where the effect uses two */
+    displayNameColors?: Record<string, number[]>;
 }
 
 /** What Discord keeps on a user for their nameplate, as Endcord PC saves it */

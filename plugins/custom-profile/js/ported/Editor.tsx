@@ -1044,7 +1044,7 @@ const StyleCard = remember(function StyleCard({ label, active, sample, color, co
 const STYLE_TILE = { width: 78, height: 64, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: 4 };
 
 // Not memoised: the preview and the tiles have to follow every change on the spot
-export const NameStylePicker = function NameStylePicker({ value, previewName, set }: { value?: DisplayNameStyles; previewName: string; set: Setter; }) {
+export const NameStylePicker = function NameStylePicker({ value, previewName, set, colorsByEffect }: { value?: DisplayNameStyles; previewName: string; set: Setter; colorsByEffect?: Record<string, number[]>; }) {
     const styles = useStyles();
     // Discord's own fonts and effects, read from its enums so the two lists cannot drift apart from what it can apply
     const fonts = useMemo(nameFonts, []);
@@ -1066,6 +1066,17 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
         const clean = pickStyle(current, patch);
         setLocal(clean);
         set("displayNameStyles", clean);
+    };
+    // Each effect keeps the colours he picked for it: choosing an effect brings its colours back, and a colour he
+    // changes is saved under that effect, so switching between effects never loses a colour
+    const colorsFor = (effectId?: number) => colorsByEffect?.[String(effectId ?? "")] ?? undefined;
+    const rememberColors = (colors: number[]) => {
+        const key = String(current.effectId ?? "");
+        set("displayNameColors", { ...(colorsByEffect ?? {}), [key]: colors });
+    };
+    const chooseEffect = (effectId: number) => {
+        const saved = colorsFor(effectId);
+        update(saved ? { effectId, colors: saved } : { effectId });
     };
     const first = current.colors[0] ?? NAME_COLOR;
     const second = current.colors[1];
@@ -1097,10 +1108,19 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
         </View>
         <SectionLabel>{t("Effect")}</SectionLabel>
         <View style={styles.wrap}>
-            {effects.map(effect => <StyleCard key={effect.id} label={effect.name} sample="Gg" effect={effect.name} font={fonts.find(font => font.id === current.fontId)?.name} active={current?.effectId === effect.id} color={toHex(effect.name === "Gradient" || effect.name === "Prism" ? first : gradient ? (second ?? first) : first)} color2={toHex(first)} onPress={() => update({ effectId: effect.id })} />)}
+            {effects.map(effect => <StyleCard key={effect.id} label={effect.name} sample="Gg" effect={effect.name} font={fonts.find(font => font.id === current.fontId)?.name} active={current?.effectId === effect.id} color={toHex(effect.name === "Gradient" || effect.name === "Prism" ? first : gradient ? (second ?? first) : first)} color2={toHex(first)} onPress={() => chooseEffect(effect.id)} />)}
         </View>
-        <ColorField label={t("Color 1")} value={first} placeholder={toHex(NAME_COLOR)} onChange={v => v != null && update({ colors: [v, ...current.colors.slice(1)] })} />
-        <ColorField label={t("Color 2")} value={second} placeholder={`${toHex(first)} (${t("optional")})`} onChange={v => update({ colors: v != null ? [first, v] : [first] })} />
+        <ColorField label={t("Color 1")} value={first} placeholder={toHex(NAME_COLOR)} onChange={v => {
+            if (v == null) return;
+            const colors = [v, ...current.colors.slice(1)];
+            update({ colors });
+            rememberColors(colors);
+        }} />
+        <ColorField label={t("Color 2")} value={second} placeholder={`${toHex(first)} (${t("optional")})`} onChange={v => {
+            const colors = v != null ? [first, v] : [first];
+            update({ colors });
+            rememberColors(colors);
+        }} />
     </Stack>;
 };
 
@@ -1305,6 +1325,8 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
                     <NameplatePicker loading={shop.loading} selected={data.nameplate?.skuId} shop={shop.byType[CollectibleType.NAMEPLATE]} set={set} />
                     <Divider />
                 </Part>}
+
+                <Part name="name style"><NameStylePicker value={data.displayNameStyles} previewName={previewName} set={set} colorsByEffect={data.displayNameColors} /></Part>
 
                 <Part name="footer">
                     <Text variant="text-xs/medium" color="text-muted">{t("Visual and local modifications only — persistent between restarts.")}</Text>
