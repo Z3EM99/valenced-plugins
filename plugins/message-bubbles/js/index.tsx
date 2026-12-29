@@ -183,7 +183,7 @@ export default plugin({
 		}
 
 		const current = settings()
-		log(current.bubbleOn === false ? 'bubble: off' : 'bubble: on, sent to the jar')
+		log('bubble: on, sent to the jar')
 		pushStyle(current, true)
 		// The jar's own count of what it has seen and dressed, right after the push.
 		logStatus()

@@ -824,9 +824,11 @@ check('no text colour goes out, and no role key and no id either', () => {
 	assert.equal('textColor' in old, false, 'an old storage put a text colour back')
 	assert.equal('textCustomColor' in old, false, 'an old storage put the switch back')
 })
-check('a bubble that is off still describes itself as off', () => {
+check('a bubble is always on, whatever storage from an older build says', () => {
+	// The switch that could turn it off is gone, so the jar is told yes every time and a
+	// stored "off" from a build that had one changes nothing.
 	const style = JSON.parse(nativeStyle(styled({ bubbleOn: false })))
-	assert.equal(style.enabled, false)
+	assert.equal(style.enabled, true)
 })
 
 check('the defaults are what the approved design shows', () => {

@@ -458,18 +458,17 @@ function styleOf(node) {
 
 /** The bands of a gradient: each pinned to its own left edge and running to the end. */
 function bandsIn(nodes) {
-	// A band is a flex share of a row that fills a layer: the gradient's bands, or a flag
-	// style's foot. Nothing else on this screen is a row of equal shares.
-	const rows = nodes.filter(node => {
-		const style = styleOf(node)
-		return style.flexDirection === 'row' && style.position === 'absolute'
+	return nodes.filter(node => {
+		const style = node.props?.style
+		return (
+			style &&
+			style.position === 'absolute' &&
+			style.right === 0 &&
+			typeof style.left === 'string' &&
+			style.left.endsWith('%') &&
+			typeof style.backgroundColor === 'string'
+		)
 	})
-	return rows.flatMap(row =>
-		hosts(row).filter(node => {
-			const style = styleOf(node)
-			return style.flex === 1 && typeof style.backgroundColor === 'string'
-		}),
-	)
 }
 
 /**
@@ -520,18 +519,14 @@ check('default is a plain object with the three keys the client reads', () => {
 
 /** Every line the log holds, read the way a user would: through Copy log. */
 function logAfterStart(world) {
+	// One row does this: Copy log. Pressing every row on the screen, as this used to,
+	// changed settings on the way and pushed a style for each of them.
 	const tree = render(world.exported.SettingsComponent({}))
-	for (const host of hosts(tree)) {
-		if (typeof host.props?.onPress !== 'function') continue
-		// The role row toggles a setting when pressed; this helper only wants the rows
-		// that do something harmless, like copying the log.
-		if (texts(host).includes('Role text colour')) continue
-		try {
-			host.props.onPress()
-		} catch {
-			// Rows that need the real client are not what this is about.
-		}
-	}
+	const copy = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Copy log'),
+	)
+	assert.ok(copy, 'the Copy log row is not on the screen')
+	copy.props.onPress()
 	return world.clipboard[world.clipboard.length - 1] ?? ''
 }
 
@@ -692,12 +687,14 @@ check('the saved colour, radius and border width are what is sent', () => {
 	assert.equal(style.strokeColor, '#FFFFFF')
 })
 
-check('a bubble that is off clears instead of drawing', () => {
+check('a bubble is always on, and a stored off draws instead of clearing', () => {
+	// The switch is gone from the screen, so a storage that still says off is ignored:
+	// the jar is sent the style, and never the clear.
 	const { nativeCalls } = makeWorld({ saved: { bubbleOn: false } })
-	assert.equal(callsTo(nativeCalls, SET_STYLE).length, 0, 'a style was sent while off')
-	const clears = callsTo(nativeCalls, CLEAR)
-	assert.equal(clears.length, 1)
-	assert.equal(clears[0].args.length, 0, 'clear takes no arguments')
+	const styles = callsTo(nativeCalls, SET_STYLE)
+	assert.equal(styles.length, 1, 'a stored off did not send a style')
+	assert.equal(JSON.parse(styles[0].args[0]).enabled, true, 'the jar was told the bubble is off')
+	assert.equal(callsTo(nativeCalls, CLEAR).length, 0, 'a stored off cleared the bubble')
 })
 
 check('stop takes the bubble off', () => {
@@ -1319,35 +1316,44 @@ check('the preview draws a gradient style as a gradient', () => {
 	assert.equal(solid.length, 0, 'a solid style drew a gradient in the preview')
 })
 
-check('the gradient bands tile, and none of them is drawn twice', () => {
-	// The bands used to be pinned to their own left edge and run to the right edge, each
-	// painting over the tail of the one before, so no card background could show at a
-	// fractional boundary. With the transparency carried above them that overlap is a
-	// region drawn twice, and Android hands a parent's alpha to each child, so the overlap
-	// came out darker: the lines he sees at a translucent fill.
-	//
-	// Now they are equal shares of one row: band i ends where band i+1 begins. No band may
-	// be positioned, because a positioned band is a band that can overlap another.
-	const nodes = previewNodes(makeWorld({ saved: { preset: 'aurora' } }))
-	const bands = bandsIn(nodes)
+check('the gradient bands tile, so no card background can show between them', () => {
+	// Laid out as flex children, each band's width is rounded on its own and a 1px line
+	// of the card showed through at every boundary. Each band is now pinned to its own
+	// left edge and runs to the right edge, so the next one covers its tail: the only
+	// edge left is a band over another band.
+	const bands = bandsIn(previewNodes(makeWorld({ saved: { preset: 'aurora' } })))
 	assert.ok(bands.length >= 12, `only ${bands.length} bands`)
 
+	// The preview draws two pills, so the bands come in runs, one per pill, each run
+	// starting at the left edge again.
+	const runs = []
 	for (const band of bands) {
-		const style = styleOf(band)
-		assert.equal(style.position, undefined, 'a band is positioned, so it can overlap')
-		assert.equal(style.left, undefined, 'a band has its own left edge')
-		assert.equal(style.right, undefined, 'a band has its own right edge')
-		assert.equal(style.width, undefined, 'a band has its own width')
+		const style = band.props.style
+		assert.equal(style.position, 'absolute', 'a band is not positioned')
+		assert.equal(style.right, 0, 'a band does not run to the right edge')
+		assert.equal(style.top, 0, 'a band does not start at the top')
+		assert.equal(style.bottom, 0, 'a band does not reach the bottom')
+		const left = Number.parseFloat(style.left)
+		assert.ok(Number.isFinite(left), 'a band has no left edge')
+		if (left === 0) runs.push([])
+		runs.at(-1).push(left)
 	}
 
-	// The row they sit in is one layer, and the transparency is on that layer once.
-	const rows = nodes.filter(node => styleOf(node).flexDirection === 'row' && styleOf(node).position === 'absolute')
-	assert.ok(rows.length >= 2, `the bands are in ${rows.length} rows, not one per pill`)
-	for (const row of rows) {
-		const children = hosts(row).filter(node => styleOf(node).flex === 1)
-		assert.ok(children.length >= 12, `a row holds ${children.length} bands`)
-		const colours = new Set(children.map(node => styleOf(node).backgroundColor))
-		assert.ok(colours.size > 6, 'the bands of one row are all one colour')
+	assert.ok(runs.length >= 1, 'no run of bands starts at the left edge')
+	for (const run of runs) {
+		assert.ok(run.length >= 12, `a pill has only ${run.length} bands`)
+		const step = run[1] - run[0]
+		assert.ok(step > 0, 'the bands do not advance')
+		for (const [index, left] of run.entries()) {
+			assert.ok(
+				Math.abs(left - index * step) < 1e-9,
+				`band ${index} starts at ${left}, not at ${index * step}`,
+			)
+		}
+		assert.ok(
+			Math.abs(run.at(-1) + step - 100) < 1e-6,
+			'the last band does not reach the right edge',
+		)
 	}
 })
 
@@ -1582,20 +1588,37 @@ check('the preview folds the pill around the text, whatever storage says', () =>
 	}
 })
 
-check('switching the bubble off clears it on the phone', () => {
+check('the Bubble row is gone from the screen', () => {
+	// His instruction for this build: remove the toggle called Bubble, and force it on.
+	// The row must be gone rather than disabled, and the line that said there is no
+	// bubble goes with it, because it can no longer be true.
 	const world = makeWorld()
-	const nativeCalls = world.nativeCalls
-	const tree = world.exported.SettingsComponent({})
-	const toggle = hosts(tree).find(
-		node => typeof node.props?.onPress === 'function' && texts(node).includes('Bubble'),
+	const words = hosts(screen(world)).flatMap(node => texts(node))
+	assert.equal(words.includes('Bubble'), false, 'the Bubble row is still on the screen')
+	assert.equal(
+		words.includes('No bubble. Every message looks exactly as Discord draws it.'),
+		false,
+		'the no-bubble line is still on the screen',
 	)
-	assert.ok(toggle, 'there is no row to turn the bubble off')
+	for (const label of ['Bubble colour', 'Bubble picture', 'Fill transparency', 'Copy log']) {
+		assert.ok(words.includes(label), `${label} left the screen with the toggle`)
+	}
 
-	toggle.props.onPress()
-	runTimers(world, 20)
-
-	const last = nativeCalls[nativeCalls.length - 1]
-	assert.equal(last.name, CLEAR, 'turning the bubble off did not clear it')
+	// And nothing on the screen can clear it: every press, and the jar is never told.
+	for (const host of hosts(screen(world))) {
+		if (typeof host.props?.onPress !== 'function') continue
+		try {
+			host.props.onPress()
+		} catch {
+			// A press that needs the wheel or a link is not this check's business.
+		}
+		runTimers(world, 20)
+	}
+	assert.equal(
+		callsTo(world.nativeCalls, CLEAR).length,
+		0,
+		'a press on the screen cleared the bubble',
+	)
 })
 
 check('the preview never paints a text colour of its own', () => {

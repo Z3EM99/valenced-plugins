@@ -70,8 +70,8 @@ export function pushStyle(current: Settings, initial = false): void {
 
 	const started = Date.now()
 	try {
-		if (current.bubbleOn === false) call(CLEAR, [])
-		else call(SET_STYLE, [nativeStyle(current, initial)])
+		// Always the style, never the clear: a bubble is always on now.
+		call(SET_STYLE, [nativeStyle(current, initial)])
 	} catch (error) {
 		noteError('native style', error)
 	} finally {

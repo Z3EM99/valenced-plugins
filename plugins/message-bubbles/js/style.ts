@@ -105,7 +105,9 @@ export function nativeStyle(current: Settings, initial = false): string {
 	const stops = customStops(current) ?? gradientStops(preset)
 
 	return JSON.stringify({
-		enabled: current.bubbleOn !== false,
+		// Always on. The switch that could turn it off is gone from the screen, and a
+		// storage from a build that had one is ignored: the jar is told yes every time.
+		enabled: true,
 		// True only on the push that comes from start. The jar lets the rows on
 		// screen pick the style up at their next bind instead of repainting them,
 		// so a row is never re-laid out under the text he is reading. A push from
