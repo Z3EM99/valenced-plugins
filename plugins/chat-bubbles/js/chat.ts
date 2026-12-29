@@ -311,6 +311,19 @@ function readable(text: string, message?: Any): string {
 }
 
 
+/**
+ * A message written the same way however its emoji are spelled: a shortcode (:name:) and Discord's
+ * token (<:name:id>) come out identical, so the copy shown while a send settles can be recognised
+ * as the same message when Discord's echo arrives.
+ */
+function emojiSignature(text: string): string {
+	return text
+		.replace(/<(a?):([\w~]+):(\d+)>/g, (_match, _animated: string, name: string) => `:${name}:`)
+		.replace(/:([\w~]+):/g, (_match, name: string) => `:${name}:`)
+		.replace(/\s+/g, ' ')
+		.trim()
+}
+
 /** The pictures a message carries: custom emoji, in the order they appear in the text. */
 function emojiUrls(text: string): string[] {
 	const urls: string[] = []
@@ -320,9 +333,28 @@ function emojiUrls(text: string): string[] {
 	return urls
 }
 
+/**
+ * The sticker pictures a message carries as links.
+ *
+ * A sticker link is how Fake Nitro sends and renders a sticker on an account without Nitro, so the
+ * panel treats one as the sticker it is: the picture is drawn and the link is not left in the text.
+ */
+function stickerLinksIn(content: unknown): string[] {
+	if (typeof content !== 'string' || content.length === 0) return []
+	const urls: string[] = []
+	const pattern = /https?:\/\/(?:media|cdn)\.discordapp\.(?:net|com)\/stickers\/(\d+)\.(png|gif|webp)/g
+	for (const match of content.matchAll(pattern)) {
+		const id = match[1]
+		const format = match[2]
+		if (id && format) urls.push(`https://cdn.discordapp.com/stickers/${id}.${format}?size=160`)
+	}
+	return urls
+}
+
 /** Attachments, stickers and embed pictures: everything the panel can draw as an image. */
 function imageUrls(message: Any): string[] {
 	const urls: string[] = []
+	for (const url of stickerLinksIn(message?.content)) urls.push(url)
 	const attachments = Array.isArray(message?.attachments) ? message.attachments : []
 	for (const attachment of attachments) {
 		const url = attachment?.proxy_url ?? attachment?.url ?? ''
@@ -420,8 +452,20 @@ function systemLine(message: Any): string {
 
 /** What a message with no text still carries, so it never reaches the panel as a blank row. */
 function bodyOf(message: Any, mine: boolean): string {
-	const text = typeof message?.content === 'string' ? readable(message.content, message) : ''
+	const text =
+		typeof message?.content === 'string'
+			? readable(message.content, message)
+					.replace(
+						/https?:\/\/(?:media|cdn)\.discordapp\.(?:net|com)\/stickers\/\d+\.(?:png|gif|webp)(?:\?\S*)?/g,
+						'',
+					)
+					.replace(/\s+/g, ' ')
+					.trim()
+			: ''
 	if (text) return text
+	// A sticker that came as a link has its picture drawn above this row: the row keeps its place
+	// without the link written out as text.
+	if (stickerLinksIn(message?.content).length > 0) return ' '
 	if (Array.isArray(message?.attachments) && message.attachments.length > 0) return ' '
 	if (message?.sticker_items || message?.stickerItems) return ' '
 	if (Array.isArray(message?.embeds) && message.embeds.length > 0) return 'Sent a link'
@@ -751,6 +795,9 @@ interface EmojiRow {
 	token: string
 	name: string
 	url: string
+	/** The server the emoji belongs to, so the picker can group them; empty for a unicode one. */
+	guild: string
+	guildName: string
 }
 
 // A store that is not up yet when the plugin starts answers with nothing, so a list that came back
@@ -822,8 +869,27 @@ function emojiStores(): { label: string; store: Any }[] {
 	return found
 }
 
+// Server names, read once each: the picker shows them on its chips.
+const guildNames = new Map<string, string>()
+
+/** The name of a server, or a short stand-in when the client will not say. */
+function guildNameOf(id: string): string {
+	if (!id) return ''
+	const known = guildNames.get(id)
+	if (known) return known
+	let name = ''
+	try {
+		name = store('GuildStore')?.getGuild?.(id)?.name ?? ''
+	} catch (error) {
+		noteError('reading a server name', error)
+	}
+	if (typeof name !== 'string' || name.length === 0) name = `Server ${id.slice(-4)}`
+	guildNames.set(id, name)
+	return name
+}
+
 /** One emoji record as a cell, or null when it is not one. */
-function emojiRowOf(emoji: Any): EmojiRow | null {
+function emojiRowOf(emoji: Any, fallbackGuild = ''): EmojiRow | null {
 	const id = typeof emoji?.id === 'string' ? emoji.id : ''
 	const name =
 		typeof emoji?.name === 'string'
@@ -833,11 +899,25 @@ function emojiRowOf(emoji: Any): EmojiRow | null {
 				: ''
 	if (!id || !name) return null
 	const animated = Boolean(emoji?.animated)
+	// The server is on the emoji record itself: his build carries nothing on the guild records, so
+	// the grouping has to come from here.
+	const guild =
+		typeof emoji?.guild_id === 'string'
+			? emoji.guild_id
+			: typeof emoji?.guildId === 'string'
+				? emoji.guildId
+				: typeof emoji?.guild?.id === 'string'
+					? emoji.guild.id
+					: /^\d{5,}$/.test(fallbackGuild)
+						? fallbackGuild
+						: ''
 	return {
 		char: '',
 		token: `<${animated ? 'a' : ''}:${name}:${id}>`,
 		name,
 		url: `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=44`,
+		guild,
+		guildName: guildNameOf(guild),
 	}
 }
 
@@ -854,12 +934,12 @@ function collectServerEmoji(): { rows: EmojiRow[]; notes: string[]; emptyGuilds:
 	const notes: string[] = []
 	const seen = new Set<string>()
 	let dropped = 0
-	const take = (value: Any): number => {
+	const take = (value: Any, fromGuild = ''): number => {
 		if (!value || typeof value !== 'object') return 0
 		const list = Array.isArray(value) ? value : Object.values(value as Any)
 		let taken = 0
 		for (const emoji of list) {
-			const row = emojiRowOf(emoji as Any)
+			const row = emojiRowOf(emoji as Any, fromGuild)
 			if (!row) {
 				dropped += 1
 				if (dropped <= 3) {
@@ -892,8 +972,8 @@ function collectServerEmoji(): { rows: EmojiRow[]; notes: string[]; emptyGuilds:
 		const before = rows.length
 		try {
 			const guild = guilds?.getGuild?.(guildId)
-			onGuilds += take(guild?.emojis)
-			onGuilds += take(guild?.emojis?.emojis)
+			onGuilds += take(guild?.emojis, guildId)
+			onGuilds += take(guild?.emojis?.emojis, guildId)
 		} catch (error) {
 			noteError('reading a guild record', error)
 		}
@@ -914,9 +994,12 @@ function collectServerEmoji(): { rows: EmojiRow[]; notes: string[]; emptyGuilds:
 			try {
 				const map = emojiStore?.[method]?.()
 				if (!map || typeof map !== 'object') continue
-				for (const value of Object.values(map as Any)) {
-					fromThis += take(value)
-					fromThis += take((value as Any)?.emojis)
+				for (const [key, value] of Object.entries(map as Any)) {
+					// A map keyed by server holds a list per server; a flat map holds one emoji per
+					// key, and there the key is the emoji's own id and says nothing about a server.
+					const guildKey = Array.isArray(value) ? String(key) : ''
+					fromThis += take(value, guildKey)
+					fromThis += take((value as Any)?.emojis, guildKey)
 				}
 			} catch (error) {
 				noteError(`${label}.${method}`, error)
@@ -959,7 +1042,7 @@ function collectRecentEmoji(): EmojiRow[] {
 			for (const emoji of list as Any[]) {
 				const char = typeof emoji?.surrogates === 'string' ? emoji.surrogates : ''
 				if (!char) continue
-				rows.push({ char, token: char, name: String(emoji?.uniqueName ?? emoji?.name ?? ''), url: '' })
+				rows.push({ char, token: char, name: String(emoji?.uniqueName ?? emoji?.name ?? ''), url: '', guild: '', guildName: '' })
 				if (rows.length >= 24) return rows
 			}
 		} catch (error) {
@@ -1044,7 +1127,7 @@ async function fetchServerEmojiOverRest(ids: string[]): Promise<EmojiRow[]> {
 		const fromThis: EmojiRow[] = []
 		const seen = new Set<string>()
 		for (const emoji of answer.body as Any[]) {
-			const row = emojiRowOf(emoji)
+			const row = emojiRowOf(emoji, id)
 			if (!row || seen.has(row.token)) continue
 			seen.add(row.token)
 			fromThis.push(row)
@@ -1199,11 +1282,12 @@ export async function pushEmojiToNative(): Promise<void> {
 	}
 	for (const row of recent) add(row)
 	for (const row of server.rows) add(row)
-	for (const char of COMMON_EMOJI) add({ char, token: char, name: '', url: '' })
+	for (const char of COMMON_EMOJI) add({ char, token: char, name: '', url: '', guild: '', guildName: '' })
 
 	// One line per build, so the next log says where the custom emoji went without another guess.
 	log(
-		`emoji ready: ${recent.length} recent, ${server.rows.length} from his servers, ` +
+		`emoji ready: ${recent.length} recent, ${server.rows.length} from his servers ` +
+		`(${new Set(server.rows.map((row) => row.guild).filter((id) => id.length > 0)).size} servers), ` +
 			`${COMMON_EMOJI.length} unicode`,
 	)
 	for (const note of server.notes) log(`  ${note}`)
@@ -1318,79 +1402,46 @@ async function tellPanel(text: string): Promise<void> {
  * same send path the replies use is asked first for its sticker method and then, if this build
  * has none, for the ordinary send with the sticker in the payload.
  */
-async function sendSticker(id: string): Promise<void> {
+async function sendSticker(picked: string): Promise<void> {
+	let id = picked
+	let name = ''
+	let url = ''
+	try {
+		const parsed = JSON.parse(picked) as Any
+		if (parsed && typeof parsed === 'object' && typeof parsed.id === 'string') {
+			id = parsed.id
+			name = typeof parsed.name === 'string' ? parsed.name : ''
+			url = typeof parsed.url === 'string' ? parsed.url : ''
+		}
+	} catch {
+		// An older native half hands back the bare id.
+	}
+	if (!id) return
 	if (!channelId) {
 		log('the sticker was dropped: no chat picked yet')
 		void tellPanel('No chat is open yet, so the sticker was not sent.')
 		return
 	}
+	// Valenced's own Fake Nitro is a port of Vencord's: it sends a locked sticker as a link and turns
+	// a sticker link in a message back into the sticker for the client. A real sticker message is
+	// what shows as its name on an account without Nitro, so the link is what goes out here and the
+	// panel draws the picture it already has. Nothing of Fake Nitro's is copied or changed.
+	const extension = url.includes('.gif') ? 'gif' : 'png'
+	const label = name || 'sticker'
+	const link =
+		`https://media.discordapp.net/stickers/${id}.${extension}` +
+		`?size=160&name=${encodeURIComponent(label)}&lossless=true`
 	resolveSendPath()
-	const module = sendModule
-	if (!module) {
-		log('the sticker was dropped: no send path on this build')
-		void tellPanel('Sending is not available on this build, so the sticker was not sent.')
+	const sent = await deliverText(link, false)
+	if (sent) {
+		log('the sticker went out as a link, the way Fake Nitro sends and renders one')
 		return
 	}
-	const nonce = messageNonce()
-	const payload = {
-		content: '',
-		nonce,
-		ttl: false,
-		tts: false,
-		sticker_ids: [id],
-		invalidEmojis: [],
-		validNonShortcutEmojis: [],
-	}
-	// The send action carries a helper that builds exactly the options a sticker message takes, so
-	// when it is there it is the right way in; the shape list below is the fallback.
-	try {
-		const helper = sendMethodOf(module, 'getSendMessageOptionsForStickers')
-		const send = sendMethodOf(module, 'sendMessage')
-		if (helper && send) {
-			const options = helper.method.apply(helper.receiver, [{ id }, false])
-			const stickerPayload = { content: '', nonce: messageNonce(), sticker_ids: [id], ttl: false, tts: false }
-			const result = send.method.apply(send.receiver, [channelId, stickerPayload, options ?? {}])
-			if (result && typeof (result as Promise<unknown>).then === 'function') {
-				await (result as Promise<unknown>)
-			}
-			log('the sticker went in through getSendMessageOptionsForStickers and sendMessage')
-			return
-		}
-	} catch (error) {
-		log(`the sticker options helper did not answer: ${describeError(error)}`)
-	}
-
-	// Every shape is awaited before the next one is tried. A method that rejects has sent nothing, so
-	// the old code's "it did not throw, we are done" left the sticker unsent whenever the first
-	// method existed but refused the payload. sendStickerMessage wants a sticker record rather than a
-	// message payload, so that shape is tried first, with the payload forms behind it.
-	const shapes: { method: string; args: any[] }[] = [
-		{ method: 'sendStickerMessage', args: [channelId, { id }, {}] },
-		{ method: 'sendStickerMessage', args: [channelId, payload, {}] },
-		{ method: 'sendSticker', args: [channelId, id, {}] },
-		{ method: 'sendSticker', args: [channelId, payload, {}] },
-		{ method: 'sendMessage', args: [channelId, payload, {}] },
-		{ method: '_sendMessage', args: [channelId, payload, {}] },
-	]
-	for (const shape of shapes) {
-		const fn = sendMethodOf(module, shape.method)
-		if (!fn) continue
-		try {
-			const result = fn.method.apply(fn.receiver, shape.args)
-			if (result && typeof (result as Promise<unknown>).then === 'function') {
-				await (result as Promise<unknown>)
-			}
-			log(`the sticker went in through ${fn.label}`)
-			return
-		} catch (error) {
-			log(`${fn.label} did not take the sticker: ${describeError(error)}`)
-		}
-	}
-	log('the sticker was dropped: nothing took it')
+	log('the sticker link was not taken by any send shape')
 	void tellPanel('That sticker could not be sent.')
+	return
 }
 
-/** Builds the payload the native half draws, and hands it over. */
 export async function pushChatToNative(): Promise<void> {
 	const started = Date.now()
 	// How much of the chat the panel wants. The history fetch below needs it, so it is read here.
@@ -1470,17 +1521,23 @@ export async function pushChatToNative(): Promise<void> {
 		.sort((a, b) => (newer(String(b.id), String(a.id)) ? -1 : 1))
 
 	// Anything sent from the panel that Discord has not stored yet is kept on screen.
+	//
+	// Discord hands back the emoji as a token (<:name:id>) while the panel may have sent a shortcode
+	// or the same token, so a plain text comparison missed the echo and the message was drawn twice:
+	// once from here and once from the store, one as the picture and one as its text. The comparison
+	// is by emoji name now, and only against a message from around the time it was sent, so the same
+	// emoji sent a minute ago cannot hide the one just sent.
 	const unsent = sentHere
 		.filter((sent) => Date.now() - sent.at < 60_000)
-		.filter(
-			(sent) =>
-				!sorted.some(
-					(message) =>
-						message?.author?.id === me &&
-						typeof message?.content === 'string' &&
-						message.content === sent.text,
-				),
-		)
+		.filter((sent) => {
+			const wanted = emojiSignature(sent.text)
+			return !sorted.some((message) => {
+				if (typeof message?.content !== 'string') return false
+				if (emojiSignature(message.content) !== wanted) return false
+				const stamp = typeof message?.timestamp === 'string' ? Date.parse(message.timestamp) : NaN
+				return !Number.isFinite(stamp) || stamp >= sent.at - 5_000
+			})
+		})
 	// The whole conversation he asked for, up to a hundred messages.
 	const recent = sorted.slice(-wanted)
 	const incoming = sorted.filter((message) => message.author?.id !== me)
@@ -1593,11 +1650,11 @@ export async function pushChatToNative(): Promise<void> {
 				unsent.map((sent) => ({
 					author: 'You',
 					avatarUrl: '',
-					text: sent.text.slice(0, 300),
+					text: readable(sent.text).slice(0, 300),
 					mine: true,
 					system: false,
 					images: [],
-					emojis: [],
+					emojis: emojiUrls(sent.text).slice(0, 8),
 				})),
 			),
 		}),
@@ -1653,7 +1710,7 @@ function signatureOf(method: (...args: any[]) => unknown): string {
  * Returns true only when one of them actually resolved. A shape that throws or rejects has sent
  * nothing, so the next one is tried instead of the reply being written off.
  */
-async function deliverText(text: string): Promise<boolean> {
+async function deliverText(text: string, optimistic = true): Promise<boolean> {
 	const module = sendModule
 	if (module) {
 		const channel = channelOf(channelId) ?? { id: channelId }
@@ -1696,7 +1753,7 @@ async function deliverText(text: string): Promise<boolean> {
 					await (result as Promise<unknown>)
 				}
 				log(`the reply went in through ${shape.label} (found at ${fn.label}, called with its own object as receiver)`)
-				rememberSent(text)
+				if (optimistic) rememberSent(text)
 				return true
 			} catch (error) {
 				noteError(`${shape.label}`, error)
@@ -1715,7 +1772,7 @@ async function deliverText(text: string): Promise<boolean> {
 					await (result as Promise<unknown>)
 				}
 				log(`reply sent through REST (${candidate.label}, ${shape.label})`)
-				rememberSent(text)
+				if (optimistic) rememberSent(text)
 				return true
 			} catch (error) {
 				noteError(`REST ${candidate.label} as ${shape.label}`, error)

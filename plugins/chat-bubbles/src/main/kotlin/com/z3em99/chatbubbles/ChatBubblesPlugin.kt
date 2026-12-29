@@ -45,6 +45,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -165,6 +166,9 @@ internal data class EmojiCell(
     val token: String,
     val name: String,
     val url: String,
+    /** The server the emoji belongs to; empty for a plain unicode one. */
+    val guild: String = "",
+    val guildName: String = "",
 )
 
 /** One cell of the panel's sticker picker. */
@@ -279,6 +283,9 @@ internal object Overlay {
     private var pickerView: View? = null
     private var pendingSticker: String? = null
     private var panelNote = ""
+    // The server the picker is filtered to: empty means every server. Remembered across restarts,
+    // because picking his server again every time he opens the sheet is not a filter, it is a chore.
+    private var pickerGuild = ""
 
     // The X the bubble is dragged down to, and whether it is under the finger right now.
     private var dismissWindow: WindowManager? = null
@@ -304,6 +311,7 @@ internal object Overlay {
 
         startWatchdog()
         readPanelPosition()
+        readPickerGuild()
         pluginScope.withAppContext { context ->
             appContext = context.applicationContext
             note("app context ready (${context.packageName})")
@@ -476,6 +484,8 @@ internal object Overlay {
                         token = token,
                         name = item.optString("name", ""),
                         url = item.optString("url", ""),
+                        guild = item.optString("guild", ""),
+                        guildName = item.optString("guildName", ""),
                     ),
                 )
             }
@@ -925,16 +935,77 @@ internal object Overlay {
         return Bitmap.createScaledBitmap(source, width, height, true)
     }
 
-    private fun download(url: String): Bitmap? = try {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8000
-            readTimeout = 8000
-            instanceFollowRedirects = true
+    /**
+     * One picture from the network.
+     *
+     * His build hit "unexpected end of stream" on a link that was right, and one dropped byte left
+     * the bubble with initials. A picture is small, so it is asked for up to three times with a
+     * short backoff before the caller falls back. Every caller already runs this on its own thread,
+     * so the waits never touch the panel.
+     */
+    private fun download(url: String): Bitmap? {
+        var last: Throwable? = null
+        for (attempt in 1..3) {
+            try {
+                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    instanceFollowRedirects = true
+                    setRequestProperty("Accept", "image/*")
+                }
+                val bitmap = try {
+                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                } finally {
+                    connection.disconnect()
+                }
+                if (bitmap != null) {
+                    if (attempt > 1) note("a picture came through on try $attempt")
+                    return bitmap
+                }
+                // A cut-off stream decodes to nothing rather than throwing: that is a failed try too.
+                last = java.io.IOException("the picture decoded to nothing")
+            } catch (t: Throwable) {
+                last = t
+            }
+            if (attempt < 3) {
+                try {
+                    Thread.sleep(300L * attempt)
+                } catch (t: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
         }
-        connection.inputStream.use { BitmapFactory.decodeStream(it) }
-    } catch (t: Throwable) {
-        note("avatar download failed: ${t.javaClass.simpleName}: ${t.message}")
-        null
+        note("avatar download failed after 3 tries: ${last?.javaClass?.simpleName}: ${last?.message}")
+        return null
+    }
+
+    /** One chip of the picker's server filter. */
+    private fun pickerChip(
+        context: Context,
+        label: String,
+        selected: Boolean,
+        density: Float,
+        onClick: () -> Unit,
+    ): TextView {
+        val chip = TextView(context)
+        chip.text = label
+        chip.textSize = 11f
+        chip.maxLines = 1
+        chip.ellipsize = android.text.TextUtils.TruncateAt.END
+        chip.setPadding((9 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
+        chip.setTextColor(if (selected) panelStyle.sendText else fade(panelStyle.text, 0.8f))
+        chip.maxWidth = (140 * density).toInt()
+        val shape = GradientDrawable()
+        shape.cornerRadius = 12f * density
+        shape.setColor(if (selected) panelStyle.sendColor else 0x22FFFFFF)
+        shape.setStroke((1 * density).toInt(), fade(panelStyle.border, if (selected) 1f else 0.5f))
+        chip.background = shape
+        chip.setOnClickListener {
+            note(if (label == "All") "server filter cleared" else "server filter set to $label")
+            onClick()
+        }
+        return chip
     }
 
     // ------------------------------------------------------------------ the bubble window
@@ -2121,10 +2192,23 @@ internal object Overlay {
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT,
             )
             layout.gravity = Gravity.CENTER
+            // A tap anywhere off the sheet closes it, so it can never sit over the panel with no way
+            // out. The listener only takes the outside tap and lets every other touch through to the
+            // grid, which still scrolls and still takes its taps.
+            scroll.setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    note("picker closed by a tap outside it")
+                    closeEmojiPicker()
+                    true
+                } else {
+                    false
+                }
+            }
             try {
                 windowManager.addView(scroll, layout)
                 pickerWindow = windowManager
@@ -2155,16 +2239,71 @@ internal object Overlay {
             30,
         )
 
+        // A heading with a way out of the sheet on it: the sheet sits over the emoji grid, and
+        // without a close of its own the only way back was the smiley under it.
+        val header = LinearLayout(context)
+        header.orientation = LinearLayout.HORIZONTAL
+        header.gravity = Gravity.CENTER_VERTICAL
         val heading = TextView(context)
         heading.text = "Emoji"
         heading.setTextColor(fade(panelStyle.text, 0.7f))
         heading.textSize = 12f
         heading.typeface = Typeface.DEFAULT_BOLD
-        body.addView(heading)
+        header.addView(heading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val close = TextView(context)
+        close.text = "\u2715"
+        close.textSize = 15f
+        close.gravity = Gravity.CENTER
+        close.setTextColor(fade(panelStyle.text, 0.85f))
+        val closeSide = (28 * density).toInt()
+        close.setOnClickListener {
+            note("picker closed from its own X")
+            closeEmojiPicker()
+        }
+        header.addView(close, LinearLayout.LayoutParams(closeSide, closeSide))
+        body.addView(header)
 
-        if (emojiCells.isEmpty()) {
+        // One chip per server that actually has emoji, taken from the emoji records themselves:
+        // his build keeps nothing on the guild objects, so that is where the grouping can come from.
+        val servers = LinkedHashMap<String, String>()
+        for (cell in emojiCells) {
+            if (cell.guild.isEmpty() || servers.containsKey(cell.guild)) continue
+            servers[cell.guild] = cell.guildName.ifEmpty { cell.guild.takeLast(4) }
+        }
+        if (servers.isNotEmpty()) {
+            if (pickerGuild.isNotEmpty() && !servers.containsKey(pickerGuild)) pickerGuild = ""
+            val strip = HorizontalScrollView(context)
+            strip.isHorizontalScrollBarEnabled = false
+            val chips = LinearLayout(context)
+            chips.orientation = LinearLayout.HORIZONTAL
+            strip.addView(chips)
+            val topGap = (6 * density).toInt()
+            val chipParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins(0, topGap, (6 * density).toInt(), topGap) }
+            chips.addView(pickerChip(context, "All", pickerGuild.isEmpty(), density) {
+                pickerGuild = ""
+                savePickerGuild()
+                rebuildPicker()
+            }, chipParams)
+            for ((id, label) in servers) {
+                chips.addView(pickerChip(context, label, pickerGuild == id, density) {
+                    pickerGuild = id
+                    savePickerGuild()
+                    rebuildPicker()
+                }, chipParams)
+            }
+            body.addView(strip, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ))
+        }
+
+        val shown = if (pickerGuild.isEmpty()) emojiCells else emojiCells.filter { it.guild == pickerGuild }
+        if (shown.isEmpty()) {
             val empty = TextView(context)
-            empty.text = "No emoji yet."
+            empty.text = if (emojiCells.isEmpty()) "No emoji yet." else "No emoji from this server."
             empty.setTextColor(panelStyle.other)
             empty.textSize = 12f
             body.addView(empty)
@@ -2172,7 +2311,7 @@ internal object Overlay {
             val cellSide = (36 * density).toInt()
             var line: LinearLayout? = null
             var perLine = 0
-            for (cell in emojiCells) {
+            for (cell in shown) {
                 if (line == null || perLine >= 8) {
                     val fresh = LinearLayout(context)
                     fresh.orientation = LinearLayout.HORIZONTAL
@@ -2282,7 +2421,11 @@ internal object Overlay {
                 val params = LinearLayout.LayoutParams(side, side)
                 params.setMargins((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
                 picture.setOnClickListener {
-                    pendingSticker = cell.id
+                    pendingSticker = JSONObject()
+                        .put("id", cell.id)
+                        .put("name", cell.name)
+                        .put("url", cell.url)
+                        .toString()
                     note(if (cell.name.isEmpty()) "a sticker was picked" else "sticker ${cell.name} picked")
                     closeEmojiPicker()
                 }
@@ -2419,6 +2562,29 @@ internal object Overlay {
             }
         } catch (t: Throwable) {
             note("could not read the panel position: ${t.message}")
+        }
+    }
+
+    private fun pickerGuildFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, "picker-server.txt")
+
+    private fun readPickerGuild() {
+        val pluginScope = scope ?: return
+        try {
+            val file = pickerGuildFile(pluginScope)
+            if (!file.isFile) return
+            pickerGuild = file.readText().trim()
+        } catch (t: Throwable) {
+            note("could not read the picked server: ${t.message}")
+        }
+    }
+
+    private fun savePickerGuild() {
+        val pluginScope = scope ?: return
+        try {
+            pluginScope.storageDir.mkdirs()
+            pickerGuildFile(pluginScope).writeText(pickerGuild)
+        } catch (t: Throwable) {
+            note("could not save the picked server: ${t.message}")
         }
     }
 
@@ -2819,15 +2985,36 @@ internal object Pictures {
         }
     }
 
-    private fun fetch(url: String): Bitmap? = try {
-        val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-            connectTimeout = 8000
-            readTimeout = 8000
-            instanceFollowRedirects = true
+    // The same three tries the avatars get: a picker cell whose picture was cut off on the way is a
+    // cell he cannot tell from any other, and the grid is the one place he picks by sight.
+    private fun fetch(url: String): Bitmap? {
+        for (attempt in 1..3) {
+            try {
+                val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    instanceFollowRedirects = true
+                    setRequestProperty("Accept", "image/*")
+                }
+                val bitmap = try {
+                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                } finally {
+                    connection.disconnect()
+                }
+                if (bitmap != null) return bitmap
+            } catch (t: Throwable) {
+                // A cut-off stream and a dropped connection are both just another try.
+            }
+            if (attempt < 3) {
+                try {
+                    Thread.sleep(300L * attempt)
+                } catch (t: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
         }
-        connection.inputStream.use { BitmapFactory.decodeStream(it) }
-    } catch (t: Throwable) {
-        null
+        return null
     }
 }
 

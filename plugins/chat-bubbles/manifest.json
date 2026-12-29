@@ -5,7 +5,7 @@
 	"description": "A floating bubble over every app holding your newest DM, with a glass panel to read and reply without opening Discord.",
 	"author": "Z3EM_EGY",
 	"icon": "SparklesIcon",
-	"version": "1.0.37",
+	"version": "1.0.38",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
