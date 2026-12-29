@@ -27,7 +27,7 @@ import {
     GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
 } from "./data";
 import { knownStyle, nameEffects, nameFonts } from "./discordTables";
-import { fontShape } from "../fontShapes";
+import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
 import { directoryTierIcons } from "../render";
@@ -1024,37 +1024,8 @@ export function pickStyle(current: DisplayNameStyles, patch: Partial<DisplayName
  * as the closest a plain text can come to it. One function, so what the preview shows is what a card shows.
  */
 function styleText({ font, effect, color, color2 }: { font?: string; effect?: string; color?: string; color2?: string; }): any {
-    const text: any = { fontSize: 22, color: color ?? "#ffffff" };
-    // The font as the shape this screen can draw: the family, weight, slant, spacing and case of the closest face the
-    // platform has. A family name the client never registered draws in the default face, which made every tile alike.
-    const shape = fontShape(font);
-    if (shape) {
-        text.fontFamily = shape.family;
-        if (shape.weight) text.fontWeight = shape.weight;
-        if (shape.style) text.fontStyle = shape.style;
-        if (shape.letterSpacing !== undefined) text.letterSpacing = shape.letterSpacing;
-        if (shape.transform) text.textTransform = shape.transform;
-    }
-    if (effect === "Neon" || effect === "Glow") {
-        text.textShadowColor = color2 ?? color ?? "#ffffff";
-        text.textShadowRadius = 6;
-        text.textShadowOffset = { width: 0, height: 0 };
-    } else if (effect === "Toon") {
-        text.textShadowColor = "#000000";
-        text.textShadowRadius = 0;
-        text.textShadowOffset = { width: 2, height: 2 };
-    } else if (effect === "Pop") {
-        text.textShadowColor = "#000000";
-        text.textShadowRadius = 0;
-        text.textShadowOffset = { width: 3, height: 3 };
-    } else if (effect === "Gradient" || effect === "Prism") {
-        // Two colours, the second one behind the first: the closest a plain text can come to a gradient
-        text.color = color ?? "#ffffff";
-        text.textShadowColor = color2 ?? color ?? "#ffffff";
-        text.textShadowRadius = 0;
-        text.textShadowOffset = { width: 1, height: 1 };
-    }
-    return text;
+    // The same function the name on screen is drawn with, so the preview cannot drift from what he gets
+    return { fontSize: 22, ...nameTextStyle({ font, effect, color, color2 }) };
 }
 
 const StyleCard = remember(function StyleCard({ label, active, sample, color, color2, font, effect, onPress }: {

@@ -48,3 +48,56 @@ export function fontShape(name?: string): FontShape | undefined {
 export function fontShapes(): Record<string, FontShape> {
 	return SHAPES;
 }
+
+/**
+ * How a styled name is drawn, as text style props: the font as its shape, the first colour, and the effect as the
+ * closest a plain text can come to it. Shared by our own preview and by the name drawn on screen, so both show the
+ * same thing.
+ *
+ * The effects, one by one:
+ *   Solid    the colour alone, no shadow
+ *   Gradient the first colour with the second one pixel behind it, which reads as a soft two-tone edge
+ *   Neon     a wide glow in the second colour around the letters
+ *   Toon     a hard black edge two pixels down and right
+ *   Pop      a harder black edge three pixels down and right
+ *   Gummy    a soft light halo around the letters, the gummy look
+ *   Prism    the second colour two pixels behind, at an angle, for a faceted edge
+ */
+export function nameTextStyle({ font, effect, color, color2 }: { font?: string; effect?: string; color?: string; color2?: string; }): any {
+	const text: any = { color: color ?? '#ffffff' };
+	const shape = fontShape(font);
+	if (shape) {
+		text.fontFamily = shape.family;
+		if (shape.weight) text.fontWeight = shape.weight;
+		if (shape.style) text.fontStyle = shape.style;
+		if (shape.letterSpacing !== undefined) text.letterSpacing = shape.letterSpacing;
+		if (shape.transform) text.textTransform = shape.transform;
+	}
+	const behind = color2 ?? color ?? '#ffffff';
+	if (effect === 'Neon') {
+		text.textShadowColor = behind;
+		text.textShadowRadius = 6;
+		text.textShadowOffset = { width: 0, height: 0 };
+	} else if (effect === 'Toon') {
+		text.textShadowColor = '#000000';
+		text.textShadowRadius = 0;
+		text.textShadowOffset = { width: 2, height: 2 };
+	} else if (effect === 'Pop') {
+		text.textShadowColor = '#000000';
+		text.textShadowRadius = 0;
+		text.textShadowOffset = { width: 3, height: 3 };
+	} else if (effect === 'Gummy') {
+		text.textShadowColor = color2 ?? '#ffd9ec';
+		text.textShadowRadius = 3;
+		text.textShadowOffset = { width: 0, height: 0 };
+	} else if (effect === 'Gradient') {
+		text.textShadowColor = behind;
+		text.textShadowRadius = 0;
+		text.textShadowOffset = { width: 1, height: 1 };
+	} else if (effect === 'Prism') {
+		text.textShadowColor = behind;
+		text.textShadowRadius = 0;
+		text.textShadowOffset = { width: 2, height: 2 };
+	}
+	return text;
+}

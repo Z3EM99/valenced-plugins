@@ -12,6 +12,7 @@
  * original function stays in place and the app behaves as if the plugin were
  * off. Copy log says which of them attached.
  */
+import { StyleSheet } from 'react-native'
 import { Stores } from '@valenced/discord/flux'
 import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
@@ -19,6 +20,8 @@ import { dataToProfile, projectToProfile, signedInId } from './bridge'
 import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
 import { badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
+import { nameTextStyle } from './fontShapes'
+import { nameEffects, nameFonts } from './ported/discordTables'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
 import {
@@ -504,6 +507,15 @@ export function directoryTierIcons(entryName: string): Record<string, string> {
  * the directory is readable and has no such badge. An id Discord does not know draws an empty slot, so a badge we
  * cannot place is left out rather than sent to be drawn blank.
  */
+/** The font a stored id names, and the effect a stored id names, for drawing a name ourselves */
+function fontNameOf(id?: number): string | undefined {
+	return nameFonts().find(option => option.id === id)?.name
+}
+
+function effectNameOf(id?: number): string | undefined {
+	return nameEffects().find(option => option.id === id)?.name
+}
+
 /**
  * A value that is text, or nothing. Discord's badge names and descriptions are message descriptors on this client,
  * objects of the form {locale, ast}, and an object in a field that is drawn as text is what React refuses to render.
@@ -1368,6 +1380,32 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (props.author && typeof props.author === 'object' && mine(props.author)) {
 						next = { ...next, author: fakeUser(props.author, profile) }
 					}
+					// The name itself: the effect is drawn here rather than left to the client, whose own renderer applies
+					// only some of them. Only a text element whose whole content is his own name is touched, and only its
+					// style, so nothing of ours can land where a child is drawn.
+					try {
+						const cosmetics = profile.cosmetics
+						const name = profile.globalName || profile.username
+						const plain = typeof props.children === 'string'
+							? props.children
+							: Array.isArray(props.children) && props.children.length === 1 && typeof props.children[0] === 'string'
+								? props.children[0]
+								: undefined
+						const styled = cosmetics && (cosmetics.nameFont || cosmetics.nameEffect || cosmetics.nameColors?.length)
+						if (styled && name && plain && (plain === name || plain.toLowerCase() === name.toLowerCase())) {
+							const colors = (cosmetics.nameColors ?? []).filter((value: Any) => typeof value === 'number')
+							const hex = (value?: number) => (typeof value === 'number' ? `#${value.toString(16).padStart(6, '0')}` : undefined)
+							const style = nameTextStyle({
+								font: fontNameOf(cosmetics.nameFont),
+								effect: effectNameOf(cosmetics.nameEffect),
+								color: hex(colors[0]),
+								color2: hex(colors[1]),
+							})
+							next = { ...next, style: [props.style, style] }
+						}
+					} catch (error) {
+						noteError('name style', error)
+					}
 					// An element that draws a styled name is handed the style itself, whichever prop it reads it from
 					const wanted = profile.cosmetics
 					if (wanted && (typeof wanted.nameFont === 'number' || typeof wanted.nameEffect === 'number')) {
@@ -1392,6 +1430,14 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							if (ours) {
 								// Exactly his list, never the catalogue mixed in, and the count and ids said once per draw
 								next = { ...next, badges: ours }
+								// With the switch on the row wraps onto more lines rather than running off the edge. Only the
+								// style of the same element is changed: no type is swapped and no child is written.
+								if (settings().showAllBadges === true) {
+									const flat: Any = StyleSheet.flatten(props.style) ?? {}
+									if (flat.flexDirection === 'row' && flat.flexWrap !== 'wrap') {
+										next = { ...next, style: [props.style, { flexWrap: 'wrap', rowGap: 4, flexShrink: 1 }] }
+									}
+								}
 								// With the switch on the row is asked to draw all of them: every name a row of Discord's may
 								// read for its limit is set past the list's length, and the count it would add is blanked below
 								if (!rowPropsSaid) {
@@ -1612,6 +1658,37 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 
 export function installRenderPatches(cleanup: (undo: () => void) => void): void {
 	const undos: Array<(() => void) | null> = []
+
+	// Discord draws six badges on a profile because of one constant. It is read through a getter, so the row can be
+	// asked for all of them while the switch is on and for six while it is off, without touching any element.
+	try {
+		getModules(
+			withProps('MAX_DISPLAYED_PROFILE_BADGES', 'getProfileBadgeIconUrl'),
+			(module: Any) => {
+				try {
+					// Every module is handed over, not only the matching one: the others are passed by
+					if (!module || typeof module !== 'object' || module.MAX_DISPLAYED_PROFILE_BADGES === undefined) return
+					const descriptor = Object.getOwnPropertyDescriptor(module, 'MAX_DISPLAYED_PROFILE_BADGES')
+					if (!descriptor || descriptor.configurable === false) {
+						log('badges: show all, the badge limit is not writable on this build')
+						return
+					}
+					const original = module.MAX_DISPLAYED_PROFILE_BADGES
+					Object.defineProperty(module, 'MAX_DISPLAYED_PROFILE_BADGES', {
+						configurable: true,
+						enumerable: descriptor.enumerable,
+						get: () => (settings().showAllBadges === true ? Number.MAX_SAFE_INTEGER : original),
+					})
+					undos.push(() => Object.defineProperty(module, 'MAX_DISPLAYED_PROFILE_BADGES', descriptor))
+					log(`badges: show all lifts the badge limit from ${String(original)}`)
+				} catch (error) {
+					noteError('badges: show all', error)
+				}
+			},
+		)
+	} catch (error) {
+		noteError('badges: show all', error)
+	}
 
 	const users = findStore('UserStore', ['getUser', 'getUsers'])
 	if (users) {

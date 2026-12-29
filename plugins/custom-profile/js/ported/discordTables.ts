@@ -29,8 +29,8 @@ export const KNOWN_PALETTES: ReadonlySet<string> = new Set(["crimson", "berry", 
  * name a style is shown under here is the same one its id has on the desktop client.
  */
 const FONT_IDS: Array<[number, string]> = [
-    [1, "Bangers"], [2, "Bio Rhyme"], [3, "Cherry Bomb"], [4, "Chicle"], [5, "Compagnon"], [6, "Museo Moderno"],
-    [7, "Neo Castel"], [8, "Pixelify"], [9, "Ribes"], [10, "Sinistre"], [11, "Default"], [12, "Zilla Slab"],
+    [1, "Default"], [2, "Bio Rhyme"], [3, "Cherry Bomb"], [4, "Chicle"], [5, "Compagnon"], [6, "Museo Moderno"],
+    [7, "Neo Castel"], [8, "Pixelify"], [9, "Ribes"], [10, "Sinistre"], [11, "Bangers"], [12, "Zilla Slab"],
     [13, "Playpen Sans"], [14, "Orbitron"], [15, "New Rocker"], [16, "Kalam"],
 ];
 const EFFECT_IDS: Array<[number, string]> = [
