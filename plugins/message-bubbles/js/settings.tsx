@@ -674,25 +674,8 @@ export default function SettingsScreen() {
 								current.bubbleOn ? 'On' : 'Off',
 							),
 				),
-				React.createElement(
-					Row,
-					{ label: 'Bubble colour' },
-					React.createElement(Segmented<'custom' | 'role'>, {
-						options: [
-							{ key: 'custom', label: 'Custom' },
-							{ key: 'role', label: 'Role' },
-						],
-						value: current.roleColor ? 'role' : 'custom',
-						onChange: (choice: 'custom' | 'role') =>
-							apply({ roleColor: choice === 'role' }),
-					}),
-				),
-				current.roleColor
-					? null
-					: colourRow('My messages', current.mine, 'mine'),
-				current.roleColor
-					? null
-					: colourRow("Other people's", current.others, 'others'),
+				colourRow('My messages', current.mine, 'mine'),
+				colourRow("Other people's", current.others, 'others'),
 				React.createElement(Slider, {
 					label: 'Radius',
 					value: current.radius,
@@ -712,6 +695,21 @@ export default function SettingsScreen() {
 					max: 24,
 					onChange: padding => apply({ padding }),
 				}),
+				React.createElement(
+					Row,
+					{ label: 'Avatar inside bubble' },
+					Switch
+						? React.createElement(Switch, {
+								value: current.avatarInside,
+								onValueChange: (avatarInside: boolean) =>
+									apply({ avatarInside }),
+							})
+						: React.createElement(
+								Text,
+								{ style: st.hint },
+								current.avatarInside ? 'On' : 'Off',
+							),
+				),
 			),
 
 			React.createElement(Section, { label: 'Text' }),
@@ -720,22 +718,7 @@ export default function SettingsScreen() {
 				null,
 				React.createElement(
 					Row,
-					{ label: 'Role text colour', first: true },
-					Switch
-						? React.createElement(Switch, {
-								value: current.textRoleColor,
-								onValueChange: (textRoleColor: boolean) =>
-									apply({ textRoleColor }),
-							})
-						: React.createElement(
-								Text,
-								{ style: st.hint },
-								current.textRoleColor ? 'On' : 'Off',
-							),
-				),
-				React.createElement(
-					Row,
-					{ label: 'Custom text colour' },
+					{ label: 'Custom text colour', first: true },
 					Switch
 						? React.createElement(Switch, {
 								value: current.textCustomColor,
@@ -750,13 +733,6 @@ export default function SettingsScreen() {
 				),
 				current.textCustomColor
 					? colourRow('Text colour', current.textColor, 'text')
-					: null,
-				current.textCustomColor && current.textRoleColor
-					? React.createElement(
-							Text,
-							{ style: st.hint },
-							'Both are on, so the custom colour wins. Turn it off to see role colours.',
-						)
 					: null,
 			),
 

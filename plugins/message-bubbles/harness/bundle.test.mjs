@@ -44,6 +44,7 @@ function makeWorld({
 	nativeImpl,
 	version = '9.9.9',
 	mineMode = null,
+	noUserStore = false,
 } = {}) {
 	const nativeCalls = []
 	const modules = {
@@ -115,7 +116,9 @@ function makeWorld({
 		discord: {
 			flux: {
 				Stores: {
-					UserStore: { getCurrentUser: () => ({ id: 'me', username: 'local' }) },
+					UserStore: noUserStore
+						? undefined
+						: { getCurrentUser: () => ({ id: 'me', username: 'local' }) },
 					ChannelStore: { getChannel: () => ({ guildId: undefined }) },
 					GuildMemberStore: { getMember: () => ({ roles: [] }) },
 					GuildRoleStore: { getRoles: () => ({}) },
@@ -363,8 +366,10 @@ check('the style is the JSON the jar parses', () => {
 	const { nativeCalls } = makeWorld()
 	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
 	assert.deepEqual(Object.keys(style).sort(), [
+		'avatarInside',
 		'color',
 		'enabled',
+		'meId',
 		'mineColor',
 		'padding',
 		'radius',
@@ -382,6 +387,24 @@ check('the style is the JSON the jar parses', () => {
 	assert.equal(style.strokeWidth, 0)
 	assert.equal(style.strokeColor, '#00000000', 'no border means a transparent one')
 	assert.equal(style.padding, 8, 'the jar needs room inside the bubble for the text')
+})
+
+check('the signed-in user goes with the style, so my messages can differ', () => {
+	// The jar reported "current user id NOT reachable", so JS supplies it. The world's
+	// UserStore answers with id "me", as the client's does.
+	const { nativeCalls } = makeWorld()
+	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
+	assert.equal(style.meId, 'me')
+})
+
+check('a client with no user store sends an empty id rather than guessing', () => {
+	// A build of the client without that store must still send a style, with the id
+	// empty, so the jar falls back to one colour instead of comparing against junk.
+	const { sandbox, exported, nativeCalls } = makeWorld({ noUserStore: true })
+	assert.equal(sandbox.valenced.discord.flux.Stores.UserStore, undefined)
+	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
+	assert.equal(style.meId, '')
+	assert.ok(exported.SettingsComponent({}), 'the screen drew nothing')
 })
 
 check('the saved colour, radius and border width are what is sent', () => {
@@ -459,18 +482,15 @@ check('the settings screen draws the four controls the jar has', () => {
 	for (const label of [
 		'Message Bubbles',
 		'Bubble',
-		'Bubble colour',
 		'My messages',
 		"Other people's",
 		'Radius',
 		'Border width',
 		'Border colour',
 		'Padding',
+		'Avatar inside bubble',
 		'Text',
-		'Role text colour',
 		'Custom text colour',
-		'Custom',
-		'Role',
 		'Copy log',
 	]) {
 		assert.ok(
@@ -523,16 +543,13 @@ check('every row on the screen reaches the jar', () => {
 		assert.ok(rowFor(label), `${label} is not on the screen`)
 	}
 
-	// The two sources reach the jar when they are switched.
-	const bubbleColour = rowFor('Bubble colour')
-	assert.ok(bubbleColour, 'the bubble colour source is not on the screen')
-	const segments = hosts(bubbleColour).filter(node => typeof node.props?.onChange === 'function')
-	assert.ok(segments.length > 0, 'the bubble colour source has no options')
-	segments[0].props.onChange('role')
-	const roleStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
-	assert.equal(roleStyle.roleColor, true)
+	// No control may exist for role colour, and the keys are still sent false.
+	assert.equal(rowFor('Bubble colour'), undefined, 'the role dropdown is still there')
+	assert.equal(rowFor('Role text colour'), undefined, 'the role text switch is still there')
+	const quiet = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
+	assert.equal(quiet.roleColor, false)
+	assert.equal(quiet.textRoleColor, false)
 
-	// The text switches: role first, then custom, each its own row.
 	const switches = label => {
 		const row = hosts(tree).find(node => node.props?.label === label)
 		assert.ok(row, `${label} is not on the screen`)
@@ -541,13 +558,13 @@ check('every row on the screen reaches the jar', () => {
 		return toggle
 	}
 
-	switches('Role text colour').props.onValueChange(true)
-	let textStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
-	assert.equal(textStyle.textRoleColor, true)
-
 	switches('Custom text colour').props.onValueChange(true)
-	textStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
+	const textStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 	assert.equal(textStyle.textCustomColor, true)
+
+	switches('Avatar inside bubble').props.onValueChange(true)
+	const avatarStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
+	assert.equal(avatarStyle.avatarInside, true)
 
 	// A colour picked on the wheel is applied to the row it was opened from; with no
 	// row open it lands on the other people's colour, which is the one the jar draws

@@ -14,13 +14,31 @@
  */
 
 import { log, noteError, once } from './log'
-import { native } from './runtime'
+import { Stores, native } from './runtime'
 import { nativeStyle } from './style'
 import type { Settings } from './store'
 
 export const SET_STYLE = 'com.z3em99.message-bubbles.setStyle'
 export const CLEAR = 'com.z3em99.message-bubbles.clear'
 export const MINE_MODE = 'com.z3em99.message-bubbles.mineMode'
+
+/**
+ * Who is signed in, from the client's own store. The jar cannot see this: it has
+ * the message's author, and nothing that says which of them is him. An empty string
+ * is the honest answer when the store is not there, and the jar falls back to one
+ * colour for everyone.
+ */
+function currentUserId(): string {
+	try {
+		const store = (Stores as any)?.UserStore
+		const user =
+			typeof store?.getCurrentUser === 'function' ? store.getCurrentUser() : null
+		const id = user?.id ?? user?.userId
+		return typeof id === 'string' ? id : ''
+	} catch {
+		return ''
+	}
+}
 
 /** The bridge, or null when this build of the client has none. */
 function bridge(): any {
@@ -42,7 +60,7 @@ export function pushStyle(current: Settings): void {
 
 	try {
 		if (current.bubbleOn === false) call(CLEAR, [])
-		else call(SET_STYLE, [nativeStyle(current)])
+		else call(SET_STYLE, [nativeStyle(current, currentUserId())])
 	} catch (error) {
 		noteError('native style', error)
 	}

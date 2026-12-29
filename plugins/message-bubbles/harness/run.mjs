@@ -252,8 +252,10 @@ const styled = over => ({ ...DEFAULTS, ...over })
 check('the style is the JSON the jar parses', () => {
 	const style = JSON.parse(nativeStyle(styled({})))
 	assert.deepEqual(Object.keys(style).sort(), [
+		'avatarInside',
 		'color',
 		'enabled',
+		'meId',
 		'mineColor',
 		'padding',
 		'radius',
@@ -310,32 +312,52 @@ check('a padding he sets is what is sent', () => {
 	assert.equal(JSON.parse(nativeStyle(styled({ padding: 400 }))).padding, 24)
 })
 
+check('the avatar switch is a boolean in the payload', () => {
+	assert.equal(JSON.parse(nativeStyle(DEFAULTS)).avatarInside, false)
+	assert.equal(JSON.parse(nativeStyle(styled({ avatarInside: true }))).avatarInside, true)
+	assert.equal(JSON.parse(nativeStyle(styled({ avatarInside: 'yes' }))).avatarInside, false)
+})
+
+check('the signed-in id is carried, or an empty string', () => {
+	// The jar sees the message's author but not who is signed in, so "my messages"
+	// is a comparison only JS can supply. Nothing to supply means an empty string,
+	// never a guess and never a missing key.
+	assert.equal(JSON.parse(nativeStyle(DEFAULTS)).meId, '')
+	assert.equal(
+		JSON.parse(nativeStyle(DEFAULTS, '123456789012345678')).meId,
+		'123456789012345678',
+	)
+	assert.equal(JSON.parse(nativeStyle(DEFAULTS, 42)).meId, '')
+	assert.equal(JSON.parse(nativeStyle(DEFAULTS, null)).meId, '')
+})
+
 check('the switches are sent as booleans, never as words', () => {
 	const off = JSON.parse(nativeStyle(styled({})))
-	assert.equal(off.roleColor, false)
-	assert.equal(off.textRoleColor, false)
 	assert.equal(off.textCustomColor, false)
 
-	const on = JSON.parse(
-		nativeStyle(styled({ roleColor: true, textRoleColor: true, textCustomColor: true })),
-	)
-	assert.equal(on.roleColor, true)
-	assert.equal(on.textRoleColor, true)
+	const on = JSON.parse(nativeStyle(styled({ textCustomColor: true })))
 	assert.equal(on.textCustomColor, true)
 
 	// Storage that has been hand-edited, or written by an older build, still sends a
 	// boolean: the jar decides by true, and "yes" is not true.
-	const odd = JSON.parse(
-		nativeStyle(styled({ roleColor: 'yes', textRoleColor: 1, textCustomColor: 'true' })),
-	)
-	assert.equal(odd.roleColor, false)
-	assert.equal(odd.textRoleColor, false)
+	const odd = JSON.parse(nativeStyle(styled({ textCustomColor: 'true' })))
 	assert.equal(odd.textCustomColor, false)
 
 	assert.equal(
 		JSON.parse(nativeStyle(styled({ textColor: 'not a colour' }))).textColor,
 		'#DBDEE1',
 	)
+})
+
+check('role colour is never asked for, whatever storage says', () => {
+	// Role colour is not reachable on this client, so the keys are sent false and the
+	// screen has no control for them. A cache written by an older build that says
+	// true must not bring it back.
+	const style = JSON.parse(
+		nativeStyle(styled({ roleColor: true, textRoleColor: true })),
+	)
+	assert.equal(style.roleColor, false)
+	assert.equal(style.textRoleColor, false)
 })
 
 check('a bubble that is off still describes itself as off', () => {
@@ -348,8 +370,6 @@ check('the defaults are what the approved design shows', () => {
 		bubbleOn: true,
 		borderWidth: 0,
 		padding: 8,
-		roleColor: false,
-		textRoleColor: false,
 		textCustomColor: false,
 		textColor: '#DBDEE1',
 		mode: 'custom',
@@ -359,6 +379,7 @@ check('the defaults are what the approved design shows', () => {
 		fill: 20,
 		border: 45,
 		borderOn: true,
+		avatarInside: false,
 		borderMode: 'role',
 		borderColour: '#FFFFFF',
 		width: 'fit',

@@ -34,7 +34,15 @@ function dp(value: any, max: number): number {
 /** The jar's own default, used when the setting is missing or unreadable. */
 const DEFAULT_PADDING = 8
 
-export function nativeStyle(current: Settings): string {
+/**
+ * The style the jar reads, built from the settings.
+ *
+ * `meId` is the signed-in user's id, resolved by the caller from the client's own
+ * stores: the jar can see a message's author but not who is signed in, so "my
+ * messages" is a comparison only JavaScript can supply. An empty string means the
+ * jar was not told, and it draws one colour for everyone.
+ */
+export function nativeStyle(current: Settings, meId = ''): string {
 	const width = dp(current.borderWidth, 8)
 	const radius = dp(current.radius, 34)
 	const padding = dp(current.padding, 24) || DEFAULT_PADDING
@@ -44,13 +52,18 @@ export function nativeStyle(current: Settings): string {
 		enabled: current.bubbleOn !== false,
 		color: colourOf(current.others, '#2B7FFF'),
 		mineColor: colourOf(current.mine, '#7C5CFF'),
-		roleColor: flag(current.roleColor),
+		// Role colour is not reachable on this client: the message carries a white
+		// textColor and no verified store path. The keys stay, always false, because
+		// the jar reads them and a missing key is a key it can read as stale.
+		roleColor: false,
+		avatarInside: flag(current.avatarInside),
 		radius,
 		strokeColor: width > 0 ? colourOf(current.borderColour, '#FFFFFF') : '#00000000',
 		strokeWidth: width,
 		padding,
-		textRoleColor: flag(current.textRoleColor),
+		textRoleColor: false,
 		textCustomColor: flag(current.textCustomColor),
 		textColor: colourOf(current.textColor, '#DBDEE1'),
+		meId: typeof meId === 'string' ? meId : '',
 	})
 }
