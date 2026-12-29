@@ -2975,11 +2975,9 @@ let nameComponentSaid = false
 let capturedNameComponent: Any
 /** The module the client's own name helpers live in, kept so the diagnostics can read all of its exports */
 let namesModule: Any
-/** One line per element type that carries his user or a name string: the log that names the drawer */
+/** One line per element type that carries his user: the log that names the drawer */
 const tracedNameTypes = new Set<Any>()
 let tracedNameLines = 0
-/** An element that carries a name string but could not be tied to his own name: logged, and used only as a last resort */
-let looseNameComponent: Any
 let nameDiagnosticsSaid = false
 /** Told when that capture lands, so an editor that is already open redraws its preview instead of waiting for a reopen */
 const nameDrawerListeners = new Set<() => void>()
@@ -3047,115 +3045,22 @@ function styleIn(record: Any): Any | undefined {
 	return undefined
 }
 
-/** The name strings a props object carries, whichever key this build uses for them */
-const NAME_STRING_KEYS = ['displayName', 'name', 'username', 'globalName', 'nick', 'formattedName', 'display_name']
-function nameStringIn(props: Any): string | undefined {
-	try {
-		for (const key of NAME_STRING_KEYS) {
-			const value = props?.[key]
-			if (typeof value === 'string' && value.trim() && value.length <= 64) return value
-		}
-	} catch {
-		// A props object that cannot be read carries no name.
-	}
-	return undefined
-}
-
-/** His own names, for telling the element that draws HIS name from a row that merely mentions it */
-function hisNameStrings(): string[] {
-	const names: string[] = []
-	try {
-		const user = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
-		for (const value of [user?.globalName, user?.displayName, user?.username]) {
-			if (typeof value === 'string' && value) names.push(value.trim().toLowerCase())
-		}
-	} catch {
-		// No current user to read.
-	}
-	try {
-		const profile = profileNow() as Any
-		for (const value of [profile?.globalName, profile?.username]) {
-			if (typeof value === 'string' && value) names.push(value.trim().toLowerCase())
-		}
-	} catch {
-		// No custom profile to read.
-	}
-	return names
-}
-
-/** Whether an element is a row rather than a name: a message, a list item or an avatar is never drawn as a name */
-function rowShaped(props: Any): boolean {
-	for (const key of ['message', 'item', 'channel', 'cutout', 'statusStyle']) {
-		if (key in props) return true
-	}
-	return false
-}
-
-/** Whether an element is a leaf that draws a name: it was handed strings, not a record to draw a row from */
-function leafNameElement(props: Any): boolean {
-	for (const key of ['user', 'author', 'message', 'item', 'channel', 'member', 'profile', 'cutout', 'statusStyle']) {
-		if (key in props) return false
-	}
-	return true
-}
-
 /**
- * The capture the editor draws its preview with: the type the client itself hands a name string to. The element that
- * draws his name is a leaf - strings and a style, no user record - so the avatar was the only thing the user-record
- * trace ever caught. Logged the moment it lands, with the prop keys, so a wrong grab is visible in the log.
- */
-function captureNameText(type: Any, props: Any, named: string): void {
-	try {
-		const renderable = typeof type === 'function'
-			? type
-			: type && typeof type === 'object' && typeof (type as Any).$$typeof === 'symbol' && (typeof (type as Any).type === 'function' || typeof (type as Any).render === 'function')
-				? type
-				: undefined
-		if (!renderable) return
-		const own = named.trim().toLowerCase()
-		const mine = hisNameStrings()
-		const strict = !!own && mine.includes(own) && !rowShaped(props)
-		if (strict) {
-			if (capturedNameComponent) return
-			capturedNameComponent = renderable
-			log(`name preview: captured ${String((renderable as Any).displayName || (renderable as Any).name || 'an unnamed component')} from an element with ${Object.keys(props).slice(0, 10).join(',')}`)
-			for (const listener of [...nameDrawerListeners]) {
-				try {
-					listener()
-				} catch (error) {
-					noteError('name preview listener', error)
-				}
-			}
-			return
-		}
-		// Not his own name, and not a leaf that draws one: logged, but never drawn in his settings screen
-		if (looseNameComponent || rowShaped(props) || !leafNameElement(props)) return
-		looseNameComponent = renderable
-		log(`name preview: a name element that is not his own, kept as a last resort: ${String((renderable as Any).displayName || (renderable as Any).name || 'an unnamed component')} props=${Object.keys(props).slice(0, 10).join(',')}`)
-	} catch (error) {
-		noteError('name capture', error)
-	}
-}
-
-/**
- * One line per element type the client draws that carries his user or a name string, with the keys it was handed: the
- * name drawer is one of these, and this is the log that names it. Once per type, never per frame.
+ * One line per element type the client draws that carries his user, with the keys it was handed: the name drawer is
+ * the one whose props look like a name, and this is the log that says which type that is. Once per type, never per frame.
  */
 function traceNameElement(type: Any, props: Any): void {
-	if (!type || tracedNameLines >= 20) return
+	if (!type || tracedNameLines >= 15) return
 	try {
 		const user = props?.user ?? props?.author ?? props?.profile?.user ?? props?.member?.user
-		const his = !!user && typeof user === 'object' && isMe(user.id ?? user.userId)
-		const named = nameStringIn(props)
-		if (!his && !named) return
+		if (!user || typeof user !== 'object' || !isMe(user.id ?? user.userId)) return
 		if (tracedNameTypes.has(type)) return
 		tracedNameTypes.add(type)
 		tracedNameLines++
 		const label = String(type.displayName || type.name || 'an unnamed component')
 		const keys = Object.keys(props).slice(0, 10).join(',')
 		const where = styleIn(props) ? 'prop' : styleIn(user) ? 'user' : 'none'
-		log(`name element: ${label} props=${keys} text=${named ? `"${named.slice(0, 24)}"` : 'none'} style=${where}`)
-		if (named) captureNameText(type, props, named)
+		log(`name element: ${label} props=${keys} style=${where}`)
 	} catch {
 		// A trace that cannot be written says nothing about the drawing.
 	}
@@ -3256,7 +3161,7 @@ function findNameComponent(): Any | undefined {
 			noteError('name component search', error)
 		}
 	}
-	const found = capturedNameComponent ?? looseNameComponent ?? nameComponents[0]?.fn
+	const found = capturedNameComponent ?? nameComponents[0]?.fn
 	if (!nameComponentSaid) {
 		nameComponentSaid = true
 		log(found
@@ -3277,7 +3182,7 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
 		const base = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
 		const user = base && typeof base === 'object' ? { ...base, globalName: name, displayName: name, displayNameStyles: style } : { globalName: name, displayName: name, username: name, displayNameStyles: style }
 		// Every prop name a name component might read is offered: a component ignores the ones it does not know
-		return createElement(component, { user, displayNameStyles: style, displayNameStyle: style, displayName: name, name, username: name, children: name } as Any)
+		return createElement(component, { user, displayNameStyles: style, displayNameStyle: style, name, children: name } as Any)
 	} catch (error) {
 		noteError('name preview element', error)
 		return undefined
