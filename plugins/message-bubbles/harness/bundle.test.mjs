@@ -357,13 +357,15 @@ check('the style is the JSON the jar parses', () => {
 	assert.deepEqual(Object.keys(style).sort(), [
 		'color',
 		'enabled',
+		'mineColor',
 		'padding',
 		'radius',
 		'strokeColor',
 		'strokeWidth',
 	])
 	assert.equal(style.enabled, true)
-	assert.equal(style.color, '#7C5CFF')
+	assert.equal(style.color, '#2B7FFF', "everyone else's bubble")
+	assert.equal(style.mineColor, '#7C5CFF', 'his own bubble, which a jar may not read yet')
 	assert.equal(style.radius, 16)
 	assert.equal(style.strokeWidth, 0)
 	assert.equal(style.strokeColor, '#00000000', 'no border means a transparent one')
@@ -372,10 +374,17 @@ check('the style is the JSON the jar parses', () => {
 
 check('the saved colour, radius and border width are what is sent', () => {
 	const { nativeCalls } = makeWorld({
-		saved: { bubbleColour: '#2B7FFF', radius: 22, borderWidth: 2, borderColour: '#FFFFFF' },
+		saved: {
+			mine: '#FF0000',
+			others: '#00FF00',
+			radius: 22,
+			borderWidth: 2,
+			borderColour: '#FFFFFF',
+		},
 	})
 	const style = JSON.parse(nativeCalls[0].args[0])
-	assert.equal(style.color, '#2B7FFF')
+	assert.equal(style.color, '#00FF00')
+	assert.equal(style.mineColor, '#FF0000')
 	assert.equal(style.radius, 22)
 	assert.equal(style.strokeWidth, 2)
 	assert.equal(style.strokeColor, '#FFFFFF')
@@ -434,7 +443,17 @@ check('the settings screen draws the four controls the jar has', () => {
 	const { exported } = makeWorld()
 	const tree = render(exported.SettingsComponent({}))
 	const found = texts(tree)
-	for (const label of ['Message Bubbles', 'Bubble', 'Colour', 'Radius', 'Border width', 'Copy log']) {
+	for (const label of [
+		'Message Bubbles',
+		'Bubble',
+		'My messages',
+		"Other people's",
+		'Radius',
+		'Border width',
+		'Border colour',
+		'Padding',
+		'Copy log',
+	]) {
 		assert.ok(
 			found.some(text => text.includes(label)),
 			`the rendered screen is missing "${label}"`,
@@ -458,6 +477,41 @@ check('changing a setting sends the new style to the jar', () => {
 	const style = JSON.parse(last.args[0])
 	assert.equal(style.strokeWidth, 3)
 	assert.equal(style.strokeColor, '#FFFFFF')
+})
+
+check('every row on the screen reaches the jar', () => {
+	// He has said he hates a control that does nothing, so each slider is driven and
+	// its value has to arrive in the style JSON the jar parses.
+	const { exported, nativeCalls } = makeWorld()
+	const tree = exported.SettingsComponent({})
+	const rowFor = label => hosts(tree).find(node => node.props?.label === label)
+
+	for (const [label, value, key] of [
+		['Radius', 20, 'radius'],
+		['Border width', 3, 'strokeWidth'],
+		['Padding', 12, 'padding'],
+	]) {
+		const row = rowFor(label)
+		assert.ok(row, `${label} is not on the screen`)
+		const before = nativeCalls.length
+		row.props.onChange(value)
+		assert.equal(nativeCalls.length, before + 1, `${label} did not reach the jar`)
+		const style = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
+		assert.equal(style[key], value, `${label} sent ${style[key]}`)
+	}
+
+	for (const label of ['My messages', "Other people's", 'Border colour']) {
+		assert.ok(rowFor(label), `${label} is not on the screen`)
+	}
+
+	// A colour picked on the wheel is applied to the row it was opened from; with no
+	// row open it lands on the other people's colour, which is the one the jar draws
+	// today.
+	const wheel = hosts(tree).find(node => typeof node.props?.onPick === 'function')
+	assert.ok(wheel, 'there is no colour wheel')
+	wheel.props.onPick('#123456')
+	const style = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
+	assert.equal(style.color, '#123456')
 })
 
 check('switching the bubble off clears it on the phone', () => {

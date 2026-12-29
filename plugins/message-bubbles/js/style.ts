@@ -36,7 +36,10 @@ export function nativeStyle(current: Settings): string {
 
 	return JSON.stringify({
 		enabled: current.bubbleOn !== false,
-		color: colourOf(current.bubbleColour, '#7C5CFF'),
+		// `color` is everyone else's bubble, `mineColor` is his own. A jar that does
+		// not read mineColor yet ignores it and draws every bubble in `color`.
+		color: colourOf(current.others, '#2B7FFF'),
+		mineColor: colourOf(current.mine, '#7C5CFF'),
 		radius,
 		strokeColor: width > 0 ? colourOf(current.borderColour, '#FFFFFF') : '#00000000',
 		strokeWidth: width,

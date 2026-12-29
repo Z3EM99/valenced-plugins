@@ -363,10 +363,11 @@ function BubblePreview({ current }: { current: Settings }) {
 			{
 				style: {
 					backgroundColor: withTransparency(fill, current.fill),
-					borderColor: current.borderOn
-						? withTransparency(border, current.border)
-						: 'transparent',
-					borderWidth: current.borderOn ? 1 : 0,
+					borderColor:
+						current.borderWidth > 0
+							? withTransparency(current.borderColour, current.border)
+							: 'transparent',
+					borderWidth: current.borderWidth,
 					borderRadius: radiusPx(current.radius),
 					paddingHorizontal: 10,
 					paddingVertical: 6,
@@ -658,7 +659,7 @@ export default function SettingsScreen() {
 			{ style: st.page, contentContainerStyle: st.pageContent },
 			React.createElement(Text, { style: st.title }, 'Message Bubbles'),
 
-			// The shape, colour and radius, drawn here so a change can be seen before
+			// The shape, colours and radius, drawn here so a change can be seen before
 			// it is on a message.
 			React.createElement(BubblePreview, { current }),
 
@@ -680,19 +681,8 @@ export default function SettingsScreen() {
 								current.bubbleOn ? 'On' : 'Off',
 							),
 				),
-				React.createElement(
-					Row,
-					{ label: 'Colour' },
-					React.createElement(Text, { style: st.hex }, current.bubbleColour.toUpperCase()),
-					React.createElement(Pressable, {
-						onPress: () => setPicking('mine'),
-						style: [st.swatch, { backgroundColor: current.bubbleColour }],
-					}),
-					React.createElement(Pressable, {
-						onPress: () => setPicking('mine'),
-						style: st.wheelButton,
-					}),
-				),
+				colourRow('My messages', current.mine, 'mine'),
+				colourRow("Other people's", current.others, 'others'),
 				React.createElement(Slider, {
 					label: 'Radius',
 					value: current.radius,
@@ -704,6 +694,13 @@ export default function SettingsScreen() {
 					value: current.borderWidth,
 					max: 8,
 					onChange: borderWidth => apply({ borderWidth }),
+				}),
+				colourRow('Border colour', current.borderColour, 'border'),
+				React.createElement(Slider, {
+					label: 'Padding',
+					value: current.padding,
+					max: 24,
+					onChange: padding => apply({ padding }),
 				}),
 			),
 
@@ -723,11 +720,18 @@ export default function SettingsScreen() {
 		),
 		React.createElement(ColourWheel, {
 			visible: picking !== null,
-			colour: current.bubbleColour,
+			colour:
+				picking === 'mine'
+					? current.mine
+					: picking === 'border'
+						? current.borderColour
+						: current.others,
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
-				apply({ bubbleColour: clean })
+				if (picking === 'mine') apply({ mine: clean })
+				else if (picking === 'border') apply({ borderColour: clean })
+				else apply({ others: clean })
 			},
 			onClose: () => setPicking(null),
 		}),

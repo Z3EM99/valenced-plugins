@@ -280,13 +280,15 @@ check('the style is the JSON the jar parses', () => {
 	assert.deepEqual(Object.keys(style).sort(), [
 		'color',
 		'enabled',
+		'mineColor',
 		'padding',
 		'radius',
 		'strokeColor',
 		'strokeWidth',
 	])
 	assert.equal(style.enabled, true)
-	assert.equal(style.color, '#7C5CFF')
+	assert.equal(style.color, '#2B7FFF', "everyone else's bubble")
+	assert.equal(style.mineColor, '#7C5CFF', 'his own bubble')
 	assert.equal(style.radius, 16)
 	assert.equal(style.strokeWidth, 0)
 	assert.equal(style.padding, 8, 'the jar hugs the text, so it needs room inside')
@@ -310,14 +312,16 @@ check('the jar is never sent a value it cannot read', () => {
 			styled({
 				radius: 900,
 				borderWidth: -4,
-				bubbleColour: 'not a colour',
+				others: 'not a colour',
+				mine: '#GGGGGG',
 				borderColour: '#GGGGGG',
 			}),
 		),
 	)
 	assert.equal(wild.radius, 34, 'radius is clamped to the slider range')
 	assert.equal(wild.strokeWidth, 0, 'a negative border is no border')
-	assert.equal(wild.color, '#7C5CFF', 'an unreadable colour falls back to the approved one')
+	assert.equal(wild.color, '#2B7FFF', 'an unreadable colour falls back to the approved one')
+	assert.equal(wild.mineColor, '#7C5CFF', 'and so does his own')
 	assert.equal(wild.strokeColor, '#00000000')
 	assert.equal(wild.padding, 8, 'a padding of nothing falls back to the jar default')
 })
@@ -336,7 +340,6 @@ check('a bubble that is off still describes itself as off', () => {
 check('the defaults are what the approved design shows', () => {
 	assert.deepEqual(DEFAULTS, {
 		bubbleOn: true,
-		bubbleColour: '#7C5CFF',
 		borderWidth: 0,
 		padding: 8,
 		mode: 'custom',
