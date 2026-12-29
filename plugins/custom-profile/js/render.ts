@@ -233,6 +233,13 @@ let rowShapeSaid = false
 let rowPropSaid = false
 let rowSliceSaid = false
 let rowTypeSaid = false
+/** The marker carried by every element this file builds for the row, so the hook never treats one as a client row */
+const OUR_ROW_MARK = '__mbRows'
+const ourRowProps: Any = typeof WeakSet === 'function' ? new WeakSet() : undefined
+/** One element type may be wrapped this many times in a second; past that the wrapping stops, so a loop cannot freeze */
+const MAX_WRAPS_PER_SECOND = 50
+let wrapWindow: { at: number; counts: Map<string, number> } = { at: 0, counts: new Map() }
+let wrapStopSaid = false
 /** The list the row is answered with, and the data it was worked out from */
 let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
@@ -659,6 +666,27 @@ function windowWidth(): { width: number; raw: number } {
 	return { width: raw, raw }
 }
 
+
+/**
+ * Whether one more wrap of this element type is allowed this second. A wrap that keeps producing elements of the type
+ * it wrapped would never settle, and a screen that never settles is a frozen app, so the count is capped and the stop
+ * is said once.
+ */
+function withinWrapBudget(name: string): boolean {
+	const now = Date.now()
+	if (now - wrapWindow.at > 1000) wrapWindow = { at: now, counts: new Map() }
+	const wraps = (wrapWindow.counts.get(name) ?? 0) + 1
+	wrapWindow.counts.set(name, wraps)
+	if (wraps > MAX_WRAPS_PER_SECOND) {
+		if (!wrapStopSaid) {
+			wrapStopSaid = true
+			log(`badge rows: stopped, ${name} was wrapped ${wraps} times in a second`)
+		}
+		return false
+	}
+	return true
+}
+
 /** How many badges go on each row: the width left after the margins, one badge and its gap at a time */
 export function rowsFor(width: number, count: number): number[] {
 	const usable = Math.max(BADGE_SIZE, width - SIDE_MARGIN)
@@ -693,14 +721,26 @@ function slicedRows(type: Any, props: Any, badges: Any[]): RowPlan {
 	let at = 0
 	const node = createElement(
 		View,
-		{ style: { flexDirection: 'column', rowGap: 4 } },
+		{ [OUR_ROW_MARK]: true, style: { flexDirection: 'column', rowGap: 4 } },
 		...rows.map((size, index) => {
 			const slice = badges.slice(at, at + size)
 			at += size
 			// If the width was overestimated a row wraps inside itself instead of running off the edge
-			return createElement(component, { ...props, badges: slice, key: `cp-badge-row-${index}`, style: [props.style, { flexWrap: 'wrap', rowGap: 4 }] })
+			const childProps = { ...props, badges: slice, key: `cp-badge-row-${index}`, [OUR_ROW_MARK]: true, style: [props.style, { flexWrap: 'wrap', rowGap: 4 }] }
+			// A second guard, in case a marker is ever stripped: the props object itself is remembered
+			try {
+				ourRowProps?.add(childProps)
+			} catch {
+				// The marker alone has to do.
+			}
+			return createElement(component, childProps)
 		}),
 	)
+	try {
+		ourRowProps?.add(node.props)
+	} catch {
+		// The marker alone has to do.
+	}
 	return { node, rows, width, raw }
 }
 
@@ -1568,6 +1608,9 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 				try {
 					const props = args[1]
 					if (!props || typeof props !== 'object') return
+					// An element this file built is never wrapped again: the marker first, the props object second
+					if (props[OUR_ROW_MARK] === true) return
+					if (ourRowProps && ourRowProps.has(props)) return
 					const profile = profileNow()
 					if (!profile) return
 					const me = myId()
@@ -1663,6 +1706,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 								} else {
 									const plan = slicedRows(args[0], props, list)
 									if ('node' in plan) {
+										if (!withinWrapBudget(String(typeName || 'unnamed'))) return
 										args[0] = View
 										args[1] = plan.node.props
 										if (!rowSliceSaid) {
