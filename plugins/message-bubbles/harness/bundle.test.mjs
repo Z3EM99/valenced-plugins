@@ -538,6 +538,13 @@ check('a virtualised list is hooked through its renderItem', () => {
 	assert.ok(bubbleOf(row), 'a row drawn through the list was not dressed')
 })
 
+check('a list that returns nothing for a row does not throw', () => {
+	const { sandbox } = makeWorld()
+	const jsx = sandbox.valenced.react.ReactJSXRuntime.jsx
+	const list = jsx('VirtualizedList', { data: [{}], renderItem: () => null }, 'list2')
+	assert.equal(list.props.renderItem({ item: {} }), null)
+})
+
 check('a chat screen that is missing leaves the plugin running', () => {
 	const { exported } = makeWorld()
 	assert.equal(typeof exported.start, 'function')

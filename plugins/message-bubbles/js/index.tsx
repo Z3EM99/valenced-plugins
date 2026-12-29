@@ -643,8 +643,32 @@ function wrapRenderItemFor(renderItem: any): any {
 	if (typeof renderItem !== 'function') return renderItem
 	if (wrappedLists.has(renderItem)) return renderItem
 
-	const wrapped = function (info: any, ...rest: any[]) {
+	const wrapped = function (this: any, info: any, ...rest: any[]) {
 		const row = renderItem.call(this, info, ...rest)
+
+		// Three rows per list, no more: their prop names are what says whether the
+		// message arrives as item, message or an id the row reads from a store.
+		try {
+			const seen = ((wrapped as any).__messageBubblesRows ?? 0) as number
+			if (seen < 3) {
+				;(wrapped as any).__messageBubblesRows = seen + 1
+				const label = nameOf(row?.type)
+				let keys: string[] = []
+				try {
+					keys = Object.keys(row?.props ?? {}).slice(0, 16)
+				} catch {
+					keys = []
+				}
+				const itemKind =
+					info && typeof info === 'object' && 'item' in info
+						? ` (item: ${info.item === null ? 'null' : typeof info.item})`
+						: ''
+				log(`row from list ${label}: props ${keys.join(', ') || 'none'}${itemKind}`)
+			}
+		} catch {
+			// A row that cannot be described must still be drawn.
+		}
+
 		try {
 			return walk(row, settings().avatar === 'inside', true).node
 		} catch (error) {
@@ -809,7 +833,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.12 started')
+		log('Message Bubbles 1.0.13 started')
 
 		try {
 			const missing = missingRuntime()
