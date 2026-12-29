@@ -13,7 +13,7 @@
  * off. Copy log says which of them attached.
  */
 import { createElement } from 'react'
-import { Dimensions, Image, PixelRatio, StyleSheet, View } from 'react-native'
+import { Dimensions, PixelRatio, StyleSheet, View } from 'react-native'
 import { Stores } from '@valenced/discord/flux'
 import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
@@ -188,7 +188,6 @@ let lastRing: { sku: string; asset: string } | undefined
 let announcedRing = ''
 const askedSaid = new Set<string>()
 const drawnSaid = new Set<string>()
-const passedSaid = new Set<string>()
 
 /** What a user id looks like. A size token such as `youBar60` is not one, and must never be read as one */
 const ID_SHAPE = /^\d{15,25}$/
@@ -265,166 +264,86 @@ function decorationNow(): Ring | undefined {
 	return ring
 }
 
-/** The marker on a container this file built, so its own elements are never wrapped in another one */
-const OUR_RING_MARK = '__cpRing'
-/** How many avatars may be wrapped in a second: past that the wrapping stops, so a loop cannot freeze the app */
-const MAX_RINGS_PER_SECOND = 200
-let ringCount = 0
-let ringWindow = 0
-const ringSeen = typeof WeakSet === 'function' ? new WeakSet<object>() : undefined
-const ringSaid = new Set<string>()
+/** How much wider than the avatar a decoration is drawn, when Discord itself has no answer for the size */
+const RING_GROWTH = 1.25
+const measuredSaid = new Set<string>()
 
-/** The picture an element draws, from the shapes React Native takes: a string, { uri }, or an array of either */
-function uriOf(value: Any, depth = 0): string | undefined {
+/** The avatar size an entry point was asked about, whether it hands over a number or a token such as `youBar60` */
+function sizeIn(value: Any, depth = 0): number | undefined {
 	if (depth > 2 || value === null || value === undefined) return undefined
-	if (typeof value === 'string') return value.startsWith('http') ? value : undefined
-	if (Array.isArray(value)) {
-		for (const item of value) {
-			const found = uriOf(item, depth + 1)
-			if (found) return found
-		}
-		return undefined
+	if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : undefined
+	if (typeof value === 'string') {
+		const digits = value.match(/(\d+(?:\.\d+)?)\s*$/)
+		return digits ? Number(digits[1]) : undefined
 	}
-	if (typeof value === 'object') return uriOf((value as Any).uri, depth + 1)
+	if (typeof value !== 'object') return undefined
+	for (const key of ['size', 'avatarSize', 'width', 'height', 'value', 'cutout']) {
+		const found = sizeIn((value as Any)[key], depth + 1)
+		if (found) return found
+	}
 	return undefined
 }
 
-/** The size an avatar element was given, from its own style or a size prop: what the ring is scaled to */
-function widthOf(props: Any): number | undefined {
-	const fromStyle = (style: Any): number | undefined => {
-		if (!style) return undefined
-		if (Array.isArray(style)) {
-			for (const item of style) {
-				const found = fromStyle(item)
-				if (found) return found
-			}
-			return undefined
-		}
-		if (typeof style !== 'object') return undefined
-		for (const key of ['width', 'height']) {
-			const value = (style as Any)[key]
-			if (typeof value === 'number' && value > 0) return value
-		}
-		return undefined
-	}
-	const fromProps = [props?.size, props?.avatarSize, props?.width, props?.height].find(value => typeof value === 'number' && value > 0)
-	return fromStyle(props?.style) ?? (fromProps as number | undefined)
-}
-
-function withinRingBudget(): boolean {
-	const now = Date.now()
-	if (now - ringWindow > 1000) {
-		ringWindow = now
-		ringCount = 0
-	}
-	ringCount++
-	if (ringCount > MAX_RINGS_PER_SECOND) {
-		if (!ringSaid.has('stop')) {
-			ringSaid.add('stop')
-			log(`decoration ring: stopped, ${ringCount} avatars in a second`)
-		}
-		return false
-	}
-	return true
-}
-
 /**
- * The decoration picture, drawn over his avatar. Discord asks for a decoration through getters this build does not
- * answer for him, so the ring is drawn here instead: the avatar element is left exactly as it is and the picture is
- * placed over it, sized from the avatar's own width so it scales wherever that avatar appears.
+ * One entry point that can answer a decoration, answering his for him and for a call that names nobody, and its own
+ * for everyone else.
+ *
+ * The original is called first on every path, before anything else is decided: useAvatarDecoration is a React hook, and
+ * skipping it shifts every hook after it in the caller, which is what crashed the You bar. Its answer is also the shape
+ * its callers expect, so that shape is kept - a string stays a string, a record stays a record, a source stays a source.
  */
-function withRing(element: Any, props: Any): Any {
-	try {
-		if (!element || !props || typeof props !== 'object') return undefined
-		if (props[OUR_RING_MARK] === true || props[OUR_ROW_MARK] === true) return undefined
-		if (ringSeen?.has(props)) return undefined
-		// Only an element that draws a picture is a candidate, and only when the picture sits in one of the three avatar props
-		const picture = uriOf(props.source) ?? uriOf(props.avatarSource) ?? uriOf(props.avatarUrl)
-		if (!picture) return undefined
-		const me = myId()
-		if (!me) return undefined
-		// Whose avatar: his id in the props, or in the picture itself
-		const fromProps = idIn(props.userId) ?? idIn(props.user) ?? idIn(props.author)
-		const who = fromProps ?? idIn(picture)
-		if (who !== me) return undefined
-		// An identity taken from the picture only counts when the picture is an avatar link
-		if (!fromProps && !/\/avatars\//.test(picture)) return undefined
-		const size = widthOf(props)
-		if (!size) return undefined
-		const ring = ringFrom(profileNow())
-		if (!ring) return undefined
-		if (!withinRingBudget()) return undefined
-		ringSeen?.add(props)
-		const grow = Math.max(1, Math.round(size * 0.25))
-		const overlay = createElement(Image as Any, {
-			source: { uri: ring.url },
-			style: { position: 'absolute', left: -grow, top: -grow, width: size + grow * 2, height: size + grow * 2 },
-			pointerEvents: 'none',
-		})
-		if (!ringSaid.has('drawn')) {
-			ringSaid.add('drawn')
-			log(`decoration ring: drawn over his avatar, ${size}px`)
-		}
-		return createElement(View as Any, { [OUR_RING_MARK]: true, style: { width: size, height: size } }, element, overlay)
-	} catch (error) {
-		noteError('decoration ring', error)
-		return undefined
-	}
-}
-
-/** One entry point that can answer a decoration, answering ours for him and its own for everyone else */
 function decorationEntry(name: string, original: Any): Any {
+	const measuring = /decoration(size|cutout)/i.test(name)
 	return function (this: Any, ...args: Any[]) {
-		// A measurement, or a hook called with nothing at all, is not a question about a user: it is passed straight
-		// through and answers exactly what Discord answered. Adding nothing and removing nothing is what keeps those
-		// callers safe, and it is the only thing this wrapper promises about them.
-		if (/(size|cutout)/i.test(name) || args.length === 0) {
-			if (!passedSaid.has(name)) {
-				passedSaid.add(name)
-				log(`decoration pass: ${name} left to Discord`)
-			}
-			return original.apply(this, args)
-		}
+		const answer = original.apply(this, args)
 		const ring = decorationNow()
-		// The id comes from whatever this entry point was handed, never from a guess: a call with no id in it is not
-		// about him, so it answers its own value and his ring can never land on another account's avatar
-		const id = idIn(args[0]) ?? idIn(args[1]) ?? idIn(args[2])
-		const ours = !!ring && id !== undefined && isMe(id)
+		if (!ring) return answer
+		const first = args[0]
+		// A string argument is an id as it stands (a size token is therefore never his), a record is read for one
+		const id = typeof first === 'string' ? first : (idIn(first) ?? idIn(args[1]) ?? idIn(args[2]))
+		// A call that names nobody in particular counts as his, the way it did on the build that worked
+		const his = id === undefined || isMe(id)
 		if (!askedSaid.has(name)) {
 			askedSaid.add(name)
-			log(`decoration asked: ${name} for ${id ? id.slice(0, 20) : 'no id'} ready=${ours ? 'yes' : 'no'}`)
+			log(`decoration asked: ${name} for ${id ? String(id).slice(0, 20) : 'no id'} ready=${his ? 'yes' : 'no'}`)
 		}
-		if (!ours) return original.apply(this, args)
+		if (!his) return answer
+		if (measuring) {
+			if (answer !== undefined && answer !== null) return answer
+			const base = sizeIn(first) ?? sizeIn(args[1])
+			if (!base) return answer
+			const bigger = Math.round(base * RING_GROWTH)
+			if (!measuredSaid.has(name)) {
+				measuredSaid.add(name)
+				log(`decoration size: ${name} answered ${bigger}, Discord had none`)
+			}
+			return bigger
+		}
 		const said = () => {
 			if (drawnSaid.has(name)) return
 			drawnSaid.add(name)
-			log(`decoration drawn: ${name} ${ring!.asset} for ${String(id).slice(0, 20)}`)
+			log(`decoration drawn: ${name} ${ring.asset} for ${id ? String(id).slice(0, 20) : 'no id'}`)
 		}
-		// The name says which shape this entry point answers with; where it does not, the shape of its own answer does
 		if (/url$/i.test(name)) {
 			said()
-			return ring!.url
+			return ring.url
 		}
 		if (/source$/i.test(name) || /image$/i.test(name)) {
 			said()
-			return ring!.source
+			return ring.source
 		}
 		if (/data$/i.test(name)) {
 			said()
-			return { asset: ring!.asset, skuId: ring!.sku || ring!.asset, expiresAt: null }
+			return { asset: ring.asset, skuId: ring.sku || ring.asset, expiresAt: null }
 		}
-		const answer = original.apply(this, args)
-		// An entry point that answers nothing keeps answering nothing: a type is never invented for a caller that
-		// reads a property of the answer, and a hook is always called, because skipping one shifts every hook after
-		// it in the caller and React then reads the wrong slot and crashes.
-		if (answer === undefined || answer === null) return answer
 		said()
-		if (typeof answer === 'string') return ring!.url
+		if (typeof answer === 'string') return ring.url
 		if (answer && typeof answer === 'object') {
-			if ('uri' in answer) return ring!.source
-			return { ...answer, asset: ring!.asset, skuId: ring!.sku || ring!.asset }
+			if ('uri' in answer) return ring.source
+			return { ...answer, asset: ring.asset, skuId: ring.sku || ring.asset }
 		}
-		return ring!.url
+		// Nothing to copy a shape from: his decoration, as the build that worked answered it
+		return ring.url
 	}
 }
 
@@ -1894,7 +1813,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					const props = args[1]
 					if (!props || typeof props !== 'object') return
 					// An element this file built is never wrapped again: the marker first, the props object second
-					if (props[OUR_ROW_MARK] === true || props[OUR_RING_MARK] === true) return
+					if (props[OUR_ROW_MARK] === true) return
 					if (ourRowProps && ourRowProps.has(props)) return
 					const profile = profileNow()
 					if (!profile) return
@@ -2108,7 +2027,11 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					// the one it was given was empty, which is what made it show on some screens and not others
 					const worn = ringFrom(profile)
 					const ringWho = props.userId ?? props.user?.id ?? props.user ?? props.profile?.userId
-					if (worn && (ringWho === undefined || mine(ringWho)) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
+					const slot = 'avatarDecoration' in props || 'avatarDecorationData' in props
+					// An avatar element that carries no decoration key at all is still his avatar when the element says
+					// whose it is: that is the You bar, and the ring never went there
+					const hisAvatar = !slot && ringWho !== undefined && mine(ringWho)
+					if (worn && (ringWho === undefined ? slot : mine(ringWho)) && (slot || hisAvatar)) {
 						const ring = { asset: worn.asset, skuId: worn.sku || worn.asset, expiresAt: null }
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
 						if (!drawnSaid.has('element')) {
@@ -2147,9 +2070,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						original =>
 							function (this: Any, ...args: unknown[]) {
 								check(args)
-								const element = original.apply(this, args)
-								// The decoration is drawn here, over his avatar, whatever Discord's own getters answered
-								return withRing(element, args[1]) ?? element
+								return original.apply(this, args)
 							},
 						`badge picture (${key})`,
 					),
@@ -2166,8 +2087,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							original =>
 								function (this: Any, ...args: unknown[]) {
 									check(args)
-									const element = (original as Any).apply(this, args)
-									return withRing(element, args[1]) ?? element
+									return (original as Any).apply(this, args)
 								},
 							'badge picture (createElement)',
 						),
