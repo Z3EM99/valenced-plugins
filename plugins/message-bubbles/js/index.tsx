@@ -486,93 +486,6 @@ function dressList(node: any, state: { found: boolean }): any {
 }
 
 let reportedShape = false
-let dumpedTree = false
-
-/**
- * One dump per session of what the chat actually renders: the type name and prop
- * key names of each distinct element, capped at twenty lines and 600 characters,
- * plus one line of the type names in order. No module lists, nothing per element
- * after that, so the log stays short enough not to hurt the phone.
- */
-function dumpTree(tree: any): void {
-	if (dumpedTree) return
-	dumpedTree = true
-
-	const lines: string[] = []
-	const types: string[] = []
-	const seen = new Set<string>()
-	let visited = 0
-
-	const visit = (node: any, depth: number): void => {
-		if (lines.length >= 20 || depth > 8 || visited > 400) return
-		if (Array.isArray(node)) {
-			for (const child of node) visit(child, depth)
-			return
-		}
-		if (!isValidElement?.(node)) return
-
-		visited++
-		const element = node as any
-		const label = nameOf(element.type)
-		if (!types.includes(label) && types.length < 20) types.push(label)
-
-		let keys: string[] = []
-		try {
-			keys = Object.keys(element.props ?? {})
-		} catch {
-			keys = []
-		}
-		if (keys.length > 0 && !seen.has(label) && lines.length < 20) {
-			seen.add(label)
-			lines.push(`${label}(${keys.slice(0, 8).join(',')})`)
-		}
-
-		visit(element.props?.children, depth + 1)
-	}
-
-	try {
-		visit(tree, 0)
-		const body = lines.join(' | ')
-		log(
-			`render elements (${visited} visited): ${
-				body.length > 600 ? `${body.slice(0, 600)}...` : body || 'none'
-			}`,
-		)
-		log(`render types: ${types.join(' > ')}`)
-	} catch (error) {
-		noteError('dump', error)
-	}
-}
-
-/** Names the elements in a tree, for the log, so a log says what the chat holds. */
-function describe(node: any, out: string[], depth = 0): void {
-	if (out.length >= 12 || depth > 6) return
-	if (Array.isArray(node)) {
-		for (const child of node) describe(child, out, depth)
-		return
-	}
-	if (!isValidElement?.(node)) return
-	const element = node as any
-	out.push(nameOf(element.type))
-	describe(element.props?.children, out, depth + 1)
-}
-
-/** Counts what the chat tree holds that a bubble could hang on. */
-function inspect(node: any, counts: { elements: number; messages: number; lists: number }, depth = 0): void {
-	if (depth > 12) return
-	if (Array.isArray(node)) {
-		for (const child of node) inspect(child, counts, depth)
-		return
-	}
-	if (!isValidElement?.(node)) return
-	const element = node as any
-	counts.elements++
-	const props = element.props
-	if (factsOf(props)) counts.messages++
-	if (props && typeof props.renderItem === 'function') counts.lists++
-	inspect(props?.children, counts, depth + 1)
-}
-
 /** Dresses one render of the chat screen. */
 function dressChat(tree: any): any {
 	const state = { found: false }
@@ -594,23 +507,6 @@ function dressChat(tree: any): any {
 	}
 
 	scheduleInterceptionReport()
-	dumpTree(withList)
-
-	if (!reportedShape) {
-		reportedShape = true
-		try {
-			const names: string[] = []
-			describe(withList, names)
-			const counts = { elements: 0, messages: 0, lists: 0 }
-			inspect(withList, counts)
-			log(
-				`chat tree: ${counts.elements} elements, ${counts.messages} carrying a message, ${counts.lists} with renderItem`,
-			)
-			log(`chat tree names: ${names.join(' > ')}`)
-		} catch (error) {
-			noteError('inspect', error)
-		}
-	}
 
 	try {
 		return walk(withList, settings().avatar === 'inside', true).node
@@ -628,24 +524,36 @@ let intercepted = 0
 const interceptedTypes = new Map<string, string>()
 let reportedInterception = false
 
+/** A prop name that looks like it carries a message. */
+const MESSAGE_SHAPED = /^(message|item|msg|messageId|data|row|record)$/i
+
 function noteIntercepted(element: any): void {
 	intercepted++
-	if (interceptedTypes.size >= 15) return
+	if (interceptedTypes.size >= 20) return
 	const label = nameOf(element?.type)
 	if (interceptedTypes.has(label)) return
+
 	let keys: string[] = []
 	try {
 		keys = Object.keys(element?.props ?? {}).slice(0, 6)
 	} catch {
 		keys = []
 	}
-	interceptedTypes.set(label, keys.join(','))
+	const marked = keys.some(key => MESSAGE_SHAPED.test(key))
+	interceptedTypes.set(label, `${keys.join(',')}${marked ? ' *' : ''}`)
 }
 
-/** One report, five seconds after the chat first renders, in two short lines. */
+/**
+ * Starts recording from the moment the chat is detected, and reports five seconds
+ * later: how many elements have been intercepted since then, and the first twenty
+ * distinct types with up to six prop keys each, a type marked * when one of those
+ * keys looks like it carries a message.
+ */
 function scheduleInterceptionReport(): void {
 	if (reportedInterception) return
 	reportedInterception = true
+	intercepted = 0
+	interceptedTypes.clear()
 	try {
 		setTimeout(() => {
 			try {
@@ -939,7 +847,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.15 started')
+		log('Message Bubbles 1.0.16 started')
 
 		try {
 			const missing = missingRuntime()
@@ -962,7 +870,6 @@ export default plugin({
 			skipped = 0
 			named.clear()
 			rejected = 0
-			dumpedTree = false
 			intercepted = 0
 			interceptedTypes.clear()
 			reportedInterception = false
