@@ -36,6 +36,7 @@ import {
 	instead,
 	isValidElement,
 } from './runtime'
+import { clearStyle, pushStyle } from './native'
 import { bind, DEFAULTS, settings } from './store'
 
 declare const plugin: any
@@ -820,6 +821,13 @@ function research(cleanup: (fn: () => void) => void): void {
 
 /* ----------------------------------------------------------------- start --- */
 
+/*
+ * Nothing in this client gives JavaScript a per-message view to style: the chat
+ * list is a native host component, and 1.0.17 to 1.0.19 proved it - no message
+ * element, no bubble store, no bubble module. So the bubble is drawn by the jar
+ * beside this script, which hooks the Android message view, and all the JS does is
+ * hand it the settings and take them back off on stop.
+ */
 export default plugin({
 	jsonStorage: {
 		load: true,
@@ -827,73 +835,23 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.19 started')
+		log('Message Bubbles 1.1.0 started')
 
 		try {
 			const missing = missingRuntime()
-			log(
-				missing.length > 0
-					? `runtime missing: ${missing.join(', ')}`
-					: 'runtime complete: react, views, finders, patcher and stores all resolved',
-			)
+			if (missing.length > 0) log(`runtime missing: ${missing.join(', ')}`)
 		} catch (error) {
 			noteError('runtime check', error)
 		}
 
+		const current = settings()
+		log(current.bubbleOn === false ? 'bubble: off' : 'bubble: on, sent to the jar')
+		pushStyle(current)
+
 		cleanup(() => {
 			bind(null)
-			listPatched = false
-			depth = 0
-			rowsHooked = false
-			researchLines = 0
+			clearStyle()
 		})
-
-		installElementHooks(cleanup)
-		research(cleanup)
-
-		attach(withComponentNamed('MessagesConnected'), (exports: any) => {
-			if (listPatched) return
-			const candidate = exports?.default ?? exports
-			if (candidate == null) return
-
-			const component =
-				typeof candidate === 'function' ? candidate : candidate.type
-			if (typeof component !== 'function') return
-
-			const hook = function (this: unknown, args: any[], original: any) {
-				const tree = Reflect.apply(original, this, args)
-				try {
-					return dressChat(tree)
-				} catch (error) {
-					noteError('list', error)
-					return tree
-				}
-			}
-
-			const patched =
-				typeof candidate === 'function'
-					? attemptPatch('patch list', cleanup, () => {
-							// A plain function component has no body to patch, so the module's
-							// export becomes a stable wrapper that draws what it rendered.
-							const wrapped = function MessagesConnectedBubbles(props: any) {
-								return hook.call(undefined, [props], component)
-							}
-							;(wrapped as any).displayName = component.displayName ?? component.name
-							return replaceExport(exports, 'default', wrapped)
-						})
-					: attemptPatch('patch list', cleanup, () => instead(candidate, 'type', hook as any))
-
-			if (patched) {
-				listPatched = true
-				log('messages list found, watching the rows it draws')
-			} else {
-				log('the messages list was found but could not be patched')
-			}
-		})
-
-		if (!listPatched) {
-			once('no list yet', 'the messages list was not there at start, waiting for it')
-		}
 	},
 	SettingsComponent,
 })

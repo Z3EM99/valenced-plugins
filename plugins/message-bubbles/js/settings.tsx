@@ -28,6 +28,7 @@ import {
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
 import { widthChanged } from './layout'
 import { copyLog, log, once } from './log'
+import { pushStyle } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
 import { WHEEL_URI } from './wheel'
@@ -608,8 +609,12 @@ export default function SettingsScreen() {
 		null,
 	)
 
+	// Every change goes to the jar as well as into storage: the bubble is drawn on
+	// the Android side, so the settings are only real once they have been sent.
 	const apply = React.useCallback((patch: Partial<Settings>) => {
-		setCurrent(update(patch))
+		const next = update(patch)
+		setCurrent(next)
+		pushStyle(next)
 	}, [])
 
 	const colourRow = (
@@ -645,14 +650,6 @@ export default function SettingsScreen() {
 	}
 
 	try {
-	if (page === 'blacklist') {
-		return React.createElement(BlacklistPage, {
-			current,
-			onBack: () => setPage('main'),
-			onChange: apply,
-		})
-	}
-
 	return React.createElement(
 		View,
 		{ style: { flex: 1 } },
@@ -660,28 +657,42 @@ export default function SettingsScreen() {
 			ScrollView,
 			{ style: st.page, contentContainerStyle: st.pageContent },
 			React.createElement(Text, { style: st.title }, 'Message Bubbles'),
+
+			// The shape, colour and radius, drawn here so a change can be seen before
+			// it is on a message.
 			React.createElement(BubblePreview, { current }),
 
-			React.createElement(Section, { label: 'Colour' }),
+			React.createElement(Section, { label: 'Bubble' }),
 			React.createElement(
 				Card,
 				null,
 				React.createElement(
 					Row,
-					{ label: 'Mode', first: true },
-					React.createElement(Segmented<Mode>, {
-						options: [
-							{ key: 'custom', label: 'Custom' },
-							{ key: 'role', label: 'Role' },
-						],
-						value: current.mode,
-						onChange: mode => apply({ mode }),
+					{ label: 'Bubble', first: true },
+					Switch
+						? React.createElement(Switch, {
+								value: current.bubbleOn,
+								onValueChange: (bubbleOn: boolean) => apply({ bubbleOn }),
+							})
+						: React.createElement(
+								Text,
+								{ style: st.hint },
+								current.bubbleOn ? 'On' : 'Off',
+							),
+				),
+				React.createElement(
+					Row,
+					{ label: 'Colour' },
+					React.createElement(Text, { style: st.hex }, current.bubbleColour.toUpperCase()),
+					React.createElement(Pressable, {
+						onPress: () => setPicking('mine'),
+						style: [st.swatch, { backgroundColor: current.bubbleColour }],
+					}),
+					React.createElement(Pressable, {
+						onPress: () => setPicking('mine'),
+						style: st.wheelButton,
 					}),
 				),
-				current.mode === 'custom' ? colourRow('My bubbles', current.mine, 'mine') : null,
-				current.mode === 'custom'
-					? colourRow('Everyone else', current.others, 'others')
-					: null,
 				React.createElement(Slider, {
 					label: 'Radius',
 					value: current.radius,
@@ -689,95 +700,20 @@ export default function SettingsScreen() {
 					onChange: radius => apply({ radius }),
 				}),
 				React.createElement(Slider, {
-					label: 'Fill',
-					value: current.fill,
-					max: 100,
-					onChange: fill => apply({ fill }),
+					label: 'Border width',
+					value: current.borderWidth,
+					max: 8,
+					onChange: borderWidth => apply({ borderWidth }),
 				}),
-				React.createElement(Slider, {
-					label: 'Border',
-					value: current.border,
-					max: 100,
-					onChange: border => apply({ border }),
-					trailing: Switch
-						? React.createElement(Switch, {
-								value: current.borderOn,
-								onValueChange: (borderOn: boolean) => apply({ borderOn }),
-							})
-						: null,
-				}),
-				React.createElement(
-					Row,
-					{ label: 'Border source' },
-					React.createElement(Segmented<'custom' | 'role'>, {
-						options: [
-							{ key: 'custom', label: 'Custom' },
-							{ key: 'role', label: 'Role' },
-						],
-						value: current.borderMode,
-						onChange: borderMode => apply({ borderMode }),
-					}),
-				),
-				current.borderOn && current.borderMode === 'custom'
-					? colourRow('Border colour', current.borderColour, 'border')
-					: null,
-				React.createElement(
-					Row,
-					{ label: 'Width' },
-					React.createElement(Segmented<Width>, {
-						options: [
-							{ key: 'fit', label: 'Fit to text' },
-							{ key: 'full', label: 'Full' },
-						],
-						value: current.width,
-						onChange: width => apply({ width }),
-					}),
-				),
-				React.createElement(
-					Row,
-					{ label: 'Avatar' },
-					React.createElement(Segmented<'outside' | 'inside'>, {
-						options: [
-							{ key: 'outside', label: 'Outside' },
-							{ key: 'inside', label: 'Inside' },
-						],
-						value: current.avatar,
-						onChange: avatar => apply({ avatar }),
-					}),
-				),
 			),
 
-			React.createElement(Section, { label: 'Where' }),
-			React.createElement(
-				Card,
-				null,
-				React.createElement(
-					Row,
-					{ label: 'Chats', first: true },
-					React.createElement(Segmented<Chats>, {
-						options: [
-							{ key: 'dms', label: 'DMs' },
-							{ key: 'servers', label: 'Servers' },
-							{ key: 'both', label: 'Both' },
-						],
-						value: current.chats,
-						onChange: chats => apply({ chats }),
-					}),
-				),
-				React.createElement(
-					Pressable,
-					{
-						style: st.row,
-						onPress: () => setPage('blacklist'),
-					},
-					React.createElement(Text, { style: st.label }, 'Blacklist'),
-					React.createElement(
+			current.bubbleOn
+				? null
+				: React.createElement(
 						Text,
 						{ style: st.hint },
-						`${current.blockedDms.length} DMs · ${current.blockedServers.length} servers`,
+						'No bubble. Every message looks exactly as Discord draws it.',
 					),
-				),
-			),
 
 			React.createElement(
 				Pressable,
@@ -787,18 +723,11 @@ export default function SettingsScreen() {
 		),
 		React.createElement(ColourWheel, {
 			visible: picking !== null,
-			colour:
-				picking === 'mine'
-					? current.mine
-					: picking === 'border'
-						? current.borderColour
-						: current.others,
+			colour: current.bubbleColour,
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
-				if (picking === 'mine') apply({ mine: clean })
-				else if (picking === 'border') apply({ borderColour: clean })
-				else apply({ others: clean })
+				apply({ bubbleColour: clean })
 			},
 			onClose: () => setPicking(null),
 		}),

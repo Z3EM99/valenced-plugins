@@ -23,6 +23,7 @@ import {
 } from '../js/bubble.ts'
 import { bind, DEFAULTS, settings, update } from '../js/store.ts'
 import { widthChanged } from '../js/layout.ts'
+import { nativeStyle } from '../js/style.ts'
 
 let checks = 0
 function check(name, fn) {
@@ -270,8 +271,66 @@ check('a first measurement is taken', () => {
 	assert.equal(widthChanged(Number.NaN, 300), true)
 })
 
+/* ------------------------------------------------------------ the jar --- */
+
+const styled = over => ({ ...DEFAULTS, ...over })
+
+check('the style is the JSON the jar parses', () => {
+	const style = JSON.parse(nativeStyle(styled({})))
+	assert.deepEqual(Object.keys(style).sort(), [
+		'color',
+		'enabled',
+		'padding',
+		'radius',
+		'strokeColor',
+		'strokeWidth',
+	])
+	assert.equal(style.enabled, true)
+	assert.equal(style.color, '#7C5CFF')
+	assert.equal(style.radius, 16)
+	assert.equal(style.strokeWidth, 0)
+	assert.equal(style.padding, 0)
+})
+
+check('a border brings its own colour, and no border is transparent', () => {
+	const off = JSON.parse(nativeStyle(styled({ borderWidth: 0, borderColour: '#FFFFFF' })))
+	assert.equal(off.strokeWidth, 0)
+	assert.equal(off.strokeColor, '#00000000')
+
+	const on = JSON.parse(nativeStyle(styled({ borderWidth: 3, borderColour: '#FFFFFF' })))
+	assert.equal(on.strokeWidth, 3)
+	assert.equal(on.strokeColor, '#FFFFFF')
+})
+
+check('the jar is never sent a value it cannot read', () => {
+	// The jar takes dp numbers and a hex colour. Anything else is clamped or
+	// replaced here rather than on the phone.
+	const wild = JSON.parse(
+		nativeStyle(
+			styled({
+				radius: 900,
+				borderWidth: -4,
+				bubbleColour: 'not a colour',
+				borderColour: '#GGGGGG',
+			}),
+		),
+	)
+	assert.equal(wild.radius, 34, 'radius is clamped to the slider range')
+	assert.equal(wild.strokeWidth, 0, 'a negative border is no border')
+	assert.equal(wild.color, '#7C5CFF', 'an unreadable colour falls back to the approved one')
+	assert.equal(wild.strokeColor, '#00000000')
+})
+
+check('a bubble that is off still describes itself as off', () => {
+	const style = JSON.parse(nativeStyle(styled({ bubbleOn: false })))
+	assert.equal(style.enabled, false)
+})
+
 check('the defaults are what the approved design shows', () => {
 	assert.deepEqual(DEFAULTS, {
+		bubbleOn: true,
+		bubbleColour: '#7C5CFF',
+		borderWidth: 0,
 		mode: 'custom',
 		mine: '#7C5CFF',
 		others: '#2B7FFF',

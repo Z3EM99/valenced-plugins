@@ -65,6 +65,7 @@ export const FilterScopes: Any = lazy(['modules', 'finders', 'filters', 'FilterS
 export const instead: Any = lazy(['patcher', 'instead'])
 export const after: Any = lazy(['patcher', 'after'])
 export const before: Any = lazy(['patcher', 'before'])
+export const native: Any = lazy(['modules', 'native'])
 export const Stores: Any = lazy(['discord', 'flux', 'Stores'])
 export const ToastActionCreators: Any = lazy(['discord', 'actions', 'ToastActionCreators'])
 export const Design: Any = lazy(['discord', 'design', 'Design'])

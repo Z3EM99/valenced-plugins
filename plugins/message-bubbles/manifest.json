@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "com.z3em99.message-bubbles",
 	"name": "Message Bubbles",
-	"description": "Draws a bubble around each message, in a colour you pick or the colour of the person's top role, with its own radius, transparency and border.",
+	"description": "Draws a bubble behind each message, in the colour, corner radius and border you pick.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.18",
+	"version": "1.1.0",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
@@ -15,6 +15,10 @@
 		}
 	},
 	"dist": {
-		"script": "index.js"
+		"script": "index.js",
+		"android": {
+			"path": "plugin.jar",
+			"class": "com.z3em99.messagebubbles.MessageBubbles"
+		}
 	}
 }
