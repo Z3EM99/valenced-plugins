@@ -1579,9 +1579,9 @@ function fakeUser(user: Any, profile: Profile): Any {
 			overrides.display_name_effect_id = look.style.effectId
 			// The same values on their own fields, for a component that reads the record rather than the style object
 			overrides.font_id = look.style.fontId
-			overrides.font = fontNameOf(look.style.fontId)
-			overrides.fontFamily = fontNameOf(look.style.fontId)
-			overrides.font_family = fontNameOf(look.style.fontId)
+			overrides.font = familyFor(fontNameOf(look.style.fontId))
+			overrides.fontFamily = familyFor(fontNameOf(look.style.fontId))
+			overrides.font_family = familyFor(fontNameOf(look.style.fontId))
 			overrides.effect_id = look.style.effectId
 			overrides.effect = effectNameOf(look.style.effectId)
 			overrides.effectName = effectNameOf(look.style.effectId)
@@ -2253,6 +2253,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					traceNameElement(args[0], props)
 					// The client's own name component: a type named after a username, handed a userId and a username
 					captureUsernameType(args[0], props)
+					// And its sibling that draws the display name, where the client builds one
+					captureDisplayNameType(args[0], props)
 					// An element this file built is never wrapped again: the marker first, the props object second
 					if (props[OUR_ROW_MARK] === true) return
 					if (ourRowProps && ourRowProps.has(props)) return
@@ -3012,6 +3014,12 @@ let capturedNameComponent: Any
  */
 let usernameType: Any
 let usernameSaid = false
+/** The sibling that draws the display name rather than the handle: the one a name style's font belongs to */
+let displayNameType: Any
+let displayNameSaid = false
+/** The client's own font families, read from its tables: the form a component that maps an id cannot ignore */
+let fontFamilies: Record<string, string> | null = null
+let fontFamiliesLookedUp = false
 let usernameLookedUp = false
 let previewStyleSaid = -1
 /** What the editor's preview is drawing right now: the name he typed and the style he is picking, before either is saved */
@@ -3208,6 +3216,72 @@ function captureUsernameType(type: Any, props: Any): void {
 	}
 }
 
+/**
+ * The sibling component that draws the DISPLAY NAME, when the client builds one: a name style's font belongs to the display
+ * name, while the handle keeps the ordinary font, which is why the font never moved on the component we captured.
+ */
+function captureDisplayNameType(type: Any, props: Any): void {
+	if (displayNameType || !type || !props || typeof props !== 'object') return
+	try {
+		const label = labelOf(type)
+		if (!/display.?name/i.test(label) || REFUSED_TYPES.test(label)) return
+		for (const key of REFUSED_PROPS) if (key in props) return
+		const shown = (props as Any).displayName ?? (props as Any).globalName ?? (props as Any).name
+		if (typeof shown !== 'string') return
+		const renderable = renderableType(type)
+		if (!renderable) return
+		displayNameType = renderable
+		log(`name preview: the client's display name component is ${label} (handed a display name)`)
+		tellNameDrawer()
+	} catch {
+		// An element that cannot be read says nothing about the display name.
+	}
+}
+
+/**
+ * The client's own font families. Discord maps a font id to a family it has registered, so a table of those names exists
+ * somewhere in the bundle: it is read once, and the family it names for the font he picked is handed over as well as the id.
+ */
+function findFontFamilies(): Record<string, string> {
+	if (fontFamilies) return fontFamilies
+	if (fontFamiliesLookedUp) return {}
+	fontFamiliesLookedUp = true
+	const found: Record<string, string> = {}
+	try {
+		for (const [exports] of lookupModules(() => true) as unknown as Array<[Any, number]>) {
+			for (const holder of [exports, (exports as Any)?.default]) {
+				if (!holder || typeof holder !== 'object') continue
+				for (const [key, value] of Object.entries(holder)) {
+					if (typeof value === 'string') {
+						if (/bangers/i.test(value)) found[key] = value
+						continue
+					}
+					if (!value || typeof value !== 'object') continue
+					for (const [inner, innerValue] of Object.entries(value as Any)) {
+						if (typeof innerValue === 'string' && /bangers/i.test(innerValue)) found[inner] = innerValue
+					}
+				}
+			}
+		}
+	} catch (error) {
+		noteError('font families', error)
+	}
+	fontFamilies = found
+	const entries = Object.entries(found).slice(0, 6).map(([key, value]) => `${key}=${value}`)
+	log(`name preview: font families ${entries.length ? entries.join(',') : 'none found'}`)
+	return found
+}
+
+/** The family the client itself names for a font, or the font's own name when its table cannot be read */
+function familyFor(name: string | undefined): string | undefined {
+	if (!name) return undefined
+	const table = findFontFamilies()
+	for (const [key, value] of Object.entries(table)) {
+		if (key.toLowerCase() === name.toLowerCase() || value.toLowerCase() === name.toLowerCase()) return value
+	}
+	return name
+}
+
 /** The same component when no element has been seen yet: looked up by its name across the registry */
 function findUsernameType(): Any | undefined {
 	if (usernameType) return usernameType
@@ -3307,10 +3381,15 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
 	try {
 		// The client's own name component, drawn the way the client draws it: his id and the name he typed. It reads the
 		// style off the record by id, and the record our UserStore patch answers with carries the pick being edited.
-		const drawer = findUsernameType()
+		const displayDrawer = displayNameType
+		const drawer = displayDrawer ?? findUsernameType()
 		if (drawer) {
 			const id = myId() ?? ''
 			const picked = previewLook?.style
+			if (!displayNameSaid) {
+				displayNameSaid = true
+				log(`name preview: components — display name ${displayDrawer ? labelOf(displayDrawer) : 'none'}, username ${usernameType ? labelOf(usernameType) : 'none'}`)
+			}
 			if (!usernameSaid) {
 				usernameSaid = true
 				log(`name preview: drew with ${labelOf(drawer) || 'the client name component'} for userId ${id}`)
@@ -3324,7 +3403,14 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
 			// The chevron the client puts beside a name in a header is turned off here, and the tag is off in the record
 			return createElement(drawer, {
 				userId: id,
+				// The name under every form: a handle, a display name, and the flag a component may read to choose one
 				username: name,
+				displayName: name,
+				globalName: name,
+				name,
+				isDisplayName: true,
+				variant: 'display-name',
+				type: 'display-name',
 				key: `name-${previewLookStamp}`,
 				// Every name the arrow beside a name could have, all off at once: we cannot read the component's props
 				disableArrow: true,
@@ -3365,9 +3451,10 @@ export function setPreviewLook(name: string | undefined, style: Any | undefined)
 			...style,
 			colors: visibleStyleColours(style.effectId, style.colors),
 			font_id: style.fontId,
-			font: fontNameOf(style.fontId),
-			fontFamily: fontNameOf(style.fontId),
-			font_family: fontNameOf(style.fontId),
+			// The family the client itself names for this font, when its table can be read: the one form it cannot ignore
+			font: familyFor(fontNameOf(style.fontId)),
+			fontFamily: familyFor(fontNameOf(style.fontId)),
+			font_family: familyFor(fontNameOf(style.fontId)),
 			effect_id: style.effectId,
 			effect: effectNameOf(style.effectId),
 			effectName: effectNameOf(style.effectId),
