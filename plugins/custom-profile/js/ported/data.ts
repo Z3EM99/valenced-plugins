@@ -298,8 +298,25 @@ export const AVATAR_DECORATIONS = [
     { id: "1197344636558114986", label: "Implant" },
 ];
 
-export function getDecorationUrl(assetId: string, animated = false): string {
-    return `https://cdn.discordapp.com/media/v1/collectibles-shop/${assetId}/${animated ? "animated" : "static"}`;
+/** The sizes Discord answers a decoration picture at; anything between them is refused */
+const DECORATION_SIZES = [16, 32, 48, 64, 96, 128, 256];
+
+/**
+ * The address Discord answers for a decoration picture.
+ *
+ * The old `/media/v1/collectibles-shop/<asset>/static` path is gone from the cdn - it answers NoSuchKey - so this is
+ * the form Discord's own api documents instead: the preset path, with a webp at a power-of-two size. Tested against
+ * the real cdn with a real decoration asset: 200 image/webp at every size below.
+ */
+export function getDecorationUrl(assetId: string, _animated = false, size = 128): string {
+    const asset = String(assetId ?? "").trim();
+    const px = DECORATION_SIZES.reduce((best, step) => (Math.abs(step - size) < Math.abs(best - size) ? step : best), DECORATION_SIZES[0]);
+    return `${CDN}/avatar-decoration-presets/${asset}.webp?size=${px}`;
+}
+
+/** The full-size png of the same picture, for when a sized webp is refused */
+export function getDecorationPngUrl(assetId: string): string {
+    return `${CDN}/avatar-decoration-presets/${String(assetId ?? "").trim()}.png`;
 }
 
 /**

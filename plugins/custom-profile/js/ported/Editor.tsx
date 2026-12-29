@@ -23,7 +23,7 @@ import { getStore } from "../adapters/common";
 import { toastError } from "../adapters/hooks";
 import { choose, confirmAction, pickColor, pickDate, prompt } from "../adapters/dialogs";
 import {
-    AVATAR_DECORATIONS, BADGES, BOOST_ICONS, BOOST_LABELS, CollectibleType, type CustomProfileData, type DisplayNameStyles, getDecorationUrl,
+    AVATAR_DECORATIONS, BADGES, BOOST_ICONS, BOOST_LABELS, CollectibleType, type CustomProfileData, type DisplayNameStyles, getDecorationPngUrl, getDecorationUrl,
     GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
 } from "./data";
 import { knownStyle, nameEffects, nameFonts } from "./discordTables";
@@ -627,7 +627,16 @@ function shopPicture(item: any): string | undefined {
             // return cannot be told apart from a helper that was never found
             if (!pictureSaid) {
                 pictureSaid = true;
-                const shape = raw === undefined ? "nothing" : typeof raw === "string" ? `"${raw.slice(0, 90)}"` : `${typeof raw} ${Object.keys(raw ?? {}).slice(0, 6).join(",")}`;
+                let shape: string;
+                if (raw === undefined) shape = "nothing";
+                else if (typeof raw === "string") shape = `"${raw.slice(0, 90)}"`;
+                else {
+                    try {
+                        shape = JSON.stringify(raw).slice(0, 240);
+                    } catch (error: any) {
+                        shape = `${typeof raw}, which would not stringify: ${String(error?.message ?? error).slice(0, 60)}`;
+                    }
+                }
                 log(`shop: picture helper ${pictureHelper.name} answered ${shape}${failure}`);
             }
             const url = usableUrl(raw);
@@ -1010,9 +1019,10 @@ const DecorationPicker = remember(function DecorationPicker({ selected, shop, se
             .filter(dec => !seen.has(dec.id) && !!seen.add(dec.id))
             .map(dec => {
                 const item = (dec as any).item;
-                // Discord's own address first: one this plugin builds is refused by the cdn
-                const url = shopPicture(item) ?? shopPicture({ asset: (dec as any).asset ?? dec.id });
-                return { id: dec.id, name: dec.label, asset: item?.asset as string | undefined, thumbnail: url ? shopThumbnail(url, thumbSizes().decoration, thumbSizes().decoration) : undefined };
+                // The one address form the cdn answers for a decoration, built from the item's own asset
+                const asset = (item?.asset as string | undefined) ?? ((dec as any).asset as string | undefined);
+                const url = asset ? getDecorationUrl(asset, true, 64) : shopPicture(item);
+                return { id: dec.id, name: dec.label, asset: item?.asset as string | undefined, thumbnail: url ?? undefined, fallback: asset ? getDecorationPngUrl(asset) : undefined };
             });
     }, [shop]);
     // The sku is what the record names, and the asset is what Discord draws the picture from: both are kept, because
@@ -1032,8 +1042,7 @@ const EffectPicker = remember(function EffectPicker({ selected, shop, set, loadi
         // The shop's preview, like Endcord PC, but shrunk to the tile: the originals are over a megabyte each, and the
         // list shows dozens at once
         const preview = item.thumbnailPreviewSrc ?? item.staticFrameSrc ?? item.reducedMotionSrc;
-        const url = typeof preview === "string" ? preview : shopPicture(item);
-        return { id: skuId, name, thumbnail: typeof url === "string" ? shopThumbnail(url, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
+        return { id: skuId, name, thumbnail: typeof preview === "string" ? shopThumbnail(preview, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick effect", () => set("profileEffectId", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection loading={loading} label={t("Profile Effect")} items={items} tile={EFFECT_TILE} selected={selected} fit="cover" named={true}
@@ -1050,8 +1059,26 @@ function frameThumbnail(frame: ShopCollectible): string | undefined {
     return layer ? `https://cdn.discordapp.com/media/v1/collectibles-shop/${frame.skuId}/${layer.id}/static` : undefined;
 }
 
+/** The fields a shop item actually carries, said once per section, so a form can be tested against a real one */
+const fieldsSaid = new Set<string>();
+function sayFields(where: string, item: any): void {
+    if (fieldsSaid.has(where)) return;
+    fieldsSaid.add(where);
+    try {
+        const keys = item && typeof item === "object" ? Object.keys(item) : [];
+        const shaped = keys.filter(key => {
+            const value = (item as any)[key];
+            return typeof value === "string" && (value.startsWith("http") || value.startsWith("/"));
+        });
+        log(`shop fields: ${where} keys ${keys.slice(0, 24).join(",")}; address-shaped ${shaped.map(key => `${key}=${String((item as any)[key]).slice(0, 60)}`).join(" | ") || "none"}`);
+    } catch (error: any) {
+        log(`shop fields: ${where} could not be read: ${String(error?.message ?? error).slice(0, 60)}`);
+    }
+}
+
 const FramePicker = remember(function FramePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(frame => {
+        if (frame?.item) sayFields("frame", frame.item);
         const own = shopPicture(frame.item);
         const image = own ? shopThumbnail(own, thumbSizes().frame.width, thumbSizes().frame.height) : undefined;
         const layer = frameThumbnail(frame);
@@ -1063,11 +1090,14 @@ const FramePicker = remember(function FramePicker({ selected, shop, set, loading
 });
 
 const NameplatePicker = remember(function NameplatePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
-    const items = useMemo(() => shop.map(plate => ({
+    const items = useMemo(() => shop.map(plate => {
+        if (plate?.item) sayFields("nameplate", plate.item);
+        return {
         id: plate.skuId,
         name: plate.name,
         thumbnail: (() => { const own = shopPicture(plate.item); return own ? shopThumbnail(own, thumbSizes().nameplate.width, thumbSizes().nameplate.height) : undefined; })(),
-    })), [shop]);
+        };
+    }), [shop]);
     const pick = useCallback((id: string) => attempt("pick nameplate", () => {
         const plate = shop.find(p => p.skuId === id);
         // What Discord keeps on a user for their nameplate, as Endcord PC saves it

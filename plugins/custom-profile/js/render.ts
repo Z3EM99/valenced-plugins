@@ -22,7 +22,7 @@ import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
 import { badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
 import { log, noteError } from './log'
-import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
+import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS, getDecorationUrl } from './ported/data'
 import {
 	bumpVersion,
 	dataVersion,
@@ -191,9 +191,12 @@ const drawnSaid = new Set<string>()
 
 type Ring = { sku: string; asset: string; url: string; source: { uri: string } }
 
-/** The picture Discord builds for a decoration: the asset names the file, its prefix says whether it moves */
+/**
+ * The picture for a decoration, from the one address form the cdn answers: the preset path with a sized webp. The
+ * media/v1/collectibles-shop path this used to build is gone from the cdn and answers NoSuchKey.
+ */
 function ringFor(asset: string): Ring {
-	const url = `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${asset.startsWith('a_') ? 'animated' : 'static'}`
+	const url = getDecorationUrl(asset, asset.startsWith('a_'), 128)
 	return { sku: asset, asset, url, source: { uri: url } }
 }
 
