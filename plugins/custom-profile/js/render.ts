@@ -361,10 +361,16 @@ function censusDecoration(props: Any): void {
 	}
 }
 
+/** Entry points that answer a list, a table or a function rather than one decoration: never substituted */
+const LIST_SHAPED = /section|purchase|categor|list|table|count|all/i
+
 /** One entry point that can answer a decoration, answering ours for him and its own for everyone else */
 function decorationEntry(name: string, original: Any): Any {
 	return function (this: Any, ...args: Any[]) {
 		const ring = decorationNow()
+		// A list, a section list or a purchase table is not one decoration: those answers are handed back exactly as
+		// they came, because a caller that maps or calls them breaks the moment the shape changes
+		if (LIST_SHAPED.test(name)) return original.apply(this, args)
 		const first = args[0]
 		// A size is asked with a word as often as with a number, and a word is not a user: those calls are answered
 		// with a size whether or not the argument names him, because that is what a ring with no size was missing
@@ -400,6 +406,7 @@ function decorationEntry(name: string, original: Any): Any {
 		}
 		const answer = original.apply(this, args)
 		said()
+		if (Array.isArray(answer) || typeof answer === 'function') return answer
 		if (typeof answer === 'string') return ring!.url
 		if (answer && typeof answer === 'object') {
 			if ('uri' in answer) return ring!.source
@@ -501,6 +508,8 @@ let rowTypeSaid = false
 /** The marker carried by every element this file builds for the row, so the hook never treats one as a client row */
 const OUR_ROW_MARK = '__mbRows'
 const ourRowProps: Any = typeof WeakSet === 'function' ? new WeakSet() : undefined
+/** Props of an element whose badge row was already sliced, so a re-render cannot stack rows */
+const rowsSliced = typeof WeakSet === 'function' ? new WeakSet<object>() : undefined
 /** One element type may be wrapped this many times in a second; past that the wrapping stops, so a loop cannot freeze */
 const MAX_WRAPS_PER_SECOND = 50
 let wrapWindow: { at: number; counts: Map<string, number> } = { at: 0, counts: new Map() }
@@ -1970,6 +1979,9 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 										log('badge rows: left alone, the element has no badges array')
 									}
 								} else {
+									// One slice per element: an element already sliced is never sliced again, so rows cannot stack
+									if (rowsSliced?.has(props)) return
+									rowsSliced?.add(props)
 									const plan = slicedRows(args[0], props, list)
 									if ('node' in plan) {
 										if (!withinWrapBudget(String(typeName || 'unnamed'))) return
