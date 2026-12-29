@@ -295,7 +295,7 @@ export function presetsOf(id: string): SavedPreset[] {
 /** Which accounts the document actually holds presets for, for the read line in the log */
 export const presetKeys = (): string => Object.keys(plain(saved.presets ?? {})).join(", ") || "none";
 
-export function setPresets(id: string, list: SavedPreset[]) {
+export function setPresets(id: string, list: SavedPreset[], options?: { allowEmpty?: boolean }) {
     whenLoaded(() => {
         // A write made before the document was read would store this screen's empty list over the saved one
         if (!portedLoaded()) {
@@ -303,28 +303,30 @@ export function setPresets(id: string, list: SavedPreset[]) {
             return;
         }
         // Only a list is ever stored: a value that is not one (an older build could leave a flag there) is dropped
-        const safe = Array.isArray(list) ? plain(list) : [];
         if (!Array.isArray(list)) log(`presets: not a list (${typeof list}), storing an empty one`);
-        if (safe.length) pendingPresets.set(id, safe);
-        else pendingPresets.delete(id);
+        const safe = Array.isArray(list) ? plain(list) : [];
+        // An empty list over a stored one is a wipe. It is only written when the screen says it came from deleting the
+        // last preset: a screen that opened before the list was read, or a retry, must never empty it.
+        const held = presetsUnder(id);
+        if (!safe.length && held.length && !options?.allowEmpty) {
+            log(`presets: refusing to write an empty list over ${held.length}, nothing written`);
+            return;
+        }
         // One flat key holding the list itself, and the account record, which is what survives a restart. The document's
         // presets section is no longer written: an old build put a boolean there and that boolean broke every read.
-        writeFlat(FLAT_PRESETS, safe);
-        try {
-            const ported = readPorted();
-            const record = { ...(ported.accounts?.[id] ?? {}), presets: safe };
-            writeSection("accounts", { ...ported.accounts, [id]: record });
-        } catch (error) {
-            noteError("presets: account record", error);
-        }
-        // The same list goes into the account record, which is what still holds after the app is closed
-        try {
-            const ported = readPorted();
-            const record = { ...(ported.accounts?.[id] ?? {}), presets: safe };
-            writeSection("accounts", { ...ported.accounts, [id]: record });
-        } catch (error) {
-            noteError("presets: account record", error);
-        }
+        const write = () => {
+            if (safe.length) pendingPresets.set(id, safe);
+            else pendingPresets.delete(id);
+            writeFlat(FLAT_PRESETS, safe);
+            try {
+                const ported = readPorted();
+                const record = { ...(ported.accounts?.[id] ?? {}), presets: safe };
+                writeSection("accounts", { ...ported.accounts, [id]: record });
+            } catch (error) {
+                noteError("presets: account record", error);
+            }
+        };
+        write();
         // What the document holds now, not what it held a moment before the write
         const now = presetsOf(id).length;
         // The value itself, not just its length: a write that lands as the wrong shape says so here
@@ -336,11 +338,11 @@ export function setPresets(id: string, list: SavedPreset[]) {
             shape = "unreadable";
         }
         log(`presets: stored ${now} for ${id}; value in document: ${shape}; ${portedState()}`);
-        if (now !== list.length) {
-            // A write that did not land is tried once more, before the screen is closed on it
+        if (now !== safe.length) {
+            // A write that did not land is tried once more, through the same two places, before the screen is closed on it
             setTimeout(() => {
                 try {
-                    writeSection("presets", { ...plain(saved.presets ?? {}), [id]: plain(list) });
+                    write();
                     log(`presets: retried, ${presetsOf(id).length} for ${id}`);
                 } catch (error) {
                     noteError("presets: retry", error);

@@ -112,6 +112,8 @@ export interface Settings {
 	ported?: PortedSaved
 	/** Whether the profile screen shows the custom look too. Off unless he turns it on. */
 	lookInEdit: boolean
+	/** Whether the row draws every badge he has instead of collapsing the rest behind a "+N". */
+	showAllBadges: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -121,6 +123,7 @@ export const DEFAULTS: Settings = {
 	badgeArt: {},
 	ported: { accounts: {}, enabled: {}, presets: {}, layouts: {} },
 	lookInEdit: false,
+	showAllBadges: false,
 }
 
 let storage: JsonStorage<Settings> | null = null
@@ -170,6 +173,7 @@ export function settings(): Settings {
 		// The editor's own record lives in this document; a save that left it out would delete it
 		ported: (cached?.ported ?? DEFAULTS.ported) as PortedSaved,
 		lookInEdit: cached?.lookInEdit === true,
+		showAllBadges: cached?.showAllBadges === true,
 	}
 }
 
@@ -221,6 +225,10 @@ export function saveProfile(profile: Profile): void {
 
 export function setLookInEdit(lookInEdit: boolean): void {
 	save({ ...settings(), lookInEdit })
+}
+
+export function setShowAllBadges(showAllBadges: boolean): void {
+	save({ ...settings(), showAllBadges })
 }
 
 export function setEnabled(enabled: boolean): void {

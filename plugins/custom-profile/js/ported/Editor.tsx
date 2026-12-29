@@ -27,11 +27,14 @@ import {
     GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
 } from "./data";
 import { knownStyle, nameEffects, nameFonts } from "./discordTables";
+import { fontShape } from "../fontShapes";
 import { badgeTypeId } from "./badges";
-import { badgeOrderEntries } from "../render";
+import { badgeOrderEntries, redraw } from "../render";
 import JoinCard from "./JoinCard";
 import { directoryTierIcons } from "../render";
 import { shareMyProfile } from "./publish";
+import { bumpVersion } from "../store";
+import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
 
 const BRAND = "#5865f2";
@@ -290,9 +293,9 @@ function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; cur
         setLocal(found);
     }, [owner]);
 
-    const update = (next: SavedPreset[]) => {
+    const update = (next: SavedPreset[], options?: { allowEmpty?: boolean }) => {
         try {
-            setPresets(owner, next);
+            setPresets(owner, next, options);
             setLocal(next);
             log(`presets: wrote ${next.length} for ${owner}: ${next.map(p => p.name).join(", ") || "none"}`);
         } catch (error) {
@@ -313,7 +316,7 @@ function PresetsBar({ accountId, currentData, onLoad }: { accountId: string; cur
                 <Image source={findAssetId("BookmarkIcon")} style={{ width: 13, height: 13, tintColor: semanticColorOf("ICON_DEFAULT", "INTERACTIVE_ICON_DEFAULT") }} />
                 <Text variant="text-xs/semibold" color="text-default">{p.name}</Text>
             </Pressable>
-            <Pressable onPress={() => confirmAction(t("Delete preset"), t("Delete"), () => update(presets.filter((_, j) => j !== i)), t("Cancel"))} accessibilityLabel={t("Delete preset")} hitSlop={8} style={{ paddingHorizontal: 4 }}>
+            <Pressable onPress={() => confirmAction(t("Delete preset"), t("Delete"), () => update(presets.filter((_, j) => j !== i), { allowEmpty: presets.length === 1 }), t("Cancel"))} accessibilityLabel={t("Delete preset")} hitSlop={8} style={{ paddingHorizontal: 4 }}>
                 <Text variant="text-xs/bold" color="text-muted">x</Text>
             </Pressable>
         </View>)}
@@ -327,25 +330,41 @@ type Setter = <K extends keyof CustomProfileData>(key: K, val: CustomProfileData
  * The order the row draws his badges in. Discord's panel gates reordering behind Nitro, so the plugin offers its own:
  * the order is kept per account and the row follows it.
  */
-const BadgeOrder = function BadgeOrder({ data }: { data: CustomProfileData }) {
+export const BadgeOrder = function BadgeOrder({ data }: { data: CustomProfileData }) {
     const styles = useStyles();
     const id = myId();
     const layout = layoutOf(id);
-    const entries = badgeOrderEntries(data as any);
+    // The editor holds the screen's data, the row draws the profile shape: the order is worked out from the same
+    // conversion the row uses, which is why the section listed nothing while it was handed the raw data.
+    const entries = badgeOrderEntries(dataToProfile(data));
+    // The order he moves is the order the row draws: one array, kept in the document, and the row reads it from there
+    const [moved, setMoved] = useState<number[] | null>(null);
     if (entries.length < 2) return null;
-    const order = (layout.order?.length ? layout.order : entries.map(entry => badgeTypeId(entry.key)));
+    const ids = entries.map(entry => badgeTypeId(entry.key));
+    const stored = (layout.order ?? []).filter(value => ids.includes(value));
+    const order = moved ?? [...stored, ...ids.filter(value => !stored.includes(value))];
+    const rank = new Map(order.map((value, at) => [value, at]));
+    const shown = [...entries].sort((a, b) => (rank.get(badgeTypeId(a.key)) ?? 999) - (rank.get(badgeTypeId(b.key)) ?? 999));
     const move = (at: number, by: number) => {
-        const next = [...order];
         const to = at + by;
-        if (to < 0 || to >= next.length) return;
-        const held = next[at];
-        next[at] = next[to];
-        next[to] = held;
+        if (to < 0 || to >= shown.length) return;
+        const next = [...order];
+        const from = next.indexOf(badgeTypeId(shown[at].key));
+        const target = next.indexOf(badgeTypeId(shown[to].key));
+        if (from < 0 || target < 0) return;
+        const held = next[from];
+        next[from] = next[target];
+        next[target] = held;
+        setMoved(next);
         if (id) saveLayout(id, { ...layout, order: next });
+        // The row reads the same order through the layout it is given on each draw, so the version moves and it redraws
+        bumpVersion();
+        redraw();
+        log(`badge order saved: ${next.join(",")}`);
     };
     return <Stack spacing={8}>
         <SectionLabel>{t("Badge order")}</SectionLabel>
-        {entries.map((entry, at) => <View key={`${entry.key}-${at}`} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        {shown.map((entry, at) => <View key={`${entry.key}-${at}`} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <PlainText style={[styles.pillLabel, { flex: 1 }]} numberOfLines={1}>{entry.label}</PlainText>
             <Pill label="Up" active={false} onPress={() => move(at, -1)} />
             <Pill label="Down" active={false} onPress={() => move(at, 1)} />
@@ -353,6 +372,7 @@ const BadgeOrder = function BadgeOrder({ data }: { data: CustomProfileData }) {
         <Text variant="text-xs/medium" color="text-muted">{t("The row draws the badges in this order.")}</Text>
     </Stack>;
 };
+
 
 type BadgeData = Pick<CustomProfileData, "badgeFlags" | "nitroLevel" | "boostMonths" | "customBadgeIds" | "tieredBadges" | "oldName">;
 
@@ -1050,7 +1070,16 @@ export function pickStyle(current: DisplayNameStyles, patch: Partial<DisplayName
  */
 function styleText({ font, effect, color, color2 }: { font?: string; effect?: string; color?: string; color2?: string; }): any {
     const text: any = { fontSize: 22, color: color ?? "#ffffff" };
-    if (font) text.fontFamily = font;
+    // The font as the shape this screen can draw: the family, weight, slant, spacing and case of the closest face the
+    // platform has. A family name the client never registered draws in the default face, which made every tile alike.
+    const shape = fontShape(font);
+    if (shape) {
+        text.fontFamily = shape.family;
+        if (shape.weight) text.fontWeight = shape.weight;
+        if (shape.style) text.fontStyle = shape.style;
+        if (shape.letterSpacing !== undefined) text.letterSpacing = shape.letterSpacing;
+        if (shape.transform) text.textTransform = shape.transform;
+    }
     if (effect === "Neon" || effect === "Glow") {
         text.textShadowColor = color2 ?? color ?? "#ffffff";
         text.textShadowRadius = 6;

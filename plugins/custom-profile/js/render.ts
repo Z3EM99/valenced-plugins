@@ -17,7 +17,7 @@ import { getModules, lookupModule, lookupModules } from '@valenced/modules/finde
 import { withName, withProps } from '@valenced/modules/finders/filters'
 import { dataToProfile, projectToProfile, signedInId } from './bridge'
 import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
-import { applyLayout, badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
+import { badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
@@ -222,6 +222,10 @@ let surfacesModules = 0
 let surfacesSaid = false
 let surfacesWalked = false
 let rowSaid = false
+let overflowSaid = false
+let catalogSaid = false
+/** The list the row is answered with, and the data it was worked out from */
+let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
 
 function collectSurfaces(exports: Any): void {
@@ -306,34 +310,119 @@ function findBadgeHook(): { holder: Any; key: string; } | null {
 let directoryCache: { version: number; entries: Any[]; } | null = null
 let directoryShapeSaid = false
 
+/** A badge as the directory carries it: an id and something to draw it with, and no store plumbing */
+function badgeShaped(value: Any): boolean {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+	const id = value.badge_id ?? value.id
+	const named = typeof id === 'string' && !!id && id.length <= 64
+	// A few of Discord's own directory entries carry a number for an id
+	if (!named && !(typeof id === 'number' && Number.isFinite(id))) return false
+	return 'icon' in value || 'description' in value || 'name' in value || 'image' in value
+}
+
+/** A list of badges, from an array, a Map or an object keyed by id */
+function badgeListIn(value: Any): Any[] | undefined {
+	try {
+		let list: Any[]
+		if (value instanceof Map) list = [...value.values()]
+		else if (Array.isArray(value)) list = value
+		else if (value && typeof value === 'object') list = Object.values(value)
+		else return undefined
+		const shaped = list.filter(badgeShaped)
+		// A list is only taken as the directory when it is mostly badges: a module of mixed exports is not one
+		if (shaped.length < 3 || shaped.length < list.length * 0.8) return undefined
+		return shaped
+	} catch {
+		return undefined
+	}
+}
+
+/**
+ * The badges a store holds, read from its own fields and from the getters on its prototype. A MobX store answers
+ * Object.keys with its plumbing only (_changeCallbacks and the like), which is why reading it that way found nothing.
+ */
+function badgesInStore(store: Any): Any[] | undefined {
+	if (!store) return undefined
+	for (const name of ['getBadges', 'getDirectory', 'getAll', 'getCatalog']) {
+		try {
+			const method = store[name]
+			if (typeof method !== 'function') continue
+			const answer = badgeListIn(method.call(store, myId()))
+			if (answer) return answer
+		} catch {
+			// The next name.
+		}
+	}
+	const keys = new Set<string>(['badges', 'directory', 'catalog', 'catalogue', 'all', 'items', 'list', 'map', 'entries', 'byId', 'by_id'])
+	try {
+		let proto = Object.getPrototypeOf(store)
+		while (proto && proto !== Object.prototype) {
+			for (const key of Object.getOwnPropertyNames(proto)) keys.add(key)
+			proto = Object.getPrototypeOf(proto)
+		}
+	} catch {
+		// Own keys only.
+	}
+	try {
+		for (const key of Object.getOwnPropertyNames(store)) keys.add(key)
+	} catch {
+		// Whatever the first pass found.
+	}
+	for (const key of keys) {
+		try {
+			const answer = badgeListIn(store[key])
+			if (answer) return answer
+		} catch {
+			// A getter that throws is not the directory.
+		}
+	}
+	return undefined
+}
+
+/** The last resort: any module holding a badge-shaped list, read with the synchronous finder, once */
+function badgesInModules(): Any[] | undefined {
+	try {
+		for (const module of lookupModules(() => true) as unknown as Any[]) {
+			for (const holder of [module, (module as Any)?.default]) {
+				const answer = badgeListIn(holder)
+				if (answer && answer.length >= 10) return answer
+			}
+		}
+	} catch (error) {
+		noteError('badge directory scan', error)
+	}
+	return undefined
+}
+
 function directoryEntries(): Any[] {
 	const cached = directoryCache
 	if (cached && cached.version === dataVersion()) return cached.entries
-	const entries: Any[] = []
+	let entries: Any[] = []
+	const tried: string[] = []
 	try {
-		let store = findStore('BadgeDirectoryStore', ['getBadges'])
+		let store: Any
+		try {
+			store = findStore('BadgeDirectoryStore', ['getBadges'])
+		} catch {
+			store = undefined
+		}
 		if (!store) {
 			try {
 				const direct = (Stores as Any)?.BadgeDirectoryStore
-				if (direct && (typeof direct.getBadges === 'function' || direct.badges)) store = direct
+				if (direct && typeof direct === 'object') store = direct
 			} catch {
 				// Nothing to fall back to.
 			}
 		}
-		let list: Any[] | undefined
-		try {
-			const value = store?.getBadges?.(myId())
-			if (Array.isArray(value)) list = value
-		} catch {
-			// The next shape.
+		tried.push(store ? 'store' : 'no store')
+		const fromStore = badgesInStore(store)
+		if (fromStore) entries = fromStore
+		// The store the name finds can be a base object with no data on it: the directory is then looked for by shape
+		if (!entries.length) {
+			tried.push('module scan')
+			const fromModules = badgesInModules()
+			if (fromModules) entries = fromModules
 		}
-		if (!list) {
-			const raw = store?.badges ?? store?.directory ?? store?.catalog
-			if (raw instanceof Map) list = [...raw.values()]
-			else if (raw && typeof raw === 'object') list = Object.values(raw)
-		}
-		if (Array.isArray(list)) entries.push(...list)
-		// Said once, so the next log shows whether the store was there at all and what it holds
 		if (!entries.length && !directoryShapeSaid) {
 			directoryShapeSaid = true
 			let shape = 'no store'
@@ -342,7 +431,10 @@ function directoryEntries(): Any[] {
 			} catch {
 				shape = 'store unreadable'
 			}
-			log(`badge directory: nothing to read (${shape})`)
+			log(`badge directory: nothing to read (${tried.join(', ')}; ${shape})`)
+		} else if (entries.length && !directoryShapeSaid) {
+			directoryShapeSaid = true
+			log(`badge directory: ${entries.length} entries from ${tried.filter(step => step !== 'no store').join(' then ')}`)
 		}
 	} catch (error) {
 		noteError('badge directory', error)
@@ -439,6 +531,18 @@ function badgeEntry(names: string[], description: string, tierName?: string, fal
 	return entry
 }
 
+/**
+ * The row's list in the order he set. A badge's place is worked out from its key with the same function the editor
+ * moves it by, and one whose id is not in the order keeps the place it was built in, after the ones that are.
+ */
+function orderedByLayout(list: Any[], saved: { order?: number[]; hidden?: number[] }): Any[] {
+	const keyOf = (entry: Any) => String(entry?.id ?? entry?.badge_id ?? '').replace(PROFILE_BADGE_PREFIX, '')
+	const hidden = new Set((saved.hidden ?? []).map(value => String(value)))
+	const kept = list.filter(entry => !hidden.has(String(badgeTypeId(keyOf(entry)))))
+	const rank = new Map((saved.order ?? []).map((value, at) => [String(value), at]))
+	return [...kept].sort((a, b) => (rank.get(String(badgeTypeId(keyOf(a)))) ?? 999) - (rank.get(String(badgeTypeId(keyOf(b)))) ?? 999))
+}
+
 function badgeList(profile: Profile): Any[] | undefined {
 	const badges = profile.badges
 	if (!badges) return undefined
@@ -502,13 +606,29 @@ function badgeList(profile: Profile): Any[] | undefined {
 	}
 
 	if (!list.length) return undefined
-	// The order and the hidden ones he set in Discord's badge panel are kept per account: the row follows them
+	// The order and the hidden ones he set, in our own screen or in Discord's panel, are kept per account: the row
+	// follows them. The order is matched on our own badge key, which is what the editor moves, so the list he moves is
+	// the list the row draws.
 	try {
 		const saved = layoutOf(myId())
-		if (saved && (saved.order?.length || saved.hidden?.length)) return applyLayout(list)
+		if (saved && (saved.order?.length || saved.hidden?.length)) return orderedByLayout(list, saved)
 	} catch {
 		// The row keeps the order it was built in.
 	}
+	return list
+}
+
+/**
+ * The list the badge row is answered with: worked out once from the saved profile and kept until the saved data
+ * changes. Every caller gets this same list, whether it asks before the badge directory arrived or after it, so the
+ * count on a row cannot change between screens for the same saved state.
+ */
+function rowBadges(): Any[] | undefined {
+	const version = dataVersion()
+	if (rowCache && rowCache.version === version) return rowCache.list
+	const profile = profileNow()
+	const list = profile ? badgeList(profile) : undefined
+	rowCache = { version, list }
 	return list
 }
 
@@ -607,7 +727,7 @@ function fakeProfile(record: Any, profile: Profile): Any {
 	}
 	if (profile.createdAt) overrides.createdAt = `${profile.createdAt}T00:00:00.000Z`
 
-	const badges = badgeList(profile)
+	const badges = rowBadges()
 	// The record carries the list as well as the hook answering it: his build draws the row from one of the two, and
 	// an empty record was what let the real badges through instead of ours.
 	// Only when the hook is not answering the row: both together showed every badge twice and doubled the overflow
@@ -1135,7 +1255,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 								// with something else entirely
 								const looksLikeBadges = result.length === 0 || result.every((item: Any) => item && typeof item === 'object' && 'id' in item && ('description' in item || 'icon' in item))
 								if (!looksLikeBadges) return result
-								const ours = badgeList(profile)
+								const ours = rowBadges()
 								if (!ours || !ours.length) return result
 								return ours
 							} catch {
@@ -1168,6 +1288,38 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						if (typeof value === 'string') return isMe(value)
 						return isMe(value.id ?? value.userId ?? value.user?.id)
 					}
+					// The overflow counter beside a badge row: Discord draws "+19" from a count it works out itself, so the
+					// number it was handed is logged next to the length of the list the row got
+					const overflowIn = (value: Any, depth = 0): number | undefined => {
+						if (depth > 3) return undefined
+						if (typeof value === 'string') {
+							const match = /^\+(\d{1,4})$/.exec(value.trim())
+							return match ? Number(match[1]) : undefined
+						}
+						if (typeof value === 'number') return undefined
+						if (Array.isArray(value)) {
+							for (const item of value) {
+								const found = overflowIn(item, depth + 1)
+								if (found !== undefined) return found
+							}
+							return undefined
+						}
+						if (value && typeof value === 'object' && value.props) return overflowIn(value.props.children, depth + 1)
+						return undefined
+					}
+					let blankOverflow = false
+					const shownOverflow = overflowIn(props.children)
+					if (shownOverflow !== undefined) {
+						const ours = rowBadges()
+						if (!overflowSaid) {
+							overflowSaid = true
+							log(`badge overflow: the element shows +${shownOverflow}; the row list is ${ours?.length ?? 'none'} long; badgeFlags ${String(profile.badges?.flags ?? 'none')}`)
+						}
+						// With the switch on nothing is collapsed, so a count beside the row would be a lie. Only an element
+						// whose whole content is that count is touched: a line with other text in it is left alone.
+						const onlyCount = typeof props.children === 'string' || (Array.isArray(props.children) && props.children.filter(Boolean).length === 1)
+						blankOverflow = settings().showAllBadges === true && onlyCount
+					}
 					// A badge of ours, drawn from its own picture
 					const badgePicture = (value: Any): string | undefined => {
 						if (!value || typeof value !== 'object') return undefined
@@ -1182,6 +1334,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						return
 					}
 					let next: Any = props
+					if (blankOverflow) next = { ...next, children: '' }
 					// The element that draws a user or a profile is handed ours instead of the record the server sent:
 					// this is the route that does not need a module name, because it acts on the props being drawn
 					if (props.user && mine(props.user) && typeof props.user === 'object') {
@@ -1204,22 +1357,34 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (props.profile && typeof props.profile === 'object' && mine(props.profile.userId ?? props.profile.id ?? props.profile.user)) {
 						next = { ...next, profile: fakeProfile(props.profile, profile) }
 					}
-					// The badge row: an element holding the badges of the account that is ours gets our list
-					if (Array.isArray(props.badges) && mine(props.userId)) {
-						const ours = badgeList(profile)
-						if (ours) {
-							// Exactly his list, never the catalogue mixed in, and said once so the log shows what the row got
-							next = { ...next, badges: ours }
-							if (!rowSaid) {
-								rowSaid = true
-								log(`badge row: handed ${ours.length} badges for ${String(props.userId).slice(0, 20)}`)
+					// The badge row: an element holding the badges of the account that is ours gets our list, and so does
+					// one already carrying a badge of ours, which is how a row drawn without an id is recognised
+					if (Array.isArray(props.badges)) {
+						const carriesOurs = props.badges.some((entry: Any) => String(entry?.id ?? entry?.badge_id ?? '').startsWith(PROFILE_BADGE_PREFIX))
+						const who = props.userId ?? props.user?.id ?? props.user ?? props.profile?.userId
+						if (mine(props.userId) || (carriesOurs && (who === undefined || mine(who)))) {
+							const ours = rowBadges()
+							if (ours) {
+								// Exactly his list, never the catalogue mixed in, and the count and ids said once per draw
+								next = { ...next, badges: ours }
+								// With the switch on the row is asked to draw all of them: every name a row of Discord's may
+								// read for its limit is set past the list's length, and the count it would add is blanked below
+								if (settings().showAllBadges) {
+									const all = ours.length
+									next = { ...next, maxBadges: all, maxVisibleBadges: all, maxVisible: all, limit: all, showAllBadges: true, showAll: true }
+								}
+								if (!rowSaid) {
+									rowSaid = true
+									const ids = ours.map((entry: Any) => String(entry?.id ?? '')).join(',')
+									log(`badge row: handed ${ours.length} badges (in ${props.badges.length}) for ${String(props.userId ?? 'no id').slice(0, 20)}; ids: ${ids}`)
+								}
 							}
 						}
 					}
 					// The catalogue the edit screen lists: ours are owned there, and a badge of ours never appears a
 					// second time as something to unlock
 					if (Array.isArray(props.catalogBadges) && (mine(props.userId) || !props.userId)) {
-						const ours = badgeList(profile) ?? []
+						const ours = rowBadges() ?? []
 						const ourNames = new Set(ours.map(entry => String(entry.name ?? entry.description ?? '').toLowerCase()))
 						const kept = props.catalogBadges.filter((item: Any) => {
 							if (!item || typeof item !== 'object') return true
@@ -1229,7 +1394,15 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							if (item.owned === false && ourNames.has(name)) return false
 							return true
 						})
-						next = { ...next, catalogBadges: [...kept, ...ours] }
+						// Ours are added only when the catalogue does not already carry them: a list that grows by every
+						// badge of ours is what made a count beside it read as a total he never set
+						const alreadyThere = new Set(kept.map((item: Any) => String(item.name ?? item.description ?? '').toLowerCase()))
+						const added = ours.filter((entry: Any) => !alreadyThere.has(String(entry.name ?? entry.description ?? '').toLowerCase()))
+						next = { ...next, catalogBadges: [...kept, ...added] }
+						if (!catalogSaid) {
+							catalogSaid = true
+							log(`badge catalogue: ${props.catalogBadges.length} in, ${kept.length + added.length} out, ${added.length} of ours added`)
+						}
 					}
 					// The ring around the avatar: the element carries the decoration it was given, so it is given ours
 					const worn = profile.cosmetics?.decoration
@@ -1645,8 +1818,10 @@ function refreshManagedBadges(): void {
 					if (id) saveLayout(id, layout)
 				},
 			})
-			setBadgeLayout(layoutOf(myId()))
 		}
+		// Every draw, not only the first: the order he moves in our own screen is read here, and a layout that was
+		// loaded once left the row drawing the order it had when the app started
+		setBadgeLayout(layoutOf(myId()))
 		const profile = profileNow()
 		const list = profile ? badgeList(profile) ?? [] : []
 		setManagedBadges(list.map(entry => ({
@@ -1660,6 +1835,10 @@ function refreshManagedBadges(): void {
 }
 
 export function redraw(): void {
+	// A new draw logs the row's list again, so the log shows the count on every screen that drew
+	rowSaid = false
+	overflowSaid = false
+	catalogSaid = false
 	refreshManagedBadges()
 	for (const name of ['UserStore', 'UserProfileStore']) {
 		try {

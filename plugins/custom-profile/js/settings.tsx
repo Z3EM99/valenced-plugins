@@ -11,7 +11,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-nat
 import PortedEditorHost from './ported-host'
 import { copyLog } from './log'
 import { redraw } from './render'
-import { ensureBound, hasAnything, setLookInEdit, useSettings, type Profile } from './store'
+import { ensureBound, hasAnything, setLookInEdit, setShowAllBadges, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -90,6 +90,25 @@ export default function SettingsScreen() {
 					/>
 					<View style={s.divider} />
 					<Row
+						title="Show all badges"
+						hint={
+							settings.showAllBadges
+								? 'On: the row draws every badge you set.'
+								: 'Off: the row collapses the rest behind a count.'
+						}
+						right={
+							<Switch
+								value={settings.showAllBadges}
+								onValueChange={next => {
+									setShowAllBadges(next)
+									// The row reads the switch on its next draw
+									redraw()
+								}}
+							/>
+						}
+					/>
+					<View style={s.divider} />
+					<Row
 						title="Copy log"
 						hint={copied ? 'Copied to the clipboard' : 'What the plugin found and did.'}
 						onPress={() => {
@@ -100,7 +119,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.60</Text>
+				<Text style={s.foot}>Custom Profile 1.0.61</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
