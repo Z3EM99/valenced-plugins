@@ -1075,15 +1075,28 @@ function styleText({ font, effect, color, color2 }: { font?: string; effect?: st
     return { fontSize: 22, ...nameTextStyle({ font, effect, color, color2 }) };
 }
 
+/**
+ * One styled name, drawn the one way it is ever drawn: a plain text carrying the effect style as its first entry, inside
+ * a box that lets a glow or an edge overflow. The tiles and the preview both render THIS, with the same props, so the two
+ * cannot drift apart again - four builds went into a difference between them that this removes by construction.
+ */
+const StyledSample = remember(function StyledSample({ sample, font, effect, color, color2, size }: {
+    sample: string; font?: string; effect?: string; color?: string; color2?: string; size?: number;
+}) {
+    const text = styleText({ font, effect, color, color2 });
+    return <View style={{ overflow: "visible" }}>
+        <PlainText style={[text, { width: "100%", textAlign: "center", fontSize: size ?? 20 }]} numberOfLines={1} ellipsizeMode="clip">{sample}</PlainText>
+    </View>;
+});
+
 const StyleCard = remember(function StyleCard({ label, active, sample, color, color2, font, effect, onPress }: {
     label: string; active: boolean; sample: string; color?: string; color2?: string; font?: string; effect?: string; onPress: () => void;
 }) {
     const styles = useStyles();
     // The sample is the name, drawn exactly as the name is drawn: the same function, the same colours, nothing of the
     // tile's own text style on top of it, and no clipping, so a glow or a hard edge is visible like it is on the profile
-    const text: any = styleText({ font, effect, color, color2 });
     return <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.tile, STYLE_TILE, active && styles.pillOn, { overflow: "visible" }]}>
-        <PlainText style={[text, { width: "100%", textAlign: "center", fontSize: 20 }]} numberOfLines={1} ellipsizeMode="clip">{sample}</PlainText>
+        <StyledSample sample={sample} font={font} effect={effect} color={color} color2={color2} size={20} />
         <PlainText style={[styles.pillLabel, { fontSize: 11, marginTop: 4, opacity: 0.85 }]} numberOfLines={1}>{label}</PlainText>
     </Pressable>;
 });
@@ -1150,26 +1163,29 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
         const drawn = nameTextStyle({ effect: effect.name, color: toHex(first), color2: toHex(second ?? first) });
         return `${effect.name} r${drawn.textShadowRadius ?? 0}`;
     }).join(', ')}`);
-    // The preview is drawn by the same function as the cards, so a font, an effect or a colour shows in it at once
-    const previewText = styleText({
-        font: fonts.find(font => font.id === current.fontId)?.name,
-        effect: effects.find(effect => effect.id === current.effectId)?.name,
-        color: toHex(first),
-        color2: toHex(second ?? first),
-    });
     // The sample is drawn in the colour he picked, so the cards answer to his changes as he makes them
     const sample = (label: string) => label;
 
     // A capture can land while this screen is open - he opens a profile, comes back - so the preview redraws the moment
     // the client's own drawer is known instead of waiting for the next open
     const [, setNameDrawer] = useState(0);
+    const previewStyleSaid = useRef(false);
     useEffect(() => onNameDrawerCaptured(() => setNameDrawer(n => n + 1)), []);
     // His typed name, drawn by the client's own name component with the style being edited, so the preview shows what
     // the app will actually draw. Our own drawing is only the fallback for a build with no such component.
-    // Drawn exactly the way a tile is drawn - the effect style first, on a plain text, with no client base style under
-    // it - because that shape is the one the tiles prove renders every effect
+    // The very same component a tile renders, with the same props: if a tile shows the effect, the preview does
+    const previewProps = {
+        font: fonts.find(font => font.id === current.fontId)?.name,
+        effect: effects.find(effect => effect.id === current.effectId)?.name,
+        color: toHex(first),
+        color2: toHex(second ?? first),
+    };
+    if (!previewStyleSaid.current) {
+        previewStyleSaid.current = true;
+        log(`name preview style: ${JSON.stringify(previewProps)} resolved ${JSON.stringify(styleText(previewProps))}`);
+    }
     const ownPreview = <View style={styles.namePreviewBox}>
-        <PlainText testID="name-preview" style={[previewText, styles.namePreview]} numberOfLines={1}>{previewName}</PlainText>
+        <StyledSample sample={previewName} {...previewProps} size={22} />
     </View>;
     const clientName = styledNameElement(current, previewName);
     return <Stack spacing={10}>
