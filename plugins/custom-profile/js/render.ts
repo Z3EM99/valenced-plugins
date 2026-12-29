@@ -354,11 +354,13 @@ let profileRecordSaid = false
  * may put a sku in here - a sku that does not belong to the asset is a record Discord resolves to another decoration or
  * refuses outright, which is what broke the ring everywhere. A sku that fails the test is dropped, never substituted.
  */
-function recordForHisAsset(asset: string): { record: Any; from: string; } {
-	// Exactly this and nothing else: no skuId key at all. A sku read from a record is a number we cannot verify - the one
-	// in his profile came from an earlier build of ours - and a record built on it made Discord refuse the decoration
-	// everywhere. This is the shape that was live when the ring drew on every surface.
-	return { record: { asset, expiresAt: null }, from: 'none' }
+function recordForHisAsset(asset: string, sku?: string): { record: Any; from: string; } {
+	// The decoration he picked in our settings carries its own id in Discord's catalogue, and that id goes on the record
+	// beside its asset. It is only ever a real snowflake: an asset string in the sku field is what made the client refuse
+	// the decoration everywhere, so anything that is not fifteen to twenty-five digits is dropped rather than guessed at.
+	const clean = typeof sku === 'string' && /^\d{15,25}$/.test(sku.trim()) ? sku.trim() : ''
+	if (!clean) return { record: { asset, expiresAt: null }, from: 'none' }
+	return { record: { skuId: clean, asset, expiresAt: null }, from: 'his own decoration id' }
 }
 
 /** A value as one short line, for a log that has to say what an element was handed */
@@ -1528,7 +1530,7 @@ const PROFILE_BADGE_PREFIX = 'cp_'
 function fakeUser(user: Any, profile: Profile): Any {
 	if (!user || typeof user !== 'object') return user
 	const cached = userCache.get(user)
-	if (cached && cached.version === dataVersion() && (cached as Any).look === previewLookStamp) return cached.fake
+	if (cached && cached.version === dataVersion()) return cached.fake
 	const overrides: Any = {}
 	if (profile.username) overrides.username = profile.username.toLowerCase()
 	if (profile.globalName) {
@@ -1549,7 +1551,7 @@ function fakeUser(user: Any, profile: Profile): Any {
 		// Both fields carry the same object. A string here is what threw inside Discord's own avatar component:
 		// it checks `'expiresAt' in decoration`, and a string is not an object to check in.
 		const asset = decoration.asset
-		const made = recordForHisAsset(asset)
+		const made = recordForHisAsset(asset, decoration.sku)
 		const worn = made.record
 		overrides.avatarDecoration = worn
 		overrides.avatarDecorationData = worn
@@ -1562,36 +1564,6 @@ function fakeUser(user: Any, profile: Profile): Any {
 			effectId: nameStyle.nameEffect ?? 0,
 			colors: nameStyle.nameColors?.filter((value: Any) => typeof value === 'number') ?? [],
 		}
-	}
-	// The preview in the editor draws through this record: the name he typed and the style he is picking, before saving
-	const look = previewLook
-	if (look && isMe((user as Any).id ?? (user as Any).userId)) {
-		if (look.style && (typeof look.style.fontId === 'number' || typeof look.style.effectId === 'number')) {
-			// Every spelling of the two numbers the client might read, all at once: the style object under both names, and
-			// the font and the effect on their own fields as Copy Look writes them to the account
-			overrides.displayNameStyles = look.style
-			overrides.display_name_styles = look.style
-			overrides.displayNameFont = look.style.fontId
-			overrides.displayNameFontId = look.style.fontId
-			overrides.display_name_font_id = look.style.fontId
-			overrides.displayNameEffect = look.style.effectId
-			overrides.displayNameEffectId = look.style.effectId
-			overrides.display_name_effect_id = look.style.effectId
-			// The same values on their own fields, for a component that reads the record rather than the style object
-			overrides.font_id = look.style.fontId
-			overrides.font = fontNameOf(look.style.fontId)
-			overrides.fontFamily = fontNameOf(look.style.fontId)
-			overrides.font_family = fontNameOf(look.style.fontId)
-			overrides.effect_id = look.style.effectId
-			overrides.effect = effectNameOf(look.style.effectId)
-			overrides.effectName = effectNameOf(look.style.effectId)
-		}
-		if (look.name) {
-			overrides.globalName = look.name
-			overrides.displayName = look.name
-		}
-		// The preview shows the name alone: a server tag, a clan badge and the guild they come from are all left off
-		for (const key of ['primaryGuild', 'primary_guild', 'clan', 'guildTag', 'guild_tag', 'guildId', 'guild_id']) overrides[key] = undefined
 	}
 	const nameplate = profile.cosmetics?.nameplateSku
 	if (nameplate) {
@@ -1612,7 +1584,7 @@ function fakeUser(user: Any, profile: Profile): Any {
 	if (!fake || fake.id === undefined || fake.id === null) return user
 	if (typeof fake.username !== 'string') fake.username = String(user.username ?? '')
 	if (typeof fake.discriminator !== 'string') fake.discriminator = String(user.discriminator ?? '0')
-	userCache.set(user, { version: dataVersion(), fake, look: previewLookStamp } as Any)
+	userCache.set(user, { version: dataVersion(), fake })
 	return fake
 }
 
@@ -1665,7 +1637,7 @@ function fakeProfile(record: Any, profile: Profile): Any {
 			const asset = ring?.asset ?? textOf(shop.decorationHash) ?? shop.decoration
 			// The profile record carries the decoration whenever the asset is known: gating this on the sku left the
 			// record with no decoration at all whenever only the asset had been saved, which is his case
-			const made = recordForHisAsset(asset)
+			const made = recordForHisAsset(asset, ring?.sku ?? textOf(shop.decoration))
 			overrides.avatarDecorationData = made.record
 			overrides.avatarDecoration = made.record
 			if (!profileRecordSaid) {
@@ -2520,7 +2492,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (worn && ringWho !== undefined && mine(ringWho) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
 						// The sku the element already carries is kept and only the asset changes: a record with the asset in
 						// its sku field is invalid, and Discord answered it by drawing its own real decoration instead
-						const made = recordForHisAsset(worn.asset)
+						const made = recordForHisAsset(worn.asset, worn.sku)
 						const ring = made.record
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
 						// Which element was handed the record: the props it carries are what tells his avatar apart from
@@ -3351,6 +3323,30 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
 		noteError('name preview element', error)
 		return undefined
 	}
+}
+
+/**
+ * The record the preview is handed: a copy of the record getUser answers with for his id, so it carries his real avatar,
+ * his decoration, his banner and his badges, with only the name he typed and the style he is picking changed. It is given
+ * to the preview's element and to nothing else - nothing is installed on the store, so no other surface can see it.
+ */
+function previewUser(style: Any, name: string): Any {
+	let base: Any
+	try {
+		base = (Stores as Any)?.UserStore?.getUser?.(myId()) ?? (Stores as Any)?.UserStore?.getCurrentUser?.()
+	} catch {
+		base = undefined
+	}
+	const copy = base && typeof base === 'object' ? { ...base } : { id: myId() }
+	try {
+		copy.globalName = name
+		copy.displayName = name
+		copy.displayNameStyles = style
+		for (const key of ['primaryGuild', 'primary_guild', 'clan', 'guildTag', 'guild_tag', 'guildId', 'guild_id']) delete copy[key]
+	} catch {
+		// A record that will not take the change is still his real record.
+	}
+	return copy
 }
 
 /**
