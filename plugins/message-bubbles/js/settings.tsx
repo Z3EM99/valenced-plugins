@@ -520,44 +520,33 @@ const SWATCH_STEPS = 16
 const SWATCH_SCALE = 0.7
 
 /**
- * A gradient, drawn as overlapping bands.
+ * A gradient, drawn as a row of bands.
  *
- * React Native has no gradient view, so a ramp is a run of bands. As flex children
- * they do not tile: each child's width is rounded on its own, and at a fractional
- * width the rounding leaves the card's background showing through as a 1px line at
- * every boundary. So each band is pinned to its own left edge and runs all the way to
- * the right edge, and every later band paints over the tail of the one before it. The
- * only edge left is a band over another band, which is a colour step of one band's
- * width and never a gap.
+ * React Native has no gradient view, so a ramp is a run of bands. They are equal shares
+ * of one row, and that is the whole point. They used to be pinned to their own left edge
+ * and run all the way to the right edge, each painting over the tail of the one before,
+ * so that no card background could show at a fractional boundary. With opaque bands that
+ * overlap was invisible; with the transparency carried above them it is not - every
+ * overlap is a region drawn twice, and Android hands a parent's alpha down to each child
+ * instead of compositing the group once, so the overlap comes out darker than its
+ * neighbours. Those are the lines he sees when the fill is translucent.
+ *
+ * As flex children the bands share their edges exactly: band i ends where band i+1
+ * begins, so no pixel is painted twice and none is left uncovered.
  */
-function GradientFill({
-	stops,
-	steps,
-	transparency,
-}: {
-	stops: string[]
-	steps: number
-	/** The pill's transparency, applied to each band after it is mixed. */
-	transparency?: number
-}) {
+function GradientFill({ stops, steps }: { stops: string[]; steps: number }) {
 	return React.createElement(
 		View,
-		{ style: st.gradientFill },
-		Array.from({ length: steps }, (_, index) => {
-			const colour = mixStops(stops, index / Math.max(1, steps - 1))
-			return React.createElement(View, {
+		{ style: st.gradientRow },
+		Array.from({ length: steps }, (_, index) =>
+			React.createElement(View, {
 				key: `band-${index}`,
 				style: {
-					position: 'absolute',
-					top: 0,
-					bottom: 0,
-					left: `${(index * 100) / steps}%`,
-					right: 0,
-					backgroundColor:
-						transparency === undefined ? colour : withTransparency(colour, transparency),
+					flex: 1,
+					backgroundColor: mixStops(stops, index / Math.max(1, steps - 1)),
 				},
-			})
-		}),
+			}),
+		),
 	)
 }
 
@@ -1921,6 +1910,15 @@ const st = styles({
 		borderColor: 'transparent',
 	},
 	gradientFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+	// The bands as a row: equal shares, shared edges, nothing drawn twice.
+	gradientRow: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		top: 0,
+		bottom: 0,
+		flexDirection: 'row',
+	},
 	// The gradient and the drawn style together, faded as one layer: a band that is
 	// itself translucent composites with its neighbours and comes out opaque.
 	fillLayers: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },

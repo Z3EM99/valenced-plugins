@@ -135,6 +135,14 @@ export function noteRow(row: any): any {
 		noteError('note row', error)
 	}
 
+	// What a row and its message actually carry on this build, once. The jar's sweep can
+	// see a row's view but cannot name its message - rowMessage=none in his log - and this
+	// is the evidence that says which fields exist, instead of a guess at one.
+	once(
+		'row fields',
+		`rows: a row carries ${Object.keys(row).join(', ')}, its message carries ${Object.keys(message).slice(0, 24).join(', ')}`,
+	)
+
 	return row
 }
 
@@ -179,6 +187,17 @@ export function attachRows(cleanup: (fn: () => void) => void): void {
 				)
 
 				once('rows', 'rows: every message row is noted for the jar')
+
+				try {
+					getModules(byName('MessageView'), (module: any) => {
+						const view = module?.default?.prototype ?? module?.prototype
+						if (!view) return
+						const names = Object.getOwnPropertyNames(view).slice(0, 40)
+						once('view fields', `rows: MessageView has ${names.join(', ')}`)
+					})
+				} catch {
+					// No MessageView to look at on this client.
+				}
 			}),
 		)
 	} catch (error) {

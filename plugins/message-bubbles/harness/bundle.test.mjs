@@ -458,17 +458,18 @@ function styleOf(node) {
 
 /** The bands of a gradient: each pinned to its own left edge and running to the end. */
 function bandsIn(nodes) {
-	return nodes.filter(node => {
-		const style = node.props?.style
-		return (
-			style &&
-			style.position === 'absolute' &&
-			style.right === 0 &&
-			typeof style.left === 'string' &&
-			style.left.endsWith('%') &&
-			typeof style.backgroundColor === 'string'
-		)
+	// A band is a flex share of a row that fills a layer: the gradient's bands, or a flag
+	// style's foot. Nothing else on this screen is a row of equal shares.
+	const rows = nodes.filter(node => {
+		const style = styleOf(node)
+		return style.flexDirection === 'row' && style.position === 'absolute'
 	})
+	return rows.flatMap(row =>
+		hosts(row).filter(node => {
+			const style = styleOf(node)
+			return style.flex === 1 && typeof style.backgroundColor === 'string'
+		}),
+	)
 }
 
 /**
@@ -1318,44 +1319,35 @@ check('the preview draws a gradient style as a gradient', () => {
 	assert.equal(solid.length, 0, 'a solid style drew a gradient in the preview')
 })
 
-check('the gradient bands tile, so no card background can show between them', () => {
-	// Laid out as flex children, each band's width is rounded on its own and a 1px line
-	// of the card showed through at every boundary. Each band is now pinned to its own
-	// left edge and runs to the right edge, so the next one covers its tail: the only
-	// edge left is a band over another band.
-	const bands = bandsIn(previewNodes(makeWorld({ saved: { preset: 'aurora' } })))
+check('the gradient bands tile, and none of them is drawn twice', () => {
+	// The bands used to be pinned to their own left edge and run to the right edge, each
+	// painting over the tail of the one before, so no card background could show at a
+	// fractional boundary. With the transparency carried above them that overlap is a
+	// region drawn twice, and Android hands a parent's alpha to each child, so the overlap
+	// came out darker: the lines he sees at a translucent fill.
+	//
+	// Now they are equal shares of one row: band i ends where band i+1 begins. No band may
+	// be positioned, because a positioned band is a band that can overlap another.
+	const nodes = previewNodes(makeWorld({ saved: { preset: 'aurora' } }))
+	const bands = bandsIn(nodes)
 	assert.ok(bands.length >= 12, `only ${bands.length} bands`)
 
-	// The preview draws two pills, so the bands come in runs, one per pill, each run
-	// starting at the left edge again.
-	const runs = []
 	for (const band of bands) {
-		const style = band.props.style
-		assert.equal(style.position, 'absolute', 'a band is not positioned')
-		assert.equal(style.right, 0, 'a band does not run to the right edge')
-		assert.equal(style.top, 0, 'a band does not start at the top')
-		assert.equal(style.bottom, 0, 'a band does not reach the bottom')
-		const left = Number.parseFloat(style.left)
-		assert.ok(Number.isFinite(left), 'a band has no left edge')
-		if (left === 0) runs.push([])
-		runs.at(-1).push(left)
+		const style = styleOf(band)
+		assert.equal(style.position, undefined, 'a band is positioned, so it can overlap')
+		assert.equal(style.left, undefined, 'a band has its own left edge')
+		assert.equal(style.right, undefined, 'a band has its own right edge')
+		assert.equal(style.width, undefined, 'a band has its own width')
 	}
 
-	assert.ok(runs.length >= 1, 'no run of bands starts at the left edge')
-	for (const run of runs) {
-		assert.ok(run.length >= 12, `a pill has only ${run.length} bands`)
-		const step = run[1] - run[0]
-		assert.ok(step > 0, 'the bands do not advance')
-		for (const [index, left] of run.entries()) {
-			assert.ok(
-				Math.abs(left - index * step) < 1e-9,
-				`band ${index} starts at ${left}, not at ${index * step}`,
-			)
-		}
-		assert.ok(
-			Math.abs(run.at(-1) + step - 100) < 1e-6,
-			'the last band does not reach the right edge',
-		)
+	// The row they sit in is one layer, and the transparency is on that layer once.
+	const rows = nodes.filter(node => styleOf(node).flexDirection === 'row' && styleOf(node).position === 'absolute')
+	assert.ok(rows.length >= 2, `the bands are in ${rows.length} rows, not one per pill`)
+	for (const row of rows) {
+		const children = hosts(row).filter(node => styleOf(node).flex === 1)
+		assert.ok(children.length >= 12, `a row holds ${children.length} bands`)
+		const colours = new Set(children.map(node => styleOf(node).backgroundColor))
+		assert.ok(colours.size > 6, 'the bands of one row are all one colour')
 	}
 })
 
