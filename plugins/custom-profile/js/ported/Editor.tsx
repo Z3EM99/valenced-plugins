@@ -30,7 +30,7 @@ import { knownStyle, nameEffects, nameFonts } from "./discordTables";
 import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
-import { directoryTierIcons } from "../render";
+import { collectiblePicture, directoryTierIcons } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
@@ -992,9 +992,11 @@ function sayFields(where: string, item: any): void {
 const FramePicker = remember(function FramePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(frame => {
         if (frame?.item) sayFields("frame", frame.item);
-        // A frame carries no asset, only layers: it is drawn without a picture rather than with the wrong one
-        if (frame?.item) sayFields("frame", frame.item);
-        return { id: frame.skuId, name: frame.name, thumbnail: undefined };
+        // A frame carries no asset, only layers, so there is no address we could build: the client's own resolver is
+        // asked for the picture, and a frame it will not answer for is drawn with its name rather than a wrong picture
+        const layers: any[] = Array.isArray(frame.item?.layers) ? frame.item.layers : [];
+        const thumbnail = collectiblePicture({ kind: "frame", skuId: frame.skuId, item: frame.item, layers });
+        return { id: frame.skuId, name: frame.name, thumbnail };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick frame", () => set("profileFrameId", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection loading={loading} label={t("Profile frame")} items={items} tile={EFFECT_TILE} selected={selected} fit="contain" named={true}
@@ -1004,13 +1006,15 @@ const FramePicker = remember(function FramePicker({ selected, shop, set, loading
 const NameplatePicker = remember(function NameplatePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(plate => {
         if (plate?.item) sayFields("nameplate", plate.item);
-        // A nameplate carries its own asset, so the same builder is used with it
+        // A nameplate carries an asset, but not on the decoration path: the client's own resolver is asked first, and
+        // the decoration builder is only a fallback for a build where no resolver answers
         const asset = plate.item?.asset as string | undefined;
+        const resolved = collectiblePicture({ kind: "nameplate", skuId: plate.skuId, asset, item: plate.item });
         return {
             id: plate.skuId,
             name: plate.name,
-            thumbnail: asset ? getDecorationUrl(asset, true, 128) : undefined,
-            fallback: asset ? getDecorationPngUrl(asset) : undefined,
+            thumbnail: resolved ?? (asset ? getDecorationUrl(asset, true, 128) : undefined),
+            fallback: resolved ? undefined : (asset ? getDecorationPngUrl(asset) : undefined),
         };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick nameplate", () => {

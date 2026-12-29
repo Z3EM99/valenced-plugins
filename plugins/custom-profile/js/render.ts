@@ -1295,6 +1295,126 @@ function withinWrapBudget(name: string): boolean {
 }
 
 /** How many badges go on each row: the width left after the margins, one badge and its gap at a time */
+/**
+ * A collectible's picture, from the client's own resolver rather than from an address we build: a decoration has one
+ * asset, a nameplate has an asset on another path, and a frame has no asset at all - only layers - so one pattern for
+ * all three cannot work. The helpers behind the client's own shop are in the modules we already walk.
+ */
+interface CollectibleQuery {
+	kind: string
+	skuId?: string
+	asset?: string
+	item?: Any
+	layers?: Any[]
+}
+
+const pictureResolvers: Array<{ label: string; fn: Any; holder: Any; }> = []
+const pictureAnswers = new Map<string, string | undefined>()
+let pictureResolversWalked = false
+
+/** Every function the client carries that turns a collectible into a picture, by name */
+function findPictureResolvers(): void {
+	if (pictureResolversWalked) return
+	pictureResolversWalked = true
+	try {
+		walkAll((exports: Any) => {
+			try {
+				if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return true
+				const fallback = exports?.default
+				const keys = new Set<string>(Object.keys(exports))
+				if (fallback && (typeof fallback === 'object' || typeof fallback === 'function')) {
+					for (const key of Object.keys(fallback)) keys.add(key)
+				}
+				for (const key of keys) {
+					const holder = typeof exports[key] === 'function' ? exports : typeof fallback?.[key] === 'function' ? fallback : undefined
+					if (!holder) continue
+					const fn = holder[key]
+					if (typeof fn !== 'function') continue
+					const name = String(fn.name || key)
+					// A hook cannot be called outside a component, so only plain helpers are taken
+					if (/^use/.test(name) || /^use/.test(key)) continue
+					const looks = /collectible|decoration|nameplate|frame|effect|shop/i.test(name) && /^(get|resolve|build|make|compute|find|format|create)/i.test(name)
+					if (!looks) continue
+					if (pictureResolvers.some(entry => entry.label === name)) continue
+					pictureResolvers.push({ label: name, fn, holder })
+				}
+			} catch {
+				// One module that cannot be read says nothing about the rest.
+			}
+			return true
+		})
+	} catch (error) {
+		noteError('shop picture resolvers', error)
+	}
+	if (pictureResolvers.length) {
+		log(`shop picture: ${pictureResolvers.length} resolvers found: ${pictureResolvers.map(entry => entry.label).slice(0, 14).join(', ')}`)
+	} else {
+		log('shop picture: no resolver found, only the decoration path is known')
+	}
+}
+
+/** The first address inside a resolver's answer, whatever shape it comes back in */
+function addressIn(value: Any, depth = 0): string | undefined {
+	if (depth > 3 || value === null || value === undefined) return undefined
+	if (typeof value === 'string') return /^https?:\/\//.test(value) ? value : undefined
+	if (typeof value !== 'object') return undefined
+	if (typeof (value as Any).uri === 'string' && /^https?:\/\//.test((value as Any).uri)) return (value as Any).uri
+	for (const key of ['url', 'src', 'image', 'source', 'thumbnail', 'asset']) {
+		const found = addressIn((value as Any)[key], depth + 1)
+		if (found) return found
+	}
+	return undefined
+}
+
+/** The shapes a resolver might be called in, most specific first */
+const PICTURE_CALLS: Array<{ label: string; args: (query: CollectibleQuery) => Any[]; }> = [
+	{ label: 'item', args: query => [query.item] },
+	{ label: 'record', args: query => [{ skuId: query.skuId, asset: query.asset }] },
+	{ label: 'sku,asset', args: query => [query.skuId, query.asset] },
+	{ label: 'asset', args: query => [query.asset] },
+	{ label: 'sku', args: query => [query.skuId] },
+	{ label: 'item,layers', args: query => [query.item, query.layers] },
+]
+
+/**
+ * The picture for one shop tile. The client's own resolver is asked first, in each of the shapes it might take; the
+ * answer is only accepted when it is an http address that is not an avatar or a banner, so a helper that answers the
+ * wrong thing is skipped rather than drawn. Said once per kind, so the log names what the real source turned out to be.
+ */
+export function collectiblePicture(query: CollectibleQuery): string | undefined {
+	try {
+		findPictureResolvers()
+		for (const resolver of pictureResolvers) {
+			for (const call of PICTURE_CALLS) {
+				let answer: string | undefined
+				try {
+					answer = addressIn(resolver.fn.apply(resolver.holder, call.args(query)))
+				} catch {
+					continue
+				}
+				if (!answer || /\/avatars\/|\/banners\/|\/icons\//.test(answer)) continue
+				// The answer has to be about the thing we asked about: a helper called in the wrong shape happily returns
+				// an address with "[object Object]" where the id belongs, and that is a broken picture, not a picture
+				const wanted = [query.skuId, query.asset, ...(Array.isArray(query.layers) ? query.layers.map((layer: Any) => layer?.id) : [])]
+					.filter((value): value is string => typeof value === 'string' && value.length > 3)
+				if (wanted.length && !wanted.some(value => answer!.includes(value))) continue
+				if (!pictureAnswers.has(query.kind)) {
+					pictureAnswers.set(query.kind, answer)
+					log(`shop picture: ${query.kind} from ${resolver.label}(${call.label}) ${answer.slice(0, 90)}`)
+				}
+				return answer
+			}
+		}
+		if (!pictureAnswers.has(query.kind)) {
+			pictureAnswers.set(query.kind, undefined)
+			log(`shop picture: ${query.kind} answered nothing (sku ${String(query.skuId ?? 'none').slice(0, 22)}, asset ${String(query.asset ?? 'none').slice(0, 44)}, layers ${query.layers?.length ?? 0})`)
+		}
+	} catch (error) {
+		noteError('shop picture', error)
+	}
+	return undefined
+}
+
 export function rowsFor(width: number, count: number): number[] {
 	const usable = Math.max(BADGE_SIZE, width - SIDE_MARGIN)
 	const perRow = Math.max(1, Math.min(MAX_PER_ROW, Math.floor(usable / (BADGE_SIZE + BADGE_GAP))))
