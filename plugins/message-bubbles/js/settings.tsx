@@ -39,7 +39,7 @@ import {
 } from './presets'
 import { bubbleColourOf, paddingYDp } from './style'
 import { copyLog, log, once } from './log'
-import { logStatus, pushStyleSoon } from './native'
+import { logStatus, pushCost, pushStyle, resetPushCost } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
 import { WHEEL_URI } from './wheel'
@@ -149,12 +149,15 @@ function Slider({
 	value,
 	max,
 	onChange,
+	onRelease,
 	trailing,
 }: {
 	label: string
 	value: number
 	max: number
 	onChange: (next: number) => void
+	/** The finger came up: the moment to hand the value to the jar, once. */
+	onRelease?: () => void
 	trailing?: any
 }) {
 	// The track's width is only needed to turn a touch into a value, so it lives in a
@@ -187,8 +190,14 @@ function Slider({
 					commit(event.nativeEvent.locationX),
 				onPanResponderMove: (event: any) =>
 					commit(event.nativeEvent.locationX),
+				// One push per gesture, here rather than on every step. The jar repaints
+				// its rows inside the call, so a step-by-step push is a synchronous native
+				// call in the middle of the drag: that is the hang.
+				onPanResponderRelease: () => onRelease?.(),
+				// A gesture taken away from us still ends on a value, so it still lands.
+				onPanResponderTerminate: () => onRelease?.(),
 			}),
-		[commit],
+		[commit, onRelease],
 	)
 
 	const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
@@ -226,11 +235,15 @@ const WHEEL_SIZE = 260
 function ColourWheel({
 	visible,
 	colour,
+	onPreview,
 	onPick,
 	onClose,
 }: {
 	visible: boolean
 	colour: string
+	/** A colour under the finger while it is down: the preview only, no push. */
+	onPreview: (hex: string) => void
+	/** The colour he settled on: a tap on the wheel, a lift, or a quick swatch. */
 	onPick: (hex: string) => void
 	onClose: () => void
 }) {
@@ -239,14 +252,23 @@ function ColourWheel({
 	// layout pass writing state for nothing.
 	const size = WHEEL_SIZE
 
-	const pick = (x: number, y: number) => {
+	// The last colour the finger was over, so lifting it lands on that colour.
+	const under = React.useRef('')
+
+	const read = (x: number, y: number) => {
 		const radius = size / 2
 		const dx = x - radius
 		const dy = y - radius
 		const distance = Math.min(1, Math.sqrt(dx * dx + dy * dy) / radius)
 		let angle = (Math.atan2(dy, dx) * 180) / Math.PI
 		if (angle < 0) angle += 360
-		onPick(hslToHex(angle, distance, 60))
+		return hslToHex(angle, distance, 60)
+	}
+
+	const preview = (x: number, y: number) => {
+		const hex = read(x, y)
+		under.current = hex
+		onPreview(hex)
 	}
 
 	const responder = React.useMemo(
@@ -255,11 +277,18 @@ function ColourWheel({
 				onStartShouldSetPanResponder: () => true,
 				onMoveShouldSetPanResponder: () => true,
 				onPanResponderGrant: (event: any) =>
-					pick(event.nativeEvent.locationX, event.nativeEvent.locationY),
+					preview(event.nativeEvent.locationX, event.nativeEvent.locationY),
 				onPanResponderMove: (event: any) =>
-					pick(event.nativeEvent.locationX, event.nativeEvent.locationY),
+					preview(event.nativeEvent.locationX, event.nativeEvent.locationY),
+				// One push per wheel gesture, on the colour he stopped on.
+				onPanResponderRelease: () => {
+					if (under.current) onPick(under.current)
+				},
+				onPanResponderTerminate: () => {
+					if (under.current) onPick(under.current)
+				},
 			}),
-		[size, onPick],
+		[size, onPreview, onPick],
 	)
 
 	if (!Modal) return null
@@ -835,6 +864,59 @@ let reportedMissing = false
 /** Draws in one open before the screen says it is drawing itself in a loop. */
 const LOOP_AFTER = 30
 
+/**
+ * What one gesture cost, in the only terms that matter here: how many changes it made,
+ * what building the tree took, what the handlers took, and what the pushes to the jar
+ * took. Logged when the finger comes up (or after a tap), so his next log says where
+ * the time went instead of us guessing at it.
+ */
+const gesture = {
+	changes: 0,
+	builds: 0,
+	buildMs: 0,
+	handlerMs: 0,
+	startedAt: 0,
+}
+
+function beginChange(): void {
+	if (gesture.changes === 0) {
+		gesture.startedAt = Date.now()
+		resetPushCost()
+	}
+	gesture.changes += 1
+}
+
+/**
+ * Writes the gesture's numbers to the log and starts a new one.
+ *
+ * A drag is worth a line; a single tap is not, because his log is what he copies and
+ * sends, and one line per chip would bury everything else in it. Only a gesture that
+ * moved more than once, or a slider letting go, says anything.
+ */
+function endGesture(where: string): void {
+	if (gesture.changes === 0) return
+	if (where === 'tap' && gesture.changes < 2) {
+		gesture.changes = 0
+		gesture.builds = 0
+		gesture.buildMs = 0
+		gesture.handlerMs = 0
+		gesture.startedAt = 0
+		resetPushCost()
+		return
+	}
+	const cost = pushCost()
+	const took = Date.now() - gesture.startedAt
+	log(
+		`settings: ${where} took ${took}ms, ${gesture.changes} change${gesture.changes === 1 ? '' : 's'}, tree ${gesture.buildMs}ms in ${gesture.builds} build${gesture.builds === 1 ? '' : 's'}, handlers ${gesture.handlerMs}ms, pushes ${cost.count} (${cost.totalMs}ms, last ${cost.lastMs}ms)`,
+	)
+	gesture.changes = 0
+	gesture.builds = 0
+	gesture.buildMs = 0
+	gesture.handlerMs = 0
+	gesture.startedAt = 0
+	resetPushCost()
+}
+
 export default function SettingsScreen() {
 	const [current, setCurrent] = React.useState<Settings>(() => settings())
 	const draws = React.useRef(0)
@@ -863,7 +945,7 @@ export default function SettingsScreen() {
 
 	// Every change goes to the jar as well as into storage: the bubble is drawn on
 	// the Android side, so the settings are only real once they have been sent.
-	const apply = React.useCallback((patch: Partial<Settings>) => {
+	const apply = React.useCallback((patch: Partial<Settings>, quiet = false) => {
 		// A write that changes nothing is not a change: 1.2.17 sent every event through
 		// here, and on his phone that redrew the screen once a second for a value that
 		// was already saved.
@@ -871,11 +953,26 @@ export default function SettingsScreen() {
 		const keys = Object.keys(patch) as (keyof Settings)[]
 		if (keys.every(key => before[key] === patch[key])) return
 
+		const started = Date.now()
 		const next = update(patch)
 		writes.current += 1
 		setCurrent(next)
-		// Coalesced: a drag is one repaint of the rows a frame, ending on his last value.
-		pushStyleSoon(next)
+		// A drag is quiet: the pill in the preview follows his finger through the state
+		// alone, and the jar is pushed once when he lets go. A tap pushes at once, because
+		// there is no drag to wait for.
+		if (!quiet) pushStyle(next)
+		beginChange()
+		gesture.handlerMs += Date.now() - started
+		if (!quiet) endGesture('tap')
+	}, [])
+
+	/** The end of a drag: one push for the value he stopped on. */
+	const settle = React.useCallback(() => {
+		// A finger that came down and up without changing the value has nothing to send:
+		// a push makes the jar repaint every row it holds.
+		if (gesture.changes === 0) return
+		pushStyle(settings())
+		endGesture('drag')
 	}, [])
 
 	const colourRow = (
@@ -929,6 +1026,7 @@ export default function SettingsScreen() {
 	// back, and React does nothing with them.
 
 	const screen = React.useMemo(() => {
+	const buildStart = Date.now()
 	try {
 	return React.createElement(
 		View,
@@ -1016,32 +1114,47 @@ export default function SettingsScreen() {
 					label: 'Fill transparency',
 					value: current.fill,
 					max: 100,
-					onChange: fill => apply({ fill }),
+					// Quiet while the finger is down: the preview follows through the state
+					// alone, and one push lands when he lets go.
+					onChange: fill => apply({ fill }, true),
+					onRelease: settle,
 				}),
 				React.createElement(Slider, {
 					label: 'Radius',
 					value: current.radius,
 					max: 34,
-					onChange: radius => apply({ radius }),
+					// Quiet while the finger is down: the preview follows through the state
+					// alone, and one push lands when he lets go.
+					onChange: radius => apply({ radius }, true),
+					onRelease: settle,
 				}),
 				React.createElement(Slider, {
 					label: 'Border width',
 					value: current.borderWidth,
 					max: 8,
-					onChange: borderWidth => apply({ borderWidth }),
+					// Quiet while the finger is down: the preview follows through the state
+					// alone, and one push lands when he lets go.
+					onChange: borderWidth => apply({ borderWidth }, true),
+					onRelease: settle,
 				}),
 				colourRow('Border colour', current.borderColour, 'border'),
 				React.createElement(Slider, {
 					label: 'Border transparency',
 					value: current.border,
 					max: 100,
-					onChange: border => apply({ border }),
+					// Quiet while the finger is down: the preview follows through the state
+					// alone, and one push lands when he lets go.
+					onChange: border => apply({ border }, true),
+					onRelease: settle,
 				}),
 				React.createElement(Slider, {
 					label: 'Padding',
 					value: current.padding,
 					max: 24,
-					onChange: padding => apply({ padding }),
+					// Quiet while the finger is down: the preview follows through the state
+					// alone, and one push lands when he lets go.
+					onChange: padding => apply({ padding }, true),
+					onRelease: settle,
 				}),
 				// No avatar-inside row: the jar accepts the key and ignores it, and he
 				// does not accept a control that does nothing.
@@ -1132,6 +1245,12 @@ export default function SettingsScreen() {
 		React.createElement(ColourWheel, {
 			visible: picking !== null,
 			colour: picking === 'border' ? current.borderColour : bubbleColourOf(current),
+			onPreview: hex => {
+				const clean = normaliseHex(hex)
+				if (!clean) return
+				if (picking === 'border') apply({ borderColour: clean }, true)
+				else apply({ colour: clean, preset: '' }, true)
+			},
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
@@ -1156,6 +1275,11 @@ export default function SettingsScreen() {
 				`The screen could not be drawn: ${message}`,
 			),
 		)
+	} finally {
+		// Counted whether or not the build threw: a screen that fails to draw still cost
+		// the gesture its time.
+		gesture.builds += 1
+		gesture.buildMs += Date.now() - buildStart
 	}
 	}, [current, picking])
 

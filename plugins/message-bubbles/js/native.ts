@@ -68,69 +68,38 @@ export function pushStyle(current: Settings, initial = false): void {
 		return
 	}
 
+	const started = Date.now()
 	try {
 		if (current.bubbleOn === false) call(CLEAR, [])
 		else call(SET_STYLE, [nativeStyle(current, initial)])
 	} catch (error) {
 		noteError('native style', error)
+	} finally {
+		pushStats.lastMs = Date.now() - started
+		pushStats.totalMs += pushStats.lastMs
+		pushStats.count += 1
 	}
-}
-
-/** How long a coalesced push waits when the client has no frame callback. */
-const PUSH_MS = 16
-
-let queued: Settings | null = null
-let cancelScheduled: (() => void) | null = null
-
-/** Runs `run` on the next frame, and hands back the way to call it off. */
-function nextFrame(run: () => void): () => void {
-	try {
-		const raf = (globalThis as any).requestAnimationFrame
-		const cancel = (globalThis as any).cancelAnimationFrame
-		if (typeof raf === 'function' && typeof cancel === 'function') {
-			const id = raf(run)
-			return () => cancel(id)
-		}
-	} catch {
-		// No frame callback here: a short timer does the same job.
-	}
-	const id = setTimeout(run, PUSH_MS)
-	return () => clearTimeout(id)
 }
 
 /**
- * Sends a change to the jar at most once a frame, with the last value of the frame.
+ * What the pushes cost, so the log can say where a slow gesture went.
  *
- * A slider drag is one change per gesture event, and every one of them used to be a
- * synchronous native call that made the jar repaint the rows on screen - dozens of
- * repaints for one drag, on the same thread that draws the finger. Coalescing keeps
- * the phone to one repaint a frame and always ends on the value he let go at, and the
- * pill in the preview still follows his finger, because that reads the setting and
- * not the jar.
+ * A push is a synchronous call into the jar, and the jar repaints the rows it holds.
+ * On a drag that used to happen on every step, which is why the numbers are measured
+ * rather than guessed: the settings screen logs them when a gesture ends.
  */
-export function pushStyleSoon(current: Settings): void {
-	queued = current
-	if (cancelScheduled) return
+const pushStats = { count: 0, totalMs: 0, lastMs: 0 }
 
-	cancelScheduled = nextFrame(() => {
-		cancelScheduled = null
-		const next = queued
-		queued = null
-		if (next) pushStyle(next, false)
-	})
+/** The pushes since the last reset: how many, and what they cost. */
+export function pushCost(): { count: number; totalMs: number; lastMs: number } {
+	return { ...pushStats }
 }
 
-/** Drops a change still waiting: the plugin is stopping and the jar is being cleared. */
-export function cancelPush(): void {
-	if (cancelScheduled) {
-		try {
-			cancelScheduled()
-		} catch {
-			// A frame that has already run has nothing to call off.
-		}
-		cancelScheduled = null
-	}
-	queued = null
+/** Starts a new count, for one gesture or one tap. */
+export function resetPushCost(): void {
+	pushStats.count = 0
+	pushStats.totalMs = 0
+	pushStats.lastMs = 0
 }
 
 /**

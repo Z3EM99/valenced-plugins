@@ -732,9 +732,16 @@ check('changing a setting sends the new style to the jar', () => {
 	const border = hosts(tree).find(node => node.props?.label === 'Border width')
 	assert.ok(border, 'the border width slider is not on the screen')
 
+	// A drag is quiet: the preview follows in JS, and the jar hears the value once,
+	// when the finger comes up.
 	border.props.onChange(3)
-	// The push is coalesced to the next frame, so the change arrives a frame later.
 	runTimers(world, 20)
+	assert.equal(
+		callsTo(world.nativeCalls, SET_STYLE).length,
+		1,
+		'a step of the drag reached the jar',
+	)
+	border.props.onRelease()
 
 	const last = world.nativeCalls[world.nativeCalls.length - 1]
 	assert.equal(last.name, SET_STYLE, 'a change did not reach the jar')
@@ -762,7 +769,8 @@ check('every row on the screen reaches the jar', () => {
 		assert.ok(row, `${label} is not on the screen`)
 		const before = nativeCalls.length
 		row.props.onChange(value)
-		runTimers(world, 20)
+		assert.equal(nativeCalls.length, before, `${label} pushed in the middle of a drag`)
+		row.props.onRelease()
 		assert.equal(nativeCalls.length, before + 1, `${label} did not reach the jar`)
 		const style = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 		assert.equal(style[key], value, `${label} sent ${style[key]}`)
@@ -874,44 +882,65 @@ check('the screen has two sections and the picture field the jar now draws', () 
 	assert.ok(withPicture.stateCalls.length > 0, 'a picture that fails does not drop itself')
 })
 
-check('every message row is noted for the jar and marked, and its colour left alone', () => {
+check('every message row is noted for the jar, and handed back as it came', () => {
 	// The hook is his Role Text Color plugin's mechanism: patch RowManager.generate,
 	// which every chat row comes from, so a bubble cannot miss a row the way a view
-	// walk could. This half only notes the id and marks the row; the jar draws.
+	// walk could. This half only notes the id; the jar draws, and the row is not
+	// touched at all: the jar's own probe says his Message class has no field a marker
+	// could live in, so a copy carrying one was work for nothing.
 	const world = makeWorld()
 	const manager = new (world.finderModules[0].default)()
 	const built = { type: 1, message: { id: 'm-1', textColor: 0xdbdee1 } }
 	const row = manager.generate({ row: built })
 
-	assert.equal(row.message.bubbleStyle, 1, 'the row is not marked for the jar')
+	assert.equal(row, built, 'the row was replaced instead of handed back')
 	assert.equal(row.message.textColor, 0xdbdee1, 'the plugin wrote a message text colour')
-	assert.notEqual(row, built, 'the row was mutated instead of copied')
-	assert.equal(built.message.bubbleStyle, undefined, 'the client row was written to')
+	assert.deepEqual(Object.keys(built.message).sort(), ['id', 'textColor'], 'the client row was written to')
 
-	// One row waits for company: nothing goes out per row.
-	assert.equal(callsTo(world.nativeCalls, NOTE_ROWS).length, 0, 'a call went out per row')
-	runTimers(world)
+	// The id goes out with the row, before the client binds it: his 1.2.55 log shows
+	// every first bind missing while the notes waited for a batch.
 	const notes = callsTo(world.nativeCalls, NOTE_ROWS)
 	assert.equal(notes.length, 1, `${notes.length} calls for one row`)
 	assert.deepEqual(JSON.parse(notes[0].args[0]), ['m-1'], 'the id did not reach the jar')
 })
 
-check('a scroll is a handful of calls, not one per row', () => {
+check('a fling cannot flood the bridge, and every id still arrives once', () => {
+	// The id has to reach the jar before the row binds, so it goes out with the row.
+	// The per-frame budget is what stops a five-hundred-row fling from turning that
+	// into five hundred calls in one frame: forty go out now, the rest are batched.
 	const world = makeWorld()
 	const manager = new (world.finderModules[0].default)()
 	for (let index = 0; index < 500; index++) {
 		manager.generate({ row: { type: 1, message: { id: `m-${index}` } } })
 	}
+	const straight = callsTo(world.nativeCalls, NOTE_ROWS).length
+	// One frame's budget, plus a second budget if the loop straddled a window edge.
 	assert.ok(
-		callsTo(world.nativeCalls, NOTE_ROWS).length <= 3,
-		`${callsTo(world.nativeCalls, NOTE_ROWS).length} calls for 500 rows before the batch closed`,
+		straight >= 40 && straight <= 45,
+		`${straight} calls went out in one frame, not one budget of 40`,
 	)
+
 	runTimers(world)
 	const notes = callsTo(world.nativeCalls, NOTE_ROWS)
 	const ids = notes.flatMap(call => JSON.parse(call.args[0]))
 	assert.equal(ids.length, 500, `${ids.length} ids for 500 rows`)
 	assert.equal(new Set(ids).size, 500, 'an id was sent twice')
-	assert.ok(notes.length <= 3, `${notes.length} calls for 500 rows`)
+	assert.ok(notes.length <= 43, `${notes.length} calls for 500 rows`)
+})
+
+check('a message the client fills in after the row is built still has its text', () => {
+	// The row is built before the client has put the message's text on it. A copy that
+	// froze the message at that moment would hand the jar a row with no text, which is
+	// what every first bind in his 1.2.55 log reports.
+	const world = makeWorld()
+	const manager = new (world.finderModules[0].default)()
+	const built = { type: 1, message: { id: 'm-late' } }
+	const row = manager.generate({ row: built })
+	assert.equal(row.message.content, undefined, 'the stub filled the text in too early')
+
+	built.message.content = [{ type: 'text', content: 'hello' }]
+	assert.equal(row.message.content?.[0]?.content, 'hello', 'the row froze the message without its text')
+	assert.deepEqual(Object.keys(built.message).sort(), ['content', 'id'], 'the client message was written to')
 })
 
 check('a row that is not a message, or has no id, is left exactly as it came', () => {
@@ -927,28 +956,38 @@ check('a row that is not a message, or has no id, is left exactly as it came', (
 	assert.equal(callsTo(world.nativeCalls, NOTE_ROWS).length, 0, 'an id was noted for a row with none')
 })
 
-check('the same message twice is one id in the batch', () => {
+check('the same message twice is one id, and a new one is its own call', () => {
 	const world = makeWorld()
 	const manager = new (world.finderModules[0].default)()
 	manager.generate({ row: { type: 1, message: { id: 'm-same' } } })
 	manager.generate({ row: { type: 1, message: { id: 'm-same' } } })
 	manager.generate({ row: { type: 1, message: { id: 'm-other' } } })
 	runTimers(world)
-	const notes = callsTo(world.nativeCalls, NOTE_ROWS)
-	assert.equal(notes.length, 1)
-	assert.deepEqual(JSON.parse(notes[0].args[0]).sort(), ['m-other', 'm-same'])
+	const ids = callsTo(world.nativeCalls, NOTE_ROWS).flatMap(call => JSON.parse(call.args[0]))
+	assert.deepEqual(ids.slice().sort(), ['m-other', 'm-same'], 'an id was sent twice')
 })
 
 check('stopping the plugin takes the hook out and drops what was waiting', () => {
 	const world = makeWorld()
 	const manager = new (world.finderModules[0].default)()
+	// Fill the frame's budget so the next id is queued rather than sent.
+	for (let index = 0; index < 40; index++) {
+		manager.generate({ row: { type: 1, message: { id: `m-${index}` } } })
+	}
 	manager.generate({ row: { type: 1, message: { id: 'm-stop' } } })
+	const before = callsTo(world.nativeCalls, NOTE_ROWS).length
 	for (const fn of world.cleanups) fn()
 	runTimers(world)
-	assert.equal(callsTo(world.nativeCalls, NOTE_ROWS).length, 0, 'a stopped plugin still noted rows')
+	assert.equal(
+		callsTo(world.nativeCalls, NOTE_ROWS).length,
+		before,
+		'a stopped plugin still sent a queued id',
+	)
 
-	const after = manager.generate({ row: { type: 1, message: { id: 'm-after' } } })
-	assert.equal(after.message.bubbleStyle, undefined, 'the hook is still in place after a stop')
+	const plain = { type: 1, message: { id: 'm-after' } }
+	const after = manager.generate({ row: plain })
+	assert.equal(after, plain, 'the hook is still in place after a stop')
+	assert.equal(callsTo(world.nativeCalls, NOTE_ROWS).length, before, 'a stopped plugin noted a row')
 })
 
 check('a client with no RowManager still starts, and says so once', () => {
@@ -1756,10 +1795,11 @@ check('a slider step does not rebuild the style swatches', () => {
 	assert.equal(swatchOf('Panda'), before, 'picking a style rebuilt its swatch')
 })
 
-check('a drag is one repaint a frame, ending on his last value', () => {
+check('a drag is quiet, and the jar hears one value when the finger comes up', () => {
 	// Every step of a drag used to be a synchronous native call that made the jar repaint
-	// the rows, on the same thread that draws his finger. Coalescing keeps it to one a
-	// frame, and the frame that goes out carries the value he let go at.
+	// the rows, on the same thread that draws his finger. That call is off the drag now:
+	// the preview follows his finger through the state, and one push lands on the value
+	// he let go at.
 	const world = makeWorld()
 	const radius = hosts(world.exported.SettingsComponent({})).find(
 		node => node.props?.label === 'Radius',
@@ -1767,33 +1807,70 @@ check('a drag is one repaint a frame, ending on his last value', () => {
 	assert.ok(radius, 'the radius slider is not on the screen')
 	const before = callsTo(world.nativeCalls, SET_STYLE).length
 
-	for (let value = 17; value <= 26; value++) radius.props.onChange(value)
+	for (let value = 17; value <= 26; value++) {
+		radius.props.onChange(value)
+		runTimers(world, 20)
+	}
 	assert.equal(
 		callsTo(world.nativeCalls, SET_STYLE).length,
 		before,
 		'a push went out in the middle of the drag',
 	)
 
-	runTimers(world, 20)
+	radius.props.onRelease()
 	const pushes = callsTo(world.nativeCalls, SET_STYLE)
 	assert.equal(pushes.length, before + 1, `${pushes.length - before} pushes for one drag`)
 	assert.equal(JSON.parse(pushes.at(-1).args[0]).radius, 26, 'the last value did not go out')
+
+	// And the log says what the drag cost, so the next report is measured, not guessed.
+	const line = pressCopy(world)
+		.split('\n')
+		.filter(entry => entry.includes('settings: drag took'))
+		.at(-1)
+	assert.ok(line, 'the drag left no timing line in the log')
+	assert.match(
+		line,
+		/settings: drag took \d+ms, 10 changes, tree \d+ms in \d+ builds?, handlers \d+ms, pushes 1 \(\d+ms, last \d+ms\)$/,
+		`the timing line does not carry the numbers: ${line}`,
+	)
 })
 
-check('a push still waiting when the plugin stops never reaches the jar', () => {
+check('a tap pushes at once and writes no timing line', () => {
+	// A tap has no drag to wait for, so it goes out in the handler. It writes no log
+	// line either: his log is what he copies and sends, and a line per chip would bury
+	// the drag measurements it is meant to carry.
+	const world = makeWorld()
+	const tree = world.exported.SettingsComponent({})
+	const chip = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Panda'),
+	)
+	assert.ok(chip, 'the Panda style is not on the screen')
+	const before = callsTo(world.nativeCalls, SET_STYLE).length
+	chip.props.onPress()
+
+	assert.equal(callsTo(world.nativeCalls, SET_STYLE).length, before + 1, 'a tap did not push')
+	const timing = pressCopy(world)
+		.split('\n')
+		.filter(entry => /settings: (tap|drag) took/.test(entry))
+	assert.equal(timing.length, 0, `a single tap wrote a timing line: ${timing[0]}`)
+})
+
+check('a drag cut off before it ends never reaches the jar', () => {
+	// A plugin that stops mid-drag must not push afterwards: the change is in the
+	// settings, and the next launch reads it from there.
 	const world = makeWorld()
 	const radius = hosts(world.exported.SettingsComponent({})).find(
 		node => node.props?.label === 'Radius',
 	)
+	const before = callsTo(world.nativeCalls, SET_STYLE).length
 	radius.props.onChange(30)
 	for (const fn of world.cleanups) fn()
 
-	const before = callsTo(world.nativeCalls, SET_STYLE).length
 	runTimers(world, 20)
 	assert.equal(
 		callsTo(world.nativeCalls, SET_STYLE).length,
 		before,
-		'a stopped plugin still pushed its waiting change',
+		'a stopped plugin still pushed its unfinished drag',
 	)
 })
 
