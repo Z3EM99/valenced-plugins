@@ -12,8 +12,6 @@
  * original function stays in place and the app behaves as if the plugin were
  * off. Copy log says which of them attached.
  */
-import { createElement } from 'react'
-import { Image, View } from 'react-native'
 import { Stores } from '@valenced/discord/flux'
 import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
@@ -227,7 +225,6 @@ let rowSaid = false
 let overflowSaid = false
 let catalogSaid = false
 let rowPropsSaid = false
-let showAllSaid = false
 /** The list the row is answered with, and the data it was worked out from */
 let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
@@ -645,103 +642,6 @@ function badgeList(profile: Profile): Any[] | undefined {
  */
 let allBadgesRow: Any = null
 let badgeComponentRef: Any = null
-
-/** Whether a value is one badge's own data, and not a React element or a translated string object */
-function looksLikeBadge(value: Any): boolean {
-	if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-	if (value.$$typeof !== undefined || typeof value.type === 'function' || typeof value.type === 'string') return false
-	const id = value.id ?? value.badge_id
-	if (typeof id !== 'string' && typeof id !== 'number') return false
-	return 'description' in value || 'icon' in value || 'iconSrc' in value || 'name' in value || 'simple_icon_url' in value
-}
-
-/** The fields of a badge that are passed on, so nothing foreign reaches the component that draws it */
-function badgeFields(badge: Any, key: string): Any {
-	const fields: Any = { key }
-	for (const name of ['id', 'badge_id', 'description', 'name', 'icon', 'iconSrc', 'simple_icon_url', 'simple_icon_raster_url', 'owned']) {
-		const value = badge[name]
-		// Only text and numbers: an object here would be handed to React as a child by whatever draws the badge
-		if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') fields[name] = value
-	}
-	return fields
-}
-
-function ourBadgeRow(): Any {
-	if (allBadgesRow) return allBadgesRow
-	allBadgesRow = function CustomProfileBadgeRow(props: Any) {
-		// Only a list of badge data is ever drawn here. Anything else draws an empty row: this component must never hand
-		// React an object it did not build itself.
-		try {
-			const list = Array.isArray(props?.badges) ? props.badges.filter(looksLikeBadge) : []
-			const children: Any[] = []
-			for (let at = 0; at < list.length; at++) {
-				const badge = list[at]
-				const key = String(badge.id ?? badge.badge_id ?? at)
-				const picture = typeof badge.iconSrc === 'string' ? badge.iconSrc : typeof badge.simple_icon_url === 'string' ? badge.simple_icon_url : undefined
-				let drawn: Any = null
-				if (badgeComponentRef) {
-					try {
-						drawn = createElement(badgeComponentRef, badgeFields(badge, key))
-					} catch {
-						drawn = null
-					}
-				}
-				if (!drawn && picture) drawn = createElement(Image, { key, source: { uri: picture }, style: { width: 20, height: 20, marginRight: 4 } })
-				if (drawn) children.push(drawn)
-			}
-			return createElement(View, { style: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' } }, ...children)
-		} catch (error) {
-			noteError('badges: show all row', error)
-			return null
-		}
-	}
-	return allBadgesRow
-}
-
-/**
- * The row draws six badges and a count by default, and that number is a constant of the module that draws it, not a
- * prop it reads. While "Show all badges" is on, every field that reads like that limit is raised, and put back when it
- * is turned off. What was found is logged once, so the next log says whether the limit was reachable at all.
- */
-let limitPatched: Array<{ holder: Any; key: string; value: number }> = []
-function patchBadgeLimit(on: boolean): void {
-	if (on && !limitPatched.length) {
-		try {
-			for (const module of lookupModules(() => true) as unknown as Any[]) {
-				for (const holder of [module, (module as Any)?.default]) {
-					if (!holder || typeof holder !== 'object') continue
-					for (const key of Object.keys(holder)) {
-						if (!/^(MAX_?)?BADGES?(_?(MAX|LIMIT|COUNT|VISIBLE|SHOWN))?$/i.test(key)) continue
-						const value = holder[key]
-						if (typeof value !== 'number' || value < 2 || value > 40) continue
-						limitPatched.push({ holder, key, value })
-						try {
-							holder[key] = 200
-						} catch {
-							limitPatched.pop()
-						}
-					}
-				}
-			}
-		} catch (error) {
-			noteError('badges: show all', error)
-		}
-		log(limitPatched.length
-			? `badges: show all raised ${limitPatched.map(slot => slot.key).join(',')} from ${limitPatched.map(slot => slot.value).join(',')} to 200`
-			: 'badges: show all found no limit constant, only the row props carry it')
-	}
-	if (!on && limitPatched.length) {
-		for (const slot of limitPatched) {
-			try {
-				slot.holder[slot.key] = slot.value
-			} catch {
-				// A field that cannot be put back stays as it is.
-			}
-		}
-		log(`badges: show all off, ${limitPatched.length} limits put back`)
-		limitPatched = []
-	}
-}
 
 /**
  * The list the badge row is answered with: worked out once from the saved profile and kept until the saved data
@@ -1438,7 +1338,6 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						if (value && typeof value === 'object' && value.props) return overflowIn(value.props.children, depth + 1)
 						return undefined
 					}
-					let blankOverflow = false
 					const shownOverflow = overflowIn(props.children)
 					if (shownOverflow !== undefined) {
 						const ours = rowBadges()
@@ -1446,10 +1345,6 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							overflowSaid = true
 							log(`badge overflow: the element shows +${shownOverflow}; the row list is ${ours?.length ?? 'none'} long; badgeFlags ${String(profile.badges?.flags ?? 'none')}`)
 						}
-						// With the switch on nothing is collapsed, so a count beside the row would be a lie. Only an element
-						// whose whole content is that count is touched: a line with other text in it is left alone.
-						const onlyCount = typeof props.children === 'string' || (Array.isArray(props.children) && props.children.filter(Boolean).length === 1)
-						blankOverflow = settings().showAllBadges === true && onlyCount
 					}
 					// A badge of ours, drawn from its own picture
 					const badgePicture = (value: Any): string | undefined => {
@@ -1465,9 +1360,6 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						return
 					}
 					let next: Any = props
-					// Set only when the row is drawn by us: then these are the props it gets, and nothing else
-					let rowProps: Any = null
-					if (blankOverflow) next = { ...next, children: '' }
 					// The element that draws a user or a profile is handed ours instead of the record the server sent:
 					// this is the route that does not need a module name, because it acts on the props being drawn
 					if (props.user && mine(props.user) && typeof props.user === 'object') {
@@ -1502,35 +1394,6 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 								next = { ...next, badges: ours }
 								// With the switch on the row is asked to draw all of them: every name a row of Discord's may
 								// read for its limit is set past the list's length, and the count it would add is blanked below
-								if (settings().showAllBadges) {
-									const all = ours.length
-									next = { ...next, maxBadges: all, maxVisibleBadges: all, maxVisible: all, limit: all, showAllBadges: true, showAll: true }
-									// The row is drawn by us only when the element is positively the row itself: it carries the
-									// badge list, every entry of that list is badge data, and it has no children of its own. An
-									// ancestor card carries a rendered child or a translated string in `children`, and replacing
-									// one is what took a screen down, so anything else is left exactly as it is.
-									const originalType = args[0]
-									try {
-										// What we draw is our own list, so that is the list whose shape is checked
-										const rowItself = ours.every(looksLikeBadge) && !('children' in props) && Object.keys(props).length <= 10
-										if (rowItself) {
-											args[0] = ourBadgeRow()
-											// Only what we built is handed on: none of the original props reach our component
-											rowProps = { badges: ours }
-											if (!showAllSaid) {
-												showAllSaid = true
-												log(`badges: show all drew the row itself, ${all} badges`)
-											}
-										} else if (!showAllSaid) {
-											showAllSaid = true
-											log(`badges: show all left the element alone, props: ${Object.keys(props).slice(0, 12).join(',')}`)
-										}
-									} catch (error) {
-										// A guess that cannot be checked is not acted on
-										args[0] = originalType
-										noteError('badges: show all', error)
-									}
-								}
 								if (!rowPropsSaid) {
 									rowPropsSaid = true
 									log(`badge row props: ${Object.keys(props).slice(0, 24).join(',')}`)
@@ -1590,8 +1453,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (props.banner === CUSTOM_BANNER && profile.banner && !props.source) {
 						next = { ...next, source: { uri: profile.banner } }
 					}
-					if (rowProps) args[1] = rowProps
-					else if (next !== props) args[1] = next
+					if (next !== props) args[1] = next
 				} catch {
 					// The element goes out as it was.
 				}
@@ -2003,12 +1865,6 @@ export function redraw(): void {
 	overflowSaid = false
 	catalogSaid = false
 	rowPropsSaid = false
-	showAllSaid = false
-	try {
-		patchBadgeLimit(settings().showAllBadges === true)
-	} catch (error) {
-		noteError('badges: show all', error)
-	}
 	refreshManagedBadges()
 	for (const name of ['UserStore', 'UserProfileStore']) {
 		try {
