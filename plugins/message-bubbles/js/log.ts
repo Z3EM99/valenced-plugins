@@ -3,7 +3,7 @@
  * version 3 or later. See the LICENSE file at the repository root.
  */
 
-import { Clipboard, ToastActionCreators } from './runtime'
+import { Clipboard, ToastActionCreators } from './runtime.ts'
 
 const MAX_LINES = 200
 const lines: string[] = []

@@ -21,7 +21,7 @@ import {
 	radiusPx,
 	withTransparency,
 } from '../js/bubble.ts'
-import { bind, DEFAULTS, settings, update } from '../js/store.ts'
+import { bind, DEFAULTS, flushStorage, settings, update } from '../js/store.ts'
 import { nativeStyle, paddingYDp } from '../js/style.ts'
 import {
 	FAMILIES,
@@ -724,6 +724,71 @@ check('update writes through to storage and settings reads it back', () => {
 	assert.equal(storage.cache.mode, 'role')
 	assert.equal(settings().radius, 24)
 	assert.equal(settings().fill, 20, 'untouched fields stay')
+	bind(null)
+})
+
+check('a change is written through the client\u2019s set, not only the copy in memory', () => {
+	// The client's storage keeps a cache in memory and writes the file only in `set`.
+	// Assigning `cache` was 1.2.53's whole save path, which is why the file still held
+	// the defaults at the next launch.
+	const writes = []
+	const storage = {
+		cache: { ...DEFAULTS },
+		set(value, replace) {
+			this.cache = replace ? value : { ...this.cache, ...value }
+			writes.push(value)
+			return Promise.resolve()
+		},
+	}
+
+	bind(storage)
+	update({ preset: 'aurora', colour: '#60A5FA' })
+	assert.equal(writes.length, 0, 'the write did not wait for the drag to end')
+	assert.equal(storage.cache.preset, 'aurora', 'the change is not in memory at once')
+
+	flushStorage()
+	assert.equal(writes.length, 1, `${writes.length} writes reached the storage`)
+	assert.equal(writes[0].preset, 'aurora', 'the style was not in what was written')
+	bind(null)
+})
+
+check('a stop writes what the last change still owes', () => {
+	const writes = []
+	const storage = {
+		cache: { ...DEFAULTS },
+		set(value) {
+			this.cache = value
+			writes.push(value)
+			return Promise.resolve()
+		},
+	}
+	bind(storage)
+	update({ radius: 30 })
+	assert.equal(writes.length, 0)
+	bind(null)
+	assert.equal(writes.length, 1, 'a stop lost the change that was waiting')
+})
+
+check('what was written is what a fresh launch starts with', () => {
+	// The whole point of the fix: pick a style, then start again from the file.
+	const disk = { ...DEFAULTS }
+	const first = {
+		cache: { ...DEFAULTS },
+		set(value) {
+			this.cache = value
+			Object.assign(disk, value)
+			return Promise.resolve()
+		},
+	}
+	bind(first)
+	update({ preset: 'aurora', colour: '#60A5FA' })
+	flushStorage()
+	bind(null)
+
+	bind({ cache: { ...disk } })
+	const style = JSON.parse(nativeStyle(settings()))
+	assert.equal(style.mineColor, '#60A5FA', 'the style did not survive the launch')
+	assert.deepEqual(style.mineGradient, ['#60A5FA', '#A78BFA'], 'the gradient did not survive')
 	bind(null)
 })
 

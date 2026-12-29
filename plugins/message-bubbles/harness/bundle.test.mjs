@@ -49,6 +49,8 @@ function makeWorld({
 	noFinders = false,
 	echoControls = false,
 	lateStart = false,
+	storageLoaded = true,
+	lateSaved = null,
 	hasRequireReload = true,
 	requireReloadThrows = false,
 	status = 'bubble status: binds=12 dressed=10 bare~=2 pushes=2 revived=2 rechecks=0 rejects[] bindExits[] bodyField=content bodySample=\'hi there\' strings=ok recycler=ok attachListener=ok',
@@ -272,8 +274,25 @@ function makeWorld({
 	// Only now does the runtime appear, as it does on the phone.
 	sandbox.valenced = valenced
 
+	// The client's storage, modelled as it really is: a cache in memory, and a `set`
+	// that is the only thing that writes the file. A storage with nothing but a cache
+	// is what let 1.2.53 look saved and come back default.
 	const storage = {
 		cache: { ...(exported?.jsonStorage?.default ?? {}), ...saved },
+		loaded: storageLoaded,
+		writes: [],
+		set(value, replace) {
+			this.cache = replace ? value : { ...this.cache, ...value }
+			this.writes.push(value)
+			return Promise.resolve()
+		},
+	}
+	if (!storageLoaded && lateSaved) {
+		storage.get = () => {
+			storage.cache = { ...(exported?.jsonStorage?.default ?? {}), ...lateSaved }
+			storage.loaded = true
+			return Promise.resolve(storage.cache)
+		}
 	}
 	const manifest =
 		version === null ? undefined : { version: { nums: version.split('.').map(Number) } }
@@ -373,6 +392,21 @@ function render(element, depth = 0) {
 function screen(world) {
 	render(world.exported.SettingsComponent({}))
 	return render(world.exported.SettingsComponent({}))
+}
+
+/**
+ * The nodes of the preview card only, before the first section heading.
+ *
+ * The screen now previews every style in its swatch too, so a check about the
+ * preview has to say where the preview ends, or a swatch's ramp is counted as one.
+ */
+function previewNodes(world) {
+	const flat = hosts(render(world.exported.SettingsComponent({})))
+	const at = flat.findIndex(node => {
+		const words = texts(node)
+		return words.length === 1 && words[0] === 'Colour'
+	})
+	return at > 0 ? flat.slice(0, at) : flat
 }
 
 /** Lets time pass for the timers the script set, the way the phone would. */
@@ -999,23 +1033,23 @@ check('picking a colour by hand takes the style off', () => {
 })
 
 check('the preview draws a gradient style as a gradient', () => {
-	const strips = world => {
-		const tree = render(world.exported.SettingsComponent({}))
-		return hosts(tree)
-			.map(node => node.props?.style)
-			.filter(style => style && style.position === 'absolute' && style.flexDirection === 'row')
-	}
-	const gradient = strips(makeWorld({ saved: { preset: 'aurora' } }))
-	assert.ok(gradient.length >= 1, 'the preview draws no gradient')
-	const stops = hosts(
-		render(makeWorld({ saved: { preset: 'aurora' } }).exported.SettingsComponent({})),
-	).filter(node => typeof node.props?.style?.flex === 'number' && node.props?.style?.backgroundColor)
+	const strips = nodes =>
+		nodes.filter(
+			node =>
+				node.props?.style?.position === 'absolute' &&
+				node.props?.style?.flexDirection === 'row',
+		)
+	const aurora = previewNodes(makeWorld({ saved: { preset: 'aurora' } }))
+	assert.ok(strips(aurora).length >= 1, 'the preview draws no gradient')
+	const stops = aurora.filter(
+		node => typeof node.props?.style?.flex === 'number' && node.props?.style?.backgroundColor,
+	)
 	assert.ok(stops.length >= 12, `the preview drew ${stops.length} gradient strips`)
 	const colours = new Set(stops.map(node => node.props.style.backgroundColor))
 	assert.ok(colours.size > 6, 'the gradient strips are all one colour')
 
-	const solid = strips(makeWorld({ saved: { preset: 'mango' } }))
-	assert.equal(solid.length, 0, 'a solid style drew a gradient')
+	const solid = strips(previewNodes(makeWorld({ saved: { preset: 'mango' } })))
+	assert.equal(solid.length, 0, 'a solid style drew a gradient in the preview')
 })
 
 check('the log says the colour and the shape that went out', () => {
@@ -1128,15 +1162,12 @@ check('every drawn style reaches the jar as the id it draws under', () => {
 })
 
 check('the preview draws a drawn style as shapes over its colour', () => {
-	const shapesOf = preset => {
-		const world = makeWorld({ saved: { preset } })
-		const tree = render(world.exported.SettingsComponent({}))
-		return hosts(tree).filter(
+	const shapesOf = preset =>
+		previewNodes(makeWorld({ saved: { preset } })).filter(
 			node =>
 				node.props?.style?.position === 'absolute' &&
 				Array.isArray(node.props?.style?.transform),
 		)
-	}
 	const panda = shapesOf('panda')
 	assert.ok(panda.length >= 3, `the preview drew ${panda.length} shapes for Panda`)
 	const colours = new Set(panda.map(node => node.props.style.backgroundColor))
@@ -1477,6 +1508,172 @@ check('the start line says whether the client started the plugin late', () => {
 check('stop runs its cleanups without throwing', () => {
 	const { cleanups } = makeWorld()
 	for (const fn of cleanups) fn()
+})
+
+/* ------------------------------------------------------- saving a style --- */
+
+/** The chip for a style, on the settings screen. */
+function chip(world, name) {
+	return hosts(world.exported.SettingsComponent({})).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes(name),
+	)
+}
+
+check('a style he picks is written through the client\u2019s storage, not just memory', () => {
+	// The client's storage is a cache plus a write, and `cache` is not the write. 1.2.53
+	// assigned cache and never called set, so the file still held the defaults at the
+	// next launch and he had to pick the style again. This holds the plugin to `set`.
+	const world = makeWorld()
+	const aurora = chip(world, 'Aurora')
+	assert.ok(aurora, 'Aurora is not on the screen')
+	aurora.props.onPress()
+
+	// The write waits a quarter of a second, so a drag is one write; nothing yet.
+	assert.equal(world.storage.writes.length, 0, 'a write went out before the wait was over')
+	runTimers(world)
+
+	assert.equal(world.storage.writes.length, 1, `${world.storage.writes.length} writes reached the storage`)
+	const written = world.storage.writes[0]
+	assert.equal(written.preset, 'aurora', 'the style was not in what was written')
+	assert.equal(written.colour, '#60A5FA', 'the style\u2019s colour was not written with it')
+})
+
+check('what was written is what the next launch starts with', () => {
+	// The whole point: pick a style, then start again from the storage the pick left
+	// behind. The bubble has to come up on that style, not on the default.
+	const first = makeWorld()
+	chip(first, 'Aurora').props.onPress()
+	runTimers(first)
+	const saved = first.storage.writes.at(-1)
+	assert.ok(saved, 'nothing was written to reload from')
+
+	const second = makeWorld({ saved })
+	const style = JSON.parse(callsTo(second.nativeCalls, SET_STYLE)[0].args[0])
+	assert.equal(style.color, '#60A5FA', 'the style did not survive the launch')
+	assert.equal(style.mineColor, '#60A5FA', 'the two colours came apart on the next launch')
+	assert.deepEqual(style.mineGradient, ['#60A5FA', '#A78BFA'], 'the gradient did not survive')
+	assert.equal(style.pattern, '', 'a plain style came back with a shape')
+})
+
+check('a solid style and a colour of his own survive a launch too', () => {
+	const first = makeWorld()
+	chip(first, 'Mango').props.onPress()
+	runTimers(first)
+	const second = makeWorld({ saved: first.storage.writes.at(-1) })
+	const mango = JSON.parse(callsTo(second.nativeCalls, SET_STYLE)[0].args[0])
+	assert.equal(mango.color, '#F59E0B', 'the solid style did not survive')
+	assert.deepEqual(mango.mineGradient, [], 'a solid style came back with a gradient')
+
+	const third = makeWorld()
+	chip(third, 'Aurora').props.onPress()
+	const wheel = hosts(third.exported.SettingsComponent({})).find(
+		node => typeof node.props?.onPick === 'function',
+	)
+	assert.ok(wheel, 'there is no colour wheel')
+	wheel.props.onPick('#123456')
+	runTimers(third)
+	const fourth = makeWorld({ saved: third.storage.writes.at(-1) })
+	const own = JSON.parse(callsTo(fourth.nativeCalls, SET_STYLE)[0].args[0])
+	assert.equal(own.color, '#123456', 'a colour he picked by hand did not survive')
+	assert.deepEqual(own.mineGradient, [], 'the old style\u2019s gradient came back with his colour')
+})
+
+check('a storage that finishes loading after start gets the style sent again', () => {
+	// A cold start can run before the file has been read. The first push then carries
+	// the defaults, and without a second one the rows would stay default until he
+	// touched something, which looks exactly like the style not being saved.
+	const world = makeWorld({
+		storageLoaded: false,
+		lateSaved: { preset: 'aurora', colour: '#60A5FA' },
+	})
+	assert.equal(callsTo(world.nativeCalls, SET_STYLE).length, 1, 'start did not push once')
+	return Promise.resolve()
+		.then(() => Promise.resolve())
+		.then(() => Promise.resolve())
+		.then(() => {
+			const all = callsTo(world.nativeCalls, SET_STYLE)
+			assert.equal(all.length, 2, `the late load made ${all.length} pushes, not two`)
+			const last = JSON.parse(all[1].args[0])
+			assert.equal(last.mineColor, '#60A5FA', 'the late load did not reach the jar')
+			assert.equal(last.initial, false, 'the late push was marked as the first style')
+		})
+})
+
+/* ------------------------------------------------------------- swatches --- */
+
+check('a swatch shows the style it stands for, not two flat halves', () => {
+	// The grid used to draw a gradient as two blocks, the first stop and the last, with
+	// a hard edge down the middle, and drew no pattern at all. A swatch has to show the
+	// style he is choosing, so these read one swatch at a time: its own chip, and
+	// nothing else on the screen.
+	const swatchOf = name => {
+		const world = makeWorld()
+		const node = hosts(world.exported.SettingsComponent({})).find(
+			chipNode =>
+				typeof chipNode.props?.onPress === 'function' && texts(chipNode).includes(name),
+		)
+		assert.ok(node, `there is no "${name}" chip on the screen`)
+		return hosts(render(node))
+	}
+
+	// A gradient: one ramp of many steps, not two blocks.
+	const ramp = swatchOf('Aurora').filter(
+		node => typeof node.props?.style?.flex === 'number' && node.props?.style?.backgroundColor,
+	)
+	assert.ok(ramp.length >= 16, `the gradient swatch has ${ramp.length} steps`)
+	const colours = new Set(ramp.map(node => node.props.style.backgroundColor))
+	assert.ok(colours.size >= 8, `the gradient swatch has only ${colours.size} colours`)
+	assert.equal(
+		swatchOf('Aurora').filter(
+			node =>
+				node.props?.style?.position === 'absolute' &&
+				node.props?.style?.flexDirection === 'row',
+		).length,
+		1,
+		'the gradient is not drawn as one ramp',
+	)
+
+	// A drawn style: its pattern, in its accent, over the colour.
+	const panda = swatchOf('Panda').filter(
+		node =>
+			node.props?.style?.position === 'absolute' &&
+			Array.isArray(node.props?.style?.transform),
+	)
+	assert.ok(panda.length >= 3, `the drawn swatch has ${panda.length} shapes`)
+	const shapeColours = new Set(panda.map(node => node.props.style.backgroundColor))
+	assert.equal(shapeColours.size, 1, 'a drawn swatch mixes shape colours')
+	assert.equal([...shapeColours][0], '#9AA0A8', 'the swatch shapes are not the accent colour')
+
+	// A solid style: one flat colour, no ramp, no shapes.
+	const mango = swatchOf('Mango')
+	assert.equal(
+		mango.filter(
+			node =>
+				node.props?.style?.position === 'absolute' &&
+				node.props?.style?.flexDirection === 'row',
+		).length,
+		0,
+		'a solid style drew a ramp in its swatch',
+	)
+	assert.equal(
+		mango.filter(
+			node =>
+				node.props?.style?.position === 'absolute' &&
+				Array.isArray(node.props?.style?.transform),
+		).length,
+		0,
+		'a solid style drew shapes in its swatch',
+	)
+	// The flat fill is a style array (the shared block plus the colour), so read the
+	// colour out of the array rather than off one object.
+	const painted = mango
+		.map(node =>
+			Array.isArray(node.props?.style)
+				? node.props.style.map(part => part?.backgroundColor).filter(Boolean).at(-1)
+				: node.props?.style?.backgroundColor,
+		)
+		.filter(Boolean)
+	assert.ok(painted.includes('#F59E0B'), 'the solid swatch is not the style\u2019s colour')
 })
 
 /* -------------------------------------------------- messages without text --- */

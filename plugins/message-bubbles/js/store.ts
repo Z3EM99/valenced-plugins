@@ -2,9 +2,12 @@
  * Part of Message Bubbles, free software under the GNU General Public License,
  * version 3 or later. See the LICENSE file at the repository root.
  *
- * The settings themselves, with no React and no runtime imports, so the harness
- * can drive every decision the plugin makes without a phone.
+ * The settings themselves, with no React and no runtime imports beyond the log line
+ * a failed write needs, so the harness can drive every decision the plugin makes
+ * without a phone.
  */
+
+import { noteError } from './log.ts'
 
 export type Mode = 'custom' | 'role'
 export type Chats = 'dms' | 'servers' | 'both'
@@ -94,10 +97,61 @@ export const DEFAULTS: Settings = {
 	blockedServers: [],
 }
 
-/** The storage the plugin was started with, or null before start and after stop. */
-let bound: { cache?: Settings } | null = null
+/**
+ * The client's storage, as much of it as this plugin uses.
+ *
+ * It is a cache and a write. `cache` is the copy in memory; only `set` writes the
+ * file on the phone, and the client's own type says so: "The cached storage object.
+ * Set once `get()` is called, and updated on `set()`. You should not modify this
+ * directly." 1.2.53 assigned `cache` and never called `set`, so every setting lived
+ * in memory only and the file still held the defaults at the next launch.
+ */
+type Storage = {
+	cache?: Settings
+	loaded?: boolean
+	set?: (value: Settings, replace?: boolean) => Promise<void> | void
+}
 
-export function bind(storage: { cache?: Settings } | null): void {
+/** The storage the plugin was started with, or null before start and after stop. */
+let bound: Storage | null = null
+
+/**
+ * How long a change waits before it is written.
+ *
+ * A slider drag is a change per frame, and a write per frame for a value only the
+ * last of which matters is a lot of disk for nothing. A quarter of a second folds a
+ * drag into one write; the value in memory is the new one from the moment he moves
+ * the control, so the screen and the jar never wait for the file.
+ */
+const WRITE_MS = 250
+
+let waiting: { storage: Storage; value: Settings } | null = null
+let timer: ReturnType<typeof setTimeout> | null = null
+
+/** Writes whatever is waiting, now: by the timer, and when the plugin stops. */
+export function flushStorage(): void {
+	if (timer) {
+		clearTimeout(timer)
+		timer = null
+	}
+
+	const job = waiting
+	waiting = null
+	if (!job || typeof job.storage.set !== 'function') return
+
+	try {
+		const done = job.storage.set(job.value, true)
+		if (done && typeof done.catch === 'function') {
+			done.catch((error: unknown) => noteError('storage write', error))
+		}
+	} catch (error) {
+		noteError('storage write', error)
+	}
+}
+
+/** Binds the storage, writing anything the last one still owed before it goes. */
+export function bind(storage: Storage | null): void {
+	if (bound && bound !== storage) flushStorage()
 	bound = storage
 }
 
@@ -116,11 +170,21 @@ export function settings(): Settings {
 }
 
 /**
- * Writes one or more fields. The plugin's storage wants a whole object back, so
- * the current settings are spread first and the change on top.
+ * Writes one or more fields, in memory at once and to the phone a moment later.
+ *
+ * The whole object goes back, because that is what the client's storage takes. The
+ * write is `set`, never an assignment to `cache`: that assignment was the reason a
+ * style he picked was gone after a reload.
  */
 export function update(patch: Partial<Settings>): Settings {
 	const next = { ...settings(), ...patch }
-	if (bound) bound.cache = next
+	if (bound) {
+		bound.cache = next
+		if (typeof bound.set === 'function') {
+			waiting = { storage: bound, value: next }
+			if (timer) clearTimeout(timer)
+			timer = setTimeout(flushStorage, WRITE_MS)
+		}
+	}
 	return next
 }

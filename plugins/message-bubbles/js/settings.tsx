@@ -31,7 +31,6 @@ import {
 	type Preset,
 	firstStop,
 	gradientStops,
-	isGradient,
 	mixStops,
 	STYLE_PRESETS,
 	patternShapes,
@@ -385,6 +384,82 @@ function localAccount(): { name: string; avatar: string | null } {
 	} catch {
 		return { name: 'You', avatar: null }
 	}
+}
+
+/**
+ * One style as a swatch, drawn the way the preview draws a bubble.
+ *
+ * A swatch has to show the style itself: a gradient as one continuous ramp, and the
+ * pattern with its accent over it. It used to draw two flat halves - the first stop
+ * and the last, with a hard edge down the middle - and no pattern at all, so every
+ * gradient style and every drawn style was a picture of something he does not get.
+ *
+ * React Native has no gradient view, so the ramp is strips, one per step of the same
+ * interpolation the preview uses. Sixteen across forty dp is a step every 2.5 dp,
+ * which reads as a smooth ramp at this size instead of the bands twelve leave.
+ */
+const SWATCH_STEPS = 16
+
+/** The pattern is drawn for a whole pill; a swatch is 40 dp, so its shapes shrink. */
+const SWATCH_SCALE = 0.7
+
+function StyleSwatch({ preset, selected }: { preset: Preset; selected: boolean }) {
+	const stops = gradientStops(preset)
+	const shapes = patternShapes(preset.pattern)
+	const accent = preset.accent ?? '#FFFFFF'
+
+	const fill =
+		stops.length > 0
+			? React.createElement(
+					View,
+					{ style: st.swatchFill },
+					Array.from({ length: SWATCH_STEPS }, (_, index) =>
+						React.createElement(View, {
+							key: `stop-${index}`,
+							style: {
+								flex: 1,
+								backgroundColor: mixStops(stops, index / Math.max(1, SWATCH_STEPS - 1)),
+							},
+						}),
+					),
+				)
+			: React.createElement(View, {
+					style: [st.swatchFlat, { backgroundColor: preset.stops[0] }],
+				})
+
+	const pattern =
+		shapes.length > 0
+			? React.createElement(
+					View,
+					{ style: st.swatchPattern },
+					shapes.map((shape, index) => {
+						const width = Math.max(3, Math.round(shape.w * SWATCH_SCALE))
+						const height = Math.max(3, Math.round(shape.h * SWATCH_SCALE))
+						return React.createElement(View, {
+							key: `shape-${index}`,
+							style: {
+								position: 'absolute',
+								left: `${Math.round(shape.x * 100)}%`,
+								top: `${Math.round(shape.y * 100)}%`,
+								width,
+								height,
+								borderRadius: shape.ring ? width / 2 : 2,
+								borderWidth: shape.ring ? 1.5 : 0,
+								borderColor: accent,
+								backgroundColor: shape.ring ? 'transparent' : accent,
+								transform: [{ rotate: `${shape.rotate}deg` }],
+							},
+						})
+					}),
+				)
+			: null
+
+	return React.createElement(
+		View,
+		{ style: [st.presetSwatch, selected ? st.presetOn : null] },
+		fill,
+		pattern,
+	)
 }
 
 function BubblePreview({ current }: { current: Settings }) {
@@ -835,29 +910,10 @@ export default function SettingsScreen() {
 						React.createElement(
 							Pressable,
 							{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
-							React.createElement(
-								View,
-								{
-									style: [
-										st.presetSwatch,
-										current.preset === preset.id ? st.presetOn : null,
-									],
-								},
-								isGradient(preset)
-									? React.createElement(
-											View,
-											{ style: st.presetSplit },
-											React.createElement(View, {
-												style: { flex: 1, backgroundColor: preset.stops[0] },
-											}),
-											React.createElement(View, {
-												style: { flex: 1, backgroundColor: preset.stops[1] },
-											}),
-										)
-									: React.createElement(View, {
-											style: { flex: 1, backgroundColor: preset.stops[0] },
-										}),
-							),
+							React.createElement(StyleSwatch, {
+								preset,
+								selected: current.preset === preset.id,
+							}),
 							React.createElement(Text, { style: st.presetName }, preset.name),
 						),
 					),
@@ -971,46 +1027,10 @@ export default function SettingsScreen() {
 						React.createElement(
 							Pressable,
 							{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
-							React.createElement(
-								View,
-								{
-									style: [
-										st.presetSwatch,
-										current.preset === preset.id ? st.presetOn : null,
-									],
-								},
-								preset.bands
-									? React.createElement(
-											View,
-											{ style: { flex: 1 } },
-											React.createElement(View, {
-												style: { flex: 1, backgroundColor: preset.stops[0] },
-											}),
-											React.createElement(View, {
-												style: { height: 8, flexDirection: 'row' },
-												...preset.stops.slice(1).map((colour, index) =>
-													React.createElement(View, {
-														key: `band-${index}`,
-														style: { flex: 1, backgroundColor: colour },
-													}),
-												),
-											}),
-										)
-									: isGradient(preset)
-										? React.createElement(
-												View,
-												{ style: st.presetSplit },
-												React.createElement(View, {
-													style: { flex: 1, backgroundColor: preset.stops[0] },
-												}),
-												React.createElement(View, {
-													style: { flex: 1, backgroundColor: preset.stops[1] },
-												}),
-											)
-										: React.createElement(View, {
-												style: { flex: 1, backgroundColor: preset.stops[0] },
-											}),
-							),
+							React.createElement(StyleSwatch, {
+								preset,
+								selected: current.preset === preset.id,
+							}),
 							React.createElement(Text, { style: st.presetName }, preset.name),
 						),
 					),
@@ -1161,7 +1181,9 @@ const st = styles({
 		borderColor: 'transparent',
 	},
 	presetOn: { borderColor: C.text },
-	presetSplit: { flex: 1, flexDirection: 'row' },
+	swatchFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row' },
+	swatchFlat: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+	swatchPattern: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
 	presetName: { color: C.muted, fontSize: 9.5 },
 	gradient: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row' },
 	bandFoot: {

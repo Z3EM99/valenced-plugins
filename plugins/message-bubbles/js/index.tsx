@@ -28,7 +28,7 @@ import SettingsComponent from './settings'
 import { missingRuntime } from './runtime'
 import { clearStyle, logStatus, logStyle, pushStyle } from './native'
 import { attachRows, detachRows, rowCounts } from './rows'
-import { bind, DEFAULTS, settings } from './store'
+import { bind, DEFAULTS, flushStorage, settings } from './store'
 
 declare const plugin: any
 declare const __MESSAGE_BUBBLES_VERSION__: string
@@ -189,6 +189,20 @@ export default plugin({
 		logStatus()
 		logStyle(current)
 
+		// A storage that is still reading its file when the plugin starts: the push above
+		// carried the defaults, so the style goes out again the moment the saved one is in
+		// hand. Without this a cold start could paint the default colour on every row until
+		// he touched a setting, which looks exactly like the style not being saved at all.
+		const storage: any = jsonStorage
+		if (storage && storage.loaded === false && typeof storage.get === 'function') {
+			Promise.resolve(storage.get())
+				.then(() => {
+					pushStyle(settings(), false)
+					log('storage: loaded after start, so the style was sent again')
+				})
+				.catch((error: unknown) => noteError('storage load', error))
+		}
+
 		// Every message row the client makes is noted for the jar, so a bubble does
 		// not depend on the jar guessing which rows are messages.
 		attachRows(cleanup)
@@ -207,6 +221,9 @@ export default plugin({
 		cleanup(() => {
 			clearTimeout(redress)
 			detachRows()
+			// Whatever the last change still owes the file goes out before the storage is
+			// let go, so a stop right after a tap cannot lose it.
+			flushStorage()
 			bind(null)
 			clearStyle()
 		})
