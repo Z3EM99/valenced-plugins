@@ -183,6 +183,147 @@ function walkAll(visit: (exports: Any) => boolean | void): number {
 	return looked
 }
 
+/** The ring he wears, answered in one place so every surface that asks gets the same one */
+let lastRing: { sku: string; asset: string } | undefined
+let announcedRing = ''
+const askedSaid = new Set<string>()
+const drawnSaid = new Set<string>()
+
+type Ring = { sku: string; asset: string; url: string; source: { uri: string } }
+
+/** The picture Discord builds for a decoration: the asset names the file, its prefix says whether it moves */
+function ringFor(asset: string): Ring {
+	const url = `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${asset.startsWith('a_') ? 'animated' : 'static'}`
+	return { sku: asset, asset, url, source: { uri: url } }
+}
+
+/**
+ * What he is wearing right now, or nothing. Worked out on every call rather than remembered as a failure: a record
+ * written in two steps (the sku first, the asset next) keeps the picture it had until the asset arrives, and a
+ * decoration that is not known yet is never answered as "no decoration" for the rest of the session.
+ */
+function ringFrom(profile: Profile | null | undefined): Ring | undefined {
+	const sku = textOf(profile?.cosmetics?.decoration)
+	const hash = textOf(profile?.cosmetics?.decorationHash)
+	let ring: Ring | undefined
+	if (hash) {
+		lastRing = { sku: sku ?? '', asset: hash }
+		ring = ringFor(hash)
+	} else if (sku && lastRing && lastRing.sku === sku) {
+		ring = ringFor(lastRing.asset)
+	} else if (sku) {
+		lastRing = { sku, asset: sku }
+		ring = ringFor(sku)
+	}
+	// The first draw that knows the ring asks every surface that drew before it to draw again
+	if (ring && ring.asset !== announcedRing) announceRing(ring.asset)
+	return ring
+}
+
+/** Said once per asset, and followed by one redraw, so a surface that drew before the ring was known catches up */
+function announceRing(asset: string): void {
+	announcedRing = asset
+	log(`decoration: ready, ${asset}`)
+	setTimeout(() => {
+		try {
+			bumpVersion()
+			redraw()
+		} catch {
+			// Best effort.
+		}
+	}, 0)
+}
+
+function decorationNow(): Ring | undefined {
+	let ring: Ring | undefined
+	try {
+		ring = ringFrom(profileNow())
+	} catch {
+		return undefined
+	}
+	return ring
+}
+
+/** One entry point that can answer a decoration, answering ours for him and its own for everyone else */
+function decorationEntry(name: string, original: Any): Any {
+	return function (this: Any, ...args: Any[]) {
+		const ring = decorationNow()
+		const first = args[0]
+		const id = typeof first === 'string' ? first : first?.userId ?? first?.user?.id ?? first?.id
+		const ours = !!ring && (id === undefined || isMe(id))
+		if (!askedSaid.has(name)) {
+			askedSaid.add(name)
+			log(`decoration asked: ${name} for ${String(id ?? 'no id').slice(0, 20)} ready=${ours ? 'yes' : 'no'}`)
+		}
+		if (!ours) return original.apply(this, args)
+		const said = () => {
+			if (drawnSaid.has(name)) return
+			drawnSaid.add(name)
+			log(`decoration drawn: ${name} ${ring!.asset}`)
+		}
+		// The name says which shape this entry point answers with; where it does not, the shape of its own answer does
+		if (/url$/i.test(name)) {
+			said()
+			return ring!.url
+		}
+		if (/source$/i.test(name) || /image$/i.test(name)) {
+			said()
+			return ring!.source
+		}
+		if (/data$/i.test(name)) {
+			said()
+			return { asset: ring!.asset, skuId: ring!.sku || ring!.asset, expiresAt: null }
+		}
+		const answer = original.apply(this, args)
+		said()
+		if (typeof answer === 'string') return ring!.url
+		if (answer && typeof answer === 'object') {
+			if ('uri' in answer) return ring!.source
+			return { ...answer, asset: ring!.asset, skuId: ring!.sku || ring!.asset }
+		}
+		return ring!.url
+	}
+}
+
+/** Wraps every entry point the registry carries that can answer a decoration, not only the one name we knew */
+function attachDecorationPatches(undos: Array<(() => void) | null>): number {
+	let count = 0
+	const isEntry = (value: string): boolean => /decoration/i.test(value) && /^(get|use|resolve|compute|find)/i.test(value)
+	try {
+		walkAll((exports: Any) => {
+			try {
+				if (!exports || (typeof exports !== 'object' && typeof exports !== 'function')) return true
+				const fallback = exports?.default
+				const keys = new Set<string>(Object.keys(exports))
+				if (fallback && (typeof fallback === 'object' || typeof fallback === 'function')) {
+					for (const key of Object.keys(fallback)) keys.add(key)
+				}
+				for (const key of keys) {
+					const holder = typeof exports[key] === 'function' ? exports : typeof fallback?.[key] === 'function' ? fallback : undefined
+					if (!holder) continue
+					const fn = holder[key]
+					if (typeof fn !== 'function') continue
+					const name = String(fn.name || key)
+					if (!isEntry(name) && !isEntry(key)) continue
+					const label = isEntry(name) ? name : key
+					if (decorationWrapped.has(label)) continue
+					decorationWrapped.add(label)
+					undos.push(wrap(holder, key, original => decorationEntry(label, original)))
+					count++
+				}
+			} catch {
+				// One module that cannot be read says nothing about the rest.
+			}
+			return true
+		})
+	} catch (error) {
+		noteError('decoration entry points', error)
+	}
+	return count
+}
+
+const decorationWrapped = new Set<string>()
+
 function findHolders(wanted: string[]): Record<string, { holder: Any; key: string; }> {
 	const found: Record<string, { holder: Any; key: string; }> = {}
 	const left = new Set(wanted)
@@ -942,12 +1083,12 @@ function fakeUser(user: Any, profile: Profile): Any {
 	}
 	// The nameplate is drawn from the user record, not from the profile: the member list, the DM list and the sheet all
 	// read it from there, so it goes on the record itself.
-	const decoration = profile.cosmetics?.decoration
+	const decoration = ringFrom(profile)
 	if (decoration) {
 		// Both fields carry the same object. A string here is what threw inside Discord's own avatar component:
 		// it checks `'expiresAt' in decoration`, and a string is not an object to check in.
-		const asset = profile.cosmetics?.decorationHash || decoration
-		const worn = { asset, skuId: decoration }
+		const asset = decoration.asset
+		const worn = { asset, skuId: decoration.sku || asset }
 		overrides.avatarDecoration = worn
 		overrides.avatarDecorationData = worn
 	}
@@ -1028,8 +1169,9 @@ function fakeProfile(record: Any, profile: Profile): Any {
 		if (shop.decoration) {
 			// Discord looks the decoration up by sku and builds its picture from the asset. Both fields are objects: an
 			// avatar component that checks a field of one throws when it is handed a string.
-			const asset = shop.decorationHash || shop.decoration
-			const worn = { asset, skuId: shop.decoration }
+			const ring = ringFrom(profile)
+			const asset = ring?.asset ?? shop.decorationHash ?? shop.decoration
+			const worn = { asset, skuId: ring?.sku || shop.decoration }
 			overrides.avatarDecorationData = worn
 			overrides.avatarDecoration = worn
 		}
@@ -1819,12 +1961,17 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							log(`badge catalogue: ${props.catalogBadges.length} in, ${kept.length + added.length} out, ${added.length} of ours added`)
 						}
 					}
-					// The ring around the avatar: the element carries the decoration it was given, so it is given ours
-					const worn = profile.cosmetics?.decoration
-					if (worn && (props.avatarDecoration || props.avatarDecorationData)) {
-						const asset = profile.cosmetics?.decorationHash || worn
-						const ring = { asset, skuId: worn, expiresAt: null }
+					// The ring around the avatar: an element that takes a decoration at all is handed ours, whether or not
+					// the one it was given was empty, which is what made it show on some screens and not others
+					const worn = ringFrom(profile)
+					const ringWho = props.userId ?? props.user?.id ?? props.user ?? props.profile?.userId
+					if (worn && (ringWho === undefined || mine(ringWho)) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
+						const ring = { asset: worn.asset, skuId: worn.sku || worn.asset, expiresAt: null }
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
+						if (!drawnSaid.has('element')) {
+							drawnSaid.add('element')
+							log(`decoration drawn: element ${worn.asset}`)
+						}
 					}
 					// Any picture of ours that Discord built from its own CDN is replaced at the element that draws it
 					const source = next.source
@@ -1834,9 +1981,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.avatar } }
 						} else if (uri.includes('/banners/') && uri.includes(me) && profile.banner) {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.banner } }
-						} else if (worn && /avatar-decoration/.test(uri)) {
-							const asset = profile.cosmetics?.decorationHash || worn
-							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${String(asset).startsWith('a_') ? 'animated' : 'static'}` } }
+						} else if (worn && /avatar-decoration|collectibles-shop/.test(uri)) {
+							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: worn.url } }
 						}
 					}
 					// The banner element: the record's marker, with the picture saved here
@@ -1929,61 +2075,13 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 		noteError('badge row', error)
 	}
 
-	// A decoration's picture is built from its asset, not from the sku the record names
-	let decorations: Any | undefined
-	try {
-		decorations = lookupModule(withProps('getAvatarDecorationURL'))[0] as Any | undefined
-	} catch (error) {
-		noteError('find decoration links', error)
-	}
-	// The walk reaches modules the prop filter does not, and it runs in this same pass
-	if (!decorations && holders.getAvatarDecorationURL) {
-		decorations = holders.getAvatarDecorationURL.holder
-	}
-	if (!attached.has('decoration') && decorations && typeof decorations.getAvatarDecorationURL === 'function') {
+	// Every entry point the registry carries that can answer a decoration is wrapped, not only the one name we knew
+	const decorationCount = attachDecorationPatches(undos)
+	if (decorationCount > 0) {
 		attached.add('decoration')
-		undos.push(
-			wrap(
-				decorations,
-				'getAvatarDecorationURL',
-				original =>
-					function (this: Any, options: Any, ...rest: unknown[]) {
-						const profile = profileNow()
-						const asset = profile?.cosmetics?.decorationHash || profile?.cosmetics?.decoration
-						const id = options?.userId ?? options?.user?.id ?? options?.id
-						if (asset && (id === undefined || isMe(id))) {
-							return `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${asset.startsWith('a_') ? 'animated' : 'static'}`
-						}
-						return original.call(this, options, ...rest)
-					},
-				'decoration links',
-			),
-		)
-		// The ring around the avatar is asked for as a source on some screens and as a link on others
-		const ringKey = 'getAvatarDecorationSource'
-		if (typeof (decorations as Any)[ringKey] === 'function') {
-			undos.push(
-				wrap(
-					decorations,
-					ringKey,
-					original =>
-						function (this: Any, options: Any, ...rest: unknown[]) {
-							const profile = profileNow()
-							const asset = profile?.cosmetics?.decorationHash || profile?.cosmetics?.decoration
-							const id = options?.userId ?? options?.user?.id ?? options?.id
-							if (asset && (id === undefined || isMe(id))) {
-								return { uri: `https://cdn.discordapp.com/media/v1/collectibles-shop/${asset}/${asset.startsWith('a_') ? 'animated' : 'static'}` }
-							}
-							return original.call(this, options, ...rest)
-						},
-					'decoration sources',
-				),
-			)
-		}
 	} else if (!attached.has('decoration')) {
 		sayOnce('decoration-missing', 'decoration links: not found, the decoration keeps Discord\'s picture')
 	}
-
 
 	attachAvatarPatches(undos, holders)
 
