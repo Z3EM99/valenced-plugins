@@ -329,15 +329,18 @@ function skuOf(record: Any): string | undefined {
  * Whether a sku is usable: a numeric snowflake that is not the asset itself. A record carrying an asset in its sku field
  * is one Discord rejects, and it was put there by an earlier build of ours, so it is repaired rather than preserved.
  */
+/** Skus seen in his records that are not collectibles skus at all: never written into a record, whatever says so */
+const BLOCKED_SKUS = new Set<string>(['1572019899818315888'])
+let blockedSaid = false
+
 function validSku(sku: string | undefined, asset: string): string | undefined {
+	if (sku && BLOCKED_SKUS.has(sku)) return undefined
 	if (!sku) return undefined
 	if (!/^\d{5,25}$/.test(sku)) return undefined
 	if (sku === asset) return undefined
 	return sku
 }
 
-/** Every decoration record seen on screen, as asset -> sku: a sku is only ever used with the asset it came with */
-const seenSkus: Any = typeof Map === 'function' ? new Map<string, string>() : undefined
 let lastRecordAsset: string | undefined
 let profileRecordSaid = false
 
@@ -350,30 +353,11 @@ let profileRecordSaid = false
  * may put a sku in here - a sku that does not belong to the asset is a record Discord resolves to another decoration or
  * refuses outright, which is what broke the ring everywhere. A sku that fails the test is dropped, never substituted.
  */
-function recordForHisAsset(asset: string, own: Any[]): { record: Any; from: string; } {
-	let sku: string | undefined
-	let from = 'none'
-	// A record on the element is only reused when it is a record for THIS asset: another decoration's sku paired with his
-	// asset is a record Discord resolves to the other decoration, which is what drew the original ring every time
-	for (const candidate of own) {
-		if (!candidate || typeof candidate !== 'object') continue
-		if ((candidate as Any).asset !== asset) continue
-		const found = validSku(skuOf(candidate), asset)
-		if (found) {
-			sku = found
-			from = 'the element'
-			break
-		}
-	}
-	// The sku seen on screen beside this same asset
-	if (!sku) {
-		const paired = validSku(seenSkus?.get(asset), asset)
-		if (paired) {
-			sku = paired
-			from = 'the screen'
-		}
-	}
-	return { record: sku ? { asset, skuId: sku, expiresAt: null } : { asset, expiresAt: null }, from }
+function recordForHisAsset(asset: string): { record: Any; from: string; } {
+	// Exactly this and nothing else: no skuId key at all. A sku read from a record is a number we cannot verify - the one
+	// in his profile came from an earlier build of ours - and a record built on it made Discord refuse the decoration
+	// everywhere. This is the shape that was live when the ring drew on every surface.
+	return { record: { asset, expiresAt: null }, from: 'none' }
 }
 
 /** A value as one short line, for a log that has to say what an element was handed */
@@ -489,10 +473,12 @@ function censusDecoration(props: Any): void {
 		// The newest decoration record on screen: its numeric sku is the one Discord accepts when we hand a record
 		for (const record of [(props as Any).avatarDecoration, (props as Any).avatarDecorationData]) {
 			const sku = skuOf(record)
+			if (sku && BLOCKED_SKUS.has(sku) && !blockedSaid) {
+				blockedSaid = true
+				log(`decoration: a blocked sku came back on a record (${sku}) and is never used`)
+			}
 			const asset = typeof (record as Any)?.asset === 'string' ? (record as Any).asset : undefined
 			if (asset) lastRecordAsset = asset
-			// The pair as Discord wrote it: this sku belongs to this asset, and to nothing else
-			if (asset && sku && seenSkus && !seenSkus.has(asset)) seenSkus.set(asset, sku)
 		}
 		// The wrapper that carries his record and names nobody: what its record actually holds, and whether it has
 		// children at all, is the whole question for the child walk
@@ -646,7 +632,9 @@ function decorationEntry(name: string, original: Any): Any {
 		}
 		if (/data$/i.test(name)) {
 			said()
-			return { asset: ring!.asset, skuId: ring!.sku || ring!.asset, expiresAt: null }
+			// No skuId: this answer used to put the asset in the sku field, and that is the record every surface then
+			// read back as if the client had given it to us
+			return { asset: ring!.asset, expiresAt: null }
 		}
 		const answer = original.apply(this, args)
 		said()
@@ -654,7 +642,14 @@ function decorationEntry(name: string, original: Any): Any {
 		if (typeof answer === 'string') return ring!.url
 		if (answer && typeof answer === 'object') {
 			if ('uri' in answer) return ring!.source
-			return { ...answer, asset: ring!.asset, skuId: ring!.sku || ring!.asset }
+			const copy = { ...answer, asset: ring!.asset }
+			try {
+				delete (copy as Any).skuId
+				delete (copy as Any).sku
+			} catch {
+				// A record that will not take the change goes out as it is.
+			}
+			return copy
 		}
 		return ring!.url
 	}
@@ -1553,7 +1548,7 @@ function fakeUser(user: Any, profile: Profile): Any {
 		// Both fields carry the same object. A string here is what threw inside Discord's own avatar component:
 		// it checks `'expiresAt' in decoration`, and a string is not an object to check in.
 		const asset = decoration.asset
-		const made = recordForHisAsset(asset, [(user as Any).avatarDecoration, (user as Any).avatarDecorationData])
+		const made = recordForHisAsset(asset)
 		const worn = made.record
 		overrides.avatarDecoration = worn
 		overrides.avatarDecorationData = worn
@@ -1639,7 +1634,7 @@ function fakeProfile(record: Any, profile: Profile): Any {
 			const asset = ring?.asset ?? textOf(shop.decorationHash) ?? shop.decoration
 			// The profile record carries the decoration whenever the asset is known: gating this on the sku left the
 			// record with no decoration at all whenever only the asset had been saved, which is his case
-			const made = recordForHisAsset(asset, [record.avatarDecoration, record.avatarDecorationData])
+			const made = recordForHisAsset(asset)
 			overrides.avatarDecorationData = made.record
 			overrides.avatarDecoration = made.record
 			if (!profileRecordSaid) {
@@ -2473,7 +2468,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (worn && ringWho !== undefined && mine(ringWho) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
 						// The sku the element already carries is kept and only the asset changes: a record with the asset in
 						// its sku field is invalid, and Discord answered it by drawing its own real decoration instead
-						const made = recordForHisAsset(worn.asset, [props.avatarDecoration, props.avatarDecorationData])
+						const made = recordForHisAsset(worn.asset)
 						const ring = made.record
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
 						// Which element was handed the record: the props it carries are what tells his avatar apart from
