@@ -74,7 +74,7 @@ function makeWorld({ currentUser = 'me', roleColour = null, registry = true, row
 				Fragment: 'Fragment',
 				useState: initial => [
 					typeof initial === 'function' ? initial() : initial,
-					() => {},
+					next => stateCalls.push(next),
 				],
 				useRef: value => ({ current: value }),
 				useMemo: fn => fn(),
@@ -165,10 +165,14 @@ function makeWorld({ currentUser = 'me', roleColour = null, registry = true, row
 			actions: { ToastActionCreators: { open: () => {} } },
 			design: { Design: {} },
 		},
-		externals: { ReactNativeClipboard: { Clipboard: { setString: () => {} } } },
+		externals: {
+			ReactNativeClipboard: { Clipboard: { setString: text => clipboard.push(text) } },
+		},
 	}
 
 	const cleanups = []
+	const clipboard = []
+	const stateCalls = []
 	let config = null
 	const sandbox = {
 		// The client fills this in around the plugin's lifecycle, so the script is
@@ -225,7 +229,19 @@ function makeWorld({ currentUser = 'me', roleColour = null, registry = true, row
 		return list.props.renderItem({ item: message })
 	}
 
-	return { sandbox, completion, exported, storage, modules, cleanups, renderChat, renderRow, rows }
+	return {
+		sandbox,
+		completion,
+		exported,
+		storage,
+		modules,
+		cleanups,
+		renderChat,
+		renderRow,
+		rows,
+		clipboard,
+		stateCalls,
+	}
 }
 
 /* ------------------------------------------------------------- exports --- */
@@ -670,6 +686,60 @@ check('every hook the settings screen uses is present on the React it reaches', 
 check('stop runs its cleanups without throwing', () => {
 	const { cleanups } = makeWorld()
 	for (const fn of cleanups) fn()
+})
+
+/* -------------------------------------------------------- a quiet screen --- */
+
+check('the settings screen writes no log line while it draws', () => {
+	// 1.0.18 wrote one on every draw, and his log had it a hundred times in a few
+	// seconds: the screen was drawing itself in a loop. The line now lives in an
+	// effect, which runs once per open, so drawing again writes nothing.
+	const { exported, clipboard } = makeWorld()
+	for (let draw = 0; draw < 6; draw++) {
+		const tree = render(exported.SettingsComponent({}))
+		for (const host of hosts(tree)) {
+			if (typeof host.props?.onPress !== 'function') continue
+			try {
+				host.props.onPress()
+			} catch {
+				// A row that needs the real client is not what this check is about.
+			}
+		}
+	}
+
+	// Each copy holds the whole log, so the last one is the screen's full account.
+	const copied = clipboard[clipboard.length - 1] ?? ''
+	assert.ok(copied, 'the Copy log row copied nothing')
+	assert.equal(
+		copied.includes('drawing the screen'),
+		false,
+		'the screen still logs every time it draws',
+	)
+	const settingsLines = copied
+		.split('\n')
+		.filter(line => line.includes('settings:')).length
+	assert.ok(settingsLines <= 2, `${settingsLines} settings lines after six draws`)
+})
+
+check('a slider that measures the same width again does not draw again', () => {
+	// The other half of the loop: onLayout wrote the measured width into state every
+	// time it ran, and a new width lays the track out again. A width that has not
+	// moved must not reach state at all.
+	const { exported, stateCalls } = makeWorld()
+	const tree = render(exported.SettingsComponent({}))
+	const measured = hosts(tree).filter(host => typeof host.props?.onLayout === 'function')
+	assert.ok(measured.length >= 2, `only ${measured.length} measured views on the screen`)
+
+	const track = measured[0]
+	track.props.onLayout({ nativeEvent: { layout: { width: 240 } } })
+	assert.equal(stateCalls.length, 1, 'the first measurement was not taken')
+
+	track.props.onLayout({ nativeEvent: { layout: { width: 240 } } })
+	track.props.onLayout({ nativeEvent: { layout: { width: 240.2 } } })
+	assert.equal(stateCalls.length, 1, `the same width was written back ${stateCalls.length} times`)
+
+	track.props.onLayout({ nativeEvent: { layout: { width: 260 } } })
+	assert.equal(stateCalls.length, 2, 'a width that moved was ignored')
 })
 
 console.log(`\n${checks} checks passed`)

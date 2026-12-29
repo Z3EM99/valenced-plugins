@@ -28,7 +28,6 @@ import {
 	FilterScopes,
 	React,
 	Stores,
-	View,
 	after,
 	createFilterGenerator,
 	getModules,
@@ -42,15 +41,9 @@ import { bind, DEFAULTS, settings } from './store'
 declare const plugin: any
 
 let listPatched = false
-let listRenders = 0
-let rowsSeen = 0
 let depth = 0
-let drawn = 0
-let skipped = 0
 /** renderItem functions already wrapped, so a re-render cannot wrap one twice. */
 const wrappedItems = new WeakSet<object>()
-/** Element types already named in the log. */
-const named = new Set<string>()
 
 interface GuildChannel {
 	guildId?: string
@@ -295,26 +288,15 @@ function bubbleFor(element: any, facts: MessageFacts): any {
 		isMine,
 	)
 
-	if (!decision.show || !decision.colour) {
-		skipped++
-		return element
-	}
+	if (!decision.show || !decision.colour) return element
 	if (depth > 0) return element
 
 	depth++
 	try {
-		drawn++
-		const label = nameOf(element?.type)
-		if (!named.has(label)) {
-			named.add(label)
-			log(`bubble drawn round ${label}`)
-		}
 		once(
 			'first bubble',
 			`first bubble: ${decision.colour} (${current.mode}), radius ${current.radius}, ${current.width}`,
 		)
-		if (drawn % 50 === 0) log(`bubbles drawn: ${drawn}, skipped: ${skipped}`)
-
 		const style = bubbleStyle(current, decision.colour)
 		const props = element.props ?? {}
 		const merged = Array.isArray(props.style)
@@ -345,23 +327,6 @@ interface WalkResult {
  */
 const IN_MESSAGES = /MessagesConnected|MessageList|ChatList|MessageRowWrapper/i
 
-/** One line per row component found inside the messages list, with its props. */
-let rowPropsLines = 0
-const rowPropsSeen = new Set<string>()
-
-function noteRowProps(label: string, props: any): void {
-	if (rowPropsLines >= 2 || rowPropsSeen.has(label)) return
-	rowPropsSeen.add(label)
-	rowPropsLines++
-	let keys: string[] = []
-	try {
-		keys = Object.keys(props).slice(0, 18)
-	} catch {
-		keys = []
-	}
-	log(`row ${label} props: ${keys.join(', ') || 'none'}`)
-}
-
 function walk(node: any, inside: boolean, inList = false): WalkResult {
 	if (Array.isArray(node)) {
 		let changed = false
@@ -384,7 +349,6 @@ function walk(node: any, inside: boolean, inList = false): WalkResult {
 	if (NEVER_DRESS.test(label)) return { node, wrapped: false }
 
 	const nowInList = inList || IN_MESSAGES.test(label)
-	if (nowInList && element.key != null) noteRowProps(label, props)
 
 	// An avatar inside the bubble means the whole row goes in it, so the outermost
 	// element that carries a message is the one to dress.
@@ -463,10 +427,6 @@ function dressList(node: any, state: { found: boolean }): any {
 		const wrapped = wrapRenderItem(props.renderItem)
 		if (wrapped !== props.renderItem) {
 			nextProps = { ...props, renderItem: wrapped }
-			if (!state.found) {
-				state.found = true
-				log('the message list hands its rows through renderItem, which is now wrapped')
-			}
 		}
 	}
 
@@ -485,13 +445,10 @@ function dressList(node: any, state: { found: boolean }): any {
 	}
 }
 
-let reportedShape = false
 /** Dresses one render of the chat screen. */
 function dressChat(tree: any): any {
 	const state = { found: false }
 	const withList = dressList(tree, state)
-
-	scheduleInterceptionReport()
 
 	try {
 		return walk(withList, settings().avatar === 'inside', true).node
@@ -503,77 +460,6 @@ function dressChat(tree: any): any {
 
 
 /* --------------------------------------------------------- element hook --- */
-
-/** How many elements the hooks have intercepted, and the distinct types since the chat. */
-let intercepted = 0
-const interceptedTypes = new Map<string, string>()
-const messageShaped: string[] = []
-let reportedInterception = false
-
-/** A prop name that looks like it carries a message. */
-const MESSAGE_SHAPED = /^(message|msg|messageId|item|record)$/i
-
-function noteIntercepted(element: any): void {
-	intercepted++
-
-	let keys: string[] = []
-	try {
-		keys = Object.keys(element?.props ?? {}).slice(0, 4)
-	} catch {
-		keys = []
-	}
-
-	// Whole session, not reset at the chat: has any element ever carried a message?
-	const carrying = keys.find(key => MESSAGE_SHAPED.test(key))
-	if (carrying && messageShaped.length < 3) {
-		const line = `${nameOf(element?.type)}:${carrying}`
-		if (!messageShaped.includes(line)) messageShaped.push(line)
-	}
-
-	if (interceptedTypes.size >= 40) return
-	const label = nameOf(element?.type)
-	if (interceptedTypes.has(label)) return
-
-	const kind = typeof element?.type === 'string' ? 'host' : 'js'
-	interceptedTypes.set(label, `${label}[${kind}](${keys.join(',')})`)
-}
-
-/**
- * Starts recording from the moment the chat is detected, and reports five seconds
- * later: the first forty distinct types in two lines, whether any element in the
- * session carried a message-shaped prop, and the count.
- */
-function scheduleInterceptionReport(): void {
-	if (reportedInterception) return
-	reportedInterception = true
-	intercepted = 0
-	interceptedTypes.clear()
-
-	const trim = (text: string): string =>
-		text.length > 700 ? `${text.slice(0, 700)}...` : text
-
-	try {
-		setTimeout(() => {
-			try {
-				const all = Array.from(interceptedTypes.values())
-				const first = all.slice(0, 20).join(' | ')
-				const second = all.slice(20, 40).join(' | ')
-				log(`chat types 1-20: ${trim(first) || 'none'}`)
-				if (second) log(`chat types 21-40: ${trim(second)}`)
-				log(
-					messageShaped.length > 0
-						? `message-shaped props seen: ${messageShaped.join(', ')}`
-						: 'message-shaped props seen: none',
-				)
-				log(`elements seen since chat: ${intercepted}`)
-			} catch (error) {
-				noteError('interception report', error)
-			}
-		}, 5000)
-	} catch {
-		// No timers: the count is lost rather than the plugin broken.
-	}
-}
 
 /** Messages already dressed in this tick, so one message cannot get two bubbles. */
 const dressedThisTick = new Set<string>()
@@ -604,37 +490,6 @@ function markDressed(id: string): boolean {
  * runtime or React.createElement, so a message element is caught wherever it is
  * rendered, the list's rows included.
  */
-/** The probe: which keyed list elements repeat, and what props they carry. */
-let probeLines = 0
-let rejected = 0
-const keyedCounts = new Map<string, number>()
-const probed = new Set<string>()
-const candidates = new Set<string>()
-
-/**
- * A message row is one of many elements in a list, so it carries a key and its
- * type repeats. This names at most three such types and their props, which is how
- * a log says where the message object arrives without guessing a component name.
- */
-function probeKeyed(element: any, label: string, props: any): void {
-	if (probeLines >= 3 || probed.has(label)) return
-	if (element?.key == null) return
-
-	const count = (keyedCounts.get(label) ?? 0) + 1
-	keyedCounts.set(label, count)
-	if (count < 6) return
-
-	probed.add(label)
-	probeLines++
-	let keys: string[] = []
-	try {
-		keys = Object.keys(props).slice(0, 16)
-	} catch {
-		keys = []
-	}
-	log(`list element ${label} (x${count}): props ${keys.join(', ') || 'none'}`)
-}
-
 /** Whether an element is a virtualised list: it draws its rows through renderItem. */
 function isListElement(props: any): boolean {
 	if (!props || typeof props !== 'object') return false
@@ -648,7 +503,6 @@ function isListElement(props: any): boolean {
 }
 
 const wrappedLists = new WeakSet<object>()
-const listLines = new Set<string>()
 
 /** Wraps a list's renderItem so every row it returns goes through the dresser. */
 function wrapRenderItemFor(renderItem: any): any {
@@ -657,29 +511,6 @@ function wrapRenderItemFor(renderItem: any): any {
 
 	const wrapped = function (this: any, info: any, ...rest: any[]) {
 		const row = renderItem.call(this, info, ...rest)
-
-		// Three rows per list, no more: their prop names are what says whether the
-		// message arrives as item, message or an id the row reads from a store.
-		try {
-			const seen = ((wrapped as any).__messageBubblesRows ?? 0) as number
-			if (seen < 3) {
-				;(wrapped as any).__messageBubblesRows = seen + 1
-				const label = nameOf(row?.type)
-				let keys: string[] = []
-				try {
-					keys = Object.keys(row?.props ?? {}).slice(0, 16)
-				} catch {
-					keys = []
-				}
-				const itemKind =
-					info && typeof info === 'object' && 'item' in info
-						? ` (item: ${info.item === null ? 'null' : typeof info.item})`
-						: ''
-				log(`row from list ${label}: props ${keys.join(', ') || 'none'}${itemKind}`)
-			}
-		} catch {
-			// A row that cannot be described must still be drawn.
-		}
 
 		try {
 			return walk(row, settings().avatar === 'inside', true).node
@@ -707,12 +538,6 @@ function dressElement(element: any): any {
 	if (isListElement(props)) {
 		const wrapped = wrapRenderItemFor(props.renderItem)
 		if (wrapped !== props.renderItem) {
-			const key = label
-			if (!listLines.has(key) && listLines.size < 4) {
-				listLines.add(key)
-				const count = Array.isArray(props.data) ? props.data.length : 'unknown'
-				log(`list hooked: ${label} with ${count} items`)
-			}
 			try {
 				return React.cloneElement(element, { ...props, renderItem: wrapped })
 			} catch (error) {
@@ -721,20 +546,6 @@ function dressElement(element: any): any {
 			}
 		}
 		return element
-	}
-
-	if (/MessagesRenderer/i.test(label)) {
-		const key = `renderer ${label}`
-		if (!listLines.has(key) && listLines.size < 6) {
-			listLines.add(key)
-			let names: string[] = []
-			try {
-				names = Object.keys(props).slice(0, 18)
-			} catch {
-				names = []
-			}
-			log(`messages renderer props: ${names.join(', ') || 'none'}`)
-		}
 	}
 
 	const found = findMessage(props)
@@ -750,11 +561,6 @@ function dressElement(element: any): any {
 	const facts = factsOf(props)
 	if (!facts) return element
 	if (!markDressed(facts.id)) return element
-
-	if (!candidates.has(label) && candidates.size < 3) {
-		candidates.add(label)
-		log(`row candidate ${label}: message under prop ${found.prop}`)
-	}
 
 	try {
 		return bubbleFor(element, facts)
@@ -800,16 +606,6 @@ function installElementHooks(cleanup: (fn: () => void) => void): void {
 	const patcher = real(['patcher'])
 	const patch = patcher?.after
 
-	try {
-		const names = patcher ? Object.keys(patcher) : []
-		log(`patcher methods: ${names.join(', ') || 'none'}`)
-		log(
-			`react source: valenced.react.React is ${typeof react}, jsx runtime is ${typeof runtime?.jsx}`,
-		)
-	} catch {
-		log('patcher methods: could not be read')
-	}
-
 	if (typeof patch !== 'function') {
 		log('the patcher has no after(), so no element hook was attached')
 		return
@@ -817,7 +613,6 @@ function installElementHooks(cleanup: (fn: () => void) => void): void {
 
 	const hook = (element: any) => {
 		try {
-			noteIntercepted(element)
 			return dressElement(element)
 		} catch (error) {
 			noteError('element hook', error)
@@ -827,118 +622,199 @@ function installElementHooks(cleanup: (fn: () => void) => void): void {
 
 	for (const key of ['jsx', 'jsxs', 'jsxDEV']) {
 		if (typeof runtime?.[key] !== 'function') continue
-		const ok = attemptPatch(`hook ${key}`, cleanup, () => patch(runtime, key, hook))
-		if (ok) log(`element hook attached to the JSX runtime (${key})`)
+		attemptPatch(`hook ${key}`, cleanup, () => patch(runtime, key, hook))
 	}
 
 	if (typeof react?.createElement !== 'function') {
 		log('createElement is not there, so only the JSX runtime is hooked')
 		return
 	}
-	if (attemptPatch('hook createElement', cleanup, () => patch(react, 'createElement', hook))) {
-		log('element hook attached to createElement')
-	}
+	attemptPatch('hook createElement', cleanup, () => patch(react, 'createElement', hook))
 }
 
 
 /* --------------------------------------------------------------- research --- */
 
-/** One pass over the client for anything bubble-like, at most six log lines. */
-function research(cleanup: (fn: () => void) => void): void {
-	const lines: string[] = []
-	const say = (line: string): void => {
-		if (lines.length >= 6) return
-		lines.push(line)
-		log(line)
+/*
+ * A read-only look at what this client would have to expose for a bubble to be
+ * drawable from JavaScript: the row the message list builds for one message, the
+ * appearance settings the client already has, and the API surface a plugin can
+ * reach. It draws nothing. The one hook it adds hands back the row it was given,
+ * unchanged, and says what was in it the first time.
+ */
+
+/** Twelve lines, whatever happens: his phone froze on a long log once. */
+const RESEARCH_LINES = 12
+let researchLines = 0
+let rowsHooked = false
+
+function say(line: string): void {
+	if (researchLines >= RESEARCH_LINES) return
+	researchLines++
+	log(line.length > 300 ? `${line.slice(0, 300)}...` : line)
+}
+
+/** "name:type/arity" for each key, so one line says what an object offers. */
+function shape(value: any, limit: number): string {
+	try {
+		if (value == null) return 'none'
+		const keys = Object.keys(value)
+		const shown = keys.slice(0, limit).map(key => {
+			const member = (value as any)[key]
+			const kind = typeof member
+			const arity = kind === 'function' ? `/${member.length}` : ''
+			return `${key}:${kind}${arity}`
+		})
+		const rest = keys.length > limit ? ` +${keys.length - limit}` : ''
+		return `${shown.join(' ') || 'none'}${rest}`
+	} catch {
+		return 'unreadable'
+	}
+}
+
+/** The key names of an object, which is what a row's fields are. */
+function keysOf(value: any, limit = 44): string {
+	try {
+		if (value == null) return 'none'
+		const keys = Object.keys(value)
+		const shown = keys.slice(0, limit).join(', ')
+		const rest = keys.length > limit ? ` +${keys.length - limit}` : ''
+		return `${shown || 'none'}${rest}`
+	} catch {
+		return 'unreadable'
+	}
+}
+
+/** Every initialized module whose export, or default, carries this name. */
+function findNamed(name: string): any[] {
+	const found: any[] = []
+	try {
+		const filter = createFilterGenerator(
+			([wanted]: any[], _id: string, exports: any) => {
+				try {
+					const candidate = exports?.default ?? exports
+					return (
+						(typeof exports === 'function' && exports.name === wanted) ||
+						(typeof candidate === 'function' && candidate.name === wanted)
+					)
+				} catch {
+					return false
+				}
+			},
+			([wanted]: any[]) => `com.z3em99.message-bubbles.named(${wanted})`,
+			FilterScopes?.Initialized,
+		)
+		attach(filter, (module: any) => found.push(module))
+	} catch (error) {
+		noteError('find named', error)
+	}
+	return found
+}
+
+/*
+ * The message list builds each row from a message with RowManager.generate, which
+ * is where a row's own fields are decided. If a row can carry a background, that
+ * is the field to look for; if it cannot, no JavaScript in this client can draw a
+ * bubble and the answer is the client's native side.
+ */
+function researchRows(cleanup: (fn: () => void) => void): void {
+	if (rowsHooked) return
+	const modules = findNamed('RowManager')
+	if (modules.length === 0) {
+		say('rows: no RowManager module yet')
+		return
 	}
 
-	const names = (module: any): string => {
+	const module = modules[0]
+	const Rows = typeof module === 'function' ? module : module?.default
+	const proto = Rows?.prototype
+	if (!proto || typeof proto.generate !== 'function') {
+		say(`rows: RowManager found, generate is ${typeof proto?.generate}`)
+		return
+	}
+
+	rowsHooked = true
+	say(`rows: RowManager offers ${keysOf(proto)}`)
+
+	let seen = false
+	try {
+		cleanup(
+			after(proto, 'generate', (row: any) => {
+				if (!seen) {
+					seen = true
+					try {
+						say(`row fields: ${keysOf(row)}`)
+						say(`message fields: ${keysOf(row?.message)}`)
+					} catch (error) {
+						noteError('row fields', error)
+					}
+				}
+				return row
+			}),
+		)
+	} catch (error) {
+		noteError('row hook', error)
+	}
+}
+
+/** What the client's own message-appearance settings are set to right now. */
+function researchAppearance(): void {
+	try {
+		const store = (Stores as any)?.AccessibilityStore
+		const state = typeof store === 'function' ? store() : (store?.getState?.() ?? store)
+		say(
+			`appearance: roleStyle ${state?.roleStyle ?? 'not set'}, officialMessageStyle ${state?.officialMessageStyle ?? 'not set'}`,
+		)
+	} catch (error) {
+		noteError('appearance', error)
+	}
+}
+
+/** What the runtime global offers a plugin, member by member. */
+function researchApi(): void {
+	try {
+		const root = (globalThis as any).valenced ?? {}
+		say(`api: ${shape(root, 26)}`)
+		for (const name of ['modules', 'patcher', 'react', 'discord', 'plugins', 'utils']) {
+			const value = (root as any)[name]
+			if (value == null) continue
+			say(`api ${name}: ${shape(value, 16)}`)
+		}
+	} catch (error) {
+		noteError('api', error)
+	}
+}
+
+function research(cleanup: (fn: () => void) => void): void {
+	try {
+		researchAppearance()
+		researchApi()
+	} catch (error) {
+		noteError('research', error)
+	}
+
+	const tryRows = (): void => {
 		try {
-			return Object.keys(module ?? {})
-				.slice(0, 8)
-				.join(',')
-		} catch {
-			return 'unknown'
+			researchRows(cleanup)
+		} catch (error) {
+			noteError('rows', error)
 		}
 	}
 
-	const scan = (needle: string): any => {
+	const relax = (timer: any): void => {
 		try {
-			const filter = createFilterGenerator(
-				([wanted]: any[], _id: string, exports: any) => {
-					try {
-						const keys = Object.keys(exports ?? {})
-						if (keys.length === 0 || keys.length > 400) return false
-						return keys.some(key => key.toLowerCase().includes(wanted))
-					} catch {
-						return false
-					}
-				},
-				([wanted]: any[]) => `com.z3em99.message-bubbles.scan(${wanted})`,
-				FilterScopes?.Initialized,
-			)
-			return filter(needle)
-		} catch (error) {
-			noteError('scan filter', error)
-			return null
+			// Node's timer, in the harness, would otherwise hold the run open.
+			if (timer && typeof timer.unref === 'function') timer.unref()
+		} catch {
+			// A phone's timer is a number and has nothing to relax.
 		}
 	}
 
 	try {
-		setTimeout(() => {
-			try {
-				// 1. The stores, which is where an experiment or a flag would live.
-				let storeKeys: string[] = []
-				try {
-					storeKeys = Object.keys(Stores ?? {})
-				} catch {
-					storeKeys = []
-				}
-				const interesting = storeKeys
-					.filter(key => /experiment|feature|bubble|appearance|theme/i.test(key))
-					.slice(0, 10)
-				say(`stores of interest: ${interesting.join(', ') || 'none'}`)
-
-				// 2. Anything exported under a bubble-like name.
-				let bubbleHits = 0
-				attach(scan('bubble'), (module: any) => {
-					if (bubbleHits >= 4) return
-					bubbleHits++
-					say(`bubble export: ${names(module)}`)
-				})
-				if (bubbleHits === 0) say('bubble export: none found')
-
-				// 3. Who owns roleStyle and officialMessageStyle.
-				for (const key of ['roleStyle', 'officialMessageStyle']) {
-					let found = false
-					attach(
-						filters?.withProps?.(key) ?? null,
-						(module: any) => {
-							if (found) return
-							found = true
-							say(`${key} owner: ${names(module)}`)
-						},
-					)
-					if (!found) say(`${key} owner: not found by that prop`)
-				}
-
-				// 4. The experiment getters themselves.
-				let getter = false
-				attach(
-					filters?.withProps?.('getExperimentBucket') ?? null,
-					(module: any) => {
-						if (getter) return
-						getter = true
-						say(`experiments: ${names(module)}`)
-					},
-				)
-				if (!getter) say('experiments: no getExperimentBucket module')
-			} catch (error) {
-				noteError('research', error)
-			}
-		}, 3000)
+		relax(setTimeout(tryRows, 5000))
+		relax(setTimeout(tryRows, 15000))
 	} catch {
-		// No timers: research is skipped rather than the plugin broken.
+		// No timers: the row research is skipped rather than the plugin broken.
 	}
 }
 
@@ -951,7 +827,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.18 started')
+		log('Message Bubbles 1.0.19 started')
 
 		try {
 			const missing = missingRuntime()
@@ -967,21 +843,9 @@ export default plugin({
 		cleanup(() => {
 			bind(null)
 			listPatched = false
-			listRenders = 0
-			rowsSeen = 0
 			depth = 0
-			drawn = 0
-			skipped = 0
-			named.clear()
-			rejected = 0
-			intercepted = 0
-			interceptedTypes.clear()
-			messageShaped.length = 0
-			reportedInterception = false
-			probeLines = 0
-			keyedCounts.clear()
-			probed.clear()
-			candidates.clear()
+			rowsHooked = false
+			researchLines = 0
 		})
 
 		installElementHooks(cleanup)

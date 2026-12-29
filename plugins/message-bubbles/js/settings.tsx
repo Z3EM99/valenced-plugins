@@ -26,7 +26,8 @@ import {
 	missingRuntime,
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
-import { copyLog, log } from './log'
+import { widthChanged } from './layout'
+import { copyLog, log, once } from './log'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
 import { WHEEL_URI } from './wheel'
@@ -124,6 +125,15 @@ function Slider({
 	const widthRef = React.useRef(0)
 	widthRef.current = width
 
+	// Same handler every draw, and it writes only a width that moved: setting the
+	// same one back lays the track out again, which is the loop this screen had.
+	const measure = React.useCallback((event: any) => {
+		const next = event?.nativeEvent?.layout?.width
+		if (!widthChanged(widthRef.current, next)) return
+		widthRef.current = next
+		setWidth(next)
+	}, [])
+
 	const commit = React.useCallback(
 		(x: number) => {
 			const usable = widthRef.current
@@ -167,7 +177,7 @@ function Slider({
 			View,
 			{
 				style: st.track,
-				onLayout: (event: any) => setWidth(event.nativeEvent.layout.width),
+				onLayout: measure,
 				...responder.panHandlers,
 			},
 			React.createElement(View, { style: [st.fill, { width: `${pct}%` }] }),
@@ -188,6 +198,15 @@ function ColourWheel({
 	onClose: () => void
 }) {
 	const [size, setSize] = React.useState(260)
+	const sizeRef = React.useRef(size)
+	sizeRef.current = size
+
+	const measure = React.useCallback((event: any) => {
+		const next = Math.round(event?.nativeEvent?.layout?.width ?? 0)
+		if (!widthChanged(sizeRef.current, next)) return
+		sizeRef.current = next
+		setSize(next)
+	}, [])
 
 	const pick = (x: number, y: number) => {
 		const radius = size / 2
@@ -228,8 +247,7 @@ function ColourWheel({
 					View,
 					{
 						style: { width: size, height: size, alignSelf: 'center' },
-						onLayout: (event: any) =>
-							setSize(Math.round(event.nativeEvent.layout.width)),
+						onLayout: measure,
 						...responder.panHandlers,
 					},
 					React.createElement(Image, {
@@ -564,9 +582,14 @@ function BlacklistPage({
 /* -------------------------------------------------------------- settings --- */
 
 let reportedMissing = false
+/** Draws in one open before the screen says it is drawing itself in a loop. */
+const LOOP_AFTER = 30
 
 export default function SettingsScreen() {
 	const [current, setCurrent] = React.useState<Settings>(() => settings())
+	const draws = React.useRef(0)
+	const said = React.useRef(false)
+	draws.current++
 
 	// Once per session: if a part of the runtime never arrived, the log says which
 	// part, instead of leaving an empty screen with nothing to go on.
@@ -575,7 +598,7 @@ export default function SettingsScreen() {
 		try {
 			const missing = missingRuntime()
 			if (missing.length > 0) log(`settings: runtime missing ${missing.join(', ')}`)
-			else log('settings: runtime complete, drawing the screen')
+			else log('settings: runtime complete')
 		} catch {
 			log('settings: could not check the runtime')
 		}
@@ -609,7 +632,17 @@ export default function SettingsScreen() {
 			}),
 		)
 
-	log('settings: drawing the screen')
+	// One line per open, not one per draw: the client redraws this screen whenever
+	// its host does, and a line each time filled the log in seconds. If it really is
+	// drawing itself in a loop, that is said once, with the count.
+	React.useEffect(() => {
+		log('settings: open')
+	}, [])
+
+	if (!said.current && draws.current > LOOP_AFTER) {
+		said.current = true
+		log(`settings: drew ${draws.current} times in one open`)
+	}
 
 	try {
 	if (page === 'blacklist') {
@@ -772,7 +805,7 @@ export default function SettingsScreen() {
 	)
 	} catch (error) {
 		const message = String((error as any)?.message ?? error)
-		log(`settings: could not draw: ${message}`)
+		once('settings draw failed', `settings: could not draw: ${message}`)
 		return React.createElement(
 			View,
 			{ style: st.page },
