@@ -51,12 +51,6 @@
     const failure = error;
     log(`${where} failed: ${failure?.message ?? String(error)}`);
   }
-  function toast(text2) {
-    try {
-      ToastActionCreators.open("com.z3em99.vr-status", { text: text2 });
-    } catch {
-    }
-  }
   function copyLog() {
     try {
       ;
@@ -325,13 +319,13 @@
       clearTimeout(timer2);
     }
   }
-  function authorizeUrl(state, challenge) {
+  function authorizeUrl(state2, challenge) {
     const query = form({
       client_id: CLIENT_ID,
       response_type: "code",
       redirect_uri: REDIRECT_URI,
       scope: SCOPES,
-      state,
+      state: state2,
       code_challenge: challenge,
       code_challenge_method: "S256"
     });
@@ -470,37 +464,93 @@
     verifier: "",
     state: "",
     pendingAt: 0,
-    paused: false
+    paused: false,
+    usedCode: ""
   };
+  var KEYS = Object.keys(DEFAULTS);
   var storage = null;
+  var state = { ...DEFAULTS };
+  var written = false;
+  var listeners = /* @__PURE__ */ new Set();
+  function merge(source) {
+    const next = { ...state };
+    if (source && typeof source === "object") {
+      for (const key of KEYS) {
+        const value = source[key];
+        if (value !== void 0 && value !== null) next[key] = value;
+      }
+    }
+    return next;
+  }
+  function notify() {
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {
+      }
+    }
+  }
   function bind(next) {
     storage = next;
+    if (!storage) return;
+    if (storage.cache) {
+      state = merge(storage.cache);
+      notify();
+    }
+    try {
+      storage.subscribe?.((value) => {
+        if (!value) return;
+        state = merge(value);
+        notify();
+      });
+    } catch {
+    }
+    if (!storage.cache && typeof storage.get === "function") {
+      Promise.resolve(storage.get()).then((value) => {
+        if (written) return;
+        state = merge(value);
+        notify();
+      }).catch(() => {
+      });
+    }
   }
   function settings() {
-    const saved = storage?.cache ?? {};
-    const merged = { ...DEFAULTS };
-    for (const key of Object.keys(DEFAULTS)) {
-      const value = saved[key];
-      if (value !== void 0 && value !== null) merged[key] = value;
-    }
-    return merged;
+    return { ...state };
   }
   function useSettings() {
-    storage?.use?.();
+    const [, bump] = React.useState(0);
+    React.useEffect(() => {
+      const listener = () => bump((value) => value + 1);
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    }, []);
     return settings();
   }
   function update(patch) {
-    void storage?.set?.({ ...settings(), ...patch }, true);
+    state = { ...state, ...patch };
+    written = true;
+    notify();
+    try {
+      const write = storage?.set?.(state, true);
+      if (write && typeof write.catch === "function") {
+        write.catch((error) => log(`storage: the write failed, ${String(error)}`));
+      }
+    } catch (error) {
+      log(`storage: the write failed, ${String(error)}`);
+    }
   }
 
   // js/session.ts
   var KEEPALIVE_MS = 6e4;
   var REFRESH_SKEW_MS = 5 * 6e4;
   var PENDING_TTL_MS = 10 * 6e4;
+  var DOUBLE_TAP_MS = 3e3;
   var phase = "off";
   var text = "Not connected";
   var liveSince = 0;
-  var listeners = /* @__PURE__ */ new Set();
+  var listeners2 = /* @__PURE__ */ new Set();
   function publish(next, message) {
     phase = next;
     text = message;
@@ -509,7 +559,7 @@
     } else {
       liveSince = 0;
     }
-    for (const listener of listeners) {
+    for (const listener of listeners2) {
       try {
         listener();
       } catch {
@@ -520,49 +570,19 @@
     const [, bump] = React.useState(0);
     React.useEffect(() => {
       const listener = () => bump((value) => value + 1);
-      listeners.add(listener);
+      listeners2.add(listener);
       return () => {
-        listeners.delete(listener);
+        listeners2.delete(listener);
       };
     }, []);
     return { phase, text, liveSince };
   }
   var timer = null;
   var busy = false;
+  var lastOpen = 0;
   function stopTimer() {
     if (timer != null) clearInterval(timer);
     timer = null;
-  }
-  function begin() {
-    const saved = settings();
-    if (!saved.accessToken) {
-      publish("off", "Not connected");
-      return Promise.resolve();
-    }
-    if (timer == null) {
-      timer = setInterval(() => {
-        void tick();
-      }, KEEPALIVE_MS);
-    }
-    publish("connecting", "Connecting");
-    return tick();
-  }
-  function resume() {
-    const saved = settings();
-    if (saved.accessToken && !saved.paused) void begin();
-    else publish("off", saved.paused ? "Stopped" : "Not connected");
-  }
-  function startSession() {
-    update({ paused: false });
-    void begin();
-  }
-  function shutdown() {
-    const saved = settings();
-    stopTimer();
-    if (saved.sessionToken && saved.accessToken) {
-      deleteSession(saved.accessToken, saved.sessionToken).then(() => log("session: deleted")).catch((error) => noteError("stop", error));
-    }
-    if (saved.sessionToken) update({ sessionToken: "" });
   }
   function short(failure) {
     const message = failure?.message ?? String(failure);
@@ -571,16 +591,21 @@
     return message.length > 90 ? `${message.slice(0, 87)}...` : message;
   }
   async function tick() {
-    if (busy) return;
+    if (busy) return phase === "live";
     busy = true;
+    const watch = setTimeout(() => {
+      if (busy) log("session: still waiting for Discord");
+    }, 2e4);
     try {
       let saved = settings();
       if (!saved.accessToken) {
         stopTimer();
         publish("off", "Not connected");
-        return;
+        log("session: no login stored, nothing to do");
+        return false;
       }
       if (Date.now() > saved.expiresAt - REFRESH_SKEW_MS) {
+        log("token: refreshing");
         const tokens = await refreshToken(saved);
         update({
           accessToken: tokens.accessToken,
@@ -591,53 +616,111 @@
         saved = settings();
         log("token: refreshed");
       }
+      const first = phase !== "live";
+      if (first) log("session: creating");
       let token;
       try {
         token = await createSession(saved.accessToken, saved.sessionToken);
       } catch (error) {
         if (!saved.sessionToken) throw error;
-        log("session: the old one is gone, making a new one");
+        log("session: the stored one is gone, making a new one");
         token = await createSession(saved.accessToken, "");
       }
       if (token && token !== saved.sessionToken) update({ sessionToken: token });
+      if (first) log("session: live");
       publish("live", "Live");
+      return true;
     } catch (error) {
       const failure = error;
       if (failure?.revoked) {
         stopTimer();
         update({ accessToken: "", refreshToken: "", expiresAt: 0, sessionToken: "" });
         publish("error", "Login expired. Tap Log in again.");
-        log(`session: stopped, ${failure.message}`);
+        log(`session: stopped, ${failure?.message ?? String(error)}`);
       } else {
         publish("error", short(failure));
-        log(`session: ${failure?.message ?? error}`);
+        log(`session: failed, ${failure?.message ?? String(error)}`);
       }
+      return false;
     } finally {
+      clearTimeout(watch);
       busy = false;
     }
+  }
+  function begin() {
+    const saved = settings();
+    if (!saved.accessToken) {
+      publish("off", "Not connected");
+      log("session: no login stored");
+      return Promise.resolve(false);
+    }
+    if (timer == null) {
+      timer = setInterval(() => {
+        void tick();
+      }, KEEPALIVE_MS);
+    }
+    if (phase !== "live") publish("connecting", "Connecting");
+    return tick();
+  }
+  function resume() {
+    const saved = settings();
+    if (saved.paused) {
+      publish("off", "Stopped");
+      log("start: stopped last time, so nothing was started");
+      return;
+    }
+    if (!saved.accessToken) {
+      publish("off", "Not connected");
+      log(`start: no login yet${saved.verifier ? ", a login is pending" : ""}`);
+      return;
+    }
+    log("start: resuming with the stored login");
+    void begin();
+  }
+  function startSession() {
+    update({ paused: false });
+    return begin();
+  }
+  function shutdown() {
+    const saved = settings();
+    stopTimer();
+    if (saved.sessionToken && saved.accessToken) {
+      deleteSession(saved.accessToken, saved.sessionToken).then(() => log("session: deleted")).catch((error) => noteError("stop", error));
+    }
+    if (saved.sessionToken) update({ sessionToken: "" });
   }
   function stop() {
     update({ paused: true });
     shutdown();
     publish("off", "Stopped");
+    log("stop: the session was ended");
   }
   function stopForGood() {
     shutdown();
   }
   function beginLogin() {
+    if (Date.now() - lastOpen < DOUBLE_TAP_MS) {
+      log("login: a second tap was ignored");
+      return;
+    }
+    lastOpen = Date.now();
     const { verifier, challenge } = pkce();
-    const state = randomState();
-    update({ verifier, state, pendingAt: Date.now() });
-    const url = authorizeUrl(state, challenge);
+    const state2 = randomState();
+    update({ verifier, state: state2, pendingAt: Date.now(), usedCode: "" });
+    const url = authorizeUrl(state2, challenge);
     log("login: opening the authorize page");
     publish("waiting", "Waiting for the link");
     try {
       const opened = Linking?.openURL?.(url);
       if (opened && typeof opened.catch === "function") {
-        opened.catch((error) => noteError("open", error));
+        opened.then(() => log("login: the browser took it")).catch((error) => {
+          noteError("open", error);
+          publish("error", "Could not open the browser.");
+        });
       }
     } catch (error) {
       noteError("open", error);
+      publish("error", "Could not open the browser.");
     }
   }
   var picking = false;
@@ -649,11 +732,11 @@
     if (Date.now() - saved.pendingAt > PENDING_TTL_MS) return false;
     picking = true;
     try {
-      const text2 = await readClipboard();
-      if (!text2.includes("code=")) return false;
-      if (!text2.includes(saved.state)) return false;
+      const clipboard = await readClipboard();
+      if (!clipboard.includes("code=")) return false;
+      if (!clipboard.includes(saved.state)) return false;
       log("login: the copied link is the one we were waiting for");
-      return await completeLogin(text2);
+      return await completeLogin(clipboard);
     } finally {
       picking = false;
     }
@@ -661,38 +744,59 @@
   async function completeLogin(pasted) {
     const saved = settings();
     try {
+      const parsed = parseRedirect(pasted);
+      if (saved.usedCode && parsed.code === saved.usedCode && saved.accessToken) {
+        log("login: that link was already used, so the session is what is retried");
+        return await startSession();
+      }
       if (!saved.verifier || !saved.state) {
         throw new ApiError("Tap Log in first.");
       }
       if (Date.now() - saved.pendingAt > PENDING_TTL_MS) {
-        update({ verifier: "", state: "", pendingAt: 0 });
         throw new ApiError("That login expired. Tap Log in again.");
       }
-      const parsed = parseRedirect(pasted);
       if (parsed.state && parsed.state !== saved.state) {
         throw new ApiError("That link is from an older login. Tap Log in again.");
       }
       publish("connecting", "Connecting");
+      log("login: exchanging the code");
       const tokens = await exchangeCode(parsed.code, saved.verifier);
+      log("login: token received");
       update({
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
         expiresAt: tokens.expiresAt,
         scope: tokens.scope,
-        verifier: "",
-        state: "",
-        pendingAt: 0,
-        paused: false
+        usedCode: parsed.code
       });
-      log("login: token received");
-      await begin();
-      return true;
+      const live = await begin();
+      if (live) {
+        update({ verifier: "", state: "", pendingAt: 0 });
+        log("login: done, the session is live");
+      } else {
+        log("login: the session did not come up; Connect retries it");
+      }
+      return live;
     } catch (error) {
       const failure = error;
-      log(`login: ${failure?.message ?? error}`);
+      log(`login: ${failure?.message ?? String(error)}`);
       publish("error", short(failure));
       return false;
     }
+  }
+  async function connect(pasted) {
+    const typed = (pasted ?? "").trim();
+    const candidate = typed || await readClipboard();
+    if (candidate.includes("code=")) {
+      return await completeLogin(candidate);
+    }
+    if (settings().accessToken) {
+      log("connect: no link, so the session is what is retried");
+      return await startSession();
+    }
+    log("connect: no link and no login");
+    publish("error", "Tap Log in first.");
+    return false;
   }
 
   // js/settings.tsx
@@ -703,16 +807,11 @@
     const runtime = useRuntime();
     const [link, setLink] = React.useState("");
     const [busy2, setBusy] = React.useState(false);
-    const connect = async () => {
+    const onConnect = async () => {
       if (busy2) return;
       setBusy(true);
       try {
-        const pasted = link.trim() || await readClipboard();
-        if (!pasted) {
-          toast("Paste the link first.");
-          return;
-        }
-        if (await completeLogin(pasted)) setLink("");
+        if (await connect(link)) setLink("");
       } finally {
         setBusy(false);
       }
@@ -740,7 +839,7 @@
         variant: "primary",
         disabled: busy2,
         loading: busy2,
-        onPress: connect
+        onPress: onConnect
       }
     )), /* @__PURE__ */ React.createElement(TableRowGroup, null, /* @__PURE__ */ React.createElement(TableRow, { label: "Status", subLabel: runtime.text }), /* @__PURE__ */ React.createElement(
       TableRow,
@@ -768,17 +867,27 @@
     },
     start({ cleanup, jsonStorage }) {
       bind(jsonStorage);
-      log(`VR Status ${"1.1.1"} started`);
+      log(`VR Status ${"1.1.2"} started`);
       const storage2 = jsonStorage;
-      if (storage2 && storage2.loaded === false && typeof storage2.get === "function") {
-        Promise.resolve(storage2.get()).then(() => resume()).catch((error) => log(`storage: ${String(error)}`));
-      } else {
+      const start = () => {
+        const saved = settings();
+        log(
+          `storage: ${storage2?.loaded ? "loaded" : "not loaded"}, ${saved.accessToken ? "a login is stored" : "no login stored"}`
+        );
         resume();
+      };
+      if (storage2 && storage2.loaded === false && typeof storage2.get === "function") {
+        Promise.resolve(storage2.get()).then(start).catch((error) => {
+          log(`storage: could not be read, ${String(error)}`);
+          start();
+        });
+      } else {
+        start();
       }
       let subscription = null;
       try {
-        subscription = ReactNative?.AppState?.addEventListener?.("change", (state) => {
-          if (state === "active") void resumeFromClipboard();
+        subscription = ReactNative?.AppState?.addEventListener?.("change", (state2) => {
+          if (state2 === "active") void resumeFromClipboard();
         });
       } catch (error) {
         noteError("clipboard watch", error);

@@ -14,7 +14,7 @@ import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { resume, resumeFromClipboard, stopForGood } from './session'
 import { ReactNative } from './runtime'
-import { bind, DEFAULTS } from './store'
+import { bind, DEFAULTS, settings } from './store'
 import type { Settings } from './store'
 
 declare const plugin: any
@@ -30,12 +30,23 @@ export default plugin<{ jsonStorage: Settings }>({
 		log(`VR Status ${__VR_STATUS_VERSION__} started`)
 
 		const storage: any = jsonStorage
+		const start = () => {
+			const saved = settings()
+			log(
+				`storage: ${storage?.loaded ? 'loaded' : 'not loaded'}, ` +
+					`${saved.accessToken ? 'a login is stored' : 'no login stored'}`,
+			)
+			resume()
+		}
 		if (storage && storage.loaded === false && typeof storage.get === 'function') {
 			Promise.resolve(storage.get())
-				.then(() => resume())
-				.catch((error: unknown) => log(`storage: ${String(error)}`))
+				.then(start)
+				.catch((error: unknown) => {
+					log(`storage: could not be read, ${String(error)}`)
+					start()
+				})
 		} else {
-			resume()
+			start()
 		}
 
 		// The browser cannot hand the redirect back, so when he returns to the app

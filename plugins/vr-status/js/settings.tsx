@@ -6,8 +6,8 @@
  * in the app's own settings rows, so it looks like the rest of Discord.
  */
 import { Design, Page, React, TableRowAssetIcon } from './runtime'
-import { copyLog, readClipboard, toast } from './log'
-import { beginLogin, completeLogin, startSession, stop, useRuntime } from './session'
+import { copyLog } from './log'
+import { beginLogin, connect, startSession, stop, useRuntime } from './session'
 import { bind, useSettings } from './store'
 
 const { Button, Stack, TableRow, TableRowGroup, TextField } = Design
@@ -20,16 +20,11 @@ export default function SettingsComponent({ api }: any) {
 	const [link, setLink] = React.useState('')
 	const [busy, setBusy] = React.useState(false)
 
-	const connect = async () => {
+	const onConnect = async () => {
 		if (busy) return
 		setBusy(true)
 		try {
-			const pasted = link.trim() || (await readClipboard())
-			if (!pasted) {
-				toast('Paste the link first.')
-				return
-			}
-			if (await completeLogin(pasted)) setLink('')
+			if (await connect(link)) setLink('')
 		} finally {
 			setBusy(false)
 		}
@@ -59,7 +54,7 @@ export default function SettingsComponent({ api }: any) {
 						variant="primary"
 						disabled={busy}
 						loading={busy}
-						onPress={connect}
+						onPress={onConnect}
 					/>
 				</Stack>
 
