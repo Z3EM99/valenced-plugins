@@ -264,7 +264,7 @@
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.32"
+        "latest": "1.0.33"
       },
       "versions": {
         "1.0.0": {
@@ -609,6 +609,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.0.32.zip",
           "sha256": "d9cf7a7c97156bbc431164ec561b345d80ff4444f0f48aa8cc3f56307aa495fa",
           "size": 79617,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.33": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.0.33.zip",
+          "sha256": "67872f419e1974fb3d8a72e7081db776f2fd4939a0daae11f600a18aecf1e1a0",
+          "size": 89368,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
