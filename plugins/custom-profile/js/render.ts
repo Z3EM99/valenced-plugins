@@ -333,6 +333,44 @@ let profileRecordSaid = false
  * The record to hand an element: his asset, and the sku the element already carries - then the last sku seen on screen,
  * then his own from settings. Never the asset in the sku field; with no sku at all the field is left out.
  */
+let currentUserSaid = false
+
+/**
+ * The signed-in user record in Discord's own store. A surface that reads the store - the You bar at the bottom of the
+ * channel list draws its avatar from there - never sees a record we put on an element or on a profile we are handed, so
+ * the record is written onto the store's own user object and every reader of it sees the decoration.
+ */
+function patchCurrentUserRecord(why: string): boolean {
+	try {
+		const profile = profileNow()
+		const ring = ringFrom(profile)
+		if (!ring) return false
+		const store = (Stores as Any)?.UserStore
+		const user = store?.getCurrentUser?.() ?? store?.getUser?.(myId())
+		if (!user || typeof user !== 'object') return false
+		if (recordNamesHis(user, ring)) return true
+		const made = recordForHisAsset(ring.asset, [(user as Any).avatarDecoration, (user as Any).avatarDecorationData], ring.sku, textOf(profile?.cosmetics?.decorationHash))
+		try {
+			;(user as Any).avatarDecoration = made.record
+			;(user as Any).avatarDecorationData = made.record
+		} catch (error) {
+			if (!currentUserSaid) {
+				currentUserSaid = true
+				log(`decoration current user: the store record would not take it (${String((error as Any)?.message ?? error).slice(0, 60)})`)
+			}
+			return false
+		}
+		if (!currentUserSaid) {
+			currentUserSaid = true
+			log(`decoration current user: record written to the signed-in user (asset=${ring.asset} sku=${String(made.record.skuId ?? 'none')}, sku from ${made.from}, ${why})`)
+		}
+		return true
+	} catch (error) {
+		noteError('decoration current user', error)
+		return false
+	}
+}
+
 function recordForHisAsset(asset: string, own: Any[], profileSku: string | undefined, profileAsset?: string): { record: Any; from: string; } {
 	let sku: string | undefined
 	let from = 'none'
@@ -2913,6 +2951,9 @@ function refreshManagedBadges(): void {
 }
 
 export function redraw(): void {
+	// The You bar draws the signed-in user from the store rather than from anything we are handed: the record is put
+	// there first, so the draw that follows carries it
+	patchCurrentUserRecord('redraw')
 	// A new draw logs the row's list again, so the log shows the count on every screen that drew
 	rowSaid = false
 	overflowSaid = false

@@ -11,7 +11,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-nat
 import PortedEditorHost from './ported-host'
 import { copyLog, pluginVersion, sayVersionWhenKnown } from './log'
 import { redraw } from './render'
-import { ensureBound, hasAnything, setChosenFirst, setShowAllBadges, useSettings, type Profile } from './store'
+import { ensureBound, hasAnything, setShowAllBadges, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -85,25 +85,6 @@ export default function SettingsScreen() {
 								onValueChange={next => {
 									setShowAllBadges(next)
 									// The row reads the switch on its next draw
-									redraw()
-								}}
-							/>
-						}
-					/>
-					<View style={s.divider} />
-					<Row
-						title="Your item first in the shop"
-						hint={
-							settings.chosenFirst
-								? 'On: the item you are wearing is the first tile in its shop section.'
-								: 'Off: the shop keeps Discord\'s own order.'
-						}
-						right={
-							<Switch
-								value={settings.chosenFirst}
-								onValueChange={next => {
-									setChosenFirst(next)
-									// The editor reads the switch on its next draw
 									redraw()
 								}}
 							/>

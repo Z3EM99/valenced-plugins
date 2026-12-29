@@ -114,8 +114,6 @@ export interface Settings {
 	lookInEdit: boolean
 	/** Whether the row draws every badge he has instead of collapsing the rest behind a "+N". */
 	showAllBadges: boolean
-	/** Whether the shop draws the item he is wearing first, so he does not have to search for it. */
-	chosenFirst: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -126,8 +124,6 @@ export const DEFAULTS: Settings = {
 	ported: { accounts: {}, enabled: {}, presets: {}, layouts: {} },
 	lookInEdit: false,
 	showAllBadges: false,
-	// On by default: he asked for his own item to be first in the shop, and a switch is there to turn it off
-	chosenFirst: true,
 }
 
 let storage: JsonStorage<Settings> | null = null
@@ -179,7 +175,6 @@ export function settings(): Settings {
 		// Always on: the switch was taken out of the settings screen, and the look is drawn wherever he edits
 		lookInEdit: true,
 		showAllBadges: cached?.showAllBadges === true,
-		chosenFirst: cached?.chosenFirst !== false,
 	}
 }
 
@@ -235,10 +230,6 @@ export function setLookInEdit(lookInEdit: boolean): void {
 
 export function setShowAllBadges(showAllBadges: boolean): void {
 	save({ ...settings(), showAllBadges })
-}
-
-export function setChosenFirst(chosenFirst: boolean): void {
-	save({ ...settings(), chosenFirst })
 }
 
 export function setEnabled(enabled: boolean): void {
