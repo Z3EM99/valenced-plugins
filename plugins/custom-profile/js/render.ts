@@ -2289,13 +2289,17 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							next = { ...next, displayNameStyles: style }
 							// The client is drawing a styled name right here: whatever component it hands that prop to is the
 							// one that draws one, whatever it is called. Captured, so the editor can draw his name with it.
-							if (!capturedNameComponent && typeof args[0] === 'function') {
-								capturedNameComponent = args[0]
-								try {
-									log(`name preview: the client draws a styled name with ${String((args[0] as Any).displayName || (args[0] as Any).name || 'an unnamed component')}`)
-								} catch {
-									// The name is only for the log.
+							captureNameDrawer(args[0], 'a displayNameStyles prop')
+						}
+						// The style may also travel inside the user or author record rather than as its own prop
+						for (const holder of [props.user, props.author, props.profile?.user]) {
+							try {
+								if (holder && typeof holder === 'object' && ('displayNameStyles' in holder || 'displayNameStyle' in holder)) {
+									captureNameDrawer(args[0], 'a style on the user record')
+									break
 								}
+							} catch {
+								// A record that cannot be read says nothing.
 							}
 						}
 						if (props.displayNameStyle && typeof props.displayNameStyle === 'object') next = { ...next, displayNameStyle: style }
@@ -2961,10 +2965,45 @@ export function currentUserName(): string | undefined {
 
 /** The client's own name component, found by name: the one that draws a display name style the way the app does */
 const nameComponents: Array<{ label: string; fn: Any; }> = []
+let sourceExamined = 0
 let nameComponentsWalked = false
 let nameComponentSaid = false
 /** The component the client itself hands a displayNameStyles prop to: the one it draws a styled name with */
 let capturedNameComponent: Any
+/** Told when that capture lands, so an editor that is already open redraws its preview instead of waiting for a reopen */
+const nameDrawerListeners = new Set<() => void>()
+
+export function onNameDrawerCaptured(listener: () => void): () => void {
+	try {
+		nameDrawerListeners.add(listener)
+	} catch {
+		// A listener that cannot be kept is a preview that waits for the next open.
+	}
+	return () => {
+		try {
+			nameDrawerListeners.delete(listener)
+		} catch {
+			// Nothing to remove.
+		}
+	}
+}
+
+function captureNameDrawer(type: Any, why: string): void {
+	if (capturedNameComponent || typeof type !== 'function') return
+	capturedNameComponent = type
+	try {
+		log(`name preview: captured the client's drawer, redrawing (${why}: ${String((type as Any).displayName || (type as Any).name || 'an unnamed component')})`)
+	} catch {
+		// The name is only for the log.
+	}
+	for (const listener of [...nameDrawerListeners]) {
+		try {
+			listener()
+		} catch (error) {
+			noteError('name preview listener', error)
+		}
+	}
+}
 
 function findNameComponent(): Any | undefined {
 	if (!nameComponentsWalked) {
@@ -2989,13 +3028,17 @@ function findNameComponent(): Any | undefined {
 						// drawer whatever it is called - the name search found nothing on his build
 						let bySource = false
 						if (!named) {
+							sourceExamined++
 							let source = ''
 							try {
 								source = String(fn).slice(0, 6000)
 							} catch {
 								source = ''
 							}
-							bySource = /displayNameStyles/.test(source) && /createElement|_jsx|jsx\(|props\.children|React\./.test(source)
+							// The style object's own fields are what such a component must read, so fontId with effectId or
+							// colors counts too, not only the field name itself
+							const styles = /displayNameStyles/.test(source) || (/fontId/.test(source) && /effectId|colors/.test(source))
+							bySource = styles && /createElement|_jsx|jsx\(|props\.children|React\./.test(source)
 						}
 						if (!named && !bySource) continue
 						if (nameComponents.some(entry => entry.label === label)) continue
@@ -3014,8 +3057,8 @@ function findNameComponent(): Any | undefined {
 	if (!nameComponentSaid) {
 		nameComponentSaid = true
 		log(found
-			? `name preview: drawing with ${capturedNameComponent ? 'the component the client draws a styled name with' : `the client's own ${nameComponents[0].label}`} (${nameComponents.length} found by name or source)`
-			: 'name preview: no client name component found, the preview stays ours')
+			? `name preview: drawing with ${capturedNameComponent ? 'the component the client draws a styled name with' : `the client's own ${nameComponents[0].label}`} (${nameComponents.length} found, ${sourceExamined} functions examined by source)`
+			: `name preview: no client name component found, the preview stays ours (${sourceExamined} functions examined by source, ${nameComponents.length} candidates)`)
 	}
 	return found
 }

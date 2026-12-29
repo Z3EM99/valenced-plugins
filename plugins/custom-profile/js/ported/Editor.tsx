@@ -30,7 +30,7 @@ import { knownStyle, nameEffects, nameFonts } from "./discordTables";
 import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
-import { directoryTierIcons, styledNameElement } from "../render";
+import { directoryTierIcons, onNameDrawerCaptured, styledNameElement } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
@@ -1155,7 +1155,11 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
     // The sample is drawn in the colour he picked, so the cards answer to his changes as he makes them
     const sample = (label: string) => label;
 
-    // His real name, drawn by the client's own name component with the style being edited, so the preview shows what
+    // A capture can land while this screen is open - he opens a profile, comes back - so the preview redraws the moment
+    // the client's own drawer is known instead of waiting for the next open
+    const [, setNameDrawer] = useState(0);
+    useEffect(() => onNameDrawerCaptured(() => setNameDrawer(n => n + 1)), []);
+    // His typed name, drawn by the client's own name component with the style being edited, so the preview shows what
     // the app will actually draw. Our own drawing is only the fallback for a build with no such component.
     const ownPreview = <PlainText testID="name-preview" style={[styles.namePreview, previewText]} numberOfLines={1}>{previewName}</PlainText>;
     const clientName = styledNameElement(current, previewName);
