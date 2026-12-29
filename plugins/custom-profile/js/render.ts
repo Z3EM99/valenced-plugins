@@ -232,6 +232,7 @@ let scrollerMissSaid = false
 let rowShapeSaid = false
 let rowPropSaid = false
 let rowSliceSaid = false
+let rowTypeSaid = false
 /** The list the row is answered with, and the data it was worked out from */
 let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
@@ -590,6 +591,42 @@ function innerComponent(type: Any): Any {
 		// Nothing to unwrap.
 	}
 	return undefined
+}
+
+
+/**
+ * What the badge row's element type actually is, in one line. The type in the tree is not a plain function, so this
+ * says which kind of wrapper it is: an object is named by the tag of its $$typeof symbol and its own keys, a function
+ * by its name and whether it is a class.
+ */
+function typeShape(type: Any): string {
+	const tag = (value: Any): string => {
+		try {
+			if (!value || typeof value !== 'object') return typeof value
+			const symbol = (value as Any).$$typeof
+			if (!symbol) return 'no tag'
+			return String(symbol).replace(/^Symbol\(/, '').replace(/\)$/, '')
+		} catch {
+			return 'unreadable'
+		}
+	}
+	try {
+		if (typeof type === 'function') {
+			const renders = !!((type as Any).prototype && typeof (type as Any).prototype.render === 'function')
+			return `function ${String((type as Any).name || 'anonymous')}, prototype.render ${renders ? 'yes' : 'no'}`
+		}
+		if (type && typeof type === 'object') {
+			const keys = Object.keys(type).slice(0, 8).join(',')
+			const inner = (type as Any).type
+			const innerSaid = inner === undefined
+				? 'no inner type'
+				: `inner ${typeof inner}${typeof inner === 'object' ? ' tagged ' + tag(inner) : ''}`
+			return `object, tag ${tag(type)}, keys ${keys}, ${innerSaid}`
+		}
+		return typeof type
+	} catch {
+		return 'unreadable'
+	}
 }
 
 /**
@@ -1567,6 +1604,10 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						const typeName = typeof args[0] === 'string' ? args[0] : (args[0]?.displayName || args[0]?.name || '')
 						const isRow = Array.isArray(props.catalogBadges) || /ProfileBadgeRows/i.test(String(typeName))
 						if (isRow) {
+							if (!rowTypeSaid) {
+								rowTypeSaid = true
+								log(`badge rows: the row type is ${typeShape(args[0])}`)
+							}
 							try {
 								const sliced = slicedRows(args[0], props, props.badges)
 								if (sliced) {
