@@ -3649,7 +3649,7 @@
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.2.30"
+        "latest": "1.2.31"
       },
       "versions": {
         "1.0.0": {
@@ -4111,6 +4111,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.message-bubbles@1.2.30.zip",
           "sha256": "d494145e183fcb79d106be923097a19e65feeacf901ca50318cdd67b48dae363",
           "size": 103796,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.2.31": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.message-bubbles@1.2.31.zip",
+          "sha256": "31bfaac14e91450944717da2a639bf5939f1ad177780b7c0a38088e86b13a8dc",
+          "size": 103460,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
