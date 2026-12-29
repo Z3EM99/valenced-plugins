@@ -1259,8 +1259,17 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
     const account = accounts.find(a => a?.id === accountId);
     const accountAvatar = useMemo(() => account && avatarOf(account), [account]);
     const shop = useShopCollectibles();
-    // The name the client itself holds for him, so the preview is his real name and not one we keep
-    const previewName = currentUserName() ?? data.globalName ?? account?.globalName ?? account?.username ?? "Your name";
+    // The name the client itself holds for him, so the preview is his real name and not one we keep. The order matters:
+    // the signed-in user record first, then what he saved here, then the account record, and a placeholder only if the
+    // account is not readable at all.
+    const clientName = currentUserName();
+    const previewName = clientName ?? data.globalName ?? data.username ?? account?.globalName ?? account?.username ?? "Your name";
+    const nameSource = clientName ? "the signed-in user" : data.globalName || data.username ? "the saved profile" : account ? "the account record" : "a placeholder";
+    const saidName = useRef(false);
+    if (!saidName.current) {
+        saidName.current = true;
+        log(`name preview: showing ${previewName} from ${nameSource}`);
+    }
 
     const save = () => {
         try {

@@ -2285,7 +2285,19 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							effectId: wanted.nameEffect ?? 0,
 							colors: wanted.nameColors?.filter(value => typeof value === 'number') ?? [],
 						}
-						if ('displayNameStyles' in props) next = { ...next, displayNameStyles: style }
+						if ('displayNameStyles' in props) {
+							next = { ...next, displayNameStyles: style }
+							// The client is drawing a styled name right here: whatever component it hands that prop to is the
+							// one that draws one, whatever it is called. Captured, so the editor can draw his name with it.
+							if (!capturedNameComponent && typeof args[0] === 'function') {
+								capturedNameComponent = args[0]
+								try {
+									log(`name preview: the client draws a styled name with ${String((args[0] as Any).displayName || (args[0] as Any).name || 'an unnamed component')}`)
+								} catch {
+									// The name is only for the log.
+								}
+							}
+						}
 						if (props.displayNameStyle && typeof props.displayNameStyle === 'object') next = { ...next, displayNameStyle: style }
 					}
 					if (props.profile && typeof props.profile === 'object' && mine(props.profile.userId ?? props.profile.id ?? props.profile.user)) {
@@ -2951,6 +2963,8 @@ export function currentUserName(): string | undefined {
 const nameComponents: Array<{ label: string; fn: Any; }> = []
 let nameComponentsWalked = false
 let nameComponentSaid = false
+/** The component the client itself hands a displayNameStyles prop to: the one it draws a styled name with */
+let capturedNameComponent: Any
 
 function findNameComponent(): Any | undefined {
 	if (!nameComponentsWalked) {
@@ -2970,9 +2984,22 @@ function findNameComponent(): Any | undefined {
 						const fn = holder[key]
 						if (typeof fn !== 'function') continue
 						const label = String(fn.name || key)
-						if (!/^(Name|DisplayName|StyledName|UserName|NameText|DisplayNameText)$/.test(label) && !/^(Name|DisplayName|StyledName)$/.test(key)) continue
+						const named = /^(Name|DisplayName|StyledName|UserName|NameText|DisplayNameText)$/.test(label) || /^(Name|DisplayName|StyledName)$/.test(key)
+						// The name style lives in displayNameStyles, so a component whose own source mentions it is a name
+						// drawer whatever it is called - the name search found nothing on his build
+						let bySource = false
+						if (!named) {
+							let source = ''
+							try {
+								source = String(fn).slice(0, 6000)
+							} catch {
+								source = ''
+							}
+							bySource = /displayNameStyles/.test(source) && /createElement|_jsx|jsx\(|props\.children|React\./.test(source)
+						}
+						if (!named && !bySource) continue
 						if (nameComponents.some(entry => entry.label === label)) continue
-						nameComponents.push({ label, fn })
+						nameComponents.push({ label: `${label}${named ? '' : ' (by source)'}`, fn })
 					}
 				} catch {
 					// One module that cannot be read says nothing about the rest.
@@ -2983,10 +3010,12 @@ function findNameComponent(): Any | undefined {
 			noteError('name component search', error)
 		}
 	}
-	const found = nameComponents[0]?.fn
+	const found = capturedNameComponent ?? nameComponents[0]?.fn
 	if (!nameComponentSaid) {
 		nameComponentSaid = true
-		log(found ? `name preview: drawing with the client's own ${nameComponents[0].label} (${nameComponents.length} candidates)` : 'name preview: no client name component found, the preview stays ours')
+		log(found
+			? `name preview: drawing with ${capturedNameComponent ? 'the component the client draws a styled name with' : `the client's own ${nameComponents[0].label}`} (${nameComponents.length} found by name or source)`
+			: 'name preview: no client name component found, the preview stays ours')
 	}
 	return found
 }
