@@ -1565,11 +1565,17 @@ function fakeUser(user: Any, profile: Profile): Any {
 	// The preview in the editor draws through this record: the name he typed and the style he is picking, before saving
 	const look = previewLook
 	if (look && isMe((user as Any).id ?? (user as Any).userId)) {
-		if (look.style && (typeof look.style.fontId === 'number' || typeof look.style.effectId === 'number')) overrides.displayNameStyles = look.style
+		if (look.style && (typeof look.style.fontId === 'number' || typeof look.style.effectId === 'number')) {
+			// Both spellings: the client's name component reads one of them, and the style is the numeric font and effect
+			overrides.displayNameStyles = look.style
+			overrides.display_name_styles = look.style
+		}
 		if (look.name) {
 			overrides.globalName = look.name
 			overrides.displayName = look.name
 		}
+		// The preview shows the name alone: a server tag, a clan badge and the guild they come from are all left off
+		for (const key of ['primaryGuild', 'primary_guild', 'clan', 'guildTag', 'guild_tag', 'guildId', 'guild_id']) overrides[key] = undefined
 	}
 	const nameplate = profile.cosmetics?.nameplateSku
 	if (nameplate) {
@@ -2991,6 +2997,7 @@ let capturedNameComponent: Any
 let usernameType: Any
 let usernameSaid = false
 let usernameLookedUp = false
+let previewStyleSaid = -1
 /** What the editor's preview is drawing right now: the name he typed and the style he is picking, before either is saved */
 let previewLook: { name?: string; style?: Any; } | null = null
 let previewLookStamp = 0
@@ -3287,11 +3294,28 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
 		const drawer = findUsernameType()
 		if (drawer) {
 			const id = myId() ?? ''
+			const picked = previewLook?.style
 			if (!usernameSaid) {
 				usernameSaid = true
 				log(`name preview: drew with ${labelOf(drawer) || 'the client name component'} for userId ${id}`)
 			}
-			return createElement(drawer, { userId: id, username: name } as Any)
+			// The style the drawer is handed, once per pick, so the log says what it was given
+			if (previewStyleSaid !== previewLookStamp) {
+				previewStyleSaid = previewLookStamp
+				log(`name preview: handed the drawer ${picked ? JSON.stringify({ fontId: picked.fontId, effectId: picked.effectId, colors: picked.colors }) : 'no style'}`)
+			}
+			// A fresh mount for every pick: a component that works its style out once would otherwise keep the old font
+			// The chevron the client puts beside a name in a header is turned off here, and the tag is off in the record
+			return createElement(drawer, {
+				userId: id,
+				username: name,
+				key: `name-${previewLookStamp}`,
+				disableArrow: true,
+				showChevron: false,
+				hideChevron: true,
+				displayNameStyles: picked,
+				displayNameStyle: picked,
+			} as Any)
 		}
 		const component = findNameComponent()
 		if (!component) return undefined
