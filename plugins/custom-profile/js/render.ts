@@ -13,7 +13,7 @@
  * off. Copy log says which of them attached.
  */
 import { createElement } from 'react'
-import { Dimensions, PixelRatio, StyleSheet, View } from 'react-native'
+import { Dimensions, Image, PixelRatio, StyleSheet, View } from 'react-native'
 import { Stores } from '@valenced/discord/flux'
 import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
@@ -263,6 +263,113 @@ function decorationNow(): Ring | undefined {
 		return undefined
 	}
 	return ring
+}
+
+/** The marker on a container this file built, so its own elements are never wrapped in another one */
+const OUR_RING_MARK = '__cpRing'
+/** How many avatars may be wrapped in a second: past that the wrapping stops, so a loop cannot freeze the app */
+const MAX_RINGS_PER_SECOND = 200
+let ringCount = 0
+let ringWindow = 0
+const ringSeen = typeof WeakSet === 'function' ? new WeakSet<object>() : undefined
+const ringSaid = new Set<string>()
+
+/** The picture an element draws, from the shapes React Native takes: a string, { uri }, or an array of either */
+function uriOf(value: Any, depth = 0): string | undefined {
+	if (depth > 2 || value === null || value === undefined) return undefined
+	if (typeof value === 'string') return value.startsWith('http') ? value : undefined
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const found = uriOf(item, depth + 1)
+			if (found) return found
+		}
+		return undefined
+	}
+	if (typeof value === 'object') return uriOf((value as Any).uri, depth + 1)
+	return undefined
+}
+
+/** The size an avatar element was given, from its own style or a size prop: what the ring is scaled to */
+function widthOf(props: Any): number | undefined {
+	const fromStyle = (style: Any): number | undefined => {
+		if (!style) return undefined
+		if (Array.isArray(style)) {
+			for (const item of style) {
+				const found = fromStyle(item)
+				if (found) return found
+			}
+			return undefined
+		}
+		if (typeof style !== 'object') return undefined
+		for (const key of ['width', 'height']) {
+			const value = (style as Any)[key]
+			if (typeof value === 'number' && value > 0) return value
+		}
+		return undefined
+	}
+	const fromProps = [props?.size, props?.avatarSize, props?.width, props?.height].find(value => typeof value === 'number' && value > 0)
+	return fromStyle(props?.style) ?? (fromProps as number | undefined)
+}
+
+function withinRingBudget(): boolean {
+	const now = Date.now()
+	if (now - ringWindow > 1000) {
+		ringWindow = now
+		ringCount = 0
+	}
+	ringCount++
+	if (ringCount > MAX_RINGS_PER_SECOND) {
+		if (!ringSaid.has('stop')) {
+			ringSaid.add('stop')
+			log(`decoration ring: stopped, ${ringCount} avatars in a second`)
+		}
+		return false
+	}
+	return true
+}
+
+/**
+ * The decoration picture, drawn over his avatar. Discord asks for a decoration through getters this build does not
+ * answer for him, so the ring is drawn here instead: the avatar element is left exactly as it is and the picture is
+ * placed over it, sized from the avatar's own width so it scales wherever that avatar appears.
+ */
+function withRing(element: Any, props: Any): Any {
+	try {
+		if (!element || !props || typeof props !== 'object') return undefined
+		if (props[OUR_RING_MARK] === true || props[OUR_ROW_MARK] === true) return undefined
+		if (ringSeen?.has(props)) return undefined
+		// Only an element that draws a picture is a candidate, and only when the picture sits in one of the three avatar props
+		const picture = uriOf(props.source) ?? uriOf(props.avatarSource) ?? uriOf(props.avatarUrl)
+		if (!picture) return undefined
+		const me = myId()
+		if (!me) return undefined
+		// Whose avatar: his id in the props, or in the picture itself
+		const fromProps = idIn(props.userId) ?? idIn(props.user) ?? idIn(props.author)
+		const who = fromProps ?? idIn(picture)
+		if (who !== me) return undefined
+		// An identity taken from the picture only counts when the picture is an avatar link
+		if (!fromProps && !/\/avatars\//.test(picture)) return undefined
+		const size = widthOf(props)
+		if (!size) return undefined
+		const ring = ringFrom(profileNow())
+		if (!ring) return undefined
+		if (!withinRingBudget()) return undefined
+		ringSeen?.add(props)
+		const grow = Math.max(1, Math.round(size * 0.25))
+		const overlay = createElement(Image as Any, {
+			source: { uri: ring.url },
+			style: { position: 'absolute', left: -grow, top: -grow, width: size + grow * 2, height: size + grow * 2 },
+			pointerEvents: 'none',
+		})
+		if (!ringSaid.has('drawn')) {
+			ringSaid.add('drawn')
+			log(`decoration ring: drawn over his avatar, ${size}px`)
+		}
+		return createElement(View as Any, { [OUR_RING_MARK]: true, style: { width: size, height: size } }, element, overlay)
+	} catch (error) {
+		noteError('decoration ring', error)
+		return undefined
+	}
 }
 
 /** One entry point that can answer a decoration, answering ours for him and its own for everyone else */
@@ -1787,7 +1894,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					const props = args[1]
 					if (!props || typeof props !== 'object') return
 					// An element this file built is never wrapped again: the marker first, the props object second
-					if (props[OUR_ROW_MARK] === true) return
+					if (props[OUR_ROW_MARK] === true || props[OUR_RING_MARK] === true) return
 					if (ourRowProps && ourRowProps.has(props)) return
 					const profile = profileNow()
 					if (!profile) return
@@ -2040,7 +2147,9 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						original =>
 							function (this: Any, ...args: unknown[]) {
 								check(args)
-								return original.apply(this, args)
+								const element = original.apply(this, args)
+								// The decoration is drawn here, over his avatar, whatever Discord's own getters answered
+								return withRing(element, args[1]) ?? element
 							},
 						`badge picture (${key})`,
 					),
@@ -2057,7 +2166,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							original =>
 								function (this: Any, ...args: unknown[]) {
 									check(args)
-									return (original as Any).apply(this, args)
+									const element = (original as Any).apply(this, args)
+									return withRing(element, args[1]) ?? element
 								},
 							'badge picture (createElement)',
 						),
