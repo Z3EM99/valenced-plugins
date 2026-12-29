@@ -5,7 +5,7 @@
   "description": "Draws a bubble behind each message, in the colour, corner radius and border you pick.",
   "author": "Z3EM_EGY",
   "icon": "PaintPaletteIcon",
-  "version": "1.2.25",
+  "version": "1.2.28",
   "dependencies": {
     "valenced.api": {
       "version": ">=1"

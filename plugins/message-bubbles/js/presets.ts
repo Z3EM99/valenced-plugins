@@ -16,6 +16,8 @@
  */
 export type Pattern = 'dots' | 'paws' | 'stripes' | 'waves' | 'stars' | 'confetti' | 'hearts' | 'petals' | 'snow' | 'leaves' | 'rings' | 'zigzag'
 
+export type Family = 'Colour' | 'Animals and shapes' | 'Countries' | 'Seasonal'
+
 export interface Preset {
 	/** Stable id, kept in storage: the name may be translated, this may not. */
 	id: string
@@ -27,45 +29,97 @@ export interface Preset {
 	pattern?: Pattern
 	/** The colour of that shape. */
 	accent?: string
+	/** Which group of the strip this style sits in. */
+	family: Family
+	/**
+	 * A flag style: the first stop fills the pill and the rest are thin bands along
+	 * its foot, with a small shape over them. Text sits on the first colour, which is
+	 * what keeps a flag readable instead of striping the words.
+	 */
+	bands?: boolean
 }
 
 export const PRESETS: Preset[] = [
-	{ id: 'default', name: 'Default', stops: ['#3B82F6'] },
-	{ id: 'graphite', name: 'Graphite', stops: ['#4E5058'] },
-	{ id: 'cyberpunk', name: 'Cyberpunk', stops: ['#7C3AED', '#BE185D'] },
-	{ id: 'mango', name: 'Mango', stops: ['#F59E0B'] },
-	{ id: 'pulse', name: 'Pulse', stops: ['#EC4899'] },
-	{ id: 'energy', name: 'Energy', stops: ['#14B8A6'] },
-	{ id: 'aurora', name: 'Aurora', stops: ['#60A5FA', '#A78BFA'] },
-	{ id: 'tide', name: 'Tide', stops: ['#14B8A6', '#3B82F6'] },
-	{ id: 'plum', name: 'Plum', stops: ['#7E22CE'] },
-	{ id: 'saffron', name: 'Saffron', stops: ['#EAB308'] },
-	{ id: 'forest', name: 'Forest', stops: ['#16A34A'] },
-	{ id: 'rose', name: 'Rose', stops: ['#F43F5E'] },
-	{ id: 'indigo', name: 'Indigo', stops: ['#4F46E5'] },
+	// The thirteen colour and gradient styles he named, in his order.
+	{ id: 'default', name: 'Default', stops: ['#3B82F6'], family: 'Colour' },
+	{ id: 'graphite', name: 'Graphite', stops: ['#4E5058'], family: 'Colour' },
+	{ id: 'cyberpunk', name: 'Cyberpunk', stops: ['#7C3AED', '#BE185D'], family: 'Colour' },
+	{ id: 'mango', name: 'Mango', stops: ['#F59E0B'], family: 'Colour' },
+	{ id: 'pulse', name: 'Pulse', stops: ['#EC4899'], family: 'Colour' },
+	{ id: 'energy', name: 'Energy', stops: ['#14B8A6'], family: 'Colour' },
+	{ id: 'aurora', name: 'Aurora', stops: ['#60A5FA', '#A78BFA'], family: 'Colour' },
+	{ id: 'tide', name: 'Tide', stops: ['#14B8A6', '#3B82F6'], family: 'Colour' },
+	{ id: 'plum', name: 'Plum', stops: ['#7E22CE'], family: 'Colour' },
+	{ id: 'saffron', name: 'Saffron', stops: ['#EAB308'], family: 'Colour' },
+	{ id: 'forest', name: 'Forest', stops: ['#16A34A'], family: 'Colour' },
+	{ id: 'rose', name: 'Rose', stops: ['#F43F5E'], family: 'Colour' },
+	{ id: 'indigo', name: 'Indigo', stops: ['#4F46E5'], family: 'Colour' },
 
-	// Our own drawn styles. Each one is a colour or a gradient the jar can already
-	// paint, with a shape over it that the preview draws. The phone shows the colour
-	// today and the shape when the jar learns the pattern keys, so a style is never
-	// dead on his phone, only plainer.
-	{ id: 'panda', name: 'Panda', stops: ['#F5F7FA', '#C7CCD4'], pattern: 'dots', accent: '#9AA0A8' },
-	{ id: 'fox', name: 'Fox', stops: ['#F97316', '#EA580C'], pattern: 'leaves', accent: '#FFEDD5' },
-	{ id: 'bunny', name: 'Bunny', stops: ['#FBCFE8', '#F9A8D4'], pattern: 'petals', accent: '#FFFFFF' },
-	{ id: 'kitty', name: 'Kitty', stops: ['#4B5563', '#1F2937'], pattern: 'paws', accent: '#6B7280' },
-	{ id: 'penguin', name: 'Penguin', stops: ['#0F172A', '#334155'], pattern: 'snow', accent: '#64748B' },
-	{ id: 'bee', name: 'Bee', stops: ['#FACC15', '#F59E0B'], pattern: 'stripes', accent: '#4E8DA2' },
+	// Our own drawn styles: a colour or a gradient the jar can already paint, with a
+	// shape over it that the preview draws and the jar draws from the style id.
+	{ id: 'panda', name: 'Panda', stops: ['#F5F7FA', '#C7CCD4'], pattern: 'dots', accent: '#9AA0A8', family: 'Animals and shapes' },
+	{ id: 'fox', name: 'Fox', stops: ['#F97316', '#EA580C'], pattern: 'leaves', accent: '#FFEDD5', family: 'Animals and shapes' },
+	{ id: 'bunny', name: 'Bunny', stops: ['#FBCFE8', '#F9A8D4'], pattern: 'petals', accent: '#FFFFFF', family: 'Animals and shapes' },
+	{ id: 'kitty', name: 'Kitty', stops: ['#4B5563', '#1F2937'], pattern: 'paws', accent: '#6B7280', family: 'Animals and shapes' },
+	{ id: 'penguin', name: 'Penguin', stops: ['#0F172A', '#334155'], pattern: 'snow', accent: '#64748B', family: 'Animals and shapes' },
+	{ id: 'bee', name: 'Bee', stops: ['#FACC15', '#F59E0B'], pattern: 'stripes', accent: '#4E8DA2', family: 'Animals and shapes' },
 	// The id matches the one the jar draws for this style: "snow-day", hyphen and all.
-	{ id: 'snow-day', name: 'Snow day', stops: ['#DBEAFE', '#93C5FD'], pattern: 'snow', accent: '#94A3B8' },
-	{ id: 'blossom', name: 'Blossom', stops: ['#FCE7F3', '#F9A8D4'], pattern: 'petals', accent: '#F472B6' },
-	{ id: 'autumn', name: 'Autumn', stops: ['#92400E', '#B45309'], pattern: 'leaves', accent: '#451A03' },
-	{ id: 'summer', name: 'Summer', stops: ['#FDE047', '#FB923C'], pattern: 'waves', accent: '#4293AE' },
-	{ id: 'cloudy', name: 'Cloudy', stops: ['#E0E7FF', '#A5B4FC'], pattern: 'waves', accent: '#64A0B4' },
-	{ id: 'moonlight', name: 'Moonlight', stops: ['#1E1B4B', '#4338CA'], pattern: 'stars', accent: '#A16207' },
-	{ id: 'starry', name: 'Starry', stops: ['#312E81', '#7C3AED'], pattern: 'stars', accent: '#02025E' },
-	{ id: 'party', name: 'Party', stops: ['#F472B6', '#A78BFA', '#67E8F9'], pattern: 'confetti', accent: '#FDFDA1' },
-	{ id: 'sakura', name: 'Sakura', stops: ['#FBCFE8', '#C4B5FD'], pattern: 'rings', accent: '#A78BFA' },
-	{ id: 'citrus', name: 'Citrus', stops: ['#FDE047', '#22C55E'], pattern: 'zigzag', accent: '#78965A' },
+	{ id: 'snow-day', name: 'Snow day', stops: ['#DBEAFE', '#93C5FD'], pattern: 'snow', accent: '#94A3B8', family: 'Animals and shapes' },
+	{ id: 'blossom', name: 'Blossom', stops: ['#FCE7F3', '#F9A8D4'], pattern: 'petals', accent: '#F472B6', family: 'Animals and shapes' },
+	{ id: 'autumn', name: 'Autumn', stops: ['#92400E', '#B45309'], pattern: 'leaves', accent: '#451A03', family: 'Animals and shapes' },
+	{ id: 'summer', name: 'Summer', stops: ['#FDE047', '#FB923C'], pattern: 'waves', accent: '#4293AE', family: 'Animals and shapes' },
+	{ id: 'cloudy', name: 'Cloudy', stops: ['#E0E7FF', '#A5B4FC'], pattern: 'waves', accent: '#64A0B4', family: 'Animals and shapes' },
+	{ id: 'moonlight', name: 'Moonlight', stops: ['#1E1B4B', '#4338CA'], pattern: 'stars', accent: '#A16207', family: 'Animals and shapes' },
+	{ id: 'starry', name: 'Starry', stops: ['#312E81', '#7C3AED'], pattern: 'stars', accent: '#02025E', family: 'Animals and shapes' },
+	{ id: 'party', name: 'Party', stops: ['#F472B6', '#A78BFA', '#67E8F9'], pattern: 'confetti', accent: '#FDFDA1', family: 'Animals and shapes' },
+	{ id: 'sakura', name: 'Sakura', stops: ['#FBCFE8', '#C4B5FD'], pattern: 'rings', accent: '#A78BFA', family: 'Animals and shapes' },
+	{ id: 'citrus', name: 'Citrus', stops: ['#FDE047', '#22C55E'], pattern: 'zigzag', accent: '#78965A', family: 'Animals and shapes' },
+	{ id: 'hedgehog', name: 'Hedgehog', stops: ['#B56E08', '#CC5A1A'], pattern: 'zigzag', accent: '#FDE68C', family: 'Animals and shapes' },
+	{ id: 'whale', name: 'Whale', stops: ['#0483C8', '#0EA4E7'], pattern: 'waves', accent: '#BAE6FD', family: 'Animals and shapes' },
+	{ id: 'sunflower', name: 'Sunflower', stops: ['#C88904', '#FACC14'], pattern: 'petals', accent: '#CC5A1A', family: 'Animals and shapes' },
+	{ id: 'kite', name: 'Kite', stops: ['#0EA5E9', '#F472B6'], pattern: 'stars', accent: '#FDFDA1', family: 'Animals and shapes' },
+	{ id: 'cactus', name: 'Cactus', stops: ['#20934B', '#4ADE80'], pattern: 'stripes', accent: '#FDE68C', family: 'Animals and shapes' },
+
+	// Flags: the first colour fills the pill, the rest are thin bands along its foot,
+	// with a small shape of our own over them. No artwork is copied from anywhere.
+	{ id: 'egypt', name: 'Egypt', stops: ['#CE1126', '#FFFFFF', '#000000'], bands: true, accent: '#F4D35E', family: 'Countries' },
+	{ id: 'saudi', name: 'Saudi Arabia', stops: ['#006C35', '#FFFFFF'], bands: true, accent: '#F4D35E', family: 'Countries' },
+	{ id: 'algeria', name: 'Algeria', stops: ['#006233', '#FFFFFF', '#D21034'], bands: true, accent: '#F4D35E', family: 'Countries' },
+	{ id: 'morocco', name: 'Morocco', stops: ['#C1272D', '#006233'], bands: true, accent: '#F4D35E', family: 'Countries' },
+	{ id: 'tunisia', name: 'Tunisia', stops: ['#E70013', '#FFFFFF'], bands: true, accent: '#F4D35E', family: 'Countries' },
+	{ id: 'jordan', name: 'Jordan', stops: ['#000000', '#FFFFFF', '#007A3D', '#CE1126'], bands: true, accent: '#F4D35E', family: 'Countries' },
+	{ id: 'qatar', name: 'Qatar', stops: ['#8A1538', '#FFFFFF'], bands: true, accent: '#F4D35E', family: 'Countries' },
+	{ id: 'japan', name: 'Japan', stops: ['#FFFFFF', '#BC002D'], bands: true, accent: '#1F2937', family: 'Countries' },
+	{ id: 'england', name: 'England', stops: ['#FFFFFF', '#CE1124'], bands: true, accent: '#1F2937', family: 'Countries' },
+	{ id: 'spain', name: 'Spain', stops: ['#AA151B', '#F1BF00'], bands: true, accent: '#FFF3C4', family: 'Countries' },
+	{ id: 'argentina', name: 'Argentina', stops: ['#74ACDF', '#FFFFFF'], bands: true, accent: '#1F2937', family: 'Countries' },
+	{ id: 'brazil', name: 'Brazil', stops: ['#009C3B', '#FFDF00', '#002776'], bands: true, accent: '#FFDF00', family: 'Countries' },
+	{ id: 'france', name: 'France', stops: ['#0055A4', '#FFFFFF', '#EF4135'], bands: true, accent: '#F4D35E', family: 'Countries' },
+	{ id: 'germany', name: 'Germany', stops: ['#000000', '#DD0000', '#FFCE00'], bands: true, accent: '#FFCE00', family: 'Countries' },
+	{ id: 'italy', name: 'Italy', stops: ['#009246', '#FFFFFF', '#CE2B37'], bands: true, accent: '#1F2937', family: 'Countries' },
+	{ id: 'turkiye', name: 'Turkiye', stops: ['#E30A17', '#FFFFFF'], bands: true, accent: '#F4D35E', family: 'Countries' },
+
+	// Seasonal styles, ours, kept all year: he wants them available rather than only in
+	// their season. Each is a colour or a gradient with one of our own shapes over it.
+	{ id: 'ramadan', name: 'Ramadan', stops: ['#1E1B4B', '#5B21B6'], pattern: 'stars', accent: '#A16207', family: 'Seasonal' },
+	{ id: 'eid', name: 'Eid', stops: ['#128C83', '#14B8A6'], pattern: 'confetti', accent: '#FDE68C', family: 'Seasonal' },
+	{ id: 'winter', name: 'Winter', stops: ['#0EA4E7', '#BAE6FD'], pattern: 'snow', accent: '#1685C6', family: 'Seasonal' },
+	{ id: 'christmas', name: 'Christmas', stops: ['#20934B', '#E24141'], pattern: 'snow', accent: '#F4F7FA', family: 'Seasonal' },
+	{ id: 'newyear', name: 'New Year', stops: ['#111827', '#4B5563'], pattern: 'confetti', accent: '#966D03', family: 'Seasonal' },
+	{ id: 'halloween', name: 'Halloween', stops: ['#7D2D12', '#CC4D0A'], pattern: 'stars', accent: '#1C1917', family: 'Seasonal' },
+	{ id: 'spring', name: 'Spring', stops: ['#DEFCE8', '#FBD0E8'], pattern: 'petals', accent: '#189145', family: 'Seasonal' },
+	{ id: 'summersun', name: 'Summer sun', stops: ['#FDE68C', '#FB923C'], pattern: 'stars', accent: '#DA4F20', family: 'Seasonal' },
+	{ id: 'autumnleaves', name: 'Autumn leaves', stops: ['#B45309', '#A26807'], pattern: 'leaves', accent: '#411E0B', family: 'Seasonal' },
+	{ id: 'firstsnow', name: 'First snow', stops: ['#E1F3FE', '#7DD3FC'], pattern: 'snow', accent: '#1685C6', family: 'Seasonal' },
 ]
+
+/** The families in the order the strip shows them. */
+export const FAMILIES: Family[] = ['Colour', 'Animals and shapes', 'Countries', 'Seasonal']
+
+/** The styles of one family, in list order. */
+export function presetsIn(family: Family): Preset[] {
+	return PRESETS.filter(preset => preset.family === family)
+}
 
 /** The preset with this id, or nothing when storage names one that is not here. */
 export function presetById(id: string | undefined | null): Preset | undefined {

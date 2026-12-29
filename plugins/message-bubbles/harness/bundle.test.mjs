@@ -441,6 +441,8 @@ check('the style is the JSON the jar parses', () => {
 		'radius',
 		'strokeColor',
 		'strokeWidth',
+		'textColor',
+		'textCustomColor',
 	])
 	assert.equal(style.enabled, true)
 	// One colour for every bubble: both keys carry the same value, so the jar never
@@ -547,6 +549,7 @@ check('the settings screen draws the four controls the jar has', () => {
 		'Fill transparency',
 		'Border transparency',
 		'Padding',
+		'Custom text colour',
 		'Copy log',
 	]) {
 		assert.ok(
@@ -554,9 +557,8 @@ check('the settings screen draws the four controls the jar has', () => {
 			`the rendered screen is missing "${label}"`,
 		)
 	}
-	// The text rows are gone: the bubble paints no text colour, so his own Role Text
-	// Color plugin owns it again and this screen has nothing to say about it.
-	for (const gone of ['Role text colour', 'Custom text colour', 'My messages', "Other people's"]) {
+	// The role row stays out: the role colour belongs to his own Role Text Color plugin.
+	for (const gone of ['Role text colour', 'My messages', "Other people's"]) {
 		assert.equal(found.some(text => text.includes(gone)), false, `"${gone}" is still on the screen`)
 	}
 	const elements = hosts(tree)
@@ -873,13 +875,59 @@ check('the preview draws a drawn style as shapes over its colour', () => {
 	assert.equal(shapesOf('mango').length, 0, 'a plain style drew shapes')
 })
 
-check('the strip carries every style, so the count can grow', () => {
+check('the strip carries every style, under a heading per family', () => {
 	const world = makeWorld()
 	const tree = render(world.exported.SettingsComponent({}))
 	const chips = hosts(tree).filter(
 		node => typeof node.props?.onPress === 'function' && node.props?.style?.width === 60,
 	)
-	assert.ok(chips.length >= 25, `the strip has ${chips.length} styles`)
+	assert.equal(chips.length, 60, `the strip has ${chips.length} styles`)
+	const lines = texts(tree)
+	for (const family of ['Colour', 'Animals and shapes', 'Countries', 'Seasonal']) {
+		assert.ok(lines.includes(family), `the "${family}" heading is missing`)
+	}
+})
+
+check('a flag style is drawn as its bands and a shape of its own', () => {
+	const world = makeWorld({ saved: { preset: 'egypt', fill: 0 } })
+	const tree = render(world.exported.SettingsComponent({}))
+	const bands = hosts(tree).filter(
+		node =>
+			node.props?.style?.position === 'absolute' &&
+			node.props?.style?.height === 7 &&
+			node.props?.style?.bottom === 0,
+	)
+	// Two preview rows, so two pills, each with the flag's bands along its foot.
+	assert.equal(bands.length, 2, `the flag bands are drawn ${bands.length} times`)
+	for (const foot of bands) {
+		const strips = hosts(foot).filter(node => typeof node.props?.style?.flex === 'number')
+		assert.equal(strips.length, 2, `the flag drew ${strips.length} bands for two spare colours`)
+	}
+})
+
+check('the custom text colour reaches the jar and the preview', () => {
+	const world = makeWorld()
+	const tree = world.exported.SettingsComponent({})
+	const toggle = hosts(tree).find(node => node.props?.label === 'Custom text colour')
+	assert.ok(toggle, 'the custom text colour row is not on the screen')
+	const control = hosts(toggle).find(node => typeof node.props?.onValueChange === 'function')
+	assert.ok(control, 'the row has no switch')
+	control.props.onValueChange(true)
+	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
+	assert.equal(style.textCustomColor, true)
+
+	const on = makeWorld({ saved: { textCustomColor: true, textColor: '#FF0000' } })
+	const preview = hosts(render(on.exported.SettingsComponent({}))).find(
+		node =>
+			node.type === 'Text' &&
+			JSON.stringify(node.props?.children) === JSON.stringify(['Are we still on for tonight?']),
+	)
+	assert.ok(preview, 'the preview text is not on the screen')
+	const previewStyle = Array.isArray(preview.props.style) ? preview.props.style : [preview.props.style]
+	assert.ok(
+		previewStyle.some(one => one && one.color === '#FF0000'),
+		'the preview did not take the custom text colour',
+	)
 })
 
 check('the preview folds the pill around the text, whatever storage says', () => {

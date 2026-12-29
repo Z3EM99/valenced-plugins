@@ -24,7 +24,9 @@ import {
 import { bind, DEFAULTS, settings, update } from '../js/store.ts'
 import { nativeStyle, paddingYDp } from '../js/style.ts'
 import {
+	FAMILIES,
 	PRESETS,
+	presetsIn,
 	gradientStops,
 	isGradient,
 	mixStops,
@@ -260,6 +262,8 @@ check('the style is the JSON the jar parses', () => {
 		'radius',
 		'strokeColor',
 		'strokeWidth',
+		'textColor',
+		'textCustomColor',
 	])
 	assert.equal(style.enabled, true)
 	// One colour for every bubble: both keys carry the same value, so nothing
@@ -385,6 +389,58 @@ function contrast(a, b) {
 	return (high + 0.05) / (low + 0.05)
 }
 
+check('the strip has sixty styles in four families', () => {
+	assert.equal(PRESETS.length, 60, `${PRESETS.length} styles`)
+	assert.deepEqual(
+		FAMILIES.map(family => [family, presetsIn(family).length]),
+		[
+			['Colour', 13],
+			['Animals and shapes', 21],
+			['Countries', 16],
+			['Seasonal', 10],
+		],
+	)
+	// He wants the seasonal ones kept all year, not only in their season, so they are
+	// ordinary styles like the rest: nothing about the date can hide them.
+	for (const name of [
+		'Ramadan', 'Eid', 'Winter', 'Christmas', 'New Year', 'Halloween',
+		'Spring', 'Summer sun', 'Autumn leaves', 'First snow',
+	]) {
+		assert.ok(
+			presetsIn('Seasonal').some(preset => preset.name === name),
+			`${name} is missing from the seasonal styles`,
+		)
+	}
+	assert.equal(
+		new Set(PRESETS.map(preset => preset.name)).size,
+		PRESETS.length,
+		'two styles share a name',
+	)
+	for (const preset of PRESETS) {
+		assert.ok(FAMILIES.includes(preset.family), `${preset.name} has no family`)
+		assert.ok(preset.name.length > 0, 'a style has no name')
+	}
+	// The countries he asked for by name are all there.
+	const countries = presetsIn('Countries').map(preset => preset.name)
+	for (const country of [
+		'Egypt', 'Saudi Arabia', 'Algeria', 'Morocco', 'Tunisia', 'Jordan', 'Qatar',
+		'Japan', 'England', 'Spain', 'Argentina', 'Brazil', 'France', 'Germany',
+		'Italy', 'Turkiye',
+	]) {
+		assert.ok(countries.includes(country), `${country} is missing`)
+	}
+})
+
+check('a flag style fills with one colour and bands the rest along its foot', () => {
+	// A flag cannot stripe the words: the text sits on the first colour and the rest of
+	// the flag runs as thin bands along the foot, which is what keeps it readable.
+	for (const preset of presetsIn('Countries')) {
+		assert.equal(preset.bands, true, `${preset.name} is not a flag style`)
+		assert.ok(preset.stops.length >= 2, `${preset.name} has no bands`)
+		assert.match(preset.accent ?? '', /^#[0-9A-F]{6}$/, `${preset.name} has no shape colour`)
+	}
+})
+
 check('every drawn style leaves a readable text colour, pattern colour included', () => {
 	// The jar picks one text colour for the whole pill from the worst stop, and it does
 	// not know the pattern is there. So for each drawn style one text colour has to read
@@ -394,13 +450,15 @@ check('every drawn style leaves a readable text colour, pattern colour included'
 	const WHITE = '#FFFFFF'
 	const INK = '#111214'
 	for (const preset of PRESETS.filter(one => one.pattern)) {
-		const white = Math.min(...preset.stops.map(stop => contrast(WHITE, stop)))
-		const ink = Math.min(...preset.stops.map(stop => contrast(INK, stop)))
+		// On a flag only the first colour is under the text; the bands and the shape sit
+		// along the foot.
+		const surface = preset.bands ? [preset.stops[0]] : preset.stops
+		const white = Math.min(...surface.map(stop => contrast(WHITE, stop)))
+		const ink = Math.min(...surface.map(stop => contrast(INK, stop)))
 		const text = white >= ink ? WHITE : INK
-		const onText = Math.min(
-			...[...preset.stops, preset.accent].map(colour => contrast(text, colour)),
-		)
-		const shape = Math.min(...preset.stops.map(stop => contrast(preset.accent, stop)))
+		const underText = preset.bands ? surface : [...surface, preset.accent]
+		const onText = Math.min(...underText.map(colour => contrast(text, colour)))
+		const shape = Math.min(...surface.map(stop => contrast(preset.accent, stop)))
 		assert.ok(
 			onText >= 4.5,
 			`${preset.name}: the best text colour only reaches ${onText.toFixed(2)}:1`,
@@ -442,6 +500,35 @@ check('every drawn style has shapes to draw, and a plain one has none', () => {
 	}
 	for (const preset of PRESETS.filter(one => !one.pattern)) {
 		assert.deepEqual(patternShapes(undefined), [])
+	}
+})
+
+/**
+ * The pattern ids 0.16.0 lists, read out of its dex rather than from a description:
+ * the twenty-one drawn styles and the ten seasonal ones.
+ */
+const JAR_PATTERNS = [
+	'panda', 'fox', 'bunny', 'kitty', 'penguin', 'bee', 'snow-day', 'blossom', 'autumn',
+	'summer', 'cloudy', 'moonlight', 'starry', 'party', 'sakura', 'citrus', 'hedgehog',
+	'whale', 'sunflower', 'kite', 'cactus',
+	'ramadan', 'eid', 'winter', 'christmas', 'newyear', 'halloween', 'spring',
+	'summersun', 'autumnleaves', 'firstsnow',
+]
+
+check('every style sends a pattern id the jar lists, and the seasonal ten exactly', () => {
+	for (const preset of PRESETS.filter(one => one.pattern)) {
+		assert.ok(
+			JAR_PATTERNS.includes(preset.id),
+			`${preset.name} sends "${preset.id}", which the jar does not draw`,
+		)
+	}
+	assert.deepEqual(
+		presetsIn('Seasonal').map(preset => preset.id),
+		['ramadan', 'eid', 'winter', 'christmas', 'newyear', 'halloween', 'spring', 'summersun', 'autumnleaves', 'firstsnow'],
+	)
+	// The jar draws nothing for the colour and gradient styles, so they send no pattern.
+	for (const preset of presetsIn('Colour')) {
+		assert.equal(preset.pattern, undefined, `${preset.name} claims a pattern`)
 	}
 })
 
@@ -522,13 +609,25 @@ check('a padding he sets is what is sent', () => {
 	assert.equal(JSON.parse(nativeStyle(styled({ padding: 400 }))).padding, 24)
 })
 
-check('no text colour and no signed-in id are sent any more', () => {
-	// The bubble never paints a message's text, so his own Role Text Color plugin keeps
-	// that field, and one colour for every bubble means the jar needs no id to compare.
-	const style = JSON.parse(nativeStyle(DEFAULTS))
-	for (const key of ['textRoleColor', 'textCustomColor', 'textColor', 'meId', 'roleColor', 'avatarInside']) {
-		assert.equal(key in style, false, `${key} is still in the payload`)
+check('the custom text colour is sent, and no role text and no id', () => {
+	// He asked for the custom text colour back, so it goes, and the jar paints it only
+	// when the switch is on. The role colour belongs to his own Role Text Color plugin,
+	// and one colour for every bubble means the jar needs no id to compare.
+	const off = JSON.parse(nativeStyle(DEFAULTS))
+	assert.equal(off.textCustomColor, false)
+	for (const key of ['textRoleColor', 'meId', 'roleColor', 'avatarInside']) {
+		assert.equal(key in off, false, `${key} is still in the payload`)
 	}
+
+	const on = JSON.parse(nativeStyle(styled({ textCustomColor: true, textColor: '#FF0000' })))
+	assert.equal(on.textCustomColor, true)
+	assert.equal(on.textColor, '#FF0000')
+	assert.equal(
+		JSON.parse(nativeStyle(styled({ textCustomColor: 'true', textColor: 'nope' }))).textCustomColor,
+		false,
+		'a hand-edited storage turned the switch on',
+	)
+	assert.equal(JSON.parse(nativeStyle(styled({ textColor: 'nope' }))).textColor, '#DBDEE1')
 })
 
 check('a bubble that is off still describes itself as off', () => {
@@ -542,6 +641,8 @@ check('the defaults are what the approved design shows', () => {
 		preset: '',
 		borderWidth: 0,
 		padding: 8,
+		textCustomColor: false,
+		textColor: '#DBDEE1',
 		mode: 'custom',
 		colour: '#2B7FFF',
 		radius: 16,

@@ -87,5 +87,10 @@ export function nativeStyle(current: Settings): string {
 		// solid, 100 is invisible.
 		fill: dp(current.fill, 100),
 		border: dp(current.border, 100),
+		// The custom text colour, and nothing else about text: the role colour belongs
+		// to his own Role Text Color plugin, so no role key is sent and the jar paints a
+		// text colour only when this switch is on.
+		textCustomColor: current.textCustomColor === true,
+		textColor: colourOf(current.textColor, '#DBDEE1'),
 	})
 }

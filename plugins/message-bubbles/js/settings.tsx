@@ -27,6 +27,7 @@ import {
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
 import {
+	FAMILIES,
 	GRADIENT_STEPS,
 	PRESETS,
 	type Preset,
@@ -36,6 +37,7 @@ import {
 	mixStops,
 	patternShapes,
 	presetById,
+	presetsIn,
 } from './presets'
 import { bubbleColourOf, paddingYDp } from './style'
 import { copyLog, log, once } from './log'
@@ -371,6 +373,10 @@ function BubblePreview({ current }: { current: Settings }) {
 	// The drawn styles: our own shapes over the colour, painted with plain views.
 	const shapes = patternShapes(preset?.pattern)
 	const accent = withTransparency(preset?.accent ?? '#FFFFFF', current.fill)
+	// A flag style: the first colour fills the pill, the rest are thin bands along its
+	// foot with a small shape over them, so the words sit on one colour and stay readable.
+	const bands = preset?.bands ? preset.stops.slice(1) : []
+	const bandColours = bands.map(colour => withTransparency(colour, current.fill))
 
 	const bubble = (fill: string, border: string, children: any) =>
 		React.createElement(
@@ -400,6 +406,18 @@ function BubblePreview({ current }: { current: Settings }) {
 					gap: 6,
 				},
 			},
+			bands.length > 0
+				? React.createElement(
+						View,
+						{ key: 'bands', style: st.bandFoot },
+						bandColours.map((colour, index) =>
+							React.createElement(View, {
+								key: `band-${index}`,
+								style: { flex: 1, backgroundColor: colour },
+							}),
+						),
+					)
+				: null,
 			stops.length > 0 || shapes.length > 0
 				? [
 						stops.length > 0
@@ -461,7 +479,15 @@ function BubblePreview({ current }: { current: Settings }) {
 			React.createElement(Text, { style: st.previewName }, name),
 			React.createElement(Text, { style: st.previewTime }, 'Today at 9:12 PM'),
 		)
-		const textEl = React.createElement(Text, { style: st.previewText }, text)
+		const textEl = React.createElement(
+			Text,
+			{
+				style: current.textCustomColor
+					? [st.previewText, { color: current.textColor }]
+					: st.previewText,
+			},
+			text,
+		)
 
 		return React.createElement(
 			View,
@@ -666,7 +692,7 @@ export default function SettingsScreen() {
 		}
 	}
 	const [page, setPage] = React.useState<'main' | 'blacklist'>('main')
-	const [picking, setPicking] = React.useState<null | 'colour' | 'border'>(null)
+	const [picking, setPicking] = React.useState<null | 'colour' | 'border' | 'text'>(null)
 
 	// Every change goes to the jar as well as into storage: the bubble is drawn on
 	// the Android side, so the settings are only real once they have been sent.
@@ -687,7 +713,7 @@ export default function SettingsScreen() {
 	const colourRow = (
 		label: string,
 		value: string,
-		which: 'colour' | 'border',
+		which: 'colour' | 'border' | 'text',
 		first?: boolean,
 	) =>
 		React.createElement(
@@ -767,46 +793,70 @@ export default function SettingsScreen() {
 							),
 				),
 				React.createElement(Text, { style: st.hint }, 'Bubble style'),
-				React.createElement(
-					ScrollView,
-					{
-						horizontal: true,
-						showsHorizontalScrollIndicator: false,
-						style: st.presetStrip,
-						contentContainerStyle: st.presetRow,
-					},
-					PRESETS.map(preset =>
+				...FAMILIES.map(family =>
+					React.createElement(
+						View,
+						{ key: family },
+						React.createElement(Text, { style: st.family }, family),
 						React.createElement(
-							Pressable,
+							ScrollView,
 							{
-								key: preset.id,
-								onPress: () => pickPreset(preset),
-								style: st.presetChip,
+								horizontal: true,
+								showsHorizontalScrollIndicator: false,
+								style: st.presetStrip,
+								contentContainerStyle: st.presetRow,
 							},
-							React.createElement(
-								View,
-								{
-									style: [
-										st.presetSwatch,
-										current.preset === preset.id ? st.presetOn : null,
-									],
-								},
-								isGradient(preset)
-									? React.createElement(
-											View,
-											{ style: st.presetSplit },
-											React.createElement(View, {
-												style: { flex: 1, backgroundColor: preset.stops[0] },
-											}),
-											React.createElement(View, {
-												style: { flex: 1, backgroundColor: preset.stops[1] },
-											}),
-										)
-									: React.createElement(View, {
-											style: { flex: 1, backgroundColor: preset.stops[0] },
-										}),
+							presetsIn(family).map(preset =>
+								React.createElement(
+									Pressable,
+									{
+										key: preset.id,
+										onPress: () => pickPreset(preset),
+										style: st.presetChip,
+									},
+									React.createElement(
+										View,
+										{
+											style: [
+												st.presetSwatch,
+												current.preset === preset.id ? st.presetOn : null,
+											],
+										},
+										preset.bands
+											? React.createElement(
+													View,
+													{ style: { flex: 1 } },
+													React.createElement(View, {
+														style: { flex: 1, backgroundColor: preset.stops[0] },
+													}),
+													React.createElement(View, {
+														style: { height: 8, flexDirection: 'row' },
+														...preset.stops.slice(1).map((colour, index) =>
+															React.createElement(View, {
+																key: `band-${index}`,
+																style: { flex: 1, backgroundColor: colour },
+															}),
+														),
+													}),
+												)
+											: isGradient(preset)
+												? React.createElement(
+														View,
+														{ style: st.presetSplit },
+														React.createElement(View, {
+															style: { flex: 1, backgroundColor: preset.stops[0] },
+														}),
+														React.createElement(View, {
+															style: { flex: 1, backgroundColor: preset.stops[1] },
+														}),
+													)
+												: React.createElement(View, {
+														style: { flex: 1, backgroundColor: preset.stops[0] },
+													}),
+									),
+									React.createElement(Text, { style: st.presetName }, preset.name),
+								),
 							),
-							React.createElement(Text, { style: st.presetName }, preset.name),
 						),
 					),
 				),
@@ -849,6 +899,41 @@ export default function SettingsScreen() {
 				// does not accept a control that does nothing.
 			),
 
+			React.createElement(Section, { label: 'Text' }),
+			React.createElement(
+				Card,
+				null,
+				React.createElement(
+					Row,
+					{ label: 'Custom text colour', first: true },
+					Switch
+						? React.createElement(Switch, {
+								value: current.textCustomColor,
+								onValueChange: (textCustomColor: boolean) =>
+									apply({ textCustomColor }),
+							})
+						: React.createElement(
+								Text,
+								{ style: st.hint },
+								current.textCustomColor ? 'On' : 'Off',
+							),
+				),
+				current.textCustomColor
+					? colourRow('Text colour', current.textColor, 'text')
+					: null,
+				current.textCustomColor
+					? React.createElement(
+							Text,
+							{ style: st.hint },
+							'Your messages and everyone else\u2019s take this colour.',
+						)
+					: React.createElement(
+							Text,
+							{ style: st.hint },
+							'Off, so the text keeps the colour your own Role Text Color plugin gives it.',
+						),
+			),
+
 			current.bubbleOn
 				? null
 				: React.createElement(
@@ -865,13 +950,19 @@ export default function SettingsScreen() {
 		),
 		React.createElement(ColourWheel, {
 			visible: picking !== null,
-			colour: picking === 'border' ? current.borderColour : bubbleColourOf(current),
+			colour:
+				picking === 'border'
+					? current.borderColour
+					: picking === 'text'
+						? current.textColor
+						: bubbleColourOf(current),
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
 				// A colour of his own means the style is his own: the preset comes off, so
 				// the strip cannot claim a style the bubbles are not showing.
 				if (picking === 'border') apply({ borderColour: clean })
+				else if (picking === 'text') apply({ textColor: clean })
 				else apply({ colour: clean, preset: '' })
 			},
 			onClose: () => setPicking(null),
@@ -961,6 +1052,7 @@ const st = styles({
 		backgroundColor: '#FFFFFF',
 		marginLeft: -8,
 	},
+	family: { color: C.muted, fontSize: 10, marginTop: 6, marginLeft: 2 },
 	presetStrip: { marginHorizontal: -4, marginBottom: 6 },
 	presetRow: { gap: 10, paddingHorizontal: 4, paddingVertical: 2 },
 	presetChip: { alignItems: 'center', width: 60, gap: 4 },
@@ -976,6 +1068,14 @@ const st = styles({
 	presetSplit: { flex: 1, flexDirection: 'row' },
 	presetName: { color: C.muted, fontSize: 9.5 },
 	gradient: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row' },
+	bandFoot: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		bottom: 0,
+		height: 7,
+		flexDirection: 'row',
+	},
 	pattern: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
 	previewCard: { backgroundColor: C.card, borderRadius: 14, padding: 10, gap: 8 },
 	previewRow: { flexDirection: 'row', gap: 8 },
