@@ -983,16 +983,19 @@ let restStickersTried = false
  */
 async function fetchServerEmojiOverRest(): Promise<EmojiRow[]> {
 	if (restEmojiTried) return restEmojiRows
-	restEmojiTried = true
 	const ids = guildIds()
 	if (ids.length === 0) {
+		restEmojiTried = true
 		log('no servers listed in the client, so there is no server emoji to ask for')
 		return []
 	}
 	if (!restClient) {
-		log('no http layer at start, so the server emoji cannot be fetched')
+		// The http layer can still be initialising when the plugin starts, so this is not final: the
+		// retry a few seconds later gets another go at it.
+		log('the http layer is not up yet, so the server emoji wait for the next try')
 		return []
 	}
+	restEmojiTried = true
 	const rows: EmojiRow[] = []
 	const seen = new Set<string>()
 	let answered = 0
@@ -1033,11 +1036,11 @@ async function fetchServerEmojiOverRest(): Promise<EmojiRow[]> {
  */
 async function fetchStickersOverRest(): Promise<StickerRow[]> {
 	if (restStickersTried) return restStickerRows
-	restStickersTried = true
 	if (!restClient) {
-		log('no http layer at start, so stickers cannot be fetched')
+		log('the http layer is not up yet, so stickers wait for the next try')
 		return []
 	}
+	restStickersTried = true
 	const rows: StickerRow[] = []
 	const seen = new Set<string>()
 	const add = (sticker: Any): void => {
