@@ -48,6 +48,7 @@ function makeWorld({
 	userStore,
 	noFinders = false,
 	echoControls = false,
+	lateStart = false,
 } = {}) {
 	const nativeCalls = []
 
@@ -213,6 +214,7 @@ function makeWorld({
 	const clipboard = []
 	const stateCalls = []
 	const echoes = { n: 0 }
+	const timers = []
 	let config = null
 	const sandbox = {
 		// The client fills this in around the plugin's lifecycle, so the script is
@@ -239,8 +241,15 @@ function makeWorld({
 		Map,
 		WeakSet,
 		Reflect,
-		setTimeout,
-		clearTimeout,
+		// Timers the script sets are recorded, not run: a check decides when time passes.
+		setTimeout: (fn, ms) => {
+			const timer = { fn, ms, cleared: false }
+			timers.push(timer)
+			return timer
+		},
+		clearTimeout: timer => {
+			if (timer) timer.cleared = true
+		},
 		globalThis: undefined,
 	}
 	sandbox.globalThis = sandbox
@@ -256,13 +265,13 @@ function makeWorld({
 	const storage = {
 		cache: { ...(exported?.jsonStorage?.default ?? {}), ...saved },
 	}
-	exported?.start?.({
+	const manifest =
+		version === null ? undefined : { version: { nums: version.split('.').map(Number) } }
+	const pluginThis = { manifest, startedLate: lateStart }
+	exported?.start?.call(pluginThis, {
 		cleanup: fn => cleanups.push(fn),
 		jsonStorage: storage,
-		plugin:
-			version === null
-				? undefined
-				: { manifest: { version: { nums: version.split('.').map(Number) } } },
+		plugin: manifest ? { manifest } : undefined,
 	})
 
 	return {
@@ -277,6 +286,7 @@ function makeWorld({
 		clipboard,
 		stateCalls,
 		echoes,
+		timers,
 		config,
 	}
 }
@@ -338,6 +348,13 @@ function render(element, depth = 0) {
 function screen(world) {
 	render(world.exported.SettingsComponent({}))
 	return render(world.exported.SettingsComponent({}))
+}
+
+/** Lets time pass for the timers the script set, the way the phone would. */
+function runTimers(world) {
+	for (const timer of world.timers) {
+		if (!timer.cleared) timer.fn()
+	}
 }
 
 /* ------------------------------------------------------------- exports --- */
@@ -1197,17 +1214,45 @@ check('nothing on the screen measures itself into state', () => {
 	)
 })
 
-check('the style is sent once at start, and never on a timer', () => {
-	// The five-second glitch on his phone: entering a chat, the rows were wrong until
-	// about five seconds in. The plugin's only timer then re-sent the style when the
-	// signed-in user finally arrived, and the jar repainted every visible row for it.
-	// With one colour there is nothing to wait for, so the send happens once.
-	const world = makeWorld({
-		userStore: { getCurrentUser: () => ({ id: 'me-late' }) },
-	})
+check('the style is sent once at start, then looked at again once, and nothing else', () => {
+	// The style goes to the jar once at start, marked as the first. The jar skips a
+	// bind whose text is not final yet, and a row it skipped waits for Discord to bind
+	// it again, which took two to ten seconds on his phone. One second push asks the
+	// jar to look at the rows it holds once more, as a change, and it is the only
+	// timer the plugin sets.
+	const world = makeWorld()
 	const before = callsTo(world.nativeCalls, SET_STYLE).length
 	assert.equal(before, 1, `the style was sent ${before} times at start`)
-	assert.equal(world.sandbox.setTimeout, setTimeout)
+	assert.equal(world.timers.length, 1, `${world.timers.length} timers were set at start`)
+	assert.ok(world.timers[0].ms > 0 && world.timers[0].ms <= 5000, `the timer is ${world.timers[0].ms}ms`)
+
+	runTimers(world)
+	const all = callsTo(world.nativeCalls, SET_STYLE)
+	assert.equal(all.length, 2, `the second look made ${all.length} style calls`)
+	assert.equal(JSON.parse(all[1].args[0]).initial, false, 'the second look was marked as the first')
+	assert.equal(world.timers.length, 1, 'the second look set another timer')
+})
+
+check('a stopped plugin clears the second look', () => {
+	const world = makeWorld()
+	for (const fn of world.cleanups) fn()
+	assert.equal(world.timers[0].cleared, true, 'the timer survived a stop')
+	runTimers(world)
+	assert.equal(callsTo(world.nativeCalls, SET_STYLE).length, 1, 'a stopped plugin still pushed')
+})
+
+check('the start line says whether the client started the plugin late', () => {
+	const early = makeWorld()
+	assert.equal(
+		logAfterStart(early).includes('started late'),
+		false,
+		'an early start was called late',
+	)
+	const late = makeWorld({ lateStart: true })
+	assert.ok(
+		logAfterStart(late).includes('started late'),
+		'a late start does not say so, so his log cannot answer it',
+	)
 })
 
 check('stop runs its cleanups without throwing', () => {

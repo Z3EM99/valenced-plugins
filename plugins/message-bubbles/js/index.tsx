@@ -102,6 +102,33 @@ function runningVersion(api: any, self: any): string {
 	return __MESSAGE_BUBBLES_VERSION__ || 'version unknown'
 }
 
+/**
+ * Whether the client started this plugin after its own startup, which is what
+ * happens when he has just turned it on. On a late start the chat is already
+ * drawn, so the rows on screen were bound before the style reached the jar, and
+ * the jar only dresses a row at a bind. The start line says which it was.
+ */
+function startedLate(self: any, api: any): boolean {
+	try {
+		return (self?.startedLate ?? api?.plugin?.startedLate) === true
+	} catch {
+		return false
+	}
+}
+
+/**
+ * How long after start the style is pushed a second time.
+ *
+ * The jar dresses a row at a bind and skips a bind whose text is not final yet,
+ * because dressing it then would blank the row. A row it skipped has no second
+ * chance inside the jar, so it waits for Discord to bind it again, which on his
+ * phone took two to ten seconds. This second push asks the jar to look at the
+ * rows it holds once more, which is a background change only: the jar sets no
+ * padding and asks for no layout on a re-dress. The jar side can retire it with
+ * a retry of its own on the next draw, and then this goes.
+ */
+const REDRESS_MS = 900
+
 export default plugin({
 	jsonStorage: {
 		load: true,
@@ -110,7 +137,9 @@ export default plugin({
 	start(this: any, api: any) {
 		const { cleanup, jsonStorage } = api ?? {}
 		bind(jsonStorage)
-		log(`Message Bubbles ${runningVersion(api, this)} started`)
+		log(
+			`Message Bubbles ${runningVersion(api, this)} started${startedLate(this, api) ? ' late' : ''}`,
+		)
 
 		try {
 			const missing = missingRuntime()
@@ -124,7 +153,19 @@ export default plugin({
 		pushStyle(current, true)
 		logStyle(current)
 
+		// One more look at the rows that were on screen before the style arrived.
+		// A change push, so the jar re-dresses what it holds; the first push stays
+		// the only one marked initial, so nothing is forced to re-measure.
+		const redress = setTimeout(() => {
+			try {
+				pushStyle(settings(), false)
+			} catch (error) {
+				noteError('redress', error)
+			}
+		}, REDRESS_MS)
+
 		cleanup(() => {
+			clearTimeout(redress)
 			bind(null)
 			clearStyle()
 		})
