@@ -228,6 +228,7 @@ let rowSaid = false
 let overflowSaid = false
 let catalogSaid = false
 let rowPropsSaid = false
+let rowWrapSaid = false
 /** The list the row is answered with, and the data it was worked out from */
 let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
@@ -514,6 +515,16 @@ function fontNameOf(id?: number): string | undefined {
 
 function effectNameOf(id?: number): string | undefined {
 	return nameEffects().find(option => option.id === id)?.name
+}
+
+/** Whether a value holds one of our badges, looking through element props and one level of lists */
+function holdsOurs(value: Any, depth = 0): boolean {
+	if (!value || depth > 4) return false
+	if (Array.isArray(value)) return value.some(item => holdsOurs(item, depth + 1))
+	if (typeof value !== 'object') return false
+	const id = value.id ?? value.badge_id ?? value.props?.id ?? value.props?.badge_id
+	if (typeof id === 'string' && id.startsWith(PROFILE_BADGE_PREFIX)) return true
+	return value.props ? holdsOurs(value.props.children, depth + 1) : false
 }
 
 /**
@@ -1438,8 +1449,6 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 										next = { ...next, style: [props.style, { flexWrap: 'wrap', rowGap: 4, flexShrink: 1 }] }
 									}
 								}
-								// With the switch on the row is asked to draw all of them: every name a row of Discord's may
-								// read for its limit is set past the list's length, and the count it would add is blanked below
 								if (!rowPropsSaid) {
 									rowPropsSaid = true
 									log(`badge row props: ${Object.keys(props).slice(0, 24).join(',')}`)
@@ -1450,6 +1459,22 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 									log(`badge row: handed ${ours.length} badges (in ${props.badges.length}) for ${String(props.userId ?? 'no id').slice(0, 20)}; ids: ${ids}`)
 								}
 							}
+						}
+					}
+					// The row sits inside a horizontal scroller on his profile, which clips the extra badges instead of
+					// wrapping them. With Show all on, that scroller is turned upright and its content told to wrap, so the
+					// badges sit in rows inside the screen. Same element, same type: only props that lay it out change.
+					if (settings().showAllBadges === true && props.horizontal === true && holdsOurs(props.children)) {
+						next = {
+							...next,
+							horizontal: false,
+							showsHorizontalScrollIndicator: false,
+							contentContainerStyle: [props.contentContainerStyle, { flexWrap: 'wrap', flexDirection: 'row', rowGap: 4 }],
+							style: [props.style, { flexWrap: 'wrap' }],
+						}
+						if (!rowWrapSaid) {
+							rowWrapSaid = true
+							log('badges: show all turned the badge scroller upright so the badges wrap')
 						}
 					}
 					// The catalogue the edit screen lists: ours are owned there, and a badge of ours never appears a
@@ -1942,6 +1967,7 @@ export function redraw(): void {
 	overflowSaid = false
 	catalogSaid = false
 	rowPropsSaid = false
+	rowWrapSaid = false
 	refreshManagedBadges()
 	for (const name of ['UserStore', 'UserProfileStore']) {
 		try {

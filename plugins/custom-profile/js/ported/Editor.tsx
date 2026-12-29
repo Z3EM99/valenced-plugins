@@ -111,7 +111,7 @@ const useStyles = createStyles({
         paddingHorizontal: 12,
         paddingVertical: 10,
         borderRadius: 8,
-        overflow: "hidden",
+        overflow: "visible",
         backgroundColor: "rgba(0, 0, 0, 0.25)",
     },
     divider: {
@@ -1032,9 +1032,11 @@ const StyleCard = remember(function StyleCard({ label, active, sample, color, co
     label: string; active: boolean; sample: string; color?: string; color2?: string; font?: string; effect?: string; onPress: () => void;
 }) {
     const styles = useStyles();
+    // The sample is the name, drawn exactly as the name is drawn: the same function, the same colours, nothing of the
+    // tile's own text style on top of it, and no clipping, so a glow or a hard edge is visible like it is on the profile
     const text: any = styleText({ font, effect, color, color2 });
-    return <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.tile, STYLE_TILE, active && styles.pillOn]}>
-        <PlainText style={[text, styles.pillLabel, { width: "100%", textAlign: "center" }]} numberOfLines={1} ellipsizeMode="clip">{sample}</PlainText>
+    return <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.tile, STYLE_TILE, active && styles.pillOn, { overflow: "visible" }]}>
+        <PlainText style={[text, { width: "100%", textAlign: "center", fontSize: 20 }]} numberOfLines={1} ellipsizeMode="clip">{sample}</PlainText>
         <PlainText style={[styles.pillLabel, { fontSize: 11, marginTop: 4, opacity: 0.85 }]} numberOfLines={1}>{label}</PlainText>
     </Pressable>;
 });
