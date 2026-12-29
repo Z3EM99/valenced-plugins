@@ -10,7 +10,9 @@ import { useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import PortedEditorHost from './ported-host'
 import { copyLog } from './log'
+import { Stores } from '@valenced/discord/flux'
 import { nameEffects, nameFonts } from './ported/discordTables'
+import { fontShape, nameTextStyle } from './fontShapes'
 import { redraw } from './render'
 import { ensureBound, hasAnything, saveProfile, setShowAllBadges, useSettings, type Profile } from './store'
 
@@ -99,11 +101,11 @@ export default function SettingsScreen() {
 							setTimeout(() => setCopied(false), 2000)
 						}}
 					/>
+					<View style={s.divider} />
+					<StyleList settings={settings} />
 				</View>
 
-				<StyleList settings={settings} />
-
-				<Text style={s.foot}>Custom Profile 1.0.73</Text>
+				<Text style={s.foot}>Custom Profile 1.0.74</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
@@ -113,45 +115,73 @@ export default function SettingsScreen() {
 }
 
 /**
- * Discord's own display name style list, at the bottom of the settings. A plain label per style and a flat colour
- * square, nothing drawn: the style itself is applied by Discord from the record, which is why nothing here can look
- * different from what the profile shows.
+ * Discord's own display name style list, inside the profile settings and last. Every font chip draws "Gg" in its own
+ * shape so the shapes can be compared, the line above it draws his own account name in the style he has picked, and
+ * the effect chips keep a flat colour square and their names. The style itself is applied by Discord from the record.
  */
 function StyleList({ settings }: { settings: ReturnType<typeof useSettings> }) {
 	const cosmetics = (settings.profile.cosmetics ?? {}) as Record<string, any>
 	const colors = (cosmetics.nameColors as number[] | undefined) ?? []
+	const fonts = nameFonts()
+	const effects = nameEffects()
+	const hex = (value?: number) => (typeof value === 'number' ? `#${value.toString(16).padStart(6, '0')}` : undefined)
+	// His own account name, from the profile he set here or from the signed-in account
+	let accountName = 'Your name'
+	try {
+		const account = (Stores as any)?.UserStore?.getCurrentUser?.()
+		accountName = account?.globalName || account?.username || accountName
+	} catch {
+		// The profile's own name is used.
+	}
+	const previewName = settings.profile.globalName || settings.profile.username || accountName
+	const preview = nameTextStyle({
+		font: fonts.find(font => font.id === cosmetics.nameFont)?.name,
+		effect: effects.find(effect => effect.id === cosmetics.nameEffect)?.name,
+		color: hex(colors[0]),
+		color2: hex(colors[1]),
+	})
 	const pick = (patch: Record<string, any>) => {
 		saveProfile({ ...settings.profile, cosmetics: { ...cosmetics, ...patch } })
 		redraw()
 	}
-	const square = (color?: number) => (
-		<View style={[s.swatch, { backgroundColor: typeof color === 'number' ? `#${color.toString(16).padStart(6, '0')}` : '#ffffff' }]} />
-	)
 	return (
-		<View style={s.card}>
+		<View style={s.styleBlock}>
 			<View style={s.styleHead}>
 				<Text style={s.rowTitle}>Display name style</Text>
 				<Text style={s.rowHint}>Applied by Discord on your profile. Picked here because its own picker needs Nitro.</Text>
 			</View>
+			<Text style={[s.preview, preview]} numberOfLines={1}>{previewName}</Text>
 			<View style={s.chips}>
-				{[...nameFonts()].map(font => (
-					<Pressable
-						key={`font-${font.id}`}
-						onPress={() => pick({ nameFont: font.id })}
-						style={[s.chip, cosmetics.nameFont === font.id && s.chipOn]}
-					>
-						<Text style={[s.chipText, cosmetics.nameFont === font.id && s.chipTextOn]}>{font.name}</Text>
-					</Pressable>
-				))}
+				{fonts.map(font => {
+					const shape = fontShape(font.name)
+					const drawn: any = { color: TEXT, fontSize: 16 }
+					if (shape) {
+						drawn.fontFamily = shape.family
+						if (shape.weight) drawn.fontWeight = shape.weight
+						if (shape.style) drawn.fontStyle = shape.style
+						if (shape.letterSpacing !== undefined) drawn.letterSpacing = shape.letterSpacing
+						if (shape.transform) drawn.textTransform = shape.transform
+					}
+					return (
+						<Pressable
+							key={`font-${font.id}`}
+							onPress={() => pick({ nameFont: font.id })}
+							style={[s.chip, cosmetics.nameFont === font.id && s.chipOn]}
+						>
+							<Text style={drawn}>Gg</Text>
+							<Text style={[s.chipText, cosmetics.nameFont === font.id && s.chipTextOn]}>{font.name}</Text>
+						</Pressable>
+					)
+				})}
 			</View>
 			<View style={s.chips}>
-				{[...nameEffects()].map(effect => (
+				{effects.map(effect => (
 					<Pressable
 						key={`effect-${effect.id}`}
 						onPress={() => pick({ nameEffect: effect.id })}
 						style={[s.chip, cosmetics.nameEffect === effect.id && s.chipOn]}
 					>
-						{square(colors[0])}
+						<View style={[s.swatch, { backgroundColor: hex(colors[0]) ?? '#ffffff' }]} />
 						<Text style={[s.chipText, cosmetics.nameEffect === effect.id && s.chipTextOn]}>{effect.name}</Text>
 					</Pressable>
 				))}
@@ -187,7 +217,9 @@ const s = StyleSheet.create({
 		marginLeft: 14,
 	},
 	foot: { color: MUTED, fontSize: 11, marginTop: 14, lineHeight: 16 },
+	styleBlock: { paddingBottom: 14 },
 	styleHead: { paddingHorizontal: 14, paddingTop: 14, paddingBottom: 6 },
+	preview: { paddingHorizontal: 14, paddingBottom: 10, fontSize: 20 },
 	chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 14, paddingBottom: 10 },
 	chip: {
 		flexDirection: 'row',

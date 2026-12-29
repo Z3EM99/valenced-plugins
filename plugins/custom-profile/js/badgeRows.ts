@@ -2,14 +2,13 @@
  * Part of Custom Profile, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * "Show all badges": Discord draws the first six badges and puts the rest behind a count. The element that draws
- * them is ProfileBadgeRows, and it is a component, not a host view: the container we were rewriting only ever held
- * that component and two other rows, which is why nothing changed on screen.
+ * "Show all badges": Discord draws the first six badges and puts the rest behind a count. The element that draws them
+ * is a component, ProfileBadgeRows, not a host view: the container we rewrote before only held that component and two
+ * other rows, which is why nothing changed on screen.
  *
- * So the component itself is wrapped here: the original is called, the element it returns is taken, and the badges
- * inside it are laid out as a column of plain horizontal rows. The element keeps its type and every other prop; only
- * the array of badge children becomes a container of ours. Only while the switch is on, and on any error the original
- * element is returned untouched.
+ * The component is wrapped once and only once. It is identified first by the element that draws it, which hands its
+ * component over, and only then by name. Once it is wrapped that is final: nothing looks for it again, so a second
+ * search can never report it missing and a wrapped row can never be put back by mistake.
  */
 import { createElement } from 'react'
 import { Dimensions, View } from 'react-native'
@@ -27,22 +26,10 @@ const SIDE_MARGIN = 32
 /** At most this many rows: he asked for two, and three still fits a profile card */
 const MAX_ROWS = 3
 
-let installed = false
-let said = ''
-let wrapped = 0
-/** The component, once an element has shown it to us */
-let captured: Any = undefined
-/** The module the component was found in, so it can be wrapped and put back */
-let placed: { holder: Any; key: string; original: Any } | undefined
 let cleanupRef: ((undo: () => void) => void) | undefined
-
-/** Called from the element rewrite when an element carries badges and catalogBadges together: that is the row */
-export function noteBadgeRowsComponent(component: Any): void {
-	if (!component || typeof component !== 'function') return
-	if (captured === component) return
-	captured = component
-	tryInstall()
-}
+let placed: { holder: Any; key: string; original: Any } | undefined
+let captured: Any = undefined
+let said = ''
 
 /** Whether an element draws one of our badges */
 function isBadgeElement(value: Any): boolean {
@@ -50,7 +37,6 @@ function isBadgeElement(value: Any): boolean {
 	const props = value.props
 	const id = props.id ?? props.badge_id ?? props.badge?.id
 	if (typeof id === 'string' && id.startsWith('cp_')) return true
-	// A badge of Discord's own that we stand in for keeps its own id, but it is still drawn by the badge component
 	return props.simple_icon_url !== undefined || props.iconSrc !== undefined
 }
 
@@ -113,116 +99,149 @@ function rewrite(node: Any, depth = 0): { node: Any; badges: number; rows: numbe
 	return undefined
 }
 
-/** The component that draws the badge row, found by its name: the name survives on this build, as his log shows */
-function findBadgeRows(): { holder: Any; key: string; component: Any } | undefined {
-	try {
-		for (const [exports] of lookupModules(withProps()) as unknown as Array<[Any, number]>) {
-			if (typeof exports === 'function' && exports.name === 'ProfileBadgeRows') {
-				return { holder: exports, key: '', component: exports }
+/** Every module, by a filter the finder accepts: one that asks for a single, very common export */
+function eachModule(run: (exports: Any) => void): void {
+	for (const prop of ['default', 'ProfileBadgeRows']) {
+		try {
+			for (const [exports] of lookupModules(withProps(prop)) as unknown as Array<[Any, number]>) {
+				run(exports)
 			}
-			for (const holder of [exports, exports?.default]) {
-				if (!holder || typeof holder !== 'object') continue
-				for (const key of Object.keys(holder)) {
-					const value = (holder as Any)[key]
-					if (typeof value === 'function') {
-						if (value.name === 'ProfileBadgeRows' || value.displayName === 'ProfileBadgeRows') {
-							return { holder: holder as Any, key, component: value }
-						}
-						continue
-					}
-					// A memo or forwardRef component: the name is on the component it wraps
-					if (value && typeof value === 'object' && typeof value.type === 'function'
-						&& (value.type.name === 'ProfileBadgeRows' || value.type.displayName === 'ProfileBadgeRows')) {
-						const inner = value.type
-						return { holder: holder as Any, key, component: function (this: Any, props: Any) { return inner(props) } }
-					}
-				}
-			}
+		} catch (error) {
+			noteError(`badge rows: scan ${prop}`, error)
 		}
-	} catch (error) {
-		noteError('badge rows: find', error)
 	}
-	return undefined
 }
 
-/** The module a component lives in, found by the function itself */
+/** The module a given function lives in, found by the reference itself */
 function findReference(component: Any): { holder: Any; key: string } | undefined {
-	try {
-		for (const [exports] of lookupModules(withProps()) as unknown as Array<[Any, number]>) {
-			if (exports === component) return { holder: exports as Any, key: '' }
-			for (const holder of [exports, exports?.default]) {
-				if (!holder || typeof holder !== 'object') continue
-				for (const key of Object.keys(holder)) {
-					if ((holder as Any)[key] === component) return { holder: holder as Any, key }
+	let found: { holder: Any; key: string } | undefined
+	eachModule(exports => {
+		if (found) return
+		if (exports === component) {
+			found = { holder: exports as Any, key: '' }
+			return
+		}
+		for (const holder of [exports, exports?.default]) {
+			if (!holder || typeof holder !== 'object') continue
+			for (const key of Object.keys(holder)) {
+				if ((holder as Any)[key] === component) {
+					found = { holder: holder as Any, key }
+					return
 				}
 			}
 		}
-	} catch (error) {
-		noteError('badge rows: find reference', error)
-	}
-	return undefined
+	})
+	return found
 }
 
-function tryInstall(): void {
-	if (wrapped || !cleanupRef) return
-	const byName = findBadgeRows()
-	const byProps = captured ? findReference(captured) : undefined
-	const found = byName ?? (byProps ? { ...byProps, component: captured as Any } : undefined)
-	if (!found) return
-	{
-		const original = found.component
-		const wrapper = function ProfileBadgeRowsWrapped(this: Any, props: Any) {
-			const element = original.call(this, props)
-			try {
-				if (settings().showAllBadges !== true) return element
-				const done = rewrite(element)
-				if (!done) {
-					say('badge rows: left alone, the element holds no list of badges')
-					return element
+/** The component, by the name it carries on this build */
+function findByName(): { holder: Any; key: string; component: Any } | undefined {
+	let found: { holder: Any; key: string; component: Any } | undefined
+	eachModule(exports => {
+		if (found) return
+		if (typeof exports === 'function' && exports.name === 'ProfileBadgeRows') {
+			found = { holder: exports, key: '', component: exports }
+			return
+		}
+		for (const holder of [exports, exports?.default]) {
+			if (!holder || typeof holder !== 'object') continue
+			for (const key of Object.keys(holder)) {
+				const value = (holder as Any)[key]
+				if (typeof value === 'function' && (value.name === 'ProfileBadgeRows' || value.displayName === 'ProfileBadgeRows')) {
+					found = { holder: holder as Any, key, component: value }
+					return
 				}
-				wrapped++
-				say(`badge rows: wrapped ${done.badges} badges into ${done.rows} rows of up to ${done.perRow}`)
-				return done.node
-			} catch (error) {
-				noteError('badge rows: rewrite', error)
-				say(`badge rows: left alone, ${String((error as Any)?.message ?? error).slice(0, 60)}`)
+				if (value && typeof value === 'object' && typeof value.type === 'function'
+					&& (value.type.name === 'ProfileBadgeRows' || value.type.displayName === 'ProfileBadgeRows')) {
+					const inner = value.type
+					found = { holder: holder as Any, key, component: function (this: Any, props: Any) { return inner(props) } }
+					return
+				}
+			}
+		}
+	})
+	return found
+}
+
+function place(at: { holder: Any; key: string }, component: Any, how: string): void {
+	if (placed) return
+	const wrapper = function ProfileBadgeRowsWrapped(this: Any, props: Any) {
+		const element = component.call(this, props)
+		try {
+			if (settings().showAllBadges !== true) return element
+			const done = rewrite(element)
+			if (!done) {
+				say('badge rows: left alone, the element holds no list of badges')
 				return element
 			}
+			say(`badge rows: wrapped ${done.badges} badges into ${done.rows} rows of up to ${done.perRow}`)
+			return done.node
+		} catch (error) {
+			noteError('badge rows: rewrite', error)
+			say(`badge rows: left alone, ${String((error as Any)?.message ?? error).slice(0, 60)}`)
+			return element
 		}
+	}
+	try {
+		;(wrapper as Any).displayName = 'ProfileBadgeRows'
+		if (at.key) (at.holder as Any)[at.key] = wrapper
+		placed = { holder: at.holder, key: at.key, original: component }
 		try {
-			;(wrapper as Any).displayName = 'ProfileBadgeRows'
-			if (found.key) (found.holder as Any)[found.key] = wrapper
-			placed = { holder: found.holder as Any, key: found.key, original }
-			cleanupRef(() => {
+			cleanupRef?.(() => {
 				try {
-					if (found.key) (found.holder as Any)[found.key] = original
+					if (at.key) (at.holder as Any)[at.key] = component
 				} catch {
 					// A component that cannot be put back stays wrapped until the app restarts.
 				}
 			})
-			log('badge rows: the badge row component is wrapped, the row is laid out by us while the switch is on')
 		} catch (error) {
-			noteError('badge rows: wrap', error)
-			say('badge rows: left alone, the component could not be wrapped')
+			noteError('badge rows: cleanup', error)
 		}
+		log(`badge rows: the row component is wrapped, found by ${how}`)
+	} catch (error) {
+		noteError('badge rows: wrap', error)
+		say('badge rows: left alone, the component could not be wrapped')
 	}
 }
 
+/** Tries once. Once placed, nothing is looked for again. */
+function tryPlace(): void {
+	if (placed || !cleanupRef) return
+	if (captured) {
+		const at = findReference(captured)
+		if (at) {
+			place(at, captured, 'the element that draws it')
+			return
+		}
+	}
+	const named = findByName()
+	if (named) place({ holder: named.holder, key: named.key }, named.component, 'its name')
+}
+
+/** Called from the element rewrite when an element carries badges and catalogBadges together: that is the row */
+export function noteBadgeRowsComponent(component: Any): void {
+	if (!component || typeof component !== 'function') return
+	captured = component
+	tryPlace()
+}
+
 export function installBadgeRows(cleanup: (undo: () => void) => void): void {
-	if (installed) return
-	installed = true
 	cleanupRef = cleanup
-	tryInstall()
+	tryPlace()
 	// The registry fills after the plugin starts, and the element that draws the row shows itself when it first draws
 	let tries = 0
 	const timer = setInterval(() => {
-		tries++
-		if (wrapped || tries > 15) {
+		if (placed) {
 			clearInterval(timer)
-			if (!wrapped) say('badge rows: not found, the row keeps Discord\'s six')
 			return
 		}
-		tryInstall()
+		tries++
+		if (tries > 15) {
+			clearInterval(timer)
+			say('badge rows: not found, the row keeps Discord\'s six')
+			return
+		}
+		tryPlace()
 	}, 2000)
 	try {
 		cleanup(() => clearInterval(timer))
