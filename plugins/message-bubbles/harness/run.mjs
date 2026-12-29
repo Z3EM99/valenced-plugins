@@ -349,15 +349,21 @@ check('the switches are sent as booleans, never as words', () => {
 	)
 })
 
-check('role colour is never asked for, whatever storage says', () => {
-	// Role colour is not reachable on this client, so the keys are sent false and the
-	// screen has no control for them. A cache written by an older build that says
-	// true must not bring it back.
-	const style = JSON.parse(
-		nativeStyle(styled({ roleColor: true, textRoleColor: true })),
+check('the bubble role colour is never asked for, whatever storage says', () => {
+	// A bubble that takes a role colour is not something this client offers, so the
+	// key is sent false and there is no control for it. A cache written by an older
+	// build that says true must not bring it back.
+	assert.equal(JSON.parse(nativeStyle(styled({ roleColor: true }))).roleColor, false)
+})
+
+check('the role text switch is carried to the jar as a boolean', () => {
+	// The colour itself is drawn by the row hook in JS; the jar is told the switch so
+	// both halves agree on what is on.
+	assert.equal(JSON.parse(nativeStyle(DEFAULTS)).textRoleColor, false)
+	assert.equal(
+		JSON.parse(nativeStyle(styled({ textRoleColor: true }))).textRoleColor,
+		true,
 	)
-	assert.equal(style.roleColor, false)
-	assert.equal(style.textRoleColor, false)
 })
 
 check('a bubble that is off still describes itself as off', () => {
@@ -370,6 +376,7 @@ check('the defaults are what the approved design shows', () => {
 		bubbleOn: true,
 		borderWidth: 0,
 		padding: 8,
+		textRoleColor: false,
 		textCustomColor: false,
 		textColor: '#DBDEE1',
 		mode: 'custom',

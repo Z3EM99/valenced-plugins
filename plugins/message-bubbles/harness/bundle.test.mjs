@@ -46,9 +46,53 @@ function makeWorld({
 	mineMode = null,
 	noUserStore = false,
 	userStore,
+	noFinders = false,
 } = {}) {
 	const nativeCalls = []
+
+	/** The chat list's row builder, as the client has one. */
+	class RowManager {
+		generate(args) {
+			return {
+				type: 1,
+				message: {
+					id: 'm-row',
+					authorId: 'a1',
+					channelId: 'c1',
+					guildId: 'g1',
+					roleColor: 0xff0000,
+					textColor: 0xdbdee1,
+				},
+			}
+		}
+	}
+
+	const finderModules = [{ default: RowManager }]
+
+	const finders = noFinders
+		? undefined
+		: {
+				getModules: (filter, callback) => {
+					for (const module of finderModules) {
+						try {
+							if (filter(module)) callback(module)
+						} catch {
+							// A filter that cannot read a module skips it, as the client's does.
+						}
+					}
+					return () => {}
+				},
+				filters: {
+					withName:
+						name => module =>
+							(typeof module?.default === 'function' &&
+								module.default.name === name) ||
+							(typeof module === 'function' && module.name === name),
+				},
+			}
+
 	const modules = {
+		finders,
 		native: nativeBridge
 			? {
 					callNativeMethodSync:
@@ -113,7 +157,17 @@ function makeWorld({
 			},
 		},
 		modules,
-		patcher: {},
+		patcher: {
+			instead: (target, key, hook) => {
+				const original = target[key]
+				target[key] = function (...args) {
+					return hook.call(this, args, original)
+				}
+				return () => {
+					target[key] = original
+				}
+			},
+		},
 		discord: {
 			flux: {
 				Stores: {
@@ -197,6 +251,7 @@ function makeWorld({
 		exported,
 		storage,
 		modules,
+		finderModules,
 		cleanups,
 		nativeCalls,
 		clipboard,
@@ -524,6 +579,7 @@ check('the settings screen draws the four controls the jar has', () => {
 		'Padding',
 		'Avatar inside bubble',
 		'Text',
+		'Role text colour',
 		'Custom text colour',
 		'Copy log',
 	]) {
@@ -577,12 +633,11 @@ check('every row on the screen reaches the jar', () => {
 		assert.ok(rowFor(label), `${label} is not on the screen`)
 	}
 
-	// No control may exist for role colour, and the keys are still sent false.
-	assert.equal(rowFor('Bubble colour'), undefined, 'the role dropdown is still there')
-	assert.equal(rowFor('Role text colour'), undefined, 'the role text switch is still there')
+	// The bubble has no role option at all; the text role switch appears only because
+	// the row hook attached in this world.
+	assert.equal(rowFor('Bubble colour'), undefined, 'the bubble role dropdown is back')
 	const quiet = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
 	assert.equal(quiet.roleColor, false)
-	assert.equal(quiet.textRoleColor, false)
 
 	const switches = label => {
 		const row = hosts(tree).find(node => node.props?.label === label)
@@ -596,6 +651,10 @@ check('every row on the screen reaches the jar', () => {
 	const textStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 	assert.equal(textStyle.textCustomColor, true)
 
+	switches('Role text colour').props.onValueChange(true)
+	const roleText = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
+	assert.equal(roleText.textRoleColor, true)
+
 	switches('Avatar inside bubble').props.onValueChange(true)
 	const avatarStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 	assert.equal(avatarStyle.avatarInside, true)
@@ -608,6 +667,36 @@ check('every row on the screen reaches the jar', () => {
 	wheel.props.onPick('#123456')
 	const style = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 	assert.equal(style.color, '#123456')
+})
+
+check('the row builder colours a message when the role switch is on', () => {
+	// The ported route: RowManager.generate builds every chat row, and the message's
+	// textColor is one field on it.
+	const world = makeWorld({ saved: { textRoleColor: true } })
+	const Rows = world.finderModules[0].default
+	const row = new Rows().generate({ rowType: 1, message: { id: 'x' } })
+	assert.equal(row.message.textColor, 0xff0000, 'the row was not coloured')
+
+	// With the switch off the row is handed back exactly as the client built it.
+	const off = makeWorld()
+	const RowsOff = off.finderModules[0].default
+	const untouched = new RowsOff().generate({ rowType: 1, message: { id: 'x' } })
+	assert.equal(untouched.message.textColor, 0xdbdee1)
+})
+
+check('the role switch is not offered when the row hook cannot attach', () => {
+	// His rule: no control that does nothing. No finders, no switch, and the log says
+	// why in one line.
+	const world = makeWorld({ noFinders: true })
+	const tree = render(world.exported.SettingsComponent({}))
+	const rows = hosts(tree).filter(node => node.props?.label === 'Role text colour')
+	assert.equal(rows.length, 0, 'the role switch is on the screen without a hook')
+
+	const copied = logAfterStart(world)
+	assert.ok(
+		copied.includes('role text: the module finders are not reachable'),
+		`the log does not say why: ${copied}`,
+	)
 })
 
 check('switching the bubble off clears it on the phone', () => {

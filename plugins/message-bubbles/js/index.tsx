@@ -36,6 +36,7 @@ import {
 	instead,
 	isValidElement,
 } from './runtime'
+import { attachRowHook } from './hook'
 import { clearStyle, logMeId, logMineMode, pushStyle, retryMeId } from './native'
 import { bind, DEFAULTS, settings } from './store'
 
@@ -924,6 +925,7 @@ export default plugin({
 		logMeId()
 		logMineMode()
 		retryMeId(current)
+		attachRowHook(cleanup)
 
 		cleanup(() => {
 			bind(null)

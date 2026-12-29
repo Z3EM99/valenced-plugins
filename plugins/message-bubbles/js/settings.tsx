@@ -27,6 +27,7 @@ import {
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
 import { copyLog, log, once } from './log'
+import { rowHookState } from './hook'
 import { pushStyle } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
@@ -665,6 +666,8 @@ export default function SettingsScreen() {
 	// open, a store changing elsewhere - and every one of those draws rebuilt this
 	// whole tree. Built once per change now: a host redraw gets the same elements
 	// back, and React does nothing with them.
+	const canRoleText = rowHookState() !== 'failed'
+
 	const screen = React.useMemo(() => {
 	try {
 	return React.createElement(
@@ -739,9 +742,29 @@ export default function SettingsScreen() {
 			React.createElement(
 				Card,
 				null,
+				// The role switch is only offered when the row hook is really on: it is
+				// the same RowManager route his Role Text Color plugin uses, and a
+				// switch for a hook that never attached would do nothing.
+				canRoleText
+					? React.createElement(
+							Row,
+							{ label: 'Role text colour', first: true },
+							Switch
+								? React.createElement(Switch, {
+										value: current.textRoleColor,
+										onValueChange: (textRoleColor: boolean) =>
+											apply({ textRoleColor }),
+									})
+								: React.createElement(
+										Text,
+										{ style: st.hint },
+										current.textRoleColor ? 'On' : 'Off',
+									),
+						)
+					: null,
 				React.createElement(
 					Row,
-					{ label: 'Custom text colour', first: true },
+					{ label: 'Custom text colour', first: !canRoleText },
 					Switch
 						? React.createElement(Switch, {
 								value: current.textCustomColor,
@@ -756,6 +779,13 @@ export default function SettingsScreen() {
 				),
 				current.textCustomColor
 					? colourRow('Text colour', current.textColor, 'text')
+					: null,
+				canRoleText && current.textCustomColor && current.textRoleColor
+					? React.createElement(
+							Text,
+							{ style: st.hint },
+							'Both are on, so the custom colour wins.',
+						)
 					: null,
 			),
 
@@ -808,7 +838,7 @@ export default function SettingsScreen() {
 			),
 		)
 	}
-	}, [current, picking])
+	}, [current, picking, canRoleText])
 
 	return screen
 }

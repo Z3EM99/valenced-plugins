@@ -61,7 +61,7 @@ export function nativeStyle(current: Settings, meId = ''): string {
 		strokeColor: width > 0 ? colourOf(current.borderColour, '#FFFFFF') : '#00000000',
 		strokeWidth: width,
 		padding,
-		textRoleColor: false,
+		textRoleColor: flag(current.textRoleColor),
 		textCustomColor: flag(current.textCustomColor),
 		textColor: colourOf(current.textColor, '#DBDEE1'),
 		meId: typeof meId === 'string' ? meId : '',
