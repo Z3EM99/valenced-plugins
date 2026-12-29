@@ -3294,11 +3294,11 @@
     },
     "com.z3em99.message-bubbles": {
       "name": "Message Bubbles",
-      "description": "Draws a bubble around each message, in a colour you pick or the colour of the person's top role, with its own radius, transparency and border.",
+      "description": "Draws a bubble behind each message, in the colour, corner radius and border you pick.",
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.19"
+        "latest": "1.1.0"
       },
       "versions": {
         "1.0.0": {
@@ -3552,6 +3552,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.message-bubbles@1.0.9.zip",
           "sha256": "e57e2912275fdb5249bc8feaaf9c925abc9838ec068ce47fa0f14496fa9a99c2",
           "size": 60820,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.1.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.message-bubbles@1.1.0.zip",
+          "sha256": "a50aa4dbbfd765b6d40fe18b1978cb354570bf55d5c192981281f1b21cc3c769",
+          "size": 70429,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
