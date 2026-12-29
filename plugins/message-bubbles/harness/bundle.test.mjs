@@ -409,10 +409,30 @@ function previewNodes(world) {
 	return at > 0 ? flat.slice(0, at) : flat
 }
 
-/** Lets time pass for the timers the script set, the way the phone would. */
-function runTimers(world) {
+/** The bands of a gradient: each pinned to its own left edge and running to the end. */
+function bandsIn(nodes) {
+	return nodes.filter(node => {
+		const style = node.props?.style
+		return (
+			style &&
+			style.position === 'absolute' &&
+			style.right === 0 &&
+			typeof style.left === 'string' &&
+			style.left.endsWith('%') &&
+			typeof style.backgroundColor === 'string'
+		)
+	})
+}
+
+/**
+ * Lets time pass for the timers the script set, the way the phone would.
+ *
+ * A ceiling keeps the plugin's own second look - the 900 ms re-dress - out of a check
+ * that only wants the frame a change waits for.
+ */
+function runTimers(world, upTo = Number.POSITIVE_INFINITY) {
 	for (const timer of world.timers) {
-		if (!timer.cleared) timer.fn()
+		if (!timer.cleared && timer.ms <= upTo) timer.fn()
 	}
 }
 
@@ -547,6 +567,7 @@ check('the start push is the only one marked as the first', () => {
 	)
 	assert.ok(panda, 'Panda is not on the screen')
 	panda.props.onPress()
+	runTimers(world, 20)
 
 	const all = callsTo(world.nativeCalls, SET_STYLE)
 	assert.equal(all.length, 2, 'the change did not reach the jar')
@@ -706,14 +727,16 @@ check('the settings screen draws the four controls the jar has', () => {
 })
 
 check('changing a setting sends the new style to the jar', () => {
-	const { exported, nativeCalls } = makeWorld()
-	const tree = exported.SettingsComponent({})
+	const world = makeWorld()
+	const tree = world.exported.SettingsComponent({})
 	const border = hosts(tree).find(node => node.props?.label === 'Border width')
 	assert.ok(border, 'the border width slider is not on the screen')
 
 	border.props.onChange(3)
+	// The push is coalesced to the next frame, so the change arrives a frame later.
+	runTimers(world, 20)
 
-	const last = nativeCalls[nativeCalls.length - 1]
+	const last = world.nativeCalls[world.nativeCalls.length - 1]
 	assert.equal(last.name, SET_STYLE, 'a change did not reach the jar')
 	const style = JSON.parse(last.args[0])
 	assert.equal(style.strokeWidth, 3)
@@ -723,8 +746,9 @@ check('changing a setting sends the new style to the jar', () => {
 check('every row on the screen reaches the jar', () => {
 	// He has said he hates a control that does nothing, so each slider is driven and
 	// its value has to arrive in the style JSON the jar parses.
-	const { exported, nativeCalls } = makeWorld()
-	const tree = exported.SettingsComponent({})
+	const world = makeWorld()
+	const nativeCalls = world.nativeCalls
+	const tree = world.exported.SettingsComponent({})
 	const rowFor = label => hosts(tree).find(node => node.props?.label === label)
 
 	for (const [label, value, key] of [
@@ -738,6 +762,7 @@ check('every row on the screen reaches the jar', () => {
 		assert.ok(row, `${label} is not on the screen`)
 		const before = nativeCalls.length
 		row.props.onChange(value)
+		runTimers(world, 20)
 		assert.equal(nativeCalls.length, before + 1, `${label} did not reach the jar`)
 		const style = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 		assert.equal(style[key], value, `${label} sent ${style[key]}`)
@@ -755,6 +780,7 @@ check('every row on the screen reaches the jar', () => {
 	const wheel = hosts(tree).find(node => typeof node.props?.onPick === 'function')
 	assert.ok(wheel, 'there is no colour wheel')
 	wheel.props.onPick('#123456')
+	runTimers(world, 20)
 	const style = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 	assert.equal(style.color, '#123456')
 	assert.equal(style.mineColor, '#123456', 'the two colour keys came apart')
@@ -824,6 +850,7 @@ check('the screen has two sections and the picture field the jar now draws', () 
 		'the style does not carry an empty picture',
 	)
 	field.props.onChangeText('https://example.test/bubble.png')
+	runTimers(world, 20)
 	const typed = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
 	assert.equal(typed.imageUrl, 'https://example.test/bubble.png', 'the link did not reach the jar')
 	assert.equal(world.storage.cache.imageUrl, 'https://example.test/bubble.png', 'the link was not saved')
@@ -979,6 +1006,7 @@ check('picking a style sets the one colour and sends its stops', () => {
 	)
 	assert.ok(aurora, 'Aurora is not on the screen')
 	aurora.props.onPress()
+	runTimers(world, 20)
 
 	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
 	assert.equal(style.mineColor, '#60A5FA', 'the colour did not take the style')
@@ -992,6 +1020,7 @@ check('picking a style sets the one colour and sends its stops', () => {
 	)
 	assert.ok(mango, 'Mango is not on the screen')
 	mango.props.onPress()
+	runTimers(world, 20)
 	const solid = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
 	assert.equal(solid.mineColor, '#F59E0B')
 	assert.deepEqual(solid.mineGradient, [])
@@ -1025,6 +1054,7 @@ check('picking a colour by hand takes the style off', () => {
 	const wheel = hosts(tree).find(node => typeof node.props?.onPick === 'function')
 	assert.ok(wheel, 'there is no colour wheel')
 	wheel.props.onPick('#123456')
+	runTimers(world)
 
 	assert.equal(world.storage.cache.preset, '', 'the style stayed selected after a colour was picked')
 	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
@@ -1033,23 +1063,55 @@ check('picking a colour by hand takes the style off', () => {
 })
 
 check('the preview draws a gradient style as a gradient', () => {
-	const strips = nodes =>
-		nodes.filter(
-			node =>
-				node.props?.style?.position === 'absolute' &&
-				node.props?.style?.flexDirection === 'row',
-		)
 	const aurora = previewNodes(makeWorld({ saved: { preset: 'aurora' } }))
-	assert.ok(strips(aurora).length >= 1, 'the preview draws no gradient')
-	const stops = aurora.filter(
-		node => typeof node.props?.style?.flex === 'number' && node.props?.style?.backgroundColor,
-	)
-	assert.ok(stops.length >= 12, `the preview drew ${stops.length} gradient strips`)
+	const stops = bandsIn(aurora)
+	assert.ok(stops.length >= 12, `the preview drew ${stops.length} gradient bands`)
 	const colours = new Set(stops.map(node => node.props.style.backgroundColor))
-	assert.ok(colours.size > 6, 'the gradient strips are all one colour')
+	assert.ok(colours.size > 6, 'the gradient bands are all one colour')
 
-	const solid = strips(previewNodes(makeWorld({ saved: { preset: 'mango' } })))
+	const solid = bandsIn(previewNodes(makeWorld({ saved: { preset: 'mango' } })))
 	assert.equal(solid.length, 0, 'a solid style drew a gradient in the preview')
+})
+
+check('the gradient bands tile, so no card background can show between them', () => {
+	// Laid out as flex children, each band's width is rounded on its own and a 1px line
+	// of the card showed through at every boundary. Each band is now pinned to its own
+	// left edge and runs to the right edge, so the next one covers its tail: the only
+	// edge left is a band over another band.
+	const bands = bandsIn(previewNodes(makeWorld({ saved: { preset: 'aurora' } })))
+	assert.ok(bands.length >= 12, `only ${bands.length} bands`)
+
+	// The preview draws two pills, so the bands come in runs, one per pill, each run
+	// starting at the left edge again.
+	const runs = []
+	for (const band of bands) {
+		const style = band.props.style
+		assert.equal(style.position, 'absolute', 'a band is not positioned')
+		assert.equal(style.right, 0, 'a band does not run to the right edge')
+		assert.equal(style.top, 0, 'a band does not start at the top')
+		assert.equal(style.bottom, 0, 'a band does not reach the bottom')
+		const left = Number.parseFloat(style.left)
+		assert.ok(Number.isFinite(left), 'a band has no left edge')
+		if (left === 0) runs.push([])
+		runs.at(-1).push(left)
+	}
+
+	assert.ok(runs.length >= 1, 'no run of bands starts at the left edge')
+	for (const run of runs) {
+		assert.ok(run.length >= 12, `a pill has only ${run.length} bands`)
+		const step = run[1] - run[0]
+		assert.ok(step > 0, 'the bands do not advance')
+		for (const [index, left] of run.entries()) {
+			assert.ok(
+				Math.abs(left - index * step) < 1e-9,
+				`band ${index} starts at ${left}, not at ${index * step}`,
+			)
+		}
+		assert.ok(
+			Math.abs(run.at(-1) + step - 100) < 1e-6,
+			'the last band does not reach the right edge',
+		)
+	}
 })
 
 check('the log says the colour and the shape that went out', () => {
@@ -1172,7 +1234,9 @@ check('the preview draws a drawn style as shapes over its colour', () => {
 	assert.ok(panda.length >= 3, `the preview drew ${panda.length} shapes for Panda`)
 	const colours = new Set(panda.map(node => node.props.style.backgroundColor))
 	assert.equal(colours.size, 1, 'the shapes are not all one colour')
-	assert.equal([...colours][0], 'rgba(154,160,168,0.8)', 'the shapes are not the accent colour')
+	// The accent at the jar's own alpha of 110/255, which is what a message shows: the
+	// preview used to paint it at his fill transparency, which no bubble ever used.
+	assert.equal([...colours][0], 'rgba(154,160,168,0.43)', 'the shapes are not the accent colour')
 
 	assert.equal(shapesOf('mango').length, 0, 'a plain style drew shapes')
 })
@@ -1282,14 +1346,16 @@ check('the preview folds the pill around the text, whatever storage says', () =>
 })
 
 check('switching the bubble off clears it on the phone', () => {
-	const { exported, nativeCalls } = makeWorld()
-	const tree = exported.SettingsComponent({})
+	const world = makeWorld()
+	const nativeCalls = world.nativeCalls
+	const tree = world.exported.SettingsComponent({})
 	const toggle = hosts(tree).find(
 		node => typeof node.props?.onPress === 'function' && texts(node).includes('Bubble'),
 	)
 	assert.ok(toggle, 'there is no row to turn the bubble off')
 
 	toggle.props.onPress()
+	runTimers(world, 20)
 
 	const last = nativeCalls[nativeCalls.length - 1]
 	assert.equal(last.name, CLEAR, 'turning the bubble off did not clear it')
@@ -1617,21 +1683,10 @@ check('a swatch shows the style it stands for, not two flat halves', () => {
 	}
 
 	// A gradient: one ramp of many steps, not two blocks.
-	const ramp = swatchOf('Aurora').filter(
-		node => typeof node.props?.style?.flex === 'number' && node.props?.style?.backgroundColor,
-	)
+	const ramp = bandsIn(swatchOf('Aurora'))
 	assert.ok(ramp.length >= 16, `the gradient swatch has ${ramp.length} steps`)
 	const colours = new Set(ramp.map(node => node.props.style.backgroundColor))
 	assert.ok(colours.size >= 8, `the gradient swatch has only ${colours.size} colours`)
-	assert.equal(
-		swatchOf('Aurora').filter(
-			node =>
-				node.props?.style?.position === 'absolute' &&
-				node.props?.style?.flexDirection === 'row',
-		).length,
-		1,
-		'the gradient is not drawn as one ramp',
-	)
 
 	// A drawn style: its pattern, in its accent, over the colour.
 	const panda = swatchOf('Panda').filter(
@@ -1646,15 +1701,7 @@ check('a swatch shows the style it stands for, not two flat halves', () => {
 
 	// A solid style: one flat colour, no ramp, no shapes.
 	const mango = swatchOf('Mango')
-	assert.equal(
-		mango.filter(
-			node =>
-				node.props?.style?.position === 'absolute' &&
-				node.props?.style?.flexDirection === 'row',
-		).length,
-		0,
-		'a solid style drew a ramp in its swatch',
-	)
+	assert.equal(bandsIn(mango).length, 0, 'a solid style drew a ramp in its swatch')
 	assert.equal(
 		mango.filter(
 			node =>
@@ -1674,6 +1721,108 @@ check('a swatch shows the style it stands for, not two flat halves', () => {
 		)
 		.filter(Boolean)
 	assert.ok(painted.includes('#F59E0B'), 'the solid swatch is not the style\u2019s colour')
+})
+
+check('a slider step does not rebuild the style swatches', () => {
+	// This is the delay he felt on every slider. The screen redraws on each step of a
+	// drag, and each redraw used to rebuild all forty-four swatches - sixteen bands and
+	// the pattern's shapes each. The swatch element is now made once per style and
+	// handed back unchanged, so React does not walk that subtree at all; only the
+	// selection ring, a separate element, changes when he picks a style.
+	const world = makeWorld()
+	const screenOf = () => world.exported.SettingsComponent({})
+	const chipOf = name =>
+		hosts(screenOf()).find(
+			node => typeof node.props?.onPress === 'function' && texts(node).includes(name),
+		)
+	const boxOf = name => chipOf(name).props.children[0]
+	const swatchOf = name => boxOf(name).props.children[0]
+	const ringOf = name => boxOf(name).props.children[1] ?? null
+
+	const before = swatchOf('Panda')
+	const radius = hosts(screenOf()).find(node => node.props?.label === 'Radius')
+	assert.ok(radius, 'the radius slider is not on the screen')
+	radius.props.onChange(28)
+
+	assert.equal(swatchOf('Panda'), before, 'a slider step rebuilt the swatch')
+
+	// And the ring still follows what he has picked: off, then on.
+	assert.equal(ringOf('Panda'), null, 'an unpicked style shows a ring')
+	const panda = chipOf('Panda')
+	panda.props.onPress()
+	assert.ok(ringOf('Panda'), 'the picked style has no ring')
+	assert.equal(ringOf('Aurora'), null, 'a style he did not pick has a ring')
+	// Picking changed the selection, not the swatch itself.
+	assert.equal(swatchOf('Panda'), before, 'picking a style rebuilt its swatch')
+})
+
+check('a drag is one repaint a frame, ending on his last value', () => {
+	// Every step of a drag used to be a synchronous native call that made the jar repaint
+	// the rows, on the same thread that draws his finger. Coalescing keeps it to one a
+	// frame, and the frame that goes out carries the value he let go at.
+	const world = makeWorld()
+	const radius = hosts(world.exported.SettingsComponent({})).find(
+		node => node.props?.label === 'Radius',
+	)
+	assert.ok(radius, 'the radius slider is not on the screen')
+	const before = callsTo(world.nativeCalls, SET_STYLE).length
+
+	for (let value = 17; value <= 26; value++) radius.props.onChange(value)
+	assert.equal(
+		callsTo(world.nativeCalls, SET_STYLE).length,
+		before,
+		'a push went out in the middle of the drag',
+	)
+
+	runTimers(world, 20)
+	const pushes = callsTo(world.nativeCalls, SET_STYLE)
+	assert.equal(pushes.length, before + 1, `${pushes.length - before} pushes for one drag`)
+	assert.equal(JSON.parse(pushes.at(-1).args[0]).radius, 26, 'the last value did not go out')
+})
+
+check('a push still waiting when the plugin stops never reaches the jar', () => {
+	const world = makeWorld()
+	const radius = hosts(world.exported.SettingsComponent({})).find(
+		node => node.props?.label === 'Radius',
+	)
+	radius.props.onChange(30)
+	for (const fn of world.cleanups) fn()
+
+	const before = callsTo(world.nativeCalls, SET_STYLE).length
+	runTimers(world, 20)
+	assert.equal(
+		callsTo(world.nativeCalls, SET_STYLE).length,
+		before,
+		'a stopped plugin still pushed its waiting change',
+	)
+})
+
+check('the preview draws a pattern at the size a bubble draws it', () => {
+	// The jar now sizes a pattern by min(pill height, text * 1.6, 24 dp) instead of
+	// min(height, 44 dp), which let the shapes grow to the height of a tall bubble. The
+	// preview has to use the same rule, or it shows a bubble he will not get.
+	const shapesOf = preset => {
+		const world = makeWorld({ saved: { preset } })
+		return previewNodes(world).filter(
+			node =>
+				node.props?.style?.position === 'absolute' &&
+				Array.isArray(node.props?.style?.transform),
+		)
+	}
+
+	// Autumn's leaves are 8 x 13 dp against the 44 dp the shapes were drawn for, and the
+	// unit at the default padding is text * 1.6 = 18.4 dp, so 8 -> 3 and 13 -> 5.
+	const leaves = shapesOf('autumn')
+	assert.ok(leaves.length >= 3, `the preview drew ${leaves.length} leaves`)
+	for (const leaf of leaves) {
+		assert.equal(leaf.props.style.width, 3, 'a leaf is the wrong width')
+		assert.equal(leaf.props.style.height, 5, 'a leaf is the wrong height')
+	}
+
+	// And nothing it draws is bigger than the rule allows.
+	for (const shape of shapesOf('panda')) {
+		assert.ok(shape.props.style.width <= 24 && shape.props.style.height <= 24)
+	}
 })
 
 /* -------------------------------------------------- messages without text --- */

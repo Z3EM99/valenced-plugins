@@ -39,7 +39,7 @@ import {
 } from './presets'
 import { bubbleColourOf, paddingYDp } from './style'
 import { copyLog, log, once } from './log'
-import { logStatus, pushStyle } from './native'
+import { logStatus, pushStyleSoon } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
 import { WHEEL_URI } from './wheel'
@@ -403,26 +403,56 @@ const SWATCH_STEPS = 16
 /** The pattern is drawn for a whole pill; a swatch is 40 dp, so its shapes shrink. */
 const SWATCH_SCALE = 0.7
 
-function StyleSwatch({ preset, selected }: { preset: Preset; selected: boolean }) {
+/**
+ * A gradient, drawn as overlapping bands.
+ *
+ * React Native has no gradient view, so a ramp is a run of bands. As flex children
+ * they do not tile: each child's width is rounded on its own, and at a fractional
+ * width the rounding leaves the card's background showing through as a 1px line at
+ * every boundary. So each band is pinned to its own left edge and runs all the way to
+ * the right edge, and every later band paints over the tail of the one before it. The
+ * only edge left is a band over another band, which is a colour step of one band's
+ * width and never a gap.
+ */
+function GradientFill({
+	stops,
+	steps,
+	transparency,
+}: {
+	stops: string[]
+	steps: number
+	/** The pill's transparency, applied to each band after it is mixed. */
+	transparency?: number
+}) {
+	return React.createElement(
+		View,
+		{ style: st.gradientFill },
+		Array.from({ length: steps }, (_, index) => {
+			const colour = mixStops(stops, index / Math.max(1, steps - 1))
+			return React.createElement(View, {
+				key: `band-${index}`,
+				style: {
+					position: 'absolute',
+					top: 0,
+					bottom: 0,
+					left: `${(index * 100) / steps}%`,
+					right: 0,
+					backgroundColor:
+						transparency === undefined ? colour : withTransparency(colour, transparency),
+				},
+			})
+		}),
+	)
+}
+
+function StyleSwatch({ preset }: { preset: Preset }) {
 	const stops = gradientStops(preset)
 	const shapes = patternShapes(preset.pattern)
 	const accent = preset.accent ?? '#FFFFFF'
 
 	const fill =
 		stops.length > 0
-			? React.createElement(
-					View,
-					{ style: st.swatchFill },
-					Array.from({ length: SWATCH_STEPS }, (_, index) =>
-						React.createElement(View, {
-							key: `stop-${index}`,
-							style: {
-								flex: 1,
-								backgroundColor: mixStops(stops, index / Math.max(1, SWATCH_STEPS - 1)),
-							},
-						}),
-					),
-				)
+			? React.createElement(GradientFill, { stops, steps: SWATCH_STEPS })
 			: React.createElement(View, {
 					style: [st.swatchFlat, { backgroundColor: preset.stops[0] }],
 				})
@@ -454,12 +484,45 @@ function StyleSwatch({ preset, selected }: { preset: Preset; selected: boolean }
 				)
 			: null
 
-	return React.createElement(
-		View,
-		{ style: [st.presetSwatch, selected ? st.presetOn : null] },
-		fill,
-		pattern,
-	)
+	return React.createElement(View, { style: st.presetSwatch }, fill, pattern)
+}
+
+/**
+ * The swatch element for a style, made once and kept.
+ *
+ * This is what keeps a slider smooth. The screen redraws on every step of a drag, and
+ * before this each redraw rebuilt all forty-four swatches - a ramp of sixteen views
+ * each, plus the pattern's shapes - for a gesture that changed none of them. Handing
+ * React the same element object again means it does not walk that subtree at all; only
+ * the selection ring, which is a separate element, changes when he picks a style.
+ */
+const swatchElements = new Map<string, any>()
+
+function swatchFor(preset: Preset) {
+	const kept = swatchElements.get(preset.id)
+	if (kept) return kept
+	const element = React.createElement(StyleSwatch, { preset })
+	swatchElements.set(preset.id, element)
+	return element
+}
+
+/** The size the preview draws a message in, which is what a pattern is scaled to. */
+const PREVIEW_TEXT_SIZE = 11.5
+
+/** The dp the pattern's shapes were drawn against, before the jar scaled them. */
+const PATTERN_UNIT = 44
+
+/** The alpha the jar paints a pattern at, out of 255. */
+const PATTERN_ALPHA = 110
+
+/**
+ * The unit a pattern is drawn at: the jar's rule, so the preview shows what a message
+ * shows. No taller than the bubble, no more than 1.6 times the text, and never more
+ * than 24 dp - the jar used to use min(height, 44dp), which let the shapes grow to the
+ * height of a tall bubble and dwarf the words.
+ */
+function patternUnit(pillHeight: number): number {
+	return Math.min(pillHeight, PREVIEW_TEXT_SIZE * 1.6, 24)
 }
 
 function BubblePreview({ current }: { current: Settings }) {
@@ -470,7 +533,13 @@ function BubblePreview({ current }: { current: Settings }) {
 	const stops = gradientStops(preset)
 	// The drawn styles: our own shapes over the colour, painted with plain views.
 	const shapes = patternShapes(preset?.pattern)
-	const accent = withTransparency(preset?.accent ?? '#FFFFFF', current.fill)
+	// Sized by the jar's rule, at the jar's alpha, so the preview is the bubble.
+	const unit = patternUnit(PREVIEW_TEXT_SIZE * 1.4 + 2 * paddingYDp(current.padding))
+	const shapeScale = unit / PATTERN_UNIT
+	const accent = withTransparency(
+		preset?.accent ?? '#FFFFFF',
+		100 - Math.round((PATTERN_ALPHA / 255) * 100),
+	)
 	// A flag style: the first colour fills the pill, the rest are thin bands along its
 	// foot with a small shape over them, so the words sit on one colour and stay readable.
 	const bands = preset?.bands ? preset.stops.slice(1) : []
@@ -533,22 +602,12 @@ function BubblePreview({ current }: { current: Settings }) {
 			stops.length > 0 || shapes.length > 0
 				? [
 						stops.length > 0
-							? React.createElement(
-									View,
-									{ key: 'gradient', style: st.gradient },
-									Array.from({ length: GRADIENT_STEPS }, (_, index) =>
-										React.createElement(View, {
-											key: `stop-${index}`,
-											style: {
-												flex: 1,
-												backgroundColor: withTransparency(
-													mixStops(stops, index / Math.max(1, GRADIENT_STEPS - 1)),
-													current.fill,
-												),
-											},
-										}),
-									),
-								)
+							? React.createElement(GradientFill, {
+									key: 'gradient',
+									stops,
+									steps: GRADIENT_STEPS,
+									transparency: current.fill,
+								})
 							: null,
 						shapes.length > 0
 							? React.createElement(
@@ -561,10 +620,12 @@ function BubblePreview({ current }: { current: Settings }) {
 												position: 'absolute',
 												left: `${Math.round(shape.x * 100)}%`,
 												top: `${Math.round(shape.y * 100)}%`,
-												width: shape.w,
-												height: shape.h,
-												borderRadius: shape.ring ? shape.w / 2 : 3,
-												borderWidth: shape.ring ? 2 : 0,
+												width: Math.max(2, Math.round(shape.w * shapeScale)),
+												height: Math.max(2, Math.round(shape.h * shapeScale)),
+												borderRadius: shape.ring
+													? Math.max(2, Math.round(shape.w * shapeScale)) / 2
+													: 2,
+												borderWidth: shape.ring ? 1 : 0,
 												borderColor: accent,
 												backgroundColor: shape.ring ? 'transparent' : accent,
 												transform: [{ rotate: `${shape.rotate}deg` }],
@@ -813,7 +874,8 @@ export default function SettingsScreen() {
 		const next = update(patch)
 		writes.current += 1
 		setCurrent(next)
-		pushStyle(next)
+		// Coalesced: a drag is one repaint of the rows a frame, ending on his last value.
+		pushStyleSoon(next)
 	}, [])
 
 	const colourRow = (
@@ -910,10 +972,14 @@ export default function SettingsScreen() {
 						React.createElement(
 							Pressable,
 							{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
-							React.createElement(StyleSwatch, {
-								preset,
-								selected: current.preset === preset.id,
-							}),
+							React.createElement(
+								View,
+								{ style: st.swatchBox },
+								swatchFor(preset),
+								current.preset === preset.id
+									? React.createElement(View, { style: st.presetRing })
+									: null,
+							),
 							React.createElement(Text, { style: st.presetName }, preset.name),
 						),
 					),
@@ -1027,10 +1093,14 @@ export default function SettingsScreen() {
 						React.createElement(
 							Pressable,
 							{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
-							React.createElement(StyleSwatch, {
-								preset,
-								selected: current.preset === preset.id,
-							}),
+							React.createElement(
+								View,
+								{ style: st.swatchBox },
+								swatchFor(preset),
+								current.preset === preset.id
+									? React.createElement(View, { style: st.presetRing })
+									: null,
+							),
 							React.createElement(Text, { style: st.presetName }, preset.name),
 						),
 					),
@@ -1180,12 +1250,21 @@ const st = styles({
 		borderWidth: 2,
 		borderColor: 'transparent',
 	},
-	presetOn: { borderColor: C.text },
-	swatchFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row' },
+	gradientFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+	swatchBox: { width: 40, height: 40 },
+	presetRing: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		top: 0,
+		bottom: 0,
+		borderRadius: 13,
+		borderWidth: 2,
+		borderColor: C.text,
+	},
 	swatchFlat: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
 	swatchPattern: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
 	presetName: { color: C.muted, fontSize: 9.5 },
-	gradient: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row' },
 	bandFoot: {
 		position: 'absolute',
 		left: 0,

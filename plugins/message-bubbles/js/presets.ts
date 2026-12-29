@@ -157,8 +157,14 @@ export function mixStops(stops: string[], t: number): string {
 	)}${toHex(channel(from, 4) + (channel(to, 4) - channel(from, 4)) * part)}`
 }
 
-/** How many strips the preview paints a gradient with. */
-export const GRADIENT_STEPS = 12
+/**
+ * How many bands the preview paints a gradient with.
+ *
+ * Twelve across the preview pill is a step every 61 px on his screen, which reads as a
+ * seam rather than a ramp. Twenty-four halves that to about 30 px, and the bands now
+ * overlap, so a boundary is a colour step and never a line of the card behind.
+ */
+export const GRADIENT_STEPS = 24
 
 /** One shape of a drawn style, as a fraction of the pill it sits in. */
 export interface Shape {

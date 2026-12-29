@@ -26,7 +26,7 @@
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { missingRuntime } from './runtime'
-import { clearStyle, logStatus, logStyle, pushStyle } from './native'
+import { cancelPush, clearStyle, logStatus, logStyle, pushStyle } from './native'
 import { attachRows, detachRows, rowCounts } from './rows'
 import { bind, DEFAULTS, flushStorage, settings } from './store'
 
@@ -220,6 +220,8 @@ export default plugin({
 
 		cleanup(() => {
 			clearTimeout(redress)
+			// A push still waiting for its frame must not reach a jar that is being cleared.
+			cancelPush()
 			detachRows()
 			// Whatever the last change still owes the file goes out before the storage is
 			// let go, so a stop right after a tap cannot lose it.

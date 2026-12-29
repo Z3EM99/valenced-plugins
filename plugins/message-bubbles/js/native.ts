@@ -76,6 +76,63 @@ export function pushStyle(current: Settings, initial = false): void {
 	}
 }
 
+/** How long a coalesced push waits when the client has no frame callback. */
+const PUSH_MS = 16
+
+let queued: Settings | null = null
+let cancelScheduled: (() => void) | null = null
+
+/** Runs `run` on the next frame, and hands back the way to call it off. */
+function nextFrame(run: () => void): () => void {
+	try {
+		const raf = (globalThis as any).requestAnimationFrame
+		const cancel = (globalThis as any).cancelAnimationFrame
+		if (typeof raf === 'function' && typeof cancel === 'function') {
+			const id = raf(run)
+			return () => cancel(id)
+		}
+	} catch {
+		// No frame callback here: a short timer does the same job.
+	}
+	const id = setTimeout(run, PUSH_MS)
+	return () => clearTimeout(id)
+}
+
+/**
+ * Sends a change to the jar at most once a frame, with the last value of the frame.
+ *
+ * A slider drag is one change per gesture event, and every one of them used to be a
+ * synchronous native call that made the jar repaint the rows on screen - dozens of
+ * repaints for one drag, on the same thread that draws the finger. Coalescing keeps
+ * the phone to one repaint a frame and always ends on the value he let go at, and the
+ * pill in the preview still follows his finger, because that reads the setting and
+ * not the jar.
+ */
+export function pushStyleSoon(current: Settings): void {
+	queued = current
+	if (cancelScheduled) return
+
+	cancelScheduled = nextFrame(() => {
+		cancelScheduled = null
+		const next = queued
+		queued = null
+		if (next) pushStyle(next, false)
+	})
+}
+
+/** Drops a change still waiting: the plugin is stopping and the jar is being cleared. */
+export function cancelPush(): void {
+	if (cancelScheduled) {
+		try {
+			cancelScheduled()
+		} catch {
+			// A frame that has already run has nothing to call off.
+		}
+		cancelScheduled = null
+	}
+	queued = null
+}
+
 /**
  * Writes the jar's own status line to the log, exactly as the jar hands it over.
  *
