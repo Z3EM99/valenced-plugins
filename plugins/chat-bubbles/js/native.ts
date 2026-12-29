@@ -85,13 +85,7 @@ export const setDms = (json: string): Promise<unknown> => call('setDms', [json])
 /** The emoji the panel's picker offers: his recent ones, his servers' custom ones, a common set. */
 export const setEmojis = (json: string): Promise<unknown> => call('setEmojis', [json])
 
-/** The stickers the panel's picker offers, if this build has any. */
-export const setStickers = (json: string): Promise<unknown> => call('setStickers', [json])
-
-/** The sticker he tapped in the picker, taken once by the script and sent. */
-export const takeSticker = (): Promise<string | null> => call<string | null>('takeSticker')
-
-/** A line for the panel to show under the field, e.g. why a sticker did not go. */
+/** A line for the panel to show under the field, e.g. why a message did not go. */
 export const setPanelNote = (text: string): Promise<null> => call<null>('setPanelNote', [text])
 
 /** Puts a reply back in the panel's field when no send shape took it. */

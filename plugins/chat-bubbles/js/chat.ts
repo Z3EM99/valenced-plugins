@@ -803,9 +803,7 @@ interface EmojiRow {
 // A store that is not up yet when the plugin starts answers with nothing, so a list that came back
 // with no custom emoji at all is asked for again a few times before it is taken as final.
 let emojiTries = 0
-let stickerTries = 0
 let lastEmojiList = ''
-let lastStickerList = ''
 let emojiFetchTried = false
 let emojiStoresLogged = false
 
@@ -1093,8 +1091,6 @@ async function restGet(path: string): Promise<{ ok: boolean; body: Any | null }>
 // retry, it is noise, and the picker should cover every server he is in, not just the first.
 const restEmojiByGuild = new Map<string, EmojiRow[]>()
 const restEmojiRefused = new Set<string>()
-let restStickerRows: StickerRow[] = []
-let restStickersTried = false
 
 /**
  * The servers' emoji straight from Discord, for the servers the client had nothing for.
@@ -1140,67 +1136,6 @@ async function fetchServerEmojiOverRest(ids: string[]): Promise<EmojiRow[]> {
 			(restEmojiRefused.size > 0 ? `, ${restEmojiRefused.size} refused so far` : ''),
 	)
 	return rows
-}
-
-/**
- * Stickers straight from Discord: each server's own, then the packs it lists for everyone.
- *
- * The send action carries getSendMessageOptionsForStickers, so stickers are a real thing this build
- * can send; what was missing was any list to pick one from, because no store had them.
- */
-async function fetchStickersOverRest(): Promise<StickerRow[]> {
-	if (restStickersTried) return restStickerRows
-	if (!restClient) {
-		log('the http layer is not up yet, so stickers wait for the next try')
-		return []
-	}
-	restStickersTried = true
-	const rows: StickerRow[] = []
-	const seen = new Set<string>()
-	const add = (sticker: Any): void => {
-		const id = typeof sticker?.id === 'string' ? sticker.id : ''
-		if (!id || seen.has(id)) return
-		seen.add(id)
-		const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
-		rows.push({
-			id,
-			name: String(sticker?.name ?? ''),
-			url: `https://cdn.discordapp.com/stickers/${id}.${format === 4 ? 'gif' : 'png'}?size=160`,
-		})
-	}
-
-	let fromGuilds = 0
-	for (const id of guildIds().slice(0, 8)) {
-		const answer = await restGet(`/guilds/${id}/stickers`)
-		if (!answer.ok || !Array.isArray(answer.body)) continue
-		for (const sticker of answer.body as Any[]) add(sticker)
-		fromGuilds += 1
-		if (rows.length >= 60) break
-	}
-
-	let fromPacks = 0
-	if (rows.length < 60) {
-		const answer = await restGet('/sticker-packs')
-		const body = answer.body as Any
-		const packs = Array.isArray(body?.sticker_packs)
-			? body.sticker_packs
-			: Array.isArray(body)
-				? body
-				: []
-		for (const pack of packs) {
-			const list = Array.isArray((pack as Any)?.stickers) ? (pack as Any).stickers : []
-			for (const sticker of list) add(sticker)
-			if (rows.length >= 60) break
-		}
-		fromPacks = packs.length
-	}
-
-	restStickerRows = rows.slice(0, 60)
-	log(
-		`stickers over REST: ${restStickerRows.length} ` +
-			`(${fromGuilds} server list(s), ${fromPacks} pack(s) read)`,
-	)
-	return restStickerRows
 }
 
 /** Asks Discord for each server's emoji once, for when nothing is cached yet. */
@@ -1313,133 +1248,13 @@ export async function pushEmojiToNative(): Promise<void> {
 	}
 }
 
-interface StickerRow {
-	id: string
-	name: string
-	url: string
-}
-
-/**
- * The stickers the panel's picker offers: the servers' own first, since those work for anyone in
- * the server, then the packs Discord lists for him. When nothing comes back the panel shows no
- * sticker section at all, rather than a control that cannot do anything.
- */
-export async function pushStickersToNative(): Promise<void> {
-	const rows: StickerRow[] = []
-	const seen = new Set<string>()
-	const add = (sticker: Any): void => {
-		const id = typeof sticker?.id === 'string' ? sticker.id : ''
-		if (!id || seen.has(id)) return
-		seen.add(id)
-		const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
-		rows.push({
-			id,
-			name: String(sticker?.name ?? ''),
-			url: `https://cdn.discordapp.com/stickers/${id}.${format === 4 ? 'gif' : 'png'}?size=160`,
-		})
-	}
-
-	try {
-		const stickers = store('StickerStore')
-		const guilds = stickers?.getGuilds?.() ?? {}
-		for (const guildId of Object.keys(guilds ?? {}).slice(0, 24)) {
-			const list = stickers?.getStickersByGuildId?.(guildId) ?? (guilds as Any)[guildId] ?? {}
-			const values = Array.isArray(list) ? list : Object.values(list as Any)
-			for (const sticker of values as Any[]) add(sticker)
-			if (rows.length >= 40) break
-		}
-		const packs = stickers?.getPremiumPacks?.() ?? []
-		for (const pack of Array.isArray(packs) ? packs : []) {
-			const values = Array.isArray(pack?.stickers) ? pack.stickers : []
-			for (const sticker of values) add(sticker)
-			if (rows.length >= 60) break
-		}
-	} catch (error) {
-		noteError('reading the stickers', error)
-	}
-
-	const body = JSON.stringify(rows)
-	if (body !== lastStickerList) {
-		try {
-			await call('setStickers', [body])
-			lastStickerList = body
-			log(`stickers sent to the panel: ${rows.length}`)
-		} catch (error) {
-			noteError('sending the stickers', error)
-		}
-	}
-	if (rows.length === 0) {
-		// No store had them, so they come from Discord itself: the servers' own, then the packs.
-		const overRest = await fetchStickersOverRest()
-		if (overRest.length > 0) {
-			for (const row of overRest) {
-				if (seen.has(row.id)) continue
-				seen.add(row.id)
-				rows.push(row)
-			}
-		}
-	}
-	if (rows.length === 0 && stickerTries < 3) {
-		stickerTries += 1
-		if (stickerTries === 1) log('still no stickers; the stores are read again in a few seconds')
-		setTimeout(() => void pushStickersToNative(), 6000)
-	}
-}
-
-/** A line under the panel's field, so a sticker that did not go says why instead of vanishing. */
+/** A line under the panel's field, so a message that did not go says why instead of vanishing. */
 async function tellPanel(text: string): Promise<void> {
 	try {
 		await setPanelNote(text)
 	} catch (error) {
 		noteError('telling the panel', error)
 	}
-}
-
-/**
- * A sticker tapped in the picker.
- *
- * Discord sends a sticker as a message whose payload carries `sticker_ids` and no text, so the
- * same send path the replies use is asked first for its sticker method and then, if this build
- * has none, for the ordinary send with the sticker in the payload.
- */
-async function sendSticker(picked: string): Promise<void> {
-	let id = picked
-	let name = ''
-	let url = ''
-	try {
-		const parsed = JSON.parse(picked) as Any
-		if (parsed && typeof parsed === 'object' && typeof parsed.id === 'string') {
-			id = parsed.id
-			name = typeof parsed.name === 'string' ? parsed.name : ''
-			url = typeof parsed.url === 'string' ? parsed.url : ''
-		}
-	} catch {
-		// An older native half hands back the bare id.
-	}
-	if (!id) return
-	if (!channelId) {
-		log('the sticker was dropped: no chat picked yet')
-		void tellPanel('No chat is open yet, so the sticker was not sent.')
-		return
-	}
-	// Valenced's own Fake Nitro is a port of Vencord's: it sends a locked sticker as a link and turns
-	// a sticker link in a message back into the sticker for the client. A real sticker message is
-	// what shows as its name on an account without Nitro, so the link is what goes out here and the
-	// panel draws the picture it already has. Nothing of Fake Nitro's is copied or changed.
-	const extension = url.includes('.gif') ? 'gif' : 'png'
-	const label = name || 'sticker'
-	const link =
-		`https://media.discordapp.net/stickers/${id}.${extension}` +
-		`?size=160&name=${encodeURIComponent(label)}&lossless=true`
-	resolveSendPath()
-	const sent = await deliverText(link, false)
-	if (sent) {
-		log('the sticker went out as a link, the way Fake Nitro sends and renders one')
-		return
-	}
-	log('the sticker link was not taken by any send shape')
-	void tellPanel('That sticker could not be sent.')
-	return
 }
 
 export async function pushChatToNative(): Promise<void> {
@@ -1784,14 +1599,6 @@ async function deliverText(text: string, optimistic = true): Promise<boolean> {
 }
 
 export async function flushPendingSend(): Promise<void> {
-	// A sticker tapped in the picker goes on its own: it is a message of its own on Discord's side.
-	try {
-		const sticker = (await call<string | null>('takeSticker')) ?? null
-		if (sticker) await sendSticker(sticker)
-	} catch (error) {
-		noteError('takeSticker', error)
-	}
-
 	let text: string | null = null
 	try {
 		text = (await call<string | null>('takeSend')) ?? null

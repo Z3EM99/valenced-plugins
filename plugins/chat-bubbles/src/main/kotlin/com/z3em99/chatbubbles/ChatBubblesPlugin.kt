@@ -118,8 +118,6 @@ val chatBubbles = plugin {
         registerNativeMethod("$ID.setDms") { args -> Overlay.setDms(args.firstOrNull() as? String) }
         registerNativeMethod("$ID.takePickedChannel") { args -> Overlay.takePickedChannel() }
         registerNativeMethod("$ID.setEmojis") { args -> Overlay.setEmojis(args.firstOrNull() as? String) }
-        registerNativeMethod("$ID.setStickers") { args -> Overlay.setStickers(args.firstOrNull() as? String) }
-        registerNativeMethod("$ID.takeSticker") { args -> Overlay.takeSticker() }
         registerNativeMethod("$ID.setPanelNote") { args ->
             Overlay.setPanelNote(args.firstOrNull() as? String)
             null
@@ -169,13 +167,6 @@ internal data class EmojiCell(
     /** The server the emoji belongs to; empty for a plain unicode one. */
     val guild: String = "",
     val guildName: String = "",
-)
-
-/** One cell of the panel's sticker picker. */
-internal data class StickerCell(
-    val id: String,
-    val name: String,
-    val url: String,
 )
 
 /** One row of the panel's conversation list. */
@@ -276,12 +267,10 @@ internal object Overlay {
     private var dmListView: View? = null
     private var pendingPick = ""
 
-    // The picker the panel's smiley button opens: emoji, and stickers when this build has any.
+    // The picker the panel's smiley button opens.
     private val emojiCells = ArrayList<EmojiCell>()
-    private val stickerCells = ArrayList<StickerCell>()
     private var pickerWindow: WindowManager? = null
     private var pickerView: View? = null
-    private var pendingSticker: String? = null
     private var panelNote = ""
     // The server the picker is filtered to: empty means every server. Remembered across restarts,
     // because picking his server again every time he opens the sheet is not a filter, it is a chore.
@@ -505,45 +494,6 @@ internal object Overlay {
         return snapshot()
     }
 
-    /** The stickers the picker offers, if this build found any. */
-    fun setStickers(json: String?): Map<String, Any?> {
-        if (json == null || json.isEmpty()) return snapshot()
-        val parsed = ArrayList<StickerCell>()
-        try {
-            val array = JSONArray(json)
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val id = item.optString("id", "")
-                if (id.isEmpty()) continue
-                parsed.add(
-                    StickerCell(
-                        id = id,
-                        name = item.optString("name", ""),
-                        url = item.optString("url", ""),
-                    ),
-                )
-            }
-        } catch (t: Throwable) {
-            note("the sticker list could not be read: ${t.javaClass.simpleName}: ${t.message}")
-            return snapshot()
-        }
-        main.post {
-            stickerCells.clear()
-            stickerCells.addAll(parsed)
-            note("stickers ready in the picker: ${stickerCells.size}")
-            if (pickerView != null) rebuildPicker()
-        }
-        return snapshot()
-    }
-
-    /** The sticker he tapped, taken once by the script, which sends it. */
-    fun takeSticker(): String? {
-        val id = pendingSticker
-        pendingSticker = null
-        if (id != null) note("the script took the sticker")
-        return id
-    }
-
     /** Puts a reply back where it was typed, when no send shape took it. */
     fun restoreDraft(text: String?) {
         val draft = text?.takeIf { it.isNotEmpty() } ?: return
@@ -551,7 +501,7 @@ internal object Overlay {
         main.post { panelView?.restoreDraft(draft) }
     }
 
-    /** A line for the panel to show under its field: why a sticker did not go, for instance. */
+    /** A line for the panel to show under its field: why a message did not go, for instance. */
     fun setPanelNote(text: String?) {
         panelNote = text?.takeIf { it.isNotEmpty() } ?: ""
         if (panelNote.isNotEmpty()) note(panelNote)
@@ -2158,7 +2108,7 @@ internal object Overlay {
         }
     }
 
-    // ------------------------------------------------------------------ the emoji and sticker picker
+    // ------------------------------------------------------------------ the emoji picker
 
     /**
      * The picker the panel's smiley opens.
@@ -2166,8 +2116,7 @@ internal object Overlay {
      * A grid of emoji over whatever app is behind it: his Discord recent ones first, his servers'
      * custom emoji as their pictures, then the common set. Tapping one puts it where the caret is in
      * the panel's field, which is exactly what typing it would do, so it goes out through the same
-     * send. Stickers follow under a heading when this build found any; a sticker is its own message
-     * on Discord's side, so tapping one sends it at once.
+     * send.
      */
     private fun openEmojiPicker() {
         main.post {
@@ -2214,7 +2163,7 @@ internal object Overlay {
                 pickerWindow = windowManager
                 pickerView = scroll
                 rebuildPicker()
-                note("picker open: ${emojiCells.size} emoji, ${stickerCells.size} stickers")
+                note("picker open: ${emojiCells.size} emoji")
             } catch (t: Throwable) {
                 note("the picker did not open: ${t.javaClass.simpleName}: ${t.message}")
             }
@@ -2376,60 +2325,6 @@ internal object Overlay {
                     note(if (cell.name.isEmpty()) "emoji put in the field" else "emoji ${cell.name} put in the field")
                 }
                 line?.addView(cellView, params)
-                perLine += 1
-            }
-        }
-
-        if (stickerCells.isNotEmpty()) {
-            val stickerHeading = TextView(context)
-            stickerHeading.text = "Stickers"
-            stickerHeading.setTextColor(fade(panelStyle.text, 0.7f))
-            stickerHeading.textSize = 12f
-            stickerHeading.typeface = Typeface.DEFAULT_BOLD
-            val headingParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-            headingParams.topMargin = (10 * density).toInt()
-            body.addView(stickerHeading, headingParams)
-
-            val side = (64 * density).toInt()
-            var line: LinearLayout? = null
-            var perLine = 0
-            for (cell in stickerCells) {
-                if (line == null || perLine >= 4) {
-                    val fresh = LinearLayout(context)
-                    fresh.orientation = LinearLayout.HORIZONTAL
-                    body.addView(fresh, LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ))
-                    line = fresh
-                    perLine = 0
-                }
-                val picture = ImageView(context)
-                picture.scaleType = ImageView.ScaleType.FIT_CENTER
-                val cached = Pictures.cached(cell.url)
-                if (cached != null) {
-                    picture.setImageBitmap(cached)
-                } else {
-                    Pictures.load(cell.url) { bitmap ->
-                        picture.setImageBitmap(bitmap)
-                        picture.requestLayout()
-                    }
-                }
-                val params = LinearLayout.LayoutParams(side, side)
-                params.setMargins((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
-                picture.setOnClickListener {
-                    pendingSticker = JSONObject()
-                        .put("id", cell.id)
-                        .put("name", cell.name)
-                        .put("url", cell.url)
-                        .toString()
-                    note(if (cell.name.isEmpty()) "a sticker was picked" else "sticker ${cell.name} picked")
-                    closeEmojiPicker()
-                }
-                line?.addView(picture, params)
                 perLine += 1
             }
         }
@@ -2949,9 +2844,9 @@ internal fun stringsOf(array: JSONArray?): List<String> {
 
 /** Pictures the panel draws: fetched once, kept, and handed back on the main thread. */
 internal object Pictures {
-    // Keyed by url with a byte budget rather than a count: the picker can hold eighty emoji and
-    // sixty stickers, and a twenty-four slot ring threw away what it had just fetched every time
-    // the grid was rebuilt, which on mobile data is a lot of downloading for nothing.
+    // Keyed by url with a byte budget rather than a count: the picker can hold a few hundred emoji,
+    // and a twenty-four slot ring threw away what it had just fetched every time the grid was
+    // rebuilt, which on mobile data is a lot of downloading for nothing.
     private val cache = object : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -3265,7 +3160,7 @@ internal class PanelView(
 		})
 		field = input
 
-		// Emoji and stickers sit where Discord's own composer keeps them: a smiley at the left of the
+		// The emoji button sits where Discord's own composer keeps it: a smiley at the left of the
 		// field. It is always there, because the picker always has the common set to offer.
 		val emoji = TextView(context)
 		emoji.text = "\uD83D\uDE0A"
@@ -3390,7 +3285,7 @@ internal class PanelView(
 		input.requestFocus()
 	}
 
-	/** A line under the field: why a sticker did not go, for instance. Empty hides it again. */
+	/** A line under the field: why a message did not go, for instance. Empty hides it again. */
 	fun setNote(text: String) {
 		val line = warning ?: return
 		if (text.isEmpty()) {
