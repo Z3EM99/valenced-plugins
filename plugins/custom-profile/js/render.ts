@@ -324,6 +324,14 @@ function skuOf(record: Any): string | undefined {
 	}
 }
 
+/**
+ * Pairs already known to belong together, read from his own profile record: the asset and the sku Discord itself wrote
+ * beside it. Seeded so a build does not have to rediscover the pair before it can hand a valid record.
+ */
+const KNOWN_PAIRS: Record<string, string> = {
+	a_8f70b6172e13d7934a8a02349745c4b6: '1572019899818315888',
+}
+
 /** Every decoration record seen on screen, as asset -> sku: a sku is only ever used with the asset it came with */
 const seenSkus: Any = typeof Map === 'function' ? new Map<string, string>() : undefined
 let lastRecordAsset: string | undefined
@@ -334,6 +342,30 @@ let profileRecordSaid = false
  * then his own from settings. Never the asset in the sku field; with no sku at all the field is left out.
  */
 let currentUserSaid = false
+let lastPatchedUser: Any
+let lastPatchedAsset: string | undefined
+let patchTimer: Any
+/**
+ * The expiry shape of the record we hand. The You bar is the only surface that asks the expiry-checking variant of the
+ * decoration hook, and it drops the decoration the second after launch, so both shapes are tried in one build: a real
+ * future timestamp, then no expiresAt key at all. Each write switches, and the log names the shape it used, so one log
+ * says which one the bar keeps.
+ */
+let recordShape: 'future' | 'none' = 'future'
+let recordWrites = 0
+const FUTURE_EXPIRY = '2099-01-01T00:00:00.000Z'
+
+/** The record with the current expiry shape applied */
+function shapedRecord(record: Any): Any {
+	try {
+		const next = { ...record }
+		if (recordShape === 'future') next.expiresAt = FUTURE_EXPIRY
+		else delete next.expiresAt
+		return next
+	} catch {
+		return record
+	}
+}
 
 /**
  * The signed-in user record in Discord's own store. A surface that reads the store - the You bar at the bottom of the
@@ -348,11 +380,18 @@ function patchCurrentUserRecord(why: string): boolean {
 		const store = (Stores as Any)?.UserStore
 		const user = store?.getCurrentUser?.() ?? store?.getUser?.(myId())
 		if (!user || typeof user !== 'object') return false
-		if (recordNamesHis(user, ring)) return true
+		// The record has to survive Discord's own fetch of the signed-in user, which lands after ours and swaps the object.
+		// So the write is not one-shot: it is repeated whenever the object is a different one, or the record is gone.
+		const sameObject = user === lastPatchedUser
+		if (sameObject && lastPatchedAsset === ring.asset && recordNamesHis(user, ring)) return false
 		const made = recordForHisAsset(ring.asset, [(user as Any).avatarDecoration, (user as Any).avatarDecorationData], ring.sku, textOf(profile?.cosmetics?.decorationHash))
+		// This write uses the shape now in force; the next one switches, so both shapes are tried in one session
+		const usedShape = recordShape
+		const record = shapedRecord(made.record)
+		recordShape = recordShape === 'future' ? 'none' : 'future'
 		try {
-			;(user as Any).avatarDecoration = made.record
-			;(user as Any).avatarDecorationData = made.record
+			;(user as Any).avatarDecoration = record
+			;(user as Any).avatarDecorationData = record
 		} catch (error) {
 			if (!currentUserSaid) {
 				currentUserSaid = true
@@ -371,18 +410,21 @@ function patchCurrentUserRecord(why: string): boolean {
 				const id = myId()
 				const entry = id && map ? (typeof map.get === 'function' ? map.get(id) : map[id]) : undefined
 				if (entry && typeof entry === 'object') {
-					;(entry as Any).avatarDecoration = made.record
-					;(entry as Any).avatarDecorationData = made.record
+					;(entry as Any).avatarDecoration = record
+					;(entry as Any).avatarDecorationData = record
 					stuck = true
 				}
 			}
 		} catch (error) {
 			noteError('decoration current user read back', error)
 		}
-		if (!currentUserSaid) {
-			currentUserSaid = true
-			log(`decoration current user: record written to the signed-in user (asset=${ring.asset} sku=${String(made.record.skuId ?? 'none')}, sku from ${made.from}, ${why}); read back ${stuck ? 'the same record' : 'nothing, the store gave back a copy'}`)
+		lastPatchedUser = user
+		lastPatchedAsset = ring.asset
+		recordWrites++
+		if (recordWrites <= 20) {
+			log(`decoration current user: write #${recordWrites} ${why} (object ${sameObject ? 'the same one' : 'a new one'}, shape ${usedShape}, asset=${ring.asset} sku=${String(record.skuId ?? 'none')} from ${made.from}); read back ${stuck ? 'the same record' : 'nothing, the store gave back a copy'}`)
 		}
+		currentUserSaid = true
 		return true
 	} catch (error) {
 		noteError('decoration current user', error)
@@ -393,9 +435,15 @@ function patchCurrentUserRecord(why: string): boolean {
 function recordForHisAsset(asset: string, own: Any[], profileSku: string | undefined, profileAsset?: string): { record: Any; from: string; } {
 	let sku: string | undefined
 	let from = 'none'
+	// A pair already known to belong together wins: it came from Discord's own record for this asset
+	const known = KNOWN_PAIRS[asset]
+	if (known) {
+		sku = known
+		from = 'the known pair'
+	}
 	// A record on the element is only reused when it is a record for THIS asset: another decoration's sku paired with his
 	// asset is a record Discord resolves to the other decoration, which is what drew the original ring every time
-	for (const candidate of own) {
+	for (const candidate of sku ? [] : own) {
 		if (!candidate || typeof candidate !== 'object') continue
 		if ((candidate as Any).asset !== asset) continue
 		const found = skuOf(candidate)
@@ -2505,7 +2553,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						// The sku the element already carries is kept and only the asset changes: a record with the asset in
 						// its sku field is invalid, and Discord answered it by drawing its own real decoration instead
 						const made = recordForHisAsset(worn.asset, [props.avatarDecoration, props.avatarDecorationData], worn.sku, textOf(profile.cosmetics?.decorationHash))
-						const ring = made.record
+						const ring = shapedRecord(made.record)
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
 						// Which element was handed the record: the props it carries are what tells his avatar apart from
 						// every other surface that takes a decoration
@@ -2970,10 +3018,39 @@ function refreshManagedBadges(): void {
 	}
 }
 
+/**
+ * Keeps the signed-in user's record in place while the app finishes starting: Discord fetches the account after our
+ * first write and swaps the object, which is why the bar shows the decoration for a second and then loses it. The check
+ * runs every two seconds for the first minute, and only a write that actually happened asks for a new draw.
+ */
+function startCurrentUserWatch(): void {
+	if (patchTimer) return
+	try {
+		patchTimer = setInterval(() => {
+			try {
+				if (patchCurrentUserRecord('tick')) redraw()
+			} catch (error) {
+				noteError('decoration current user tick', error)
+			}
+		}, 2000)
+		setTimeout(() => {
+			try {
+				clearInterval(patchTimer)
+				patchTimer = undefined
+			} catch {
+				// The timer is already gone.
+			}
+		}, 60000)
+	} catch (error) {
+		noteError('decoration current user watch', error)
+	}
+}
+
 export function redraw(): void {
 	// The You bar draws the signed-in user from the store rather than from anything we are handed: the record is put
 	// there first, so the draw that follows carries it
 	patchCurrentUserRecord('redraw')
+	startCurrentUserWatch()
 	// A new draw logs the row's list again, so the log shows the count on every screen that drew
 	rowSaid = false
 	overflowSaid = false
