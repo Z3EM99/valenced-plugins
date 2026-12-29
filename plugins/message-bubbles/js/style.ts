@@ -35,6 +35,18 @@ function dp(value: any, max: number): number {
 const DEFAULT_PADDING = 8
 
 /**
+ * The pill's vertical padding, in dp.
+ *
+ * The jar keeps its own vertical padding at a fixed 5 dp unless the plugin sends
+ * paddingY, so this is the one place the rule lives: the style sends it and the
+ * preview draws with it, and the two cannot drift whatever the Padding slider says.
+ */
+export function paddingYDp(padding: any): number {
+	const horizontal = dp(padding, 24) || DEFAULT_PADDING
+	return Math.max(0, Math.round(horizontal * 0.6))
+}
+
+/**
  * The style the jar reads, built from the settings.
  *
  * `meId` is the signed-in user's id, resolved by the caller from the client's own
@@ -66,6 +78,7 @@ export function nativeStyle(current: Settings, meId = ''): string {
 		fill: dp(current.fill, 100),
 		border: dp(current.border, 100),
 		padding,
+		paddingY: paddingYDp(current.padding),
 		textRoleColor: flag(current.textRoleColor),
 		textCustomColor: flag(current.textCustomColor),
 		textColor: colourOf(current.textColor, '#DBDEE1'),

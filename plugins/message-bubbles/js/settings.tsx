@@ -26,6 +26,7 @@ import {
 	missingRuntime,
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
+import { paddingYDp } from './style'
 import { copyLog, log, once } from './log'
 import { type HookState, rowHookReason, rowHookState, setRowHook } from './hook'
 import { pushStyle } from './native'
@@ -371,7 +372,9 @@ function BubblePreview({ current }: { current: Settings }) {
 					borderWidth: on ? current.borderWidth : 0,
 					borderRadius: radiusPx(current.radius),
 					paddingHorizontal: on ? current.padding : 0,
-					paddingVertical: on ? Math.max(0, Math.round(current.padding * 0.6)) : 0,
+					// The same number the style sends the jar, so the pill he sees here is
+					// the pill his phone draws.
+					paddingVertical: on ? paddingYDp(current.padding) : 0,
 					// The jar has no width setting: it folds the pill around the text.
 					// The preview does the same, whatever an old storage says, so the
 					// two never disagree about the shape he is looking at.

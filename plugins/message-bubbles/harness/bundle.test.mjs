@@ -432,6 +432,7 @@ check('the style is the JSON the jar parses', () => {
 		'meId',
 		'mineColor',
 		'padding',
+		'paddingY',
 		'radius',
 		'roleColor',
 		'strokeColor',
@@ -821,6 +822,30 @@ check('the preview shows my colour, their colour, the padding and the avatar ins
 		assert.equal(rows.length, 2, 'the preview does not draw two message rows')
 		for (const row of rows) {
 			assert.equal(row.props.children.length, 2, 'the preview moved the avatar inside the pill')
+		}
+	}
+})
+
+check('the preview draws the pill with the vertical padding it sends the jar', () => {
+	// One rule, both halves: the style sends paddingY and the preview uses the same number,
+	// so a moved Padding slider cannot make the preview and the phone disagree.
+	for (const padding of [4, 8, 16]) {
+		const world = makeWorld({ saved: { padding, bubbleOn: true, fill: 0 } })
+		const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE)[0].args[0])
+		const bubbles = hosts(render(world.exported.SettingsComponent({})))
+			.map(node => node.props?.style)
+			.filter(
+				style =>
+					style &&
+					typeof style === 'object' &&
+					'paddingVertical' in style &&
+					typeof style.backgroundColor === 'string' &&
+					style.backgroundColor.startsWith('rgba('),
+			)
+		assert.equal(bubbles.length, 2, `the preview drew ${bubbles.length} bubbles for padding ${padding}`)
+		for (const bubble of bubbles) {
+			assert.equal(bubble.paddingHorizontal, padding, 'the horizontal padding is not the slider')
+			assert.equal(bubble.paddingVertical, style.paddingY, 'the preview vertical is not what the jar is sent')
 		}
 	}
 })

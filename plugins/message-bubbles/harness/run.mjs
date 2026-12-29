@@ -22,7 +22,7 @@ import {
 	withTransparency,
 } from '../js/bubble.ts'
 import { bind, DEFAULTS, settings, update } from '../js/store.ts'
-import { nativeStyle } from '../js/style.ts'
+import { nativeStyle, paddingYDp } from '../js/style.ts'
 
 let checks = 0
 function check(name, fn) {
@@ -260,6 +260,7 @@ check('the style is the JSON the jar parses', () => {
 		'meId',
 		'mineColor',
 		'padding',
+		'paddingY',
 		'radius',
 		'roleColor',
 		'strokeColor',
@@ -284,6 +285,24 @@ check('a border brings its own colour, and no border is transparent', () => {
 	const on = JSON.parse(nativeStyle(styled({ borderWidth: 3, borderColour: '#FFFFFF' })))
 	assert.equal(on.strokeWidth, 3)
 	assert.equal(on.strokeColor, '#FFFFFF')
+})
+
+check('the vertical padding is the jar rule, in the style and in the preview', () => {
+	// The jar keeps 5 dp vertical unless it is told paddingY, so the plugin tells it every
+	// time, and the preview draws with the same number: the pill cannot drift from the
+	// preview when he moves the Padding slider.
+	for (const [padding, horizontal, vertical] of [
+		[8, 8, 5],
+		[16, 16, 10],
+		[4, 4, 2],
+		[0, 8, 5],
+		[400, 24, 14],
+	]) {
+		const style = JSON.parse(nativeStyle(styled({ padding })))
+		assert.equal(style.padding, horizontal, `padding ${padding} sent ${style.padding}`)
+		assert.equal(style.paddingY, vertical, `padding ${padding} sent paddingY ${style.paddingY}`)
+		assert.equal(paddingYDp(padding), style.paddingY, 'the preview and the style disagree')
+	}
 })
 
 check('the two transparency sliders reach the jar as percentages', () => {
