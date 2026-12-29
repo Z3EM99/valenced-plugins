@@ -228,7 +228,8 @@ let rowSaid = false
 let overflowSaid = false
 let catalogSaid = false
 let rowPropsSaid = false
-let rowWrapSaid = false
+let scrollerFoundSaid = false
+let scrollerMissSaid = false
 /** The list the row is answered with, and the data it was worked out from */
 let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
@@ -387,8 +388,8 @@ function badgesInStore(store: Any): Any[] | undefined {
 /** The last resort: any module holding a badge-shaped list, read with the synchronous finder, once */
 function badgesInModules(): Any[] | undefined {
 	try {
-		for (const module of lookupModules(() => true) as unknown as Any[]) {
-			for (const holder of [module, (module as Any)?.default]) {
+		for (const [exports] of lookupModules(() => true) as unknown as Array<[Any, number]>) {
+			for (const holder of [exports, exports?.default]) {
 				const answer = badgeListIn(holder)
 				if (answer && answer.length >= 10) return answer
 			}
@@ -524,7 +525,12 @@ function holdsOurs(value: Any, depth = 0): boolean {
 	if (typeof value !== 'object') return false
 	const id = value.id ?? value.badge_id ?? value.props?.id ?? value.props?.badge_id
 	if (typeof id === 'string' && id.startsWith(PROFILE_BADGE_PREFIX)) return true
-	return value.props ? holdsOurs(value.props.children, depth + 1) : false
+	if (value.props) {
+		if (holdsOurs(value.props.children, depth + 1)) return true
+		if (holdsOurs(value.props.badges, depth + 1)) return true
+		if (holdsOurs(value.props.data, depth + 1)) return true
+	}
+	return false
 }
 
 /**
@@ -1039,8 +1045,57 @@ function attachAvatarPatches(undos: Array<(() => void) | null>, holders: Record<
 		}
 	}
 
+	// The class a user record is made from exists before the account is read, so its methods are patched from the
+	// module itself: waiting for the signed-in record meant the first screen drew Discord's avatar until something
+	// else redrew it
+	if (!attached.has('avatar class') && !attached.has('avatar proto')) {
+		try {
+			// The method lives on the prototype, so the class is found by looking at prototypes rather than at exports
+			for (const [exports] of lookupModules(() => true) as unknown as Array<[Any, number]>) {
+				for (const holder of [exports, exports?.default]) {
+					const proto = (holder as Any)?.prototype
+					if (!proto || typeof proto.getAvatarURL !== 'function') continue
+					attached.add('avatar class')
+					undos.push(
+						wrap(
+							proto,
+							'getAvatarURL',
+							original =>
+								function (this: Any, ...args: unknown[]) {
+									const profile = profileNow()
+									if (profile?.avatar && isMe((this as Any)?.id)) return profile.avatar
+									return original.apply(this, args)
+								},
+							'avatar class getAvatarURL',
+						),
+					)
+					if (typeof proto.getAvatarSource === 'function') {
+						undos.push(
+							wrap(
+								proto,
+								'getAvatarSource',
+								original =>
+									function (this: Any, ...args: unknown[]) {
+										const profile = profileNow()
+										if (profile?.avatar && isMe((this as Any)?.id)) return { uri: profile.avatar }
+										return original.apply(this, args)
+									},
+								'avatar class getAvatarSource',
+							),
+						)
+					}
+					log('avatar class: getAvatarURL wrapped before the account is read')
+					break
+				}
+				if (attached.has('avatar class')) break
+			}
+		} catch (error) {
+			noteError('avatar class', error)
+		}
+	}
+
 	// Every user record shares one prototype, and the rows that draw a link or an embed ask the record itself
-	if (!attached.has('avatar proto')) {
+	if (!attached.has('avatar proto') && !attached.has('avatar class')) {
 		try {
 			const current = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
 			const proto = current ? Object.getPrototypeOf(current) : null
@@ -1464,17 +1519,27 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					// The row sits inside a horizontal scroller on his profile, which clips the extra badges instead of
 					// wrapping them. With Show all on, that scroller is turned upright and its content told to wrap, so the
 					// badges sit in rows inside the screen. Same element, same type: only props that lay it out change.
-					if (settings().showAllBadges === true && props.horizontal === true && holdsOurs(props.children)) {
-						next = {
-							...next,
-							horizontal: false,
-							showsHorizontalScrollIndicator: false,
-							contentContainerStyle: [props.contentContainerStyle, { flexWrap: 'wrap', flexDirection: 'row', rowGap: 4 }],
-							style: [props.style, { flexWrap: 'wrap' }],
+					if (settings().showAllBadges === true) {
+						const holds = holdsOurs(props.children) || holdsOurs(props.data) || holdsOurs(props.badges)
+						// Anything that can scroll or clip: a scroller says so with `horizontal`, a list with its
+						// content container, a virtualised list with `data`
+						const scrollerish = props.horizontal === true || props.contentContainerStyle !== undefined || Array.isArray(props.data)
+						if (holds && scrollerish && !scrollerFoundSaid) {
+							scrollerFoundSaid = true
+							log(`scroller: found, props ${Object.keys(props).slice(0, 16).join(',')}`)
 						}
-						if (!rowWrapSaid) {
-							rowWrapSaid = true
-							log('badges: show all turned the badge scroller upright so the badges wrap')
+						if (holds && !scrollerish && !scrollerMissSaid) {
+							scrollerMissSaid = true
+							log(`scroller: not found, the row is ${Object.keys(props).slice(0, 16).join(',')}`)
+						}
+						if (holds && scrollerish) {
+							next = {
+								...next,
+								horizontal: false,
+								showsHorizontalScrollIndicator: false,
+								contentContainerStyle: [props.contentContainerStyle, { flexWrap: 'wrap', flexDirection: 'row', rowGap: 4 }],
+								style: [props.style, { flexWrap: 'wrap' }],
+							}
 						}
 					}
 					// The catalogue the edit screen lists: ours are owned there, and a badge of ours never appears a
@@ -1835,6 +1900,9 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 			// otherwise invisible until something else redraws it
 			setTimeout(() => {
 				try {
+					// Anything drawn before the wrap landed was built from the unwrapped answer: the version moves so
+					// every cached fake is rebuilt, then the surfaces are asked to draw again
+					bumpVersion()
 					redraw()
 					log(`redraw after attach: ${fresh}`)
 				} catch (error) {
@@ -1967,7 +2035,8 @@ export function redraw(): void {
 	overflowSaid = false
 	catalogSaid = false
 	rowPropsSaid = false
-	rowWrapSaid = false
+	scrollerFoundSaid = false
+	scrollerMissSaid = false
 	refreshManagedBadges()
 	for (const name of ['UserStore', 'UserProfileStore']) {
 		try {

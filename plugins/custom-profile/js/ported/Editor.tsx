@@ -1070,6 +1070,11 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
     const first = current.colors[0] ?? NAME_COLOR;
     const second = current.colors[1];
     const gradient = second != null;
+    // Said once per render, so the log shows what the tiles were drawn with: the effect and the shadow it got
+    log(`style tiles drawn: ${effects.map(effect => {
+        const drawn = nameTextStyle({ effect: effect.name, color: toHex(first), color2: toHex(second ?? first) });
+        return `${effect.name} r${drawn.textShadowRadius ?? 0}`;
+    }).join(', ')}`);
     // The preview is drawn by the same function as the cards, so a font, an effect or a colour shows in it at once
     const previewText = styleText({
         font: fonts.find(font => font.id === current.fontId)?.name,

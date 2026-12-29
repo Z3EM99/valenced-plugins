@@ -79,12 +79,14 @@ export function nameTextStyle({ font, effect, color, color2 }: { font?: string; 
 		text.textShadowRadius = 6;
 		text.textShadowOffset = { width: 0, height: 0 };
 	} else if (effect === 'Toon') {
+		// A radius of zero draws no shadow at all on Android, which is why only Neon showed: every other effect here
+		// had a hard edge with a zero radius and the phone drew nothing. One pixel keeps the edge and makes it draw.
 		text.textShadowColor = '#000000';
-		text.textShadowRadius = 0;
+		text.textShadowRadius = 1;
 		text.textShadowOffset = { width: 2, height: 2 };
 	} else if (effect === 'Pop') {
 		text.textShadowColor = '#000000';
-		text.textShadowRadius = 0;
+		text.textShadowRadius = 1;
 		text.textShadowOffset = { width: 3, height: 3 };
 	} else if (effect === 'Gummy') {
 		text.textShadowColor = color2 ?? '#ffd9ec';
@@ -92,11 +94,11 @@ export function nameTextStyle({ font, effect, color, color2 }: { font?: string; 
 		text.textShadowOffset = { width: 0, height: 0 };
 	} else if (effect === 'Gradient') {
 		text.textShadowColor = behind;
-		text.textShadowRadius = 0;
+		text.textShadowRadius = 1;
 		text.textShadowOffset = { width: 1, height: 1 };
 	} else if (effect === 'Prism') {
 		text.textShadowColor = behind;
-		text.textShadowRadius = 0;
+		text.textShadowRadius = 1;
 		text.textShadowOffset = { width: 2, height: 2 };
 	}
 	return text;
