@@ -27,7 +27,7 @@ import {
     GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
 } from "./data";
 import { knownStyle, nameEffects, nameFonts } from "./discordTables";
-import { nameTextStyle } from "../fontShapes";
+import { effectCopies, nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
 import { directoryTierIcons, onNameDrawerCaptured, styledNameElement } from "../render";
@@ -1083,9 +1083,18 @@ function styleText({ font, effect, color, color2 }: { font?: string; effect?: st
 const StyledSample = remember(function StyledSample({ sample, font, effect, color, color2, size }: {
     sample: string; font?: string; effect?: string; color?: string; color2?: string; size?: number;
 }) {
-    const text = styleText({ font, effect, color, color2 });
-    return <View style={{ overflow: "visible" }}>
-        <PlainText style={[text, { width: "100%", textAlign: "center", fontSize: size ?? 20 }]} numberOfLines={1} ellipsizeMode="clip">{sample}</PlainText>
+    // The font and the letter colour, with no shadow: the effect is drawn as copies of the text behind the letters, which
+    // nothing that wraps the text can clip, flatten or drop the way it dropped a text shadow
+    const text = styleText({ font, effect: undefined, color, color2 });
+    const copies = effectCopies(effect, color2);
+    return <View style={{ overflow: "visible", padding: 6 }}>
+        {copies.map((copy, index) => (
+            <PlainText
+                key={`copy-${index}`}
+                style={[text, { color: copy.color, position: "absolute", left: copy.dx, top: copy.dy, width: "100%", textAlign: "center", fontSize: size ?? 20 }]}
+            >{sample}</PlainText>
+        ))}
+        <PlainText style={[text, { color: color ?? "#ffffff", width: "100%", textAlign: "center", fontSize: size ?? 20 }]}>{sample}</PlainText>
     </View>;
 });
 

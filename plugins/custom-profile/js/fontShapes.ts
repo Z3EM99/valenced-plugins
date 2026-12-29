@@ -123,3 +123,39 @@ export function nameTextStyle({ font, effect, color, color2 }: { font?: string; 
 	}
 	return text;
 }
+
+/**
+ * How an effect is drawn without any shadow at all: the same text laid down a few times behind the letters, offset by a
+ * pixel or two in the directions the effect needs. A shadow can be clipped, flattened or dropped by whatever wraps the
+ * text - which is what happened in the editor - while copies are ordinary text and cannot be.
+ *
+ *   Solid    no copies, the letters alone
+ *   Neon     eight copies a pixel out in every direction, plus four two pixels out on the diagonals: a wide glow
+ *   Gummy    eight copies a pixel out: a soft halo
+ *   Toon     one black copy two pixels down and right
+ *   Pop      one black copy three pixels down and right
+ *   Gradient one copy of colour 2 one pixel down and right
+ *   Prism    one copy of colour 2 two pixels down and right
+ */
+export function effectCopies(effect: string | undefined, color2: string | undefined): Array<{ dx: number; dy: number; color: string; }> {
+	const ring = (distance: number, color: string) => [
+		{ dx: -distance, dy: 0, color },
+		{ dx: distance, dy: 0, color },
+		{ dx: 0, dy: -distance, color },
+		{ dx: 0, dy: distance, color },
+		{ dx: -distance, dy: -distance, color },
+		{ dx: distance, dy: -distance, color },
+		{ dx: -distance, dy: distance, color },
+		{ dx: distance, dy: distance, color },
+	];
+	if (effect === 'Neon') {
+		const glow = visibleColour(color2, '#b46bff');
+		return [...ring(1, glow), ...ring(2, glow).filter((_, index) => index % 2 === 0)];
+	}
+	if (effect === 'Gummy') return ring(1, visibleColour(color2, '#ffb8dd'));
+	if (effect === 'Toon') return [{ dx: 2, dy: 2, color: '#000000' }];
+	if (effect === 'Pop') return [{ dx: 3, dy: 3, color: '#000000' }];
+	if (effect === 'Gradient') return [{ dx: 1, dy: 1, color: visibleColour(color2, '#ff7ad9') }];
+	if (effect === 'Prism') return [{ dx: 2, dy: 2, color: visibleColour(color2, '#7ad7ff') }];
+	return [];
+}
