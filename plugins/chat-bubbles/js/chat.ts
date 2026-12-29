@@ -57,6 +57,9 @@ export function rememberSent(text: string): void {
 	sentHere.push({ text, at: Date.now() })
 	while (sentHere.length > 5) sentHere.shift()
 	lastPush = ''
+	// He is looking at the chat he just wrote in, so nothing in it is unread: without this his own
+	// message came back as an arrival and put a count on the bubble.
+	clearUnread()
 	void pushChatToNative().catch((error) => noteError('pushing after a send', error))
 }
 
@@ -105,12 +108,35 @@ function userOf(id: string): Any | undefined {
 	}
 }
 
+// The current user id, once the client has given it: it is the one test that decides whether a
+// message is his, so an empty answer here makes his own messages look like the other person's.
+let meId = ''
+let meWarned = false
+
 function currentUserId(): string {
-	try {
-		return store('UserStore')?.getCurrentUser?.()?.id ?? ''
-	} catch {
-		return ''
+	if (meId) return meId
+	const userStore = store('UserStore')
+	for (const read of [
+		() => userStore?.getCurrentUser?.()?.id,
+		() => userStore?.getCurrentUserId?.(),
+		() => store('UserStore')?.getCurrentUser?.(null)?.id,
+	]) {
+		try {
+			const id = read()
+			if (typeof id === 'string' && id.length > 0) {
+				meId = id
+				log('the current user is known, so his own messages are told apart')
+				return meId
+			}
+		} catch (error) {
+			noteError('reading the current user', error)
+		}
 	}
+	if (!meWarned) {
+		meWarned = true
+		log('the current user id is not reachable yet; the unread count stays at zero until it is')
+	}
+	return ''
 }
 
 function rawMessages(id: string): Any[] {
@@ -276,9 +302,10 @@ function readable(text: string, message?: Any): string {
 			return channel?.name ? `#${channel.name}` : 'a channel'
 		})
 		.replace(/<@&(\d+)>/g, '@role')
-		// A custom emoji is a picture: the placeholder stays in the text and the url travels beside
-		// it, so the panel can draw it instead of showing its name.
-		.replace(/<a?:([\w~]+):\d+>/g, '\uFFFC')
+		// A custom emoji is left exactly as Discord writes it: the panel's own renderer turns the
+		// token into its picture and shows the shortcode only while that picture loads. Replacing it
+		// with a placeholder here meant the picture could only be drawn when a url happened to be
+		// beside it, and the first eight were the only ones carried.
 		.replace(/\s+/g, ' ')
 		.trim()
 }
@@ -822,7 +849,7 @@ function emojiRowOf(emoji: Any): EmojiRow | null {
  * counted, and the first few records that could not be used are described, so one log answers this
  * instead of another round of guessing.
  */
-function collectServerEmoji(): { rows: EmojiRow[]; notes: string[] } {
+function collectServerEmoji(): { rows: EmojiRow[]; notes: string[]; emptyGuilds: string[] } {
 	const rows: EmojiRow[] = []
 	const notes: string[] = []
 	const seen = new Set<string>()
@@ -848,16 +875,21 @@ function collectServerEmoji(): { rows: EmojiRow[]; notes: string[] } {
 			seen.add(row.token)
 			rows.push(row)
 			taken += 1
-			if (rows.length >= 80) return taken
+			if (rows.length >= 240) return taken
 		}
 		return taken
 	}
 
-	// 1. The guild record itself: the mobile client keeps each server's emoji on the guild.
+	// 1. The guild record itself: the mobile client keeps each server's emoji on the guild. Every
+	// server is read, not the first one that answers: stopping at the first eighty emoji is what left
+	// him with a single server's set.
 	const guilds = store('GuildStore')
 	const ids = guildIds()
+	const emptyGuilds: string[] = []
 	let onGuilds = 0
+	let serversWithEmoji = 0
 	for (const guildId of ids.slice(0, 40)) {
+		const before = rows.length
 		try {
 			const guild = guilds?.getGuild?.(guildId)
 			onGuilds += take(guild?.emojis)
@@ -865,9 +897,15 @@ function collectServerEmoji(): { rows: EmojiRow[]; notes: string[] } {
 		} catch (error) {
 			noteError('reading a guild record', error)
 		}
-		if (rows.length >= 80) break
+		const got = rows.length - before
+		if (got > 0) serversWithEmoji += 1
+		else emptyGuilds.push(guildId)
+		if (rows.length >= 240) break
 	}
-	notes.push(`${ids.length} servers in the client, ${onGuilds} emoji on their guild records`)
+	notes.push(
+		`${ids.length} servers in the client, ${serversWithEmoji} of them with emoji on the guild ` +
+			`record, ${onGuilds} emoji read`,
+	)
 
 	// 2. Discord's emoji store, by every name and method it goes by.
 	for (const { label, store: emojiStore } of emojiStores()) {
@@ -905,10 +943,10 @@ function collectServerEmoji(): { rows: EmojiRow[]; notes: string[] } {
 			}
 		}
 		notes.push(`${label}: ${fromThis} emoji`)
-		if (rows.length >= 80) break
+		if (rows.length >= 240) break
 	}
 
-	return { rows: rows.slice(0, 80), notes }
+	return { rows: rows.slice(0, 240), notes, emptyGuilds }
 }
 
 /** Discord's own recent emoji, so the first row is the one he reaches for. */
@@ -968,62 +1006,55 @@ async function restGet(path: string): Promise<{ ok: boolean; body: Any | null }>
 	return { ok: false, body: null }
 }
 
-// The fetched lists are kept for the session: the stores answer with nothing on this build, and
-// asking Discord again every few seconds is not a retry, it is noise.
-let restEmojiRows: EmojiRow[] = []
-let restEmojiTried = false
+// What was fetched is kept per server for the session: a second read of the same server is not a
+// retry, it is noise, and the picker should cover every server he is in, not just the first.
+const restEmojiByGuild = new Map<string, EmojiRow[]>()
+const restEmojiRefused = new Set<string>()
 let restStickerRows: StickerRow[] = []
 let restStickersTried = false
 
 /**
- * The servers' emoji straight from Discord, when nothing on the client has them.
+ * The servers' emoji straight from Discord, for the servers the client had nothing for.
  *
- * His build showed only the phone's emoji, so the store path returned nothing at all. The app's own
- * http layer is there (it is how replies leave), and a guild's emoji is a plain REST read.
+ * His build showed one server's emoji and not the rest, so this is asked per server: whichever ones
+ * the client did not have are read over REST, a few at a time, and each answer is kept for the
+ * session. A server that refuses is remembered too, so it is asked once and not on every retry.
  */
-async function fetchServerEmojiOverRest(): Promise<EmojiRow[]> {
-	if (restEmojiTried) return restEmojiRows
-	const ids = guildIds()
-	if (ids.length === 0) {
-		restEmojiTried = true
-		log('no servers listed in the client, so there is no server emoji to ask for')
-		return []
-	}
+async function fetchServerEmojiOverRest(ids: string[]): Promise<EmojiRow[]> {
 	if (!restClient) {
-		// The http layer can still be initialising when the plugin starts, so this is not final: the
-		// retry a few seconds later gets another go at it.
 		log('the http layer is not up yet, so the server emoji wait for the next try')
 		return []
 	}
-	restEmojiTried = true
+	const wanted = ids.filter((id) => id && !restEmojiByGuild.has(id) && !restEmojiRefused.has(id)).slice(0, 12)
+	if (wanted.length === 0) return []
 	const rows: EmojiRow[] = []
-	const seen = new Set<string>()
 	let answered = 0
-	let refused = 0
-	for (const id of ids.slice(0, 12)) {
+	for (const id of wanted) {
 		const answer = await restGet(`/guilds/${id}/emojis`)
 		if (!answer.ok) {
-			refused += 1
+			restEmojiRefused.add(id)
 			continue
 		}
 		if (!Array.isArray(answer.body)) {
 			log('a server answered the emoji read with something that is not a list')
+			restEmojiRefused.add(id)
 			continue
 		}
 		answered += 1
+		const fromThis: EmojiRow[] = []
+		const seen = new Set<string>()
 		for (const emoji of answer.body as Any[]) {
 			const row = emojiRowOf(emoji)
 			if (!row || seen.has(row.token)) continue
 			seen.add(row.token)
-			rows.push(row)
-			if (rows.length >= 80) break
+			fromThis.push(row)
 		}
-		if (rows.length >= 80) break
+		restEmojiByGuild.set(id, fromThis)
+		rows.push(...fromThis)
 	}
-	restEmojiRows = rows
 	log(
-		`server emoji over REST: ${rows.length} from ${answered} server(s) that answered` +
-			(refused > 0 ? `, ${refused} refused` : ''),
+		`server emoji over REST: ${rows.length} from ${answered} of ${wanted.length} server(s) asked` +
+			(restEmojiRefused.size > 0 ? `, ${restEmojiRefused.size} refused so far` : ''),
 	)
 	return rows
 }
@@ -1136,15 +1167,23 @@ async function fetchServerEmoji(): Promise<number> {
 export async function pushEmojiToNative(): Promise<void> {
 	const recent = collectRecentEmoji()
 	let server = collectServerEmoji()
-	if (server.rows.length === 0) {
-		// Nothing on the client at all: read the servers' emoji from Discord itself.
-		const overRest = await fetchServerEmojiOverRest()
+	// Every server the client had nothing for is asked for over REST, not only when the whole list is
+	// empty: one server answering used to be enough to leave the others out.
+	if (server.emptyGuilds.length > 0) {
+		const overRest = await fetchServerEmojiOverRest(server.emptyGuilds)
 		if (overRest.length > 0) {
-			server = { rows: overRest, notes: [...server.notes, `${overRest.length} fetched over REST`] }
+			const seen = new Set(server.rows.map((row) => row.token))
+			const merged = server.rows.slice()
+			for (const row of overRest) {
+				if (seen.has(row.token)) continue
+				seen.add(row.token)
+				merged.push(row)
+			}
+			server = { ...server, rows: merged, notes: [...server.notes, `${overRest.length} more over REST`] }
 		}
 	}
 	if (server.rows.length === 0 && !emojiFetchTried) {
-		// Still nothing: ask the client to fetch its own, then read the stores once more.
+		// Still nothing at all: ask the client to fetch its own, then read the stores once more.
 		const answered = await fetchServerEmoji()
 		if (answered > 0) {
 			log(`the client fetched emoji for ${answered} server(s); reading the stores again`)
@@ -1181,9 +1220,11 @@ export async function pushEmojiToNative(): Promise<void> {
 			noteError('sending the emoji list', error)
 		}
 	}
-	if (server.rows.length === 0 && emojiTries < 4) {
+	if (emojiTries < 4 && (server.rows.length === 0 || server.emptyGuilds.length > 0)) {
 		emojiTries += 1
-		if (emojiTries === 1) log('still no server emoji; the stores are read again in a few seconds')
+		if (emojiTries === 1) {
+			log(`${server.emptyGuilds.length} server(s) still had no emoji; they are asked again in a moment`)
+		}
 		setTimeout(() => void pushEmojiToNative(), 5000)
 	}
 }
@@ -1458,7 +1499,11 @@ export async function pushChatToNative(): Promise<void> {
 	if (localMarker && newer(localMarker, marker)) marker = localMarker
 
 	let unread = 0
-	if (marker) {
+	if (!me) {
+		// Without his id every message looks like somebody else's, so a count here would be a lie.
+		unread = 0
+		fallbackUnread = 0
+	} else if (marker) {
 		unread = incoming.filter((message) => newer(String(message.id), marker)).length
 	} else {
 		if (seededFor !== channelId) {

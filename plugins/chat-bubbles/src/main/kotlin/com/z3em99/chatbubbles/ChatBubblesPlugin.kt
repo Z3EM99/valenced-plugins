@@ -28,9 +28,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
 import android.text.Spannable
-import android.text.SpannableString
+import android.text.SpannableStringBuilder
+import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
 import android.util.Log
@@ -42,6 +44,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -148,6 +151,13 @@ val chatBubbles = plugin {
 }
 
 private val MENTION = Regex("@[\\w.\\-]+")
+
+/** A custom emoji as Discord writes it in a message: <:name:id>, or <a:name:id> when animated. */
+private val EMOJI_TOKEN = Regex("<a?:([A-Za-z0-9_~]+):(\\d{5,})>")
+
+/** The picture a custom emoji token stands for. */
+private fun emojiTokenUrl(token: String, id: String): String =
+    "https://cdn.discordapp.com/emojis/$id.${if (token.startsWith("<a:")) "gif" else "png"}?size=44"
 
 /** One cell of the panel's emoji picker: a character, or a custom emoji and its picture. */
 internal data class EmojiCell(
@@ -276,6 +286,10 @@ internal object Overlay {
     private var overDismiss = false
     private var dismissCx = 0f
     private var dismissCy = 0f
+
+    // Where the bubble sat before the panel opened, so it can go back when the panel closes.
+    private var parkX = Int.MIN_VALUE
+    private var parkY = Int.MIN_VALUE
     private var lastScriptPing = 0L
     private var scriptGone = false
     private var watchdog: Runnable? = null
@@ -449,14 +463,14 @@ internal object Overlay {
     /** The emoji the picker offers: his recent ones, his servers' custom ones, a common set. */
     fun setEmojis(json: String?): Map<String, Any?> {
         if (json == null || json.isEmpty()) return snapshot()
+        val parsed = ArrayList<EmojiCell>()
         try {
             val array = JSONArray(json)
-            emojiCells.clear()
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
                 val token = item.optString("token", "")
                 if (token.isEmpty()) continue
-                emojiCells.add(
+                parsed.add(
                     EmojiCell(
                         char = item.optString("char", ""),
                         token = token,
@@ -465,10 +479,18 @@ internal object Overlay {
                     ),
                 )
             }
-            note("emoji ready in the picker: ${emojiCells.size}")
-            main.post { if (pickerView != null) rebuildPicker() }
         } catch (t: Throwable) {
             note("the emoji list could not be read: ${t.javaClass.simpleName}: ${t.message}")
+            return snapshot()
+        }
+        // Swapped on the main thread, where the picker reads it. Replacing it from the bridge thread
+        // while the grid was being drawn is how a cell could end up showing one emoji and carrying
+        // another's token.
+        main.post {
+            emojiCells.clear()
+            emojiCells.addAll(parsed)
+            note("emoji ready in the picker: ${emojiCells.size}")
+            if (pickerView != null) rebuildPicker()
         }
         return snapshot()
     }
@@ -476,14 +498,14 @@ internal object Overlay {
     /** The stickers the picker offers, if this build found any. */
     fun setStickers(json: String?): Map<String, Any?> {
         if (json == null || json.isEmpty()) return snapshot()
+        val parsed = ArrayList<StickerCell>()
         try {
             val array = JSONArray(json)
-            stickerCells.clear()
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
                 val id = item.optString("id", "")
                 if (id.isEmpty()) continue
-                stickerCells.add(
+                parsed.add(
                     StickerCell(
                         id = id,
                         name = item.optString("name", ""),
@@ -491,10 +513,15 @@ internal object Overlay {
                     ),
                 )
             }
-            note("stickers ready in the picker: ${stickerCells.size}")
-            main.post { if (pickerView != null) rebuildPicker() }
         } catch (t: Throwable) {
             note("the sticker list could not be read: ${t.javaClass.simpleName}: ${t.message}")
+            return snapshot()
+        }
+        main.post {
+            stickerCells.clear()
+            stickerCells.addAll(parsed)
+            note("stickers ready in the picker: ${stickerCells.size}")
+            if (pickerView != null) rebuildPicker()
         }
         return snapshot()
     }
@@ -1059,6 +1086,65 @@ internal object Overlay {
             note("Discord went to the back; the bubble comes back")
         }
         updateVisibility()
+    }
+
+    /**
+     * Moves the bubble out of the panel's way while the panel is open.
+     *
+     * The panel is placed above or below the bubble, but on a phone it is tall enough that the bubble
+     * ends up over its messages. It goes to the free side instead, and remembers where it was.
+     */
+    private fun parkBubbleClearOf(panelX: Int, panelY: Int, panelWidth: Int, panelHeight: Int) {
+        val view = bubbleView ?: return
+        val windowManager = bubbleWindow ?: return
+        val params = bubbleParams ?: return
+        val context = appContext ?: activity?.applicationContext ?: return
+        val metrics = context.resources.displayMetrics
+        val gap = (10 * metrics.density).toInt()
+        val side = params.width
+        val overlaps = params.x < panelX + panelWidth && params.x + side > panelX &&
+            params.y < panelY + panelHeight && params.y + side > panelY
+        if (!overlaps) return
+        if (parkX == Int.MIN_VALUE) {
+            parkX = params.x
+            parkY = params.y
+        }
+        val below = panelY + panelHeight + gap
+        val above = panelY - gap - side
+        val y = when {
+            below + side <= metrics.heightPixels - gap -> below
+            above >= gap -> above
+            else -> (metrics.heightPixels - side - gap).coerceAtLeast(0)
+        }
+        val x = params.x.coerceIn(gap, (metrics.widthPixels - side - gap).coerceAtLeast(gap))
+        params.x = x
+        params.y = y
+        try {
+            windowManager.updateViewLayout(view, params)
+            note("bubble parked clear of the panel at ($x,$y)")
+        } catch (t: Throwable) {
+            note("the bubble did not move clear of the panel: ${t.javaClass.simpleName}")
+        }
+    }
+
+    /** Puts the bubble back where it was before the panel opened. */
+    private fun unparkBubble() {
+        if (parkX == Int.MIN_VALUE) return
+        val view = bubbleView
+        val windowManager = bubbleWindow
+        val params = bubbleParams
+        val x = parkX
+        val y = parkY
+        parkX = Int.MIN_VALUE
+        parkY = Int.MIN_VALUE
+        if (view == null || windowManager == null || params == null) return
+        params.x = x
+        params.y = y
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (t: Throwable) {
+            note("the bubble did not go back: ${t.javaClass.simpleName}")
+        }
     }
 
     /** Drags the open panel by a step, keeping it on screen. */
@@ -1788,6 +1874,9 @@ internal object Overlay {
                 note("panel put back where it was left")
             }
             note("panel placed ${if (below) "below" else "above"} the bubble at (${layout.x},${layout.y}), ${width}x${height}px")
+            // The bubble must not sit on the panel's messages while it is open: it steps clear of it
+            // and comes back to where he left it when the panel closes.
+            parkBubbleClearOf(layout.x, layout.y, width, height)
             layout.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
 
@@ -2101,18 +2190,45 @@ internal object Overlay {
                     text.gravity = Gravity.CENTER
                     text
                 } else {
+                    // The name stands on the cell until its picture lands: a blank square is a cell
+                    // he cannot tell from any other, and tapping it then sent an emoji he had not
+                    // seen.
+                    val holder = FrameLayout(context)
+                    val label = TextView(context)
+                    label.text = cell.name.take(3)
+                    label.textSize = 8f
+                    label.maxLines = 1
+                    label.ellipsize = android.text.TextUtils.TruncateAt.END
+                    label.gravity = Gravity.CENTER
+                    label.setTextColor(fade(panelStyle.text, 0.8f))
+                    holder.addView(
+                        label,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                        ),
+                    )
                     val picture = ImageView(context)
                     picture.scaleType = ImageView.ScaleType.FIT_CENTER
+                    holder.addView(
+                        picture,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                        ),
+                    )
                     val cached = Pictures.cached(cell.url)
                     if (cached != null) {
                         picture.setImageBitmap(cached)
+                        label.visibility = View.GONE
                     } else {
                         Pictures.load(cell.url) { bitmap ->
                             picture.setImageBitmap(bitmap)
+                            label.visibility = View.GONE
                             picture.requestLayout()
                         }
                     }
-                    picture
+                    holder
                 }
                 val params = LinearLayout.LayoutParams(cellSide, cellSide)
                 params.setMargins((1 * density).toInt(), (1 * density).toInt(), (1 * density).toInt(), (1 * density).toInt())
@@ -2201,6 +2317,7 @@ internal object Overlay {
             panelParams = null
             panelWindow = null
             panelOpen = false
+            unparkBubble()
             closeDmList()
             closeEmojiPicker()
             if (view == null || windowManager == null) return@post
@@ -2742,6 +2859,7 @@ internal class PanelView(
 	private var picture: Bitmap? = null
 	private var warning: TextView? = null
 	private var sendReady = true
+	private var decorating = false
 
 	init {
 		orientation = VERTICAL
@@ -2947,6 +3065,17 @@ internal class PanelView(
 		input.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
 			if (!hasFocus) onFocus(false)
 		}
+		// A custom emoji in the field is a token, and a token in the box reads as nothing. The
+		// characters stay the token (that is what gets sent) while the picture is drawn over them.
+		input.addTextChangedListener(object : TextWatcher {
+			override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
+
+			override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {}
+
+			override fun afterTextChanged(text: Editable?) {
+				decorateEmoji()
+			}
+		})
 		field = input
 
 		// Emoji and stickers sit where Discord's own composer keeps them: a smiley at the left of the
@@ -2995,6 +3124,62 @@ internal class PanelView(
 		val noteParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
 		noteParams.topMargin = (6 * density).toInt()
 		addView(note, noteParams)
+	}
+
+	/**
+	 * Draws every custom emoji in the field as its picture, over the token that stays underneath.
+	 *
+	 * The spans are cleared and rebuilt on each change: the token is what is sent, and an ImageSpan
+	 * with that token as its source keeps the text intact. A picture that has not downloaded yet
+	 * shows the shortcode, and the field is decorated again when it lands.
+	 */
+	private fun decorateEmoji() {
+		if (decorating) return
+		val editable = field?.text ?: return
+		decorating = true
+		try {
+			for (span in editable.getSpans(0, editable.length, ImageSpan::class.java)) {
+				editable.removeSpan(span)
+			}
+			val text = editable.toString()
+			if (!text.contains("<:")) return
+			val side = (style.msgSp * density * 1.3f).toInt().coerceIn(14, 48)
+			for (match in EMOJI_TOKEN.findAll(text)) {
+				val url = emojiTokenUrl(match.value, match.groupValues[2])
+				val bitmap = Pictures.cached(url)
+				if (bitmap == null) {
+					// Pictures.load answers on the main thread already, so the field is decorated again
+					// as soon as the picture is in hand.
+					Pictures.load(url) { decorateEmoji() }
+					continue
+				}
+				val drawable = BitmapDrawable(context.resources, Bitmap.createScaledBitmap(bitmap, side, side, true))
+				drawable.setBounds(0, 0, side, side)
+				editable.setSpan(
+					ImageSpan(drawable, match.value),
+					match.range.first,
+					match.range.last + 1,
+					Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+				)
+			}
+		} finally {
+			decorating = false
+		}
+	}
+
+	/**
+	 * Gives a line of text a height that fits its glyphs, whatever font the app is wearing.
+	 *
+	 * The panel's rows are plain Android TextViews, so they take the app's own typeface, and a font
+	 * whose ascent and descent are tight draws Arabic ascenders and descenders over the line above
+	 * it - which is what the overlapping lines in an Arabic message were. The line height is set
+	 * from the text size here instead of being trusted from the font.
+	 */
+	private fun fitLineHeight(view: TextView) {
+		val metrics = view.paint.fontMetrics
+		val fontHeight = metrics.descent - metrics.ascent
+		val wanted = view.textSize * 1.4f
+		view.setLineSpacing((wanted - fontHeight).coerceAtLeast(0f), 1f)
 	}
 
 	/** Puts an emoji where the caret is, so one tapped in the picker lands in the message. */
@@ -3067,13 +3252,50 @@ internal class PanelView(
 	}
 
 	/**
-	 * The message text, with any @mention coloured so it reads as a mention instead of as the words
-	 * around it. The script has already turned the token into the person's name.
+	 * The message text: @mentions coloured, and custom emoji drawn as their pictures.
+	 *
+	 * A custom emoji reaches the panel in one of two shapes. The script sends the ones it recognised
+	 * as an invisible placeholder with the picture beside it, and anything it did not - his own
+	 * replies from the panel, and any message it passed through untouched - arrives as Discord's own
+	 * `<:name:id>` token, which used to be printed as raw text. Both are drawn the same way here, and
+	 * the shortcode stands in until the picture lands, so a line never shows a token.
 	 */
 	private fun bodyText(text: String, emojis: List<String>): CharSequence {
-		if (!text.contains("@") && !text.contains('\uFFFC')) return text
-		val span = SpannableString(text)
-		for (match in MENTION.findAll(text)) {
+		if (!text.contains("@") && !text.contains('\uFFFC') && !text.contains("<:")) return text
+
+		val span = SpannableStringBuilder()
+		val pictures = ArrayList<Triple<Int, Int, String>>()
+		var at = 0
+		var placeholder = 0
+		while (at < text.length) {
+			val match = EMOJI_TOKEN.find(text, at)?.takeIf { it.range.first == at }
+			when {
+				match != null -> {
+					val name = match.groupValues[1]
+					val id = match.groupValues[2]
+					val start = span.length
+					span.append(':').append(name).append(':')
+					pictures.add(Triple(start, span.length, emojiTokenUrl(match.value, id)))
+					at = match.range.last + 1
+				}
+
+				text[at] == '\uFFFC' -> {
+					val url = emojis.getOrNull(placeholder)
+					placeholder += 1
+					val start = span.length
+					span.append('\uFFFC')
+					if (url != null) pictures.add(Triple(start, span.length, url))
+					at += 1
+				}
+
+				else -> {
+					span.append(text[at])
+					at += 1
+				}
+			}
+		}
+
+		for (match in MENTION.findAll(span)) {
 			span.setSpan(
 				ForegroundColorSpan(0x8EA1FF.toInt() or 0xFF000000.toInt()),
 				match.range.first,
@@ -3081,21 +3303,18 @@ internal class PanelView(
 				Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
 			)
 		}
-		// A custom emoji is drawn in place: its picture is fetched once, kept, and the row is
-		// redrawn when it lands, so a message full of them costs nothing on the second look.
-		var index = 0
-		for (position in text.indices) {
-			if (text[position] != '\uFFFC') continue
-			val url = emojis.getOrNull(index++) ?: continue
+
+		val side = (style.msgSp * density * 1.35f).toInt().coerceIn(14, 64)
+		for ((start, end, url) in pictures) {
 			val bitmap = Pictures.cached(url)
 			if (bitmap == null) {
+				// The shortcode shows until it lands, and the row is redrawn when it does.
 				Pictures.load(url) { onPicture() }
 				continue
 			}
-			val side = (style.msgSp * density * 1.35f).toInt().coerceIn(14, 64)
 			val drawable = BitmapDrawable(context.resources, Bitmap.createScaledBitmap(bitmap, side, side, true))
 			drawable.setBounds(0, 0, side, side)
-			span.setSpan(ImageSpan(drawable), position, position + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+			span.setSpan(ImageSpan(drawable), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
 		}
 		return span
 	}
@@ -3157,7 +3376,7 @@ internal class PanelView(
 					line.setTextColor(fade(style.other, 0.72f))
 					line.textSize = (style.msgSp - 1f).coerceAtLeast(9f)
 					line.gravity = Gravity.CENTER
-					line.setLineSpacing(2f * density, 1f)
+					fitLineHeight(line)
 					line.setPadding(
 						(6 * density).toInt(),
 						(2 * density).toInt(),
@@ -3188,12 +3407,13 @@ internal class PanelView(
 					nameLine.text = who
 					nameLine.setTextColor(nameColour)
 					nameLine.textSize = style.nameSp
+					fitLineHeight(nameLine)
 					text.addView(nameLine)
 					val bodyLine = TextView(context)
 					bodyLine.text = bodyText(message.text, message.emojis)
 					bodyLine.setTextColor(bodyColour)
 					bodyLine.textSize = style.msgSp
-					bodyLine.setLineSpacing(2f * density, 1f)
+					fitLineHeight(bodyLine)
 					text.addView(bodyLine)
 					addPictures(text, message.images)
 					line.addView(text, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
@@ -3207,12 +3427,13 @@ internal class PanelView(
 					nameLine.text = who
 					nameLine.setTextColor(nameColour)
 					nameLine.textSize = style.nameSp
+					fitLineHeight(nameLine)
 					block.addView(nameLine)
 					val bodyLine = TextView(context)
 					bodyLine.text = bodyText(message.text, message.emojis)
 					bodyLine.setTextColor(bodyColour)
 					bodyLine.textSize = style.msgSp
-					bodyLine.setLineSpacing(2f * density, 1f)
+					fitLineHeight(bodyLine)
 					block.addView(bodyLine)
 					addPictures(block, message.images)
 					val params = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
