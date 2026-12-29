@@ -287,6 +287,63 @@ function isHis(uri: string, props: Any, me: string | undefined): boolean {
 
 const ringSaid = new Set<string>()
 
+/**
+ * A census of the elements that carry a decoration, written to the log rather than guessed at: what each one holds and
+ * which of its props names a user. The first few distinct shapes are listed, then a total, so the identity signal on his
+ * own avatar element is read from his own log.
+ */
+let decorationElements = 0
+let decorationTotalSaid = false
+const censusSaid = new Set<string>()
+
+/** The user id a value names, whether it is a snowflake, a picture of one, or a record holding one */
+function idShaped(value: Any, depth = 0): string | undefined {
+	if (depth > 2 || value === null || value === undefined) return undefined
+	if (typeof value === 'string') {
+		if (/^\d{15,25}$/.test(value)) return value
+		const inUri = /\/avatars\/(\d{15,25})\//.exec(value)
+		return inUri ? inUri[1] : undefined
+	}
+	if (typeof value === 'number') return Number.isFinite(value) && String(value).length >= 15 ? String(value) : undefined
+	if (typeof value !== 'object') return undefined
+	for (const key of ['id', 'userId', 'user', 'author', 'profile']) {
+		const found = idShaped((value as Any)[key], depth + 1)
+		if (found) return found
+	}
+	return undefined
+}
+
+function censusDecoration(props: Any): void {
+	try {
+		decorationElements++
+		const keys = Object.keys(props)
+		if (censusSaid.size < 5) {
+			const signature = keys.slice().sort().join(',')
+			if (!censusSaid.has(signature)) {
+				censusSaid.add(signature)
+				const named = keys
+					.map(key => [key, idShaped((props as Any)[key])] as const)
+					.filter(entry => !!entry[1])
+					.map(entry => `${entry[0]}=${entry[1]}`)
+					.join(' ')
+				log(`decoration elements: keys ${keys.slice(0, 18).join(',')}; names a user ${named || 'nothing'}`)
+			}
+		}
+		if (!decorationTotalSaid) {
+			decorationTotalSaid = true
+			setTimeout(() => {
+				try {
+					log(`decoration elements: ${decorationElements} carried a decoration prop`)
+				} catch {
+					// Nothing to add.
+				}
+			}, 8000)
+		}
+	} catch {
+		// A census that cannot be written says nothing about the element.
+	}
+}
+
 /** One entry point that can answer a decoration, answering ours for him and its own for everyone else */
 function decorationEntry(name: string, original: Any): Any {
 	return function (this: Any, ...args: Any[]) {
@@ -2015,6 +2072,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					// the one it was given was empty, which is what made it show on some screens and not others
 					const worn = ringFrom(profile)
 					const ringWho = props.userId ?? props.user?.id ?? props.user ?? props.profile?.userId
+					if ('avatarDecoration' in props || 'avatarDecorationData' in props) censusDecoration(props)
 					// Only an element that names him: an avatar that names nobody is not his to ring
 					if (worn && ringWho !== undefined && mine(ringWho) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
 						const ring = { asset: worn.asset, skuId: worn.sku || worn.asset, expiresAt: null }

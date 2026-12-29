@@ -132,6 +132,8 @@ export function logText(): string {
 }
 
 export function copyLog(): void {
+	// Copying the log is one more chance to name the build, for a start that ran before the manifest was there
+	sayVersionWhenKnown()
 	try {
 		Clipboard.setString(logText())
 		log('log copied')
