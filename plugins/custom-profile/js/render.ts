@@ -307,6 +307,7 @@ function recordNamesHis(props: Any, ring: { asset: string; sku: string; }): bool
 }
 
 const pictureSaid = new Set<string>()
+let ifNotExpiredSaid = false
 
 /**
  * A sku as Discord writes it: a number, held in a string field or as a number. An asset is never a sku, and a record
@@ -322,14 +323,6 @@ function skuOf(record: Any): string | undefined {
 	} catch {
 		return undefined
 	}
-}
-
-/**
- * Pairs already known to belong together, read from his own profile record: the asset and the sku Discord itself wrote
- * beside it. Seeded so a build does not have to rediscover the pair before it can hand a valid record.
- */
-const KNOWN_PAIRS: Record<string, string> = {
-	a_8f70b6172e13d7934a8a02349745c4b6: '1572019899818315888',
 }
 
 /**
@@ -352,125 +345,17 @@ let profileRecordSaid = false
  * The record to hand an element: his asset, and the sku the element already carries - then the last sku seen on screen,
  * then his own from settings. Never the asset in the sku field; with no sku at all the field is left out.
  */
-let currentUserSaid = false
-let lastPatchedUser: Any
-let ifNotExpiredSaid = false
-let objectSwapSaid = false
-let lastPatchedAsset: string | undefined
-let patchTimer: Any
 /**
- * The expiry shape of the record we hand. The You bar is the only surface that asks the expiry-checking variant of the
- * decoration hook, and it drops the decoration the second after launch, so both shapes are tried in one build: a real
- * future timestamp, then no expiresAt key at all. Each write switches, and the log names the shape it used, so one log
- * says which one the bar keeps.
+ * The record to hand: his asset, and a sku only when the client itself gave us one beside that same asset. Nothing else
+ * may put a sku in here - a sku that does not belong to the asset is a record Discord resolves to another decoration or
+ * refuses outright, which is what broke the ring everywhere. A sku that fails the test is dropped, never substituted.
  */
-const recordShape = 'future'
-let recordWrites = 0
-const FUTURE_EXPIRY = '2099-01-01T00:00:00.000Z'
-
-/** The record with the current expiry shape applied */
-function shapedRecord(record: Any): Any {
-	try {
-		const next = { ...record }
-		if (recordShape === 'future') next.expiresAt = FUTURE_EXPIRY
-		else delete next.expiresAt
-		return next
-	} catch {
-		return record
-	}
-}
-
-/**
- * The signed-in user record in Discord's own store. A surface that reads the store - the You bar at the bottom of the
- * channel list draws its avatar from there - never sees a record we put on an element or on a profile we are handed, so
- * the record is written onto the store's own user object and every reader of it sees the decoration.
- */
-function patchCurrentUserRecord(why: string): boolean {
-	try {
-		const profile = profileNow()
-		const ring = ringFrom(profile)
-		if (!ring) return false
-		const store = (Stores as Any)?.UserStore
-		const user = store?.getCurrentUser?.() ?? store?.getUser?.(myId())
-		if (!user || typeof user !== 'object') return false
-		// The record has to survive Discord's own fetch of the signed-in user, which lands after ours and swaps the object.
-		// So the write is not one-shot: it is repeated whenever the object is a different one, or the record is gone.
-		const sameObject = user === lastPatchedUser
-		const made = recordForHisAsset(ring.asset, [(user as Any).avatarDecoration, (user as Any).avatarDecorationData], ring.sku, textOf(profile?.cosmetics?.decorationHash))
-		// A record that names his asset but carries a sku that is not a sku is one of ours from an earlier build: it is
-		// repaired rather than accepted. What counts as clean is exactly what we would write, so a record the store keeps
-		// as it is never turns into a write every few seconds - and a record whose expiry the client strips does not either.
-		const existing = (user as Any).avatarDecoration ?? (user as Any).avatarDecorationData
-		const existingSku = validSku(skuOf(existing), ring.asset)
-		const wantedSku = validSku(skuOf(made.record), ring.asset)
-		const clean = recordNamesHis(user, ring) && existingSku === wantedSku
-		if (sameObject && lastPatchedAsset === ring.asset && clean) return false
-		// One shape, kept stable: a record that changes shape every few seconds is a record the surface cannot settle on.
-		// A far-future expiry is the shape every working surface uses.
-		const usedShape = recordShape
-		const record = shapedRecord(made.record)
-		try {
-			;(user as Any).avatarDecoration = record
-			;(user as Any).avatarDecorationData = record
-		} catch (error) {
-			if (!currentUserSaid) {
-				currentUserSaid = true
-				log(`decoration current user: the store record would not take it (${String((error as Any)?.message ?? error).slice(0, 60)})`)
-			}
-			return false
-		}
-		// Written to a copy rather than to the store's own record would look exactly like this: success here, no picture
-		// there. So it is read back, and the store's own map is written too when it carries a different object.
-		let stuck = false
-		try {
-			const readBack = store?.getCurrentUser?.() as Any
-			stuck = readBack?.avatarDecoration?.asset === ring.asset
-			if (!stuck) {
-				const map = (store as Any)?.users ?? (store as Any)?._users ?? (store as Any)?.getUsers?.()
-				const id = myId()
-				const entry = id && map ? (typeof map.get === 'function' ? map.get(id) : map[id]) : undefined
-				if (entry && typeof entry === 'object') {
-					;(entry as Any).avatarDecoration = record
-					;(entry as Any).avatarDecorationData = record
-					stuck = true
-				}
-			}
-		} catch (error) {
-			noteError('decoration current user read back', error)
-		}
-		if (!objectSwapSaid && lastPatchedUser && !sameObject) {
-			objectSwapSaid = true
-			// The object we wrote to was replaced. If the new one already carries our record, the replacement came from
-			// something that had read our write - possibly the emit our own redraw sends.
-			const carries = recordNamesHis(user, ring) ? 'carries' : 'does not carry'
-			log(`decoration current user: the object was replaced after write #${recordWrites} and the new one ${carries} our record`)
-		}
-		lastPatchedUser = user
-		lastPatchedAsset = ring.asset
-		recordWrites++
-		if (recordWrites <= 20) {
-			log(`decoration current user: write #${recordWrites} ${why} (object ${sameObject ? 'the same one' : 'a new one'}, shape ${usedShape}, asset=${ring.asset} sku=${String(record.skuId ?? 'none')} from ${made.from}); read back ${stuck ? 'the same record' : 'nothing, the store gave back a copy'}`)
-		}
-		currentUserSaid = true
-		return true
-	} catch (error) {
-		noteError('decoration current user', error)
-		return false
-	}
-}
-
-function recordForHisAsset(asset: string, own: Any[], profileSku: string | undefined, profileAsset?: string): { record: Any; from: string; } {
+function recordForHisAsset(asset: string, own: Any[]): { record: Any; from: string; } {
 	let sku: string | undefined
 	let from = 'none'
-	// A pair already known to belong together wins: it came from Discord's own record for this asset
-	const known = validSku(KNOWN_PAIRS[asset], asset)
-	if (known) {
-		sku = known
-		from = 'the known pair'
-	}
 	// A record on the element is only reused when it is a record for THIS asset: another decoration's sku paired with his
 	// asset is a record Discord resolves to the other decoration, which is what drew the original ring every time
-	for (const candidate of sku ? [] : own) {
+	for (const candidate of own) {
 		if (!candidate || typeof candidate !== 'object') continue
 		if ((candidate as Any).asset !== asset) continue
 		const found = validSku(skuOf(candidate), asset)
@@ -487,11 +372,6 @@ function recordForHisAsset(asset: string, own: Any[], profileSku: string | undef
 			sku = paired
 			from = 'the screen'
 		}
-	}
-	// His own settings, only when the sku and the asset there are a pair
-	if (!sku && profileSku && /^\d{5,25}$/.test(profileSku) && (!profileAsset || profileAsset === asset)) {
-		sku = profileSku
-		from = 'the profile'
 	}
 	return { record: sku ? { asset, skuId: sku, expiresAt: null } : { asset, expiresAt: null }, from }
 }
@@ -1673,7 +1553,7 @@ function fakeUser(user: Any, profile: Profile): Any {
 		// Both fields carry the same object. A string here is what threw inside Discord's own avatar component:
 		// it checks `'expiresAt' in decoration`, and a string is not an object to check in.
 		const asset = decoration.asset
-		const made = recordForHisAsset(asset, [(user as Any).avatarDecoration, (user as Any).avatarDecorationData], decoration.sku, textOf(profile.cosmetics?.decorationHash))
+		const made = recordForHisAsset(asset, [(user as Any).avatarDecoration, (user as Any).avatarDecorationData])
 		const worn = made.record
 		overrides.avatarDecoration = worn
 		overrides.avatarDecorationData = worn
@@ -1759,7 +1639,7 @@ function fakeProfile(record: Any, profile: Profile): Any {
 			const asset = ring?.asset ?? textOf(shop.decorationHash) ?? shop.decoration
 			// The profile record carries the decoration whenever the asset is known: gating this on the sku left the
 			// record with no decoration at all whenever only the asset had been saved, which is his case
-			const made = recordForHisAsset(asset, [record.avatarDecoration, record.avatarDecorationData], shop.decoration, textOf(shop.decorationHash))
+			const made = recordForHisAsset(asset, [record.avatarDecoration, record.avatarDecorationData])
 			overrides.avatarDecorationData = made.record
 			overrides.avatarDecoration = made.record
 			if (!profileRecordSaid) {
@@ -2593,8 +2473,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (worn && ringWho !== undefined && mine(ringWho) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
 						// The sku the element already carries is kept and only the asset changes: a record with the asset in
 						// its sku field is invalid, and Discord answered it by drawing its own real decoration instead
-						const made = recordForHisAsset(worn.asset, [props.avatarDecoration, props.avatarDecorationData], worn.sku, textOf(profile.cosmetics?.decorationHash))
-						const ring = shapedRecord(made.record)
+						const made = recordForHisAsset(worn.asset, [props.avatarDecoration, props.avatarDecorationData])
+						const ring = made.record
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
 						// Which element was handed the record: the props it carries are what tells his avatar apart from
 						// every other surface that takes a decoration
@@ -3059,39 +2939,7 @@ function refreshManagedBadges(): void {
 	}
 }
 
-/**
- * Keeps the signed-in user's record in place while the app finishes starting: Discord fetches the account after our
- * first write and swaps the object, which is why the bar shows the decoration for a second and then loses it. The check
- * runs every two seconds for the first minute, and only a write that actually happened asks for a new draw.
- */
-function startCurrentUserWatch(): void {
-	if (patchTimer) return
-	try {
-		patchTimer = setInterval(() => {
-			try {
-				if (patchCurrentUserRecord('tick')) redraw()
-			} catch (error) {
-				noteError('decoration current user tick', error)
-			}
-		}, 2000)
-		setTimeout(() => {
-			try {
-				clearInterval(patchTimer)
-				patchTimer = undefined
-			} catch {
-				// The timer is already gone.
-			}
-		}, 60000)
-	} catch (error) {
-		noteError('decoration current user watch', error)
-	}
-}
-
 export function redraw(): void {
-	// The You bar draws the signed-in user from the store rather than from anything we are handed: the record is put
-	// there first, so the draw that follows carries it
-	patchCurrentUserRecord('redraw')
-	startCurrentUserWatch()
 	// A new draw logs the row's list again, so the log shows the count on every screen that drew
 	rowSaid = false
 	overflowSaid = false
