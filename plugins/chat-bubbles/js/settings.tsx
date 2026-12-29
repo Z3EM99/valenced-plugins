@@ -716,7 +716,8 @@ export default function SettingsPage({ api }: { api: any }) {
 			const next = await getState()
 			setState(next)
 			log(
-				`state: enabled=${next.enabled} window=${next.window} panel=${next.panel} permission=${next.permission}`,
+				`state: enabled=${next.enabled} window=${next.window} panel=${next.panel} ` +
+					`permission=${next.permission} stored switch=${settings().bubble}`,
 			)
 		} catch (error) {
 			noteError('reading the state', error)

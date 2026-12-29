@@ -437,8 +437,17 @@ function avatarOf(user: Any | undefined): string {
 	if (!id) return ''
 	const hash = typeof user.avatar === 'string' ? user.avatar : ''
 	if (!hash) return ''
+	// His own picture is set by Custom Profile to an outside link, so this field is not always a
+	// hash: a full url goes through exactly as it is, or it became avatars/<id>/https://...png and
+	// 404ed, which is why his own picture never loaded.
+	if (isLink(hash)) return hash
 	const extension = hash.startsWith('a_') ? 'gif' : 'png'
 	return `https://cdn.discordapp.com/avatars/${id}/${hash}.${extension}?size=128`
+}
+
+/** Whether a value the client treats as a hash is in fact a whole url. */
+function isLink(value: string): boolean {
+	return /^https?:\/\//i.test(value) || value.includes('://')
 }
 
 /** The name a group goes by: its own name if it has one, otherwise the members, him aside. */
@@ -462,6 +471,8 @@ function groupIcon(channel: Any | undefined): string {
 	const hash = typeof channel?.icon === 'string' ? channel.icon : ''
 	const id = typeof channel?.id === 'string' ? channel.id : ''
 	if (!hash || !id) return ''
+	// A channel icon can be an outside link too, for the same reason an avatar can.
+	if (isLink(hash)) return hash
 	const extension = hash.startsWith('a_') ? 'gif' : 'png'
 	return `https://cdn.discordapp.com/channel-icons/${id}/${hash}.${extension}?size=128`
 }
@@ -721,8 +732,422 @@ let emojiTries = 0
 let stickerTries = 0
 let lastEmojiList = ''
 let lastStickerList = ''
+let emojiFetchTried = false
+let emojiStoresLogged = false
+
+/** The ids of the servers he is in, however this build answers for them. */
+function guildIds(): string[] {
+	const guilds = store('GuildStore')
+	try {
+		const ids = guilds?.getGuildIds?.()
+		if (Array.isArray(ids) && ids.length > 0) return ids as string[]
+	} catch (error) {
+		noteError('getGuildIds', error)
+	}
+	try {
+		const map = guilds?.getGuilds?.() ?? {}
+		return Object.keys(map ?? {})
+	} catch (error) {
+		noteError('the guild map', error)
+	}
+	return []
+}
+
+/**
+ * Every store that could be holding emoji, found by name and then by what it can do.
+ *
+ * The name alone was not enough: his build came back with the phone's own emoji and nothing from
+ * his servers, which means the custom list was empty. The stores are collected by name first (and
+ * those names are logged once, so one line says what this client calls them), then by the methods
+ * an emoji store would have, which also catches one kept outside the store map.
+ */
+function emojiStores(): { label: string; store: Any }[] {
+	const found: { label: string; store: Any }[] = []
+	const seen = new Set<Any>()
+	const add = (label: string, candidate: Any): void => {
+		if (!candidate || typeof candidate !== 'object' || seen.has(candidate)) return
+		seen.add(candidate)
+		found.push({ label, store: candidate })
+	}
+	try {
+		const names = Object.keys(Stores as unknown as Record<string, Any>).filter((name) => /emoji/i.test(name))
+		if (!emojiStoresLogged) {
+			emojiStoresLogged = true
+			log(`emoji stores in this build: ${names.join(', ') || 'none by name'}`)
+		}
+		for (const name of names) {
+			const candidate = store(name)
+			if (candidate) add(name, candidate)
+		}
+	} catch (error) {
+		noteError('listing the emoji stores', error)
+	}
+	for (const prop of ['getGuildEmojis', 'getCustomEmoji', 'getDisambiguatedEmojiContext']) {
+		try {
+			for (const hit of lookupModules(withProps(prop)) as any) {
+				const candidate = (Array.isArray(hit) ? hit[0] : hit) as Any
+				add(`a module with ${prop}`, candidate?.default ?? candidate)
+			}
+		} catch (error) {
+			noteError(`looking for a module with ${prop}`, error)
+		}
+	}
+	return found
+}
+
+/** One emoji record as a cell, or null when it is not one. */
+function emojiRowOf(emoji: Any): EmojiRow | null {
+	const id = typeof emoji?.id === 'string' ? emoji.id : ''
+	const name =
+		typeof emoji?.name === 'string'
+			? emoji.name
+			: typeof emoji?.uniqueName === 'string'
+				? emoji.uniqueName
+				: ''
+	if (!id || !name) return null
+	const animated = Boolean(emoji?.animated)
+	return {
+		char: '',
+		token: `<${animated ? 'a' : ''}:${name}:${id}>`,
+		name,
+		url: `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=44`,
+	}
+}
+
+/**
+ * The servers' own emoji, from every place this client keeps them.
+ *
+ * Discord's store keeps them per guild, the mobile client also hangs them on the guild record, and
+ * either can be empty until the guild has been opened in the session. Every accessor is tried and
+ * counted, and the first few records that could not be used are described, so one log answers this
+ * instead of another round of guessing.
+ */
+function collectServerEmoji(): { rows: EmojiRow[]; notes: string[] } {
+	const rows: EmojiRow[] = []
+	const notes: string[] = []
+	const seen = new Set<string>()
+	let dropped = 0
+	const take = (value: Any): number => {
+		if (!value || typeof value !== 'object') return 0
+		const list = Array.isArray(value) ? value : Object.values(value as Any)
+		let taken = 0
+		for (const emoji of list) {
+			const row = emojiRowOf(emoji as Any)
+			if (!row) {
+				dropped += 1
+				if (dropped <= 3) {
+					const record = emoji as Any
+					notes.push(
+						`a server emoji was not usable: id ${typeof record?.id}, name ${typeof record?.name}, ` +
+							`keys ${Object.keys(record ?? {}).slice(0, 6).join('|')}`,
+					)
+				}
+				continue
+			}
+			if (seen.has(row.token)) continue
+			seen.add(row.token)
+			rows.push(row)
+			taken += 1
+			if (rows.length >= 80) return taken
+		}
+		return taken
+	}
+
+	// 1. The guild record itself: the mobile client keeps each server's emoji on the guild.
+	const guilds = store('GuildStore')
+	const ids = guildIds()
+	let onGuilds = 0
+	for (const guildId of ids.slice(0, 40)) {
+		try {
+			const guild = guilds?.getGuild?.(guildId)
+			onGuilds += take(guild?.emojis)
+			onGuilds += take(guild?.emojis?.emojis)
+		} catch (error) {
+			noteError('reading a guild record', error)
+		}
+		if (rows.length >= 80) break
+	}
+	notes.push(`${ids.length} servers in the client, ${onGuilds} emoji on their guild records`)
+
+	// 2. Discord's emoji store, by every name and method it goes by.
+	for (const { label, store: emojiStore } of emojiStores()) {
+		let fromThis = 0
+		for (const method of ['getGuilds', 'getEmojiGuilds']) {
+			try {
+				const map = emojiStore?.[method]?.()
+				if (!map || typeof map !== 'object') continue
+				for (const value of Object.values(map as Any)) {
+					fromThis += take(value)
+					fromThis += take((value as Any)?.emojis)
+				}
+			} catch (error) {
+				noteError(`${label}.${method}`, error)
+			}
+		}
+		for (const method of ['getGuildEmojis', 'getGuildEmojisForGuild']) {
+			const fn = emojiStore?.[method]
+			if (typeof fn !== 'function') continue
+			for (const guildId of ids.slice(0, 40)) {
+				try {
+					fromThis += take(fn.call(emojiStore, guildId))
+				} catch (error) {
+					noteError(`${label}.${method}`, error)
+				}
+			}
+		}
+		for (const method of ['getCustomEmoji', 'getCustomEmojis']) {
+			const fn = emojiStore?.[method]
+			if (typeof fn !== 'function') continue
+			try {
+				fromThis += take(fn.call(emojiStore))
+			} catch (error) {
+				noteError(`${label}.${method}`, error)
+			}
+		}
+		notes.push(`${label}: ${fromThis} emoji`)
+		if (rows.length >= 80) break
+	}
+
+	return { rows: rows.slice(0, 80), notes }
+}
+
+/** Discord's own recent emoji, so the first row is the one he reaches for. */
+function collectRecentEmoji(): EmojiRow[] {
+	const rows: EmojiRow[] = []
+	for (const { store: emojiStore } of emojiStores()) {
+		try {
+			const used = emojiStore?.getFrequentlyUsedEmojis?.() ?? []
+			const list = Array.isArray(used) ? used : Object.values(used as Any)
+			for (const emoji of list as Any[]) {
+				const char = typeof emoji?.surrogates === 'string' ? emoji.surrogates : ''
+				if (!char) continue
+				rows.push({ char, token: char, name: String(emoji?.uniqueName ?? emoji?.name ?? ''), url: '' })
+				if (rows.length >= 24) return rows
+			}
+		} catch (error) {
+			noteError('reading the recent emoji', error)
+		}
+	}
+	return rows
+}
+
+/**
+ * Discord's own HTTP layer, read the way the replies are sent: every shape this build might answer,
+ * with the body unwrapped whether the client hands it back bare or inside {ok, status, body}.
+ */
+function restUnwrap(value: unknown): { ok: boolean; body: Any | null } {
+	const wrapper = value as Any
+	if (wrapper && typeof wrapper === 'object' && ('body' in wrapper || 'status' in wrapper)) {
+		const ok = typeof wrapper.ok === 'boolean' ? wrapper.ok : Number(wrapper.status ?? 200) < 400
+		return { ok, body: (wrapper.body ?? null) as Any | null }
+	}
+	return { ok: true, body: (value ?? null) as Any | null }
+}
+
+async function restGet(path: string): Promise<{ ok: boolean; body: Any | null }> {
+	const client = restClient as Any | null
+	if (!client) return { ok: false, body: null }
+	const shapes: (() => unknown)[] = [
+		() => client.get({ url: path }),
+		() => client.get(path),
+		() => client.get({ url: path, retries: 1 }),
+	]
+	for (const shape of shapes) {
+		try {
+			let result = shape()
+			if (result && typeof (result as Promise<unknown>).then === 'function') {
+				result = await (result as Promise<unknown>)
+			}
+			return restUnwrap(result)
+		} catch (error) {
+			// The next shape may be the one this build answers.
+			continue
+		}
+	}
+	logOnce(`rest-get${path}`, `the http layer would not answer a GET for ${path}`)
+	return { ok: false, body: null }
+}
+
+// The fetched lists are kept for the session: the stores answer with nothing on this build, and
+// asking Discord again every few seconds is not a retry, it is noise.
+let restEmojiRows: EmojiRow[] = []
+let restEmojiTried = false
+let restStickerRows: StickerRow[] = []
+let restStickersTried = false
+
+/**
+ * The servers' emoji straight from Discord, when nothing on the client has them.
+ *
+ * His build showed only the phone's emoji, so the store path returned nothing at all. The app's own
+ * http layer is there (it is how replies leave), and a guild's emoji is a plain REST read.
+ */
+async function fetchServerEmojiOverRest(): Promise<EmojiRow[]> {
+	if (restEmojiTried) return restEmojiRows
+	restEmojiTried = true
+	const ids = guildIds()
+	if (ids.length === 0) {
+		log('no servers listed in the client, so there is no server emoji to ask for')
+		return []
+	}
+	if (!restClient) {
+		log('no http layer at start, so the server emoji cannot be fetched')
+		return []
+	}
+	const rows: EmojiRow[] = []
+	const seen = new Set<string>()
+	let answered = 0
+	let refused = 0
+	for (const id of ids.slice(0, 12)) {
+		const answer = await restGet(`/guilds/${id}/emojis`)
+		if (!answer.ok) {
+			refused += 1
+			continue
+		}
+		if (!Array.isArray(answer.body)) {
+			log('a server answered the emoji read with something that is not a list')
+			continue
+		}
+		answered += 1
+		for (const emoji of answer.body as Any[]) {
+			const row = emojiRowOf(emoji)
+			if (!row || seen.has(row.token)) continue
+			seen.add(row.token)
+			rows.push(row)
+			if (rows.length >= 80) break
+		}
+		if (rows.length >= 80) break
+	}
+	restEmojiRows = rows
+	log(
+		`server emoji over REST: ${rows.length} from ${answered} server(s) that answered` +
+			(refused > 0 ? `, ${refused} refused` : ''),
+	)
+	return rows
+}
+
+/**
+ * Stickers straight from Discord: each server's own, then the packs it lists for everyone.
+ *
+ * The send action carries getSendMessageOptionsForStickers, so stickers are a real thing this build
+ * can send; what was missing was any list to pick one from, because no store had them.
+ */
+async function fetchStickersOverRest(): Promise<StickerRow[]> {
+	if (restStickersTried) return restStickerRows
+	restStickersTried = true
+	if (!restClient) {
+		log('no http layer at start, so stickers cannot be fetched')
+		return []
+	}
+	const rows: StickerRow[] = []
+	const seen = new Set<string>()
+	const add = (sticker: Any): void => {
+		const id = typeof sticker?.id === 'string' ? sticker.id : ''
+		if (!id || seen.has(id)) return
+		seen.add(id)
+		const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
+		rows.push({
+			id,
+			name: String(sticker?.name ?? ''),
+			url: `https://cdn.discordapp.com/stickers/${id}.${format === 4 ? 'gif' : 'png'}?size=160`,
+		})
+	}
+
+	let fromGuilds = 0
+	for (const id of guildIds().slice(0, 8)) {
+		const answer = await restGet(`/guilds/${id}/stickers`)
+		if (!answer.ok || !Array.isArray(answer.body)) continue
+		for (const sticker of answer.body as Any[]) add(sticker)
+		fromGuilds += 1
+		if (rows.length >= 60) break
+	}
+
+	let fromPacks = 0
+	if (rows.length < 60) {
+		const answer = await restGet('/sticker-packs')
+		const body = answer.body as Any
+		const packs = Array.isArray(body?.sticker_packs)
+			? body.sticker_packs
+			: Array.isArray(body)
+				? body
+				: []
+		for (const pack of packs) {
+			const list = Array.isArray((pack as Any)?.stickers) ? (pack as Any).stickers : []
+			for (const sticker of list) add(sticker)
+			if (rows.length >= 60) break
+		}
+		fromPacks = packs.length
+	}
+
+	restStickerRows = rows.slice(0, 60)
+	log(
+		`stickers over REST: ${restStickerRows.length} ` +
+			`(${fromGuilds} server list(s), ${fromPacks} pack(s) read)`,
+	)
+	return restStickerRows
+}
+
+/** Asks Discord for each server's emoji once, for when nothing is cached yet. */
+async function fetchServerEmoji(): Promise<number> {
+	if (emojiFetchTried) return 0
+	emojiFetchTried = true
+	const ids = guildIds()
+	if (ids.length === 0) {
+		log('no servers to ask for emoji')
+		return 0
+	}
+	let action: { target: Any; name: string } | undefined
+	for (const name of ['fetchEmojiGuild', 'fetchGuildEmojis', 'fetchEmojis']) {
+		try {
+			for (const hit of lookupModules(withProps(name)) as any) {
+				const candidate = (Array.isArray(hit) ? hit[0] : hit) as Any
+				const target = candidate?.[name] ? candidate : candidate?.default
+				if (target && typeof target[name] === 'function') {
+					action = { target, name }
+					break
+				}
+			}
+		} catch (error) {
+			noteError(`looking for ${name}`, error)
+		}
+		if (action) break
+	}
+	if (!action) {
+		log('no emoji fetch action on this build; the servers emoji stay whatever the client already has')
+		return 0
+	}
+	let answered = 0
+	for (const id of ids.slice(0, 8)) {
+		try {
+			const result = action.target[action.name](id)
+			if (result && typeof (result as Promise<unknown>).then === 'function') {
+				await (result as Promise<unknown>)
+			}
+			answered += 1
+		} catch (error) {
+			log(`${action.name} for a server did not answer: ${describeError(error)}`)
+		}
+	}
+	return answered
+}
 
 export async function pushEmojiToNative(): Promise<void> {
+	const recent = collectRecentEmoji()
+	let server = collectServerEmoji()
+	if (server.rows.length === 0) {
+		// Nothing on the client at all: read the servers' emoji from Discord itself.
+		const overRest = await fetchServerEmojiOverRest()
+		if (overRest.length > 0) {
+			server = { rows: overRest, notes: [...server.notes, `${overRest.length} fetched over REST`] }
+		}
+	}
+	if (server.rows.length === 0 && !emojiFetchTried) {
+		// Still nothing: ask the client to fetch its own, then read the stores once more.
+		const answered = await fetchServerEmoji()
+		if (answered > 0) {
+			log(`the client fetched emoji for ${answered} server(s); reading the stores again`)
+			server = collectServerEmoji()
+		}
+	}
 	const rows: EmojiRow[] = []
 	const seen = new Set<string>()
 	const add = (row: EmojiRow): void => {
@@ -730,51 +1155,17 @@ export async function pushEmojiToNative(): Promise<void> {
 		seen.add(row.token)
 		rows.push(row)
 	}
-
-	// What Discord itself says he uses, so the first row is the emoji he reaches for.
-	try {
-		const emojiStore = store('EmojiStore')
-		const used = emojiStore?.getFrequentlyUsedEmojis?.() ?? []
-		const list = Array.isArray(used) ? used : Object.values(used as Any)
-		for (const emoji of list) {
-			const char = typeof emoji?.surrogates === 'string' ? emoji.surrogates : ''
-			if (!char) continue
-			add({ char, token: char, name: String(emoji?.uniqueName ?? emoji?.name ?? ''), url: '' })
-			if (rows.length >= 24) break
-		}
-	} catch (error) {
-		noteError('reading the recent emoji', error)
-	}
-
-	// The servers' own emoji, drawn as their pictures.
-	try {
-		const emojiStore = store('EmojiStore')
-		const guilds = emojiStore?.getGuilds?.() ?? {}
-		for (const guildId of Object.keys(guilds ?? {}).slice(0, 24)) {
-			const emojis = emojiStore?.getGuildEmojis?.(guildId) ?? (guilds as Any)[guildId] ?? {}
-			const list = Array.isArray(emojis) ? emojis : Object.values(emojis as Any)
-			for (const emoji of list as Any[]) {
-				const id = typeof emoji?.id === 'string' ? emoji.id : ''
-				const name = typeof emoji?.name === 'string' ? emoji.name : ''
-				if (!id || !name) continue
-				const animated = Boolean(emoji?.animated)
-				add({
-					char: '',
-					token: `<${animated ? 'a' : ''}:${name}:${id}>`,
-					name,
-					url: `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=44`,
-				})
-				if (rows.length >= 80) break
-			}
-			if (rows.length >= 80) break
-		}
-	} catch (error) {
-		noteError('reading the custom emoji', error)
-	}
-
+	for (const row of recent) add(row)
+	for (const row of server.rows) add(row)
 	for (const char of COMMON_EMOJI) add({ char, token: char, name: '', url: '' })
 
-	const custom = rows.filter((row) => row.url.length > 0).length
+	// One line per build, so the next log says where the custom emoji went without another guess.
+	log(
+		`emoji ready: ${recent.length} recent, ${server.rows.length} from his servers, ` +
+			`${COMMON_EMOJI.length} unicode`,
+	)
+	for (const note of server.notes) log(`  ${note}`)
+
 	const body = JSON.stringify(rows)
 	// The retries below ask again for a list the stores may not have had yet; when the answer is the
 	// same one, it is not worth another bridge call or another rebuild of the grid on his data.
@@ -782,15 +1173,15 @@ export async function pushEmojiToNative(): Promise<void> {
 		try {
 			await call('setEmojis', [body])
 			lastEmojiList = body
-			log(`emoji sent to the panel: ${rows.length} (${custom} from his servers)`)
+			log(`emoji sent to the panel: ${rows.length}`)
 		} catch (error) {
 			noteError('sending the emoji list', error)
 		}
 	}
-	if (custom === 0 && emojiTries < 4) {
+	if (server.rows.length === 0 && emojiTries < 4) {
 		emojiTries += 1
-		log('no custom emoji found yet; asking again in a few seconds')
-		setTimeout(() => void pushEmojiToNative(), 6000)
+		if (emojiTries === 1) log('still no server emoji; the stores are read again in a few seconds')
+		setTimeout(() => void pushEmojiToNative(), 5000)
 	}
 }
 
@@ -849,9 +1240,20 @@ export async function pushStickersToNative(): Promise<void> {
 			noteError('sending the stickers', error)
 		}
 	}
-	if (rows.length === 0 && stickerTries < 4) {
+	if (rows.length === 0) {
+		// No store had them, so they come from Discord itself: the servers' own, then the packs.
+		const overRest = await fetchStickersOverRest()
+		if (overRest.length > 0) {
+			for (const row of overRest) {
+				if (seen.has(row.id)) continue
+				seen.add(row.id)
+				rows.push(row)
+			}
+		}
+	}
+	if (rows.length === 0 && stickerTries < 3) {
 		stickerTries += 1
-		log('no stickers found yet; asking again in a few seconds')
+		if (stickerTries === 1) log('still no stickers; the stores are read again in a few seconds')
 		setTimeout(() => void pushStickersToNative(), 6000)
 	}
 }
@@ -895,6 +1297,25 @@ async function sendSticker(id: string): Promise<void> {
 		invalidEmojis: [],
 		validNonShortcutEmojis: [],
 	}
+	// The send action carries a helper that builds exactly the options a sticker message takes, so
+	// when it is there it is the right way in; the shape list below is the fallback.
+	try {
+		const helper = sendMethodOf(module, 'getSendMessageOptionsForStickers')
+		const send = sendMethodOf(module, 'sendMessage')
+		if (helper && send) {
+			const options = helper.method.apply(helper.receiver, [{ id }, false])
+			const stickerPayload = { content: '', nonce: messageNonce(), sticker_ids: [id], ttl: false, tts: false }
+			const result = send.method.apply(send.receiver, [channelId, stickerPayload, options ?? {}])
+			if (result && typeof (result as Promise<unknown>).then === 'function') {
+				await (result as Promise<unknown>)
+			}
+			log('the sticker went in through getSendMessageOptionsForStickers and sendMessage')
+			return
+		}
+	} catch (error) {
+		log(`the sticker options helper did not answer: ${describeError(error)}`)
+	}
+
 	// Every shape is awaited before the next one is tried. A method that rejects has sent nothing, so
 	// the old code's "it did not throw, we are done" left the sticker unsent whenever the first
 	// method existed but refused the payload. sendStickerMessage wants a sticker record rather than a

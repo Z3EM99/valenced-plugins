@@ -838,9 +838,10 @@ internal object Overlay {
         avatarFor = url
         Thread {
             var bitmap = download(url)
-            if (bitmap == null && url.contains(".gif")) {
+            if (bitmap == null && url.contains(".gif") && url.contains("cdn.discordapp.com")) {
                 // An animated avatar is a gif; when the cdn will not give it up, the still one is
-                // better than no picture at all.
+                // better than no picture at all. Only the cdn is rewritten: a picture he set from an
+                // outside link is used exactly as it is, extension and all.
                 bitmap = download(url.replace(".gif", ".png"))
             }
             if (bitmap == null) {
