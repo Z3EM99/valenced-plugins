@@ -63,6 +63,45 @@ export function fontShapes(): Record<string, FontShape> {
  *   Gummy    a soft light halo around the letters, the gummy look
  *   Prism    the second colour two pixels behind, at an angle, for a faceted edge
  */
+
+/** Discord's own font and effect names, by the id it applies them with */
+const FONT_NAMES: Record<number, string> = {
+	1: 'Default', 2: 'Bio Rhyme', 3: 'Cherry Bomb', 4: 'Chicle', 5: 'Compagnon', 6: 'Museo Moderno', 7: 'Neo Castel',
+	8: 'Pixelify', 9: 'Ribes', 10: 'Sinistre', 11: 'Bangers', 12: 'Zilla Slab', 13: 'Playpen Sans', 14: 'Orbitron',
+	15: 'New Rocker', 16: 'Kalam',
+}
+const EFFECT_NAMES: Record<number, string> = { 1: 'Solid', 2: 'Gradient', 3: 'Neon', 4: 'Toon', 5: 'Pop', 6: 'Gummy', 7: 'Prism' }
+
+/** The font a stored id names, and the effect a stored id names */
+export function fontNameOf(id: number | undefined): string | undefined {
+	return typeof id === 'number' ? FONT_NAMES[id] : undefined
+}
+export function effectNameOf(id: number | undefined): string | undefined {
+	return typeof id === 'number' ? EFFECT_NAMES[id] : undefined
+}
+
+/**
+ * What each effect that draws with the second colour falls back to when that colour cannot be seen. Toon and Pop draw a
+ * black edge by design, and Solid draws nothing, so their second colour is left alone.
+ */
+const SECOND_COLOUR_DEFAULTS: Record<number, string> = { 2: '#ff7ad9', 3: '#b46bff', 6: '#ffb8dd', 7: '#7ad7ff' }
+
+/**
+ * The colours as they are handed to Discord: a second colour that is black or near-black is replaced by the effect's own
+ * visible default, because a black glow on a dark background is an effect that is applied and invisible at the same time.
+ * His own colour is kept whenever it can be seen.
+ */
+export function visibleStyleColours(effectId: number | undefined, colours: Array<number | undefined> | undefined): number[] {
+	const list = Array.isArray(colours) ? colours.filter((value): value is number => typeof value === 'number') : []
+	if (list.length < 2) return list
+	const fallback = typeof effectId === 'number' ? SECOND_COLOUR_DEFAULTS[effectId] : undefined
+	if (!fallback) return list
+	const seen = visibleColour(`#${(list[1] & 0xffffff).toString(16).padStart(6, '0')}`, fallback)
+	const next = [...list]
+	next[1] = parseInt(seen.slice(1), 16)
+	return next
+}
+
 /**
  * Whether a colour can be seen as a glow or an edge: a black, near-black or unreadable colour cannot, so the effect's own
  * default is used instead. His second colour is #000000 on his device, which made a black glow on a black background -

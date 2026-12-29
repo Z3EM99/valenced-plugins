@@ -22,6 +22,7 @@ import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
 import { badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
 import { log, noteError } from './log'
+import { effectNameOf, fontNameOf, visibleStyleColours } from './fontShapes'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS, getDecorationUrl } from './ported/data'
 import {
 	bumpVersion,
@@ -1576,6 +1577,14 @@ function fakeUser(user: Any, profile: Profile): Any {
 			overrides.displayNameEffect = look.style.effectId
 			overrides.displayNameEffectId = look.style.effectId
 			overrides.display_name_effect_id = look.style.effectId
+			// The same values on their own fields, for a component that reads the record rather than the style object
+			overrides.font_id = look.style.fontId
+			overrides.font = fontNameOf(look.style.fontId)
+			overrides.fontFamily = fontNameOf(look.style.fontId)
+			overrides.font_family = fontNameOf(look.style.fontId)
+			overrides.effect_id = look.style.effectId
+			overrides.effect = effectNameOf(look.style.effectId)
+			overrides.effectName = effectNameOf(look.style.effectId)
 		}
 		if (look.name) {
 			overrides.globalName = look.name
@@ -3349,7 +3358,22 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
  * The client's own name component reads the record by id, so the record is where the pick has to be while it is drawn.
  */
 export function setPreviewLook(name: string | undefined, style: Any | undefined): void {
-	const next = name || style ? { name, style } : null
+	// The style as it is handed to the client's own component: the numbers under every spelling, the names beside them for
+	// a component that takes a family straight, and a second colour that can be seen instead of the black one it may hold
+	const handed = style
+		? {
+			...style,
+			colors: visibleStyleColours(style.effectId, style.colors),
+			font_id: style.fontId,
+			font: fontNameOf(style.fontId),
+			fontFamily: fontNameOf(style.fontId),
+			font_family: fontNameOf(style.fontId),
+			effect_id: style.effectId,
+			effect: effectNameOf(style.effectId),
+			effectName: effectNameOf(style.effectId),
+		}
+		: style
+	const next = name || handed ? { name, style: handed } : null
 	previewLook = next
 	previewLookStamp++
 	try {
