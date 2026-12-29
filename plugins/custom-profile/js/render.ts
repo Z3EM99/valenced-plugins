@@ -2805,9 +2805,22 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 	}
 
 
-	// Attached now, and again until every module has appeared: this registry fills long after the plugin starts
+	// Attached now, and again until every module has appeared: this registry fills long after the plugin starts, and until
+	// this pass has run the avatar and decoration wrappers are not in place, so a screen that drew before it has nothing.
+	// It keeps trying on its own from here, without waiting for a screen to open, and says which surfaces are still out.
 	let lateAttempts = 0
 	let lateTimer: any = null
+	let lateSaid = ''
+	const SURFACE_NAMES = ['banner', 'sheet banner', 'names', 'badges', 'badge picture', 'decoration', 'avatar', 'avatar proto']
+	const sayLate = () => {
+		const have = SURFACE_NAMES.filter(name => attached.has(name))
+		const out = SURFACE_NAMES.filter(name => !attached.has(name))
+		const line = `surfaces: attached=${have.join(',') || 'none'} missing=${out.join(',') || 'none'} (pass ${lateAttempts})`
+		// Said when the state changed, so the log carries it without a line for every pass
+		if (line === lateSaid) return
+		lateSaid = line
+		log(line)
+	}
 	const runLate = () => {
 		lateAttempts++
 		let missing = 0
@@ -2816,6 +2829,11 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 			missing = attachModulePatches(undos)
 		} catch (error) {
 			noteError('late patches', error)
+		}
+		try {
+			sayLate()
+		} catch {
+			// The status line never stops the pass.
 		}
 		try {
 			sayNameRenderer()
@@ -2839,8 +2857,8 @@ export function installRenderPatches(cleanup: (undo: () => void) => void): void 
 				}
 			}, 0)
 		}
-		if (missing > 0 && lateAttempts < 24) {
-			lateTimer = setTimeout(runLate, lateAttempts < 9 ? 700 : 2500)
+		if (missing > 0 && lateAttempts < 60) {
+			lateTimer = setTimeout(runLate, lateAttempts < 20 ? 800 : 2000)
 		} else if (missing > 0) {
 			// Nothing ever attached: one block, from the last attempt, so the count is there either way
 			saySurfaces()
