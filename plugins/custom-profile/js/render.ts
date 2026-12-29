@@ -274,6 +274,17 @@ function sizeFromToken(value: Any, depth = 0): number | undefined {
 	return 40
 }
 
+/**
+ * Whether a picture is a decoration's, and only that. `collectibles-shop` alone is not: shop tiles, profile frame layers
+ * and effects are all collectibles pictures too, and replacing those painted his ring over whole cards and every tile.
+ */
+function isDecorationPicture(uri: string, props: Any): boolean {
+	if (/avatar-decoration/.test(uri)) return true
+	return /collectibles-shop/.test(uri) && ('avatarDecoration' in props || 'avatarDecorationData' in props)
+}
+
+const ringSaid = new Set<string>()
+
 /** One entry point that can answer a decoration, answering ours for him and its own for everyone else */
 function decorationEntry(name: string, original: Any): Any {
 	return function (this: Any, ...args: Any[]) {
@@ -2018,7 +2029,13 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.avatar } }
 						} else if (uri.includes('/banners/') && uri.includes(me) && profile.banner) {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.banner } }
-						} else if (worn && /avatar-decoration|collectibles-shop/.test(uri)) {
+						} else if (worn && isDecorationPicture(uri, props)) {
+							// Said once, so a log can never be read as "the ring was drawn" when it was painted into a
+							// card-sized picture instead
+							if (!ringSaid.has('rewrite')) {
+								ringSaid.add('rewrite')
+								log(`decoration picture: replaced ${uri.slice(0, 60)} at an element with a decoration`)
+							}
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: worn.url } }
 						}
 					}

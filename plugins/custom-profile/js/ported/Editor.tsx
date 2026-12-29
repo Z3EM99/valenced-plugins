@@ -548,107 +548,6 @@ function productsFromStore(): ShopCollectible[] {
 }
 
 /**
- * The shop's own picture for one item, from the helper Discord builds those pictures with.
- *
- * The collectibles cdn answers 403 to a picture address this plugin builds itself: those addresses carry a signature
- * the client adds. So the only address that draws is the one Discord builds, and this looks for its helper under every
- * name the client has carried, then for any module with a function that names a collectible and an asset or a url.
- */
-const PICTURE_HELPERS = [
-    "getCollectiblesItemAssetUrl",
-    "getCollectibleItemAssetUrl",
-    "getCollectiblesAssetUrl",
-    "getCollectibleAssetUrl",
-    "getCollectiblesItemUrl",
-    "getShopItemAssetUrl",
-];
-let pictureHelper: { holder: any; name: string } | null | false = null;
-let pictureSaid = false;
-
-function findPictureHelper(): { holder: any; name: string } | undefined {
-    for (const name of PICTURE_HELPERS) {
-        const holder = findByProps(name);
-        if (holder && typeof holder[name] === "function") return { holder, name };
-    }
-    // A build that renamed it: any module holding one function that names a collectible and an asset or a url
-    try {
-        const found = findByPropsAll("getCollectiblesItemAssetUrl");
-        for (const holder of found) {
-            for (const key of Object.keys(holder ?? {})) {
-                if (/collectible/i.test(key) && /(asset|url)/i.test(key) && typeof holder[key] === "function") return { holder, name: key };
-            }
-        }
-    } catch {
-        // Nothing found by name.
-    }
-    return undefined;
-}
-
-/** The address inside what the helper answered: a url, a path on the client's cdn, or an object holding one */
-function usableUrl(value: any, depth = 0): string | undefined {
-    if (depth > 2 || value === null || value === undefined) return undefined;
-    if (typeof value === "string") {
-        if (value.includes("undefined") || value.includes("null")) return undefined;
-        if (value.startsWith("https://")) return value;
-        // A path the client's own cdn answers is as good as a full address
-        if (value.startsWith("/")) return `https://cdn.discordapp.com${value}`;
-        return undefined;
-    }
-    if (typeof value === "object") {
-        for (const key of ["url", "uri", "src", "assetUrl", "asset", "path"]) {
-            const found = usableUrl(value[key], depth + 1);
-            if (found) return found;
-        }
-    }
-    return undefined;
-}
-
-function shopPicture(item: any): string | undefined {
-    try {
-        if (pictureHelper === null) pictureHelper = findPictureHelper() ?? false;
-        if (!pictureHelper) {
-            if (!pictureSaid) {
-                pictureSaid = true;
-                log("shop: no picture helper found, tiles fall back to the shop's own preview fields");
-            }
-            return undefined;
-        }
-        const build = pictureHelper.holder[pictureHelper.name];
-        for (const candidate of [item, item?.asset]) {
-            if (!candidate) continue;
-            let raw: any;
-            let failure = "";
-            try {
-                raw = build(candidate);
-            } catch (error: any) {
-                failure = ` threw ${String(error?.message ?? error).slice(0, 60)}`;
-            }
-            // Whatever it answered is said once: a helper that answers nothing usable is the one case a silent
-            // return cannot be told apart from a helper that was never found
-            if (!pictureSaid) {
-                pictureSaid = true;
-                let shape: string;
-                if (raw === undefined) shape = "nothing";
-                else if (typeof raw === "string") shape = `"${raw.slice(0, 90)}"`;
-                else {
-                    try {
-                        shape = JSON.stringify(raw).slice(0, 240);
-                    } catch (error: any) {
-                        shape = `${typeof raw}, which would not stringify: ${String(error?.message ?? error).slice(0, 60)}`;
-                    }
-                }
-                log(`shop: picture helper ${pictureHelper.name} answered ${shape}${failure}`);
-            }
-            const url = usableUrl(raw);
-            if (url) return url;
-        }
-    } catch {
-        // The tiles fall back to the preview fields.
-    }
-    return undefined;
-}
-
-/**
  * What the shop answered, written into the log: its keys and what each one is, the keys of the first category and of
  * the first product's item, and the start of the answer itself. Written only when the answer held nothing this build
  * reads, so one log says what the parser has to be written against instead of another guess.
@@ -1019,10 +918,10 @@ const DecorationPicker = remember(function DecorationPicker({ selected, shop, se
             .filter(dec => !seen.has(dec.id) && !!seen.add(dec.id))
             .map(dec => {
                 const item = (dec as any).item;
+                if (item) sayFields("decoration", item);
                 // The one address form the cdn answers for a decoration, built from the item's own asset
                 const asset = (item?.asset as string | undefined) ?? ((dec as any).asset as string | undefined);
-                const url = asset ? getDecorationUrl(asset, true, 64) : shopPicture(item);
-                return { id: dec.id, name: dec.label, asset: item?.asset as string | undefined, thumbnail: url ?? undefined, fallback: asset ? getDecorationPngUrl(asset) : undefined };
+                return { id: dec.id, name: dec.label, asset: item?.asset as string | undefined, thumbnail: asset ? getDecorationUrl(asset, true, 64) : undefined, fallback: asset ? getDecorationPngUrl(asset) : undefined };
             });
     }, [shop]);
     // The sku is what the record names, and the asset is what Discord draws the picture from: both are kept, because
@@ -1071,6 +970,12 @@ function sayFields(where: string, item: any): void {
             return typeof value === "string" && (value.startsWith("http") || value.startsWith("/"));
         });
         log(`shop fields: ${where} keys ${keys.slice(0, 24).join(",")}; address-shaped ${shaped.map(key => `${key}=${String((item as any)[key]).slice(0, 60)}`).join(" | ") || "none"}`);
+        // A frame carries layers and nothing else that names a picture: what one layer holds decides the next round
+        const layers = (item as any)?.layers;
+        if (Array.isArray(layers) && layers.length) {
+            const first = layers[0] ?? {};
+            log(`shop fields: ${where} layers ${layers.length}, first ${Object.keys(first).map(key => `${key}=${JSON.stringify(first[key]).slice(0, 60)}`).join(", ").slice(0, 300)}`);
+        }
     } catch (error: any) {
         log(`shop fields: ${where} could not be read: ${String(error?.message ?? error).slice(0, 60)}`);
     }
@@ -1079,10 +984,9 @@ function sayFields(where: string, item: any): void {
 const FramePicker = remember(function FramePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(frame => {
         if (frame?.item) sayFields("frame", frame.item);
-        const own = shopPicture(frame.item);
-        const image = own ? shopThumbnail(own, thumbSizes().frame.width, thumbSizes().frame.height) : undefined;
-        const layer = frameThumbnail(frame);
-        return { id: frame.skuId, name: frame.name, thumbnail: image ?? (layer ? shopThumbnail(layer, thumbSizes().frame.width, thumbSizes().frame.height) : undefined) };
+        // A frame carries no asset, only layers: it is drawn without a picture rather than with the wrong one
+        if (frame?.item) sayFields("frame", frame.item);
+        return { id: frame.skuId, name: frame.name, thumbnail: undefined };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick frame", () => set("profileFrameId", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection loading={loading} label={t("Profile frame")} items={items} tile={EFFECT_TILE} selected={selected} fit="contain" named={true}
@@ -1092,10 +996,13 @@ const FramePicker = remember(function FramePicker({ selected, shop, set, loading
 const NameplatePicker = remember(function NameplatePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(plate => {
         if (plate?.item) sayFields("nameplate", plate.item);
+        // A nameplate carries its own asset, so the same builder is used with it
+        const asset = plate.item?.asset as string | undefined;
         return {
-        id: plate.skuId,
-        name: plate.name,
-        thumbnail: (() => { const own = shopPicture(plate.item); return own ? shopThumbnail(own, thumbSizes().nameplate.width, thumbSizes().nameplate.height) : undefined; })(),
+            id: plate.skuId,
+            name: plate.name,
+            thumbnail: asset ? getDecorationUrl(asset, true, 128) : undefined,
+            fallback: asset ? getDecorationPngUrl(asset) : undefined,
         };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick nameplate", () => {
