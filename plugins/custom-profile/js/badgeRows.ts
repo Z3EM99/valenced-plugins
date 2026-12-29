@@ -13,7 +13,8 @@
  */
 import { createElement } from 'react'
 import { Dimensions, View } from 'react-native'
-import { getModules, lookupModules } from '@valenced/modules/finders'
+import { lookupModules } from '@valenced/modules/finders'
+import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
 import { settings } from './store'
 
@@ -29,6 +30,19 @@ const MAX_ROWS = 3
 let installed = false
 let said = ''
 let wrapped = 0
+/** The component, once an element has shown it to us */
+let captured: Any = undefined
+/** The module the component was found in, so it can be wrapped and put back */
+let placed: { holder: Any; key: string; original: Any } | undefined
+let cleanupRef: ((undo: () => void) => void) | undefined
+
+/** Called from the element rewrite when an element carries badges and catalogBadges together: that is the row */
+export function noteBadgeRowsComponent(component: Any): void {
+	if (!component || typeof component !== 'function') return
+	if (captured === component) return
+	captured = component
+	tryInstall()
+}
 
 /** Whether an element draws one of our badges */
 function isBadgeElement(value: Any): boolean {
@@ -102,7 +116,7 @@ function rewrite(node: Any, depth = 0): { node: Any; badges: number; rows: numbe
 /** The component that draws the badge row, found by its name: the name survives on this build, as his log shows */
 function findBadgeRows(): { holder: Any; key: string; component: Any } | undefined {
 	try {
-		for (const [exports] of lookupModules(() => true) as unknown as Array<[Any, number]>) {
+		for (const [exports] of lookupModules(withProps()) as unknown as Array<[Any, number]>) {
 			if (typeof exports === 'function' && exports.name === 'ProfileBadgeRows') {
 				return { holder: exports, key: '', component: exports }
 			}
@@ -131,15 +145,31 @@ function findBadgeRows(): { holder: Any; key: string; component: Any } | undefin
 	return undefined
 }
 
-export function installBadgeRows(cleanup: (undo: () => void) => void): void {
-	if (installed) return
-	installed = true
-	const start = () => {
-		const found = findBadgeRows()
-		if (!found) {
-			say('badge rows: not found, the row keeps Discord\'s six')
-			return false
+/** The module a component lives in, found by the function itself */
+function findReference(component: Any): { holder: Any; key: string } | undefined {
+	try {
+		for (const [exports] of lookupModules(withProps()) as unknown as Array<[Any, number]>) {
+			if (exports === component) return { holder: exports as Any, key: '' }
+			for (const holder of [exports, exports?.default]) {
+				if (!holder || typeof holder !== 'object') continue
+				for (const key of Object.keys(holder)) {
+					if ((holder as Any)[key] === component) return { holder: holder as Any, key }
+				}
+			}
 		}
+	} catch (error) {
+		noteError('badge rows: find reference', error)
+	}
+	return undefined
+}
+
+function tryInstall(): void {
+	if (wrapped || !cleanupRef) return
+	const byName = findBadgeRows()
+	const byProps = captured ? findReference(captured) : undefined
+	const found = byName ?? (byProps ? { ...byProps, component: captured as Any } : undefined)
+	if (!found) return
+	{
 		const original = found.component
 		const wrapper = function ProfileBadgeRowsWrapped(this: Any, props: Any) {
 			const element = original.call(this, props)
@@ -162,30 +192,42 @@ export function installBadgeRows(cleanup: (undo: () => void) => void): void {
 		try {
 			;(wrapper as Any).displayName = 'ProfileBadgeRows'
 			if (found.key) (found.holder as Any)[found.key] = wrapper
-			cleanup(() => {
+			placed = { holder: found.holder as Any, key: found.key, original }
+			cleanupRef(() => {
 				try {
 					if (found.key) (found.holder as Any)[found.key] = original
 				} catch {
 					// A component that cannot be put back stays wrapped until the app restarts.
 				}
 			})
-			log('badge rows: ProfileBadgeRows wrapped, the row is laid out by us while the switch is on')
+			log('badge rows: the badge row component is wrapped, the row is laid out by us while the switch is on')
 		} catch (error) {
 			noteError('badge rows: wrap', error)
 			say('badge rows: left alone, the component could not be wrapped')
-			return false
 		}
-		return true
 	}
-	if (!start()) {
-		// The registry fills after the plugin starts: tried once more when the modules are there
-		try {
-			getModules(() => true, () => {
-				if (!wrapped) start()
-			})
-		} catch (error) {
-			noteError('badge rows: retry', error)
+}
+
+export function installBadgeRows(cleanup: (undo: () => void) => void): void {
+	if (installed) return
+	installed = true
+	cleanupRef = cleanup
+	tryInstall()
+	// The registry fills after the plugin starts, and the element that draws the row shows itself when it first draws
+	let tries = 0
+	const timer = setInterval(() => {
+		tries++
+		if (wrapped || tries > 15) {
+			clearInterval(timer)
+			if (!wrapped) say('badge rows: not found, the row keeps Discord\'s six')
+			return
 		}
+		tryInstall()
+	}, 2000)
+	try {
+		cleanup(() => clearInterval(timer))
+	} catch {
+		// A timer that cannot be cleared ends on its own.
 	}
 }
 

@@ -17,7 +17,6 @@ import { bindPorted, projectToProfile } from './bridge'
 import { syncFromStorage } from './ported/store'
 import { log, noteError } from './log'
 import { installRenderPatches, redraw } from './render'
-import { unlockNameStyles } from './entitlements'
 import { installBadgeRows } from './badgeRows'
 import SettingsScreen from './settings'
 import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
@@ -78,12 +77,6 @@ export default plugin<{ jsonStorage: Settings }>({
 				noteError('start: render patches', error)
 			}
 			try {
-				// Discord's own display name style picker, opened the way the Nitro spoofer opens its catalog
-				unlockNameStyles(cleanup)
-			} catch (error) {
-				noteError('start: name styles', error)
-			}
-			try {
 				// The badge row's own component, wrapped so the badges can be laid out in rows
 				installBadgeRows(cleanup)
 			} catch (error) {
@@ -97,7 +90,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		}, 1000)
 
-		log('Custom Profile 1.0.72 started')
+		log('Custom Profile 1.0.73 started')
 	},
 	SettingsComponent: SettingsScreen,
 })

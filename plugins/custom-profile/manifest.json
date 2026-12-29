@@ -5,7 +5,7 @@
 	"description": "Set your own name, avatar, banner, bio, colours and pronouns. Only you see the changes.",
 	"author": "Z3EM_EGY",
 	"icon": "UserCircleIcon",
-	"version": "1.0.72",
+	"version": "1.0.73",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

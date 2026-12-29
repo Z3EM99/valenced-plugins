@@ -10,8 +10,9 @@ import { useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import PortedEditorHost from './ported-host'
 import { copyLog } from './log'
+import { nameEffects, nameFonts } from './ported/discordTables'
 import { redraw } from './render'
-import { ensureBound, hasAnything, setShowAllBadges, useSettings, type Profile } from './store'
+import { ensureBound, hasAnything, saveProfile, setShowAllBadges, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -100,11 +101,61 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.72</Text>
+				<StyleList settings={settings} />
+
+				<Text style={s.foot}>Custom Profile 1.0.73</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
 			</ScrollView>
+		</View>
+	)
+}
+
+/**
+ * Discord's own display name style list, at the bottom of the settings. A plain label per style and a flat colour
+ * square, nothing drawn: the style itself is applied by Discord from the record, which is why nothing here can look
+ * different from what the profile shows.
+ */
+function StyleList({ settings }: { settings: ReturnType<typeof useSettings> }) {
+	const cosmetics = (settings.profile.cosmetics ?? {}) as Record<string, any>
+	const colors = (cosmetics.nameColors as number[] | undefined) ?? []
+	const pick = (patch: Record<string, any>) => {
+		saveProfile({ ...settings.profile, cosmetics: { ...cosmetics, ...patch } })
+		redraw()
+	}
+	const square = (color?: number) => (
+		<View style={[s.swatch, { backgroundColor: typeof color === 'number' ? `#${color.toString(16).padStart(6, '0')}` : '#ffffff' }]} />
+	)
+	return (
+		<View style={s.card}>
+			<View style={s.styleHead}>
+				<Text style={s.rowTitle}>Display name style</Text>
+				<Text style={s.rowHint}>Applied by Discord on your profile. Picked here because its own picker needs Nitro.</Text>
+			</View>
+			<View style={s.chips}>
+				{[...nameFonts()].map(font => (
+					<Pressable
+						key={`font-${font.id}`}
+						onPress={() => pick({ nameFont: font.id })}
+						style={[s.chip, cosmetics.nameFont === font.id && s.chipOn]}
+					>
+						<Text style={[s.chipText, cosmetics.nameFont === font.id && s.chipTextOn]}>{font.name}</Text>
+					</Pressable>
+				))}
+			</View>
+			<View style={s.chips}>
+				{[...nameEffects()].map(effect => (
+					<Pressable
+						key={`effect-${effect.id}`}
+						onPress={() => pick({ nameEffect: effect.id })}
+						style={[s.chip, cosmetics.nameEffect === effect.id && s.chipOn]}
+					>
+						{square(colors[0])}
+						<Text style={[s.chipText, cosmetics.nameEffect === effect.id && s.chipTextOn]}>{effect.name}</Text>
+					</Pressable>
+				))}
+			</View>
 		</View>
 	)
 }
@@ -136,4 +187,21 @@ const s = StyleSheet.create({
 		marginLeft: 14,
 	},
 	foot: { color: MUTED, fontSize: 11, marginTop: 14, lineHeight: 16 },
+	styleHead: { paddingHorizontal: 14, paddingTop: 14, paddingBottom: 6 },
+	chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 14, paddingBottom: 10 },
+	chip: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 5,
+		paddingHorizontal: 10,
+		paddingVertical: 6,
+		borderRadius: 14,
+		borderWidth: 1,
+		borderColor: LINE,
+		backgroundColor: CARD,
+	},
+	chipOn: { backgroundColor: BLUE, borderColor: BLUE },
+	chipText: { color: TEXT, fontSize: 12 },
+	chipTextOn: { color: '#ffffff', fontWeight: '600' },
+	swatch: { width: 10, height: 10, borderRadius: 2, borderWidth: StyleSheet.hairlineWidth, borderColor: LINE },
 })

@@ -21,6 +21,7 @@ import { dataToProfile, projectToProfile, signedInId } from './bridge'
 import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
 import { badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
+import { noteBadgeRowsComponent } from './badgeRows'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
 import {
@@ -778,6 +779,15 @@ function fakeUser(user: Any, profile: Profile): Any {
 		overrides.avatarDecoration = worn
 		overrides.avatarDecorationData = worn
 	}
+	// A display name style is drawn by Discord from the record: the style he picked in our settings is written here
+	const nameStyle = profile.cosmetics
+	if (nameStyle && (typeof nameStyle.nameFont === 'number' || typeof nameStyle.nameEffect === 'number')) {
+		overrides.displayNameStyles = {
+			fontId: nameStyle.nameFont ?? 0,
+			effectId: nameStyle.nameEffect ?? 0,
+			colors: nameStyle.nameColors?.filter((value: Any) => typeof value === 'number') ?? [],
+		}
+	}
 	const nameplate = profile.cosmetics?.nameplateSku
 	if (nameplate) {
 		overrides.collectibles = {
@@ -1496,6 +1506,15 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					}
 					if (props.profile && typeof props.profile === 'object' && mine(props.profile.userId ?? props.profile.id ?? props.profile.user)) {
 						next = { ...next, profile: fakeProfile(props.profile, profile) }
+					}
+					// An element carrying the badge list and the catalogue together is the badge row's own component: it is
+					// handed to the module that wraps it, so the row can be found by what it holds and not only by its name
+					if (Array.isArray(props.badges) && Array.isArray(props.catalogBadges) && typeof args[0] === 'function') {
+						try {
+							noteBadgeRowsComponent(args[0])
+						} catch (error) {
+							noteError('badge rows: note', error)
+						}
 					}
 					// The badge row: an element holding the badges of the account that is ours gets our list, and so does
 					// one already carrying a badge of ours, which is how a row drawn without an id is recognised
