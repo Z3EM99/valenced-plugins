@@ -63,6 +63,15 @@ export function roleRow(
 	stores: any,
 ): { row: Row | undefined; outcome: string } {
 	if (!row || row.type !== MESSAGE_ROW) return { row, outcome: 'not a message' }
+
+	// One owner for the text colour on a bubbled row: the jar paints the pill and the
+	// text on it, because only the jar can pick a colour that stays readable against
+	// the pill it just drew. Nothing here writes the field while the bubble is on, so
+	// the two halves never fight over it, and his own colour plugin is not undone.
+	if (current.bubbleOn !== false) {
+		return { row, outcome: 'the bubble paints the text colour' }
+	}
+
 	if (!current.textRoleColor || current.textCustomColor) {
 		return { row, outcome: 'off' }
 	}

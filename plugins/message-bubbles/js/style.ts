@@ -60,6 +60,11 @@ export function nativeStyle(current: Settings, meId = ''): string {
 		radius,
 		strokeColor: width > 0 ? colourOf(current.borderColour, '#FFFFFF') : '#00000000',
 		strokeWidth: width,
+		// The two transparency sliders, sent as the percentages the settings hold:
+		// 0 is solid, 100 is invisible. The jar paints the fill and the border with
+		// them, so the sliders change the pill and not only the preview.
+		fill: dp(current.fill, 100),
+		border: dp(current.border, 100),
 		padding,
 		textRoleColor: flag(current.textRoleColor),
 		textCustomColor: flag(current.textCustomColor),

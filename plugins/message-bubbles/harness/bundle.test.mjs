@@ -425,8 +425,10 @@ check('the style is the JSON the jar parses', () => {
 	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
 	assert.deepEqual(Object.keys(style).sort(), [
 		'avatarInside',
+		'border',
 		'color',
 		'enabled',
+		'fill',
 		'meId',
 		'mineColor',
 		'padding',
@@ -576,8 +578,9 @@ check('the settings screen draws the four controls the jar has', () => {
 		'Radius',
 		'Border width',
 		'Border colour',
+		'Fill transparency',
+		'Border transparency',
 		'Padding',
-		'Avatar inside bubble',
 		'Text',
 		'Role text colour',
 		'Custom text colour',
@@ -619,6 +622,8 @@ check('every row on the screen reaches the jar', () => {
 		['Radius', 20, 'radius'],
 		['Border width', 3, 'strokeWidth'],
 		['Padding', 12, 'padding'],
+		['Fill transparency', 35, 'fill'],
+		['Border transparency', 70, 'border'],
 	]) {
 		const row = rowFor(label)
 		assert.ok(row, `${label} is not on the screen`)
@@ -655,9 +660,9 @@ check('every row on the screen reaches the jar', () => {
 	const roleText = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 	assert.equal(roleText.textRoleColor, true)
 
-	switches('Avatar inside bubble').props.onValueChange(true)
-	const avatarStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
-	assert.equal(avatarStyle.avatarInside, true)
+	// The avatar-inside toggle is gone: the jar accepts the key and ignores it, and he
+	// does not accept a control that does nothing.
+	assert.equal(rowFor('Avatar inside bubble'), undefined, 'the avatar-inside toggle is back')
 
 	// A colour picked on the wheel is applied to the row it was opened from; with no
 	// row open it lands on the other people's colour, which is the one the jar draws
@@ -671,17 +676,36 @@ check('every row on the screen reaches the jar', () => {
 
 check('the row builder colours a message when the role switch is on', () => {
 	// The ported route: RowManager.generate builds every chat row, and the message's
-	// textColor is one field on it.
-	const world = makeWorld({ saved: { textRoleColor: true } })
+	// textColor is one field on it. With the bubble off there is no pill for the jar
+	// to paint, so this hook owns the text colour.
+	const world = makeWorld({ saved: { textRoleColor: true, bubbleOn: false } })
 	const Rows = world.finderModules[0].default
 	const row = new Rows().generate({ rowType: 1, message: { id: 'x' } })
 	assert.equal(row.message.textColor, 0xff0000, 'the row was not coloured')
 
 	// With the switch off the row is handed back exactly as the client built it.
-	const off = makeWorld()
+	const off = makeWorld({ saved: { bubbleOn: false } })
 	const RowsOff = off.finderModules[0].default
 	const untouched = new RowsOff().generate({ rowType: 1, message: { id: 'x' } })
 	assert.equal(untouched.message.textColor, 0xdbdee1)
+})
+
+check('a bubbled row keeps the text colour for the jar, so one side owns it', () => {
+	// The jar paints the pill and the text on it, so it is the only side that can pick
+	// a colour readable against that pill. This hook writes nothing while the bubble is
+	// on, which is what keeps his own colour plugin and this plugin from fighting.
+	const world = makeWorld({ saved: { textRoleColor: true, bubbleOn: true } })
+	const Rows = world.finderModules[0].default
+	const row = new Rows().generate({ rowType: 1, message: { id: 'x' } })
+	assert.equal(
+		row.message.textColor,
+		0xdbdee1,
+		'JS painted the text on a bubbled row, where the jar owns it',
+	)
+
+	// The switch still reaches the jar, which is what tells it to paint role text.
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE)[0].args[0])
+	assert.equal(style.textRoleColor, true, 'the jar was not told about role text')
 })
 
 check('a role switch that cannot attach says so instead of pretending', () => {
@@ -721,7 +745,7 @@ check('with the role switch off nothing is attached to the row builder', () => {
 })
 
 check('the role switch attaches the row hook and takes it off again', () => {
-	const world = makeWorld()
+	const world = makeWorld({ saved: { bubbleOn: false } })
 	const tree = world.exported.SettingsComponent({})
 	const roleRowNode = hosts(tree).find(node => node.props?.label === 'Role text colour')
 	assert.ok(roleRowNode, 'the role row is not on the screen')
@@ -786,21 +810,41 @@ check('the preview shows my colour, their colour, the padding and the avatar ins
 		assert.equal(style.paddingHorizontal, 14, 'the preview padding does not follow the setting')
 	}
 
-	// Avatar inside: the avatar is a child of the bubble, so the row that holds the
-	// head and the bubble has nothing beside it. Outside, the avatar comes first.
+	// The avatar always stays outside the pill, because the jar draws it outside however
+	// the key is set: a stored avatarInside true must not move it in the preview either.
 	const previewRows = worldTree =>
 		hosts(render(worldTree.exported.SettingsComponent({}))).filter(
 			node => node.props?.style?.flexDirection === 'row' && node.props?.style?.gap === 8,
 		)
-	const insideRows = previewRows(world)
-	assert.equal(insideRows.length, 2, 'the preview does not draw two message rows')
-	for (const row of insideRows) {
-		assert.equal(row.props.children.length, 1, 'the avatar is outside the bubble')
+	for (const world of [makeWorld({ saved: { avatarInside: true } }), makeWorld()]) {
+		const rows = previewRows(world)
+		assert.equal(rows.length, 2, 'the preview does not draw two message rows')
+		for (const row of rows) {
+			assert.equal(row.props.children.length, 2, 'the preview moved the avatar inside the pill')
+		}
 	}
+})
 
-	const outside = makeWorld({ saved: { avatarInside: false } })
-	for (const row of previewRows(outside)) {
-		assert.equal(row.props.children.length, 2, 'the avatar-inside setting does not reach the preview')
+check('the preview folds the pill around the text, whatever storage says', () => {
+	// The jar has no width setting: it folds the pill around the text. An old storage
+	// that still says the bubble is full width used to stretch the preview, which is
+	// the shape he saw and not the shape his phone draws.
+	for (const width of ['full', 'fit', undefined]) {
+		const world = makeWorld({ saved: width ? { width } : {} })
+		const bubbles = hosts(render(world.exported.SettingsComponent({})))
+			.map(node => node.props?.style)
+			.filter(
+				style =>
+					style &&
+					typeof style === 'object' &&
+					'paddingHorizontal' in style &&
+					typeof style.backgroundColor === 'string' &&
+					style.backgroundColor.startsWith('rgba('),
+			)
+		assert.equal(bubbles.length, 2, `the preview drew ${bubbles.length} bubbles for width ${width}`)
+		for (const style of bubbles) {
+			assert.equal(style.alignSelf, 'flex-start', `the pill stretched for width ${width}`)
+		}
 	}
 })
 

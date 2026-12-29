@@ -253,8 +253,10 @@ check('the style is the JSON the jar parses', () => {
 	const style = JSON.parse(nativeStyle(styled({})))
 	assert.deepEqual(Object.keys(style).sort(), [
 		'avatarInside',
+		'border',
 		'color',
 		'enabled',
+		'fill',
 		'meId',
 		'mineColor',
 		'padding',
@@ -282,6 +284,22 @@ check('a border brings its own colour, and no border is transparent', () => {
 	const on = JSON.parse(nativeStyle(styled({ borderWidth: 3, borderColour: '#FFFFFF' })))
 	assert.equal(on.strokeWidth, 3)
 	assert.equal(on.strokeColor, '#FFFFFF')
+})
+
+check('the two transparency sliders reach the jar as percentages', () => {
+	// They only ever changed the preview before this, which is a slider that does
+	// nothing on the phone. 0 is solid, 100 is invisible, and anything wild is held
+	// inside that range.
+	assert.equal(JSON.parse(nativeStyle(styled({ fill: 20, border: 45 }))).fill, 20)
+	assert.equal(JSON.parse(nativeStyle(styled({ fill: 20, border: 45 }))).border, 45)
+
+	const wild = JSON.parse(nativeStyle(styled({ fill: -20, border: 900 })))
+	assert.equal(wild.fill, 0)
+	assert.equal(wild.border, 100)
+
+	const odd = JSON.parse(nativeStyle(styled({ fill: '20', border: null })))
+	assert.equal(odd.fill, 20)
+	assert.equal(odd.border, 0)
 })
 
 check('the jar is never sent a value it cannot read', () => {

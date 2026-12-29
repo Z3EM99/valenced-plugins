@@ -353,7 +353,9 @@ function localAccount(): { name: string; avatar: string | null } {
 
 function BubblePreview({ current }: { current: Settings }) {
 	const me = localAccount()
-	const inside = current.avatarInside === true
+	// The jar accepts avatarInside and ignores it: every avatar stays outside the pill.
+	// The preview draws the same thing, so the two never disagree.
+	const inside = false
 	const on = current.bubbleOn !== false
 
 	const bubble = (fill: string, border: string, children: any) =>
@@ -370,7 +372,11 @@ function BubblePreview({ current }: { current: Settings }) {
 					borderRadius: radiusPx(current.radius),
 					paddingHorizontal: on ? current.padding : 0,
 					paddingVertical: on ? Math.max(0, Math.round(current.padding * 0.6)) : 0,
-					alignSelf: current.width === 'full' ? 'stretch' : 'flex-start',
+					// The jar has no width setting: it folds the pill around the text.
+					// The preview does the same, whatever an old storage says, so the
+					// two never disagree about the shape he is looking at.
+					alignSelf: 'flex-start',
+					maxWidth: '100%',
 					marginTop: 2,
 					flexDirection: 'row',
 					alignItems: 'center',
@@ -719,6 +725,14 @@ export default function SettingsScreen() {
 				),
 				colourRow('My messages', current.mine, 'mine'),
 				colourRow("Other people's", current.others, 'others'),
+				// The jar paints the fill and the border at these two percentages now,
+				// so both sliders change the pill on the phone, not only the preview.
+				React.createElement(Slider, {
+					label: 'Fill transparency',
+					value: current.fill,
+					max: 100,
+					onChange: fill => apply({ fill }),
+				}),
 				React.createElement(Slider, {
 					label: 'Radius',
 					value: current.radius,
@@ -733,26 +747,19 @@ export default function SettingsScreen() {
 				}),
 				colourRow('Border colour', current.borderColour, 'border'),
 				React.createElement(Slider, {
+					label: 'Border transparency',
+					value: current.border,
+					max: 100,
+					onChange: border => apply({ border }),
+				}),
+				React.createElement(Slider, {
 					label: 'Padding',
 					value: current.padding,
 					max: 24,
 					onChange: padding => apply({ padding }),
 				}),
-				React.createElement(
-					Row,
-					{ label: 'Avatar inside bubble' },
-					Switch
-						? React.createElement(Switch, {
-								value: current.avatarInside,
-								onValueChange: (avatarInside: boolean) =>
-									apply({ avatarInside }),
-							})
-						: React.createElement(
-								Text,
-								{ style: st.hint },
-								current.avatarInside ? 'On' : 'Off',
-							),
-				),
+				// No avatar-inside row: the jar accepts the key and ignores it, and he
+				// does not accept a control that does nothing.
 			),
 
 			React.createElement(Section, { label: 'Text' }),
@@ -813,6 +820,13 @@ export default function SettingsScreen() {
 							Text,
 							{ style: st.hint },
 							'Both are on, so the custom colour wins.',
+						)
+					: null,
+				current.bubbleOn && (current.textRoleColor || current.textCustomColor)
+					? React.createElement(
+							Text,
+							{ style: st.hint },
+							'While the bubble is on, the bubble paints the text colour, so it stays readable on the pill.',
 						)
 					: null,
 			),
@@ -941,7 +955,7 @@ const st = styles({
 	previewHead: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
 	previewName: { color: C.text, fontSize: 11.5, fontWeight: '600' },
 	previewTime: { color: C.muted, fontSize: 9.5 },
-	previewText: { color: C.text, fontSize: 11.5 },
+	previewText: { color: C.text, fontSize: 11.5, flexShrink: 1 },
 	avatar: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
 	copyRow: {
 		backgroundColor: C.card,
