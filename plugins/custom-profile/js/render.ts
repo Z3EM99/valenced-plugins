@@ -629,27 +629,53 @@ function badgeList(profile: Profile): Any[] | undefined {
  */
 let allBadgesRow: Any = null
 let badgeComponentRef: Any = null
+
+/** Whether a value is one badge's own data, and not a React element or a translated string object */
+function looksLikeBadge(value: Any): boolean {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+	if (value.$$typeof !== undefined || typeof value.type === 'function' || typeof value.type === 'string') return false
+	const id = value.id ?? value.badge_id
+	if (typeof id !== 'string' && typeof id !== 'number') return false
+	return 'description' in value || 'icon' in value || 'iconSrc' in value || 'name' in value || 'simple_icon_url' in value
+}
+
+/** The fields of a badge that are passed on, so nothing foreign reaches the component that draws it */
+function badgeFields(badge: Any, key: string): Any {
+	const fields: Any = { key }
+	for (const name of ['id', 'badge_id', 'description', 'name', 'icon', 'iconSrc', 'simple_icon_url', 'simple_icon_raster_url', 'owned']) {
+		if (badge[name] !== undefined && typeof badge[name] !== 'object') fields[name] = badge[name]
+	}
+	return fields
+}
+
 function ourBadgeRow(): Any {
 	if (allBadgesRow) return allBadgesRow
 	allBadgesRow = function CustomProfileBadgeRow(props: Any) {
-		const list = Array.isArray(props?.badges) ? props.badges : []
-		const children: Any[] = []
-		for (let at = 0; at < list.length; at++) {
-			const badge = list[at] ?? {}
-			const key = String(badge.id ?? badge.badge_id ?? at)
-			const picture = typeof badge.iconSrc === 'string' ? badge.iconSrc : typeof badge.simple_icon_url === 'string' ? badge.simple_icon_url : undefined
-			let drawn: Any = null
-			if (badgeComponentRef) {
-				try {
-					drawn = createElement(badgeComponentRef, { ...badge, key })
-				} catch {
-					drawn = null
+		// Only a list of badge data is ever drawn here. Anything else draws an empty row: this component must never hand
+		// React an object it did not build itself.
+		try {
+			const list = Array.isArray(props?.badges) ? props.badges.filter(looksLikeBadge) : []
+			const children: Any[] = []
+			for (let at = 0; at < list.length; at++) {
+				const badge = list[at]
+				const key = String(badge.id ?? badge.badge_id ?? at)
+				const picture = typeof badge.iconSrc === 'string' ? badge.iconSrc : typeof badge.simple_icon_url === 'string' ? badge.simple_icon_url : undefined
+				let drawn: Any = null
+				if (badgeComponentRef) {
+					try {
+						drawn = createElement(badgeComponentRef, badgeFields(badge, key))
+					} catch {
+						drawn = null
+					}
 				}
+				if (!drawn && picture) drawn = createElement(Image, { key, source: { uri: picture }, style: { width: 20, height: 20, marginRight: 4 } })
+				if (drawn) children.push(drawn)
 			}
-			if (!drawn && picture) drawn = createElement(Image, { key, source: { uri: picture }, style: { width: 20, height: 20, marginRight: 4 } })
-			if (drawn) children.push(drawn)
+			return createElement(View, { style: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' } }, ...children)
+		} catch (error) {
+			noteError('badges: show all row', error)
+			return null
 		}
-		return createElement(View, { style: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' } }, ...children)
 	}
 	return allBadgesRow
 }
@@ -1421,6 +1447,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						return
 					}
 					let next: Any = props
+					// Set only when the row is drawn by us: then these are the props it gets, and nothing else
+					let rowProps: Any = null
 					if (blankOverflow) next = { ...next, children: '' }
 					// The element that draws a user or a profile is handed ours instead of the record the server sent:
 					// this is the route that does not need a module name, because it acts on the props being drawn
@@ -1459,14 +1487,30 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 								if (settings().showAllBadges) {
 									const all = ours.length
 									next = { ...next, maxBadges: all, maxVisibleBadges: all, maxVisible: all, limit: all, showAllBadges: true, showAll: true }
-									// A row element is a small element: when the props are only the id and the list, the row is
-									// drawn by us, so nothing is collapsed and no count is added
-									if (Object.keys(props).length <= 10) {
-										args[0] = ourBadgeRow()
-										if (!showAllSaid) {
+									// The row is drawn by us only when the element is positively the row itself: it carries the
+									// badge list, every entry of that list is badge data, and it has no children of its own. An
+									// ancestor card carries a rendered child or a translated string in `children`, and replacing
+									// one is what took a screen down, so anything else is left exactly as it is.
+									const originalType = args[0]
+									try {
+										// What we draw is our own list, so that is the list whose shape is checked
+										const rowItself = ours.every(looksLikeBadge) && !('children' in props) && Object.keys(props).length <= 10
+										if (rowItself) {
+											args[0] = ourBadgeRow()
+											// Only what we built is handed on: none of the original props reach our component
+											rowProps = { badges: ours }
+											if (!showAllSaid) {
+												showAllSaid = true
+												log(`badges: show all drew the row itself, ${all} badges`)
+											}
+										} else if (!showAllSaid) {
 											showAllSaid = true
-											log(`badges: show all drew the row itself, ${all} badges`)
+											log(`badges: show all left the element alone, props: ${Object.keys(props).slice(0, 12).join(',')}`)
 										}
+									} catch (error) {
+										// A guess that cannot be checked is not acted on
+										args[0] = originalType
+										noteError('badges: show all', error)
 									}
 								}
 								if (!rowPropsSaid) {
@@ -1528,7 +1572,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (props.banner === CUSTOM_BANNER && profile.banner && !props.source) {
 						next = { ...next, source: { uri: profile.banner } }
 					}
-					if (next !== props) args[1] = next
+					if (rowProps) args[1] = rowProps
+					else if (next !== props) args[1] = next
 				} catch {
 					// The element goes out as it was.
 				}
