@@ -107,6 +107,13 @@ val chatBubbles = plugin {
         registerNativeMethod("$ID.takeHideRequest") { args -> Overlay.takeHideRequest() }
         registerNativeMethod("$ID.setDms") { args -> Overlay.setDms(args.firstOrNull() as? String) }
         registerNativeMethod("$ID.takePickedChannel") { args -> Overlay.takePickedChannel() }
+        registerNativeMethod("$ID.setEmojis") { args -> Overlay.setEmojis(args.firstOrNull() as? String) }
+        registerNativeMethod("$ID.setStickers") { args -> Overlay.setStickers(args.firstOrNull() as? String) }
+        registerNativeMethod("$ID.takeSticker") { args -> Overlay.takeSticker() }
+        registerNativeMethod("$ID.setPanelNote") { args ->
+            Overlay.setPanelNote(args.firstOrNull() as? String)
+            null
+        }
         registerNativeMethod("$ID.setAppState") { args ->
             Overlay.setAppState(args.firstOrNull() as? String)
             null
@@ -131,6 +138,21 @@ val chatBubbles = plugin {
 }
 
 private val MENTION = Regex("@[\\w.\\-]+")
+
+/** One cell of the panel's emoji picker: a character, or a custom emoji and its picture. */
+internal data class EmojiCell(
+    val char: String,
+    val token: String,
+    val name: String,
+    val url: String,
+)
+
+/** One cell of the panel's sticker picker. */
+internal data class StickerCell(
+    val id: String,
+    val name: String,
+    val url: String,
+)
 
 /** One row of the panel's conversation list. */
 internal data class DmRow(
@@ -228,6 +250,21 @@ internal object Overlay {
     private var dmListWindow: WindowManager? = null
     private var dmListView: View? = null
     private var pendingPick = ""
+
+    // The picker the panel's smiley button opens: emoji, and stickers when this build has any.
+    private val emojiCells = ArrayList<EmojiCell>()
+    private val stickerCells = ArrayList<StickerCell>()
+    private var pickerWindow: WindowManager? = null
+    private var pickerView: View? = null
+    private var pendingSticker: String? = null
+    private var panelNote = ""
+
+    // The X the bubble is dragged down to, and whether it is under the finger right now.
+    private var dismissWindow: WindowManager? = null
+    private var dismissView: DismissTarget? = null
+    private var overDismiss = false
+    private var dismissCx = 0f
+    private var dismissCy = 0f
     private var lastScriptPing = 0L
     private var scriptGone = false
     private var watchdog: Runnable? = null
@@ -288,6 +325,7 @@ internal object Overlay {
         stopWatchdog()
         closeConfirm()
         closeColorWheel()
+        closeDismissTarget()
         closePanel("plugin stopped")
         removeBubble("plugin stopped")
         note("native half stopped")
@@ -355,6 +393,7 @@ internal object Overlay {
         lastChatSignature = signature
 
         main.post {
+            bubbleView?.setLabel(parsed.channelName)
             bubbleView?.setUnread(parsed.unread)
             bubbleView?.invalidate()
             if (panelOpen && changed) panelView?.show(parsed, avatar, myAvatar)
@@ -394,6 +433,74 @@ internal object Overlay {
         val picked = pendingPick
         pendingPick = ""
         return picked.ifEmpty { null }
+    }
+
+    /** The emoji the picker offers: his recent ones, his servers' custom ones, a common set. */
+    fun setEmojis(json: String?): Map<String, Any?> {
+        if (json == null || json.isEmpty()) return snapshot()
+        try {
+            val array = JSONArray(json)
+            emojiCells.clear()
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val token = item.optString("token", "")
+                if (token.isEmpty()) continue
+                emojiCells.add(
+                    EmojiCell(
+                        char = item.optString("char", ""),
+                        token = token,
+                        name = item.optString("name", ""),
+                        url = item.optString("url", ""),
+                    ),
+                )
+            }
+            note("emoji ready in the picker: ${emojiCells.size}")
+            main.post { if (pickerView != null) rebuildPicker() }
+        } catch (t: Throwable) {
+            note("the emoji list could not be read: ${t.javaClass.simpleName}: ${t.message}")
+        }
+        return snapshot()
+    }
+
+    /** The stickers the picker offers, if this build found any. */
+    fun setStickers(json: String?): Map<String, Any?> {
+        if (json == null || json.isEmpty()) return snapshot()
+        try {
+            val array = JSONArray(json)
+            stickerCells.clear()
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id", "")
+                if (id.isEmpty()) continue
+                stickerCells.add(
+                    StickerCell(
+                        id = id,
+                        name = item.optString("name", ""),
+                        url = item.optString("url", ""),
+                    ),
+                )
+            }
+            note("stickers ready in the picker: ${stickerCells.size}")
+            main.post { if (pickerView != null) rebuildPicker() }
+        } catch (t: Throwable) {
+            note("the sticker list could not be read: ${t.javaClass.simpleName}: ${t.message}")
+        }
+        return snapshot()
+    }
+
+    /** The sticker he tapped, taken once by the script, which sends it. */
+    fun takeSticker(): String? {
+        val id = pendingSticker
+        pendingSticker = null
+        if (id != null) note("the script took the sticker")
+        return id
+    }
+
+    /** A line for the panel to show under its field: why a sticker did not go, for instance. */
+    fun setPanelNote(text: String?) {
+        panelNote = text?.takeIf { it.isNotEmpty() } ?: ""
+        if (panelNote.isNotEmpty()) note(panelNote)
+        main.post { panelView?.setNote(panelNote) }
     }
 
     /** Size and badge, as the settings page sets them. */
@@ -693,7 +800,12 @@ internal object Overlay {
         if (url == avatarFor) return
         avatarFor = url
         Thread {
-            val bitmap = download(url)
+            var bitmap = download(url)
+            if (bitmap == null && url.contains(".gif")) {
+                // An animated avatar is a gif; when the cdn will not give it up, the still one is
+                // better than no picture at all.
+                bitmap = download(url.replace(".gif", ".png"))
+            }
             if (bitmap == null) {
                 note("their picture did not download ($url)")
                 return@Thread
@@ -806,6 +918,7 @@ internal object Overlay {
 
             val view = BubbleView(context)
             view.setSize(sizeDp)
+            view.setLabel(chat?.channelName ?: "")
             view.setUnread(chat?.unread ?: 0)
             view.setBadge(badge)
             view.setOpacity(opacity)
@@ -1021,6 +1134,7 @@ internal object Overlay {
 
     private fun removeBubble(reason: String) {
         main.post {
+            closeDismissTarget()
             val view = bubbleView
             val windowManager = bubbleWindow
             bubbleView = null
@@ -1103,7 +1217,11 @@ internal object Overlay {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downRawX).toInt()
                     val dy = (event.rawY - downRawY).toInt()
-                    if (!dragged && (abs(dx) > slop || abs(dy) > slop)) dragged = true
+                    if (!dragged && (abs(dx) > slop || abs(dy) > slop)) {
+                        dragged = true
+                        // The X appears the moment the bubble is being moved, so it is there to aim at.
+                        showDismissTarget()
+                    }
                     if (dragged) {
                         val metrics = touched.context.resources.displayMetrics
                         // The window is the largest bubble; the circle drawn inside it is smaller, so
@@ -1124,24 +1242,129 @@ internal object Overlay {
                         } catch (t: Throwable) {
                             note("updateViewLayout failed: ${t.javaClass.simpleName}: ${t.message}")
                         }
+                        // The bubble's own middle decides it, not the finger: the window is the largest
+                        // bubble and the circle sits inside it, so the finger can be a little off.
+                        val bubbleCircle = (sizeDp * metrics.density).toInt().coerceAtMost(layout.width)
+                        val centreX = layout.x + layout.width / 2f
+                        val centreY = layout.y + layout.height / 2f
+                        val reach = bubbleCircle / 2f
+                        val hit = dismissHit(centreX, centreY, reach)
+                        if (hit != overDismiss) {
+                            overDismiss = hit
+                            dismissView?.setOver(hit)
+                        }
                     }
                     true
                 }
 
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     touched.isPressed = false
                     if (dragged) {
-                        note("bubble dragged to (${layout.x},${layout.y})")
+                        if (overDismiss) {
+                            closeDismissTarget()
+                            dropToDismiss()
+                        } else {
+                            closeDismissTarget()
+                            note("bubble dragged to (${layout.x},${layout.y})")
+                        }
                     } else {
+                        closeDismissTarget()
                         note("bubble tapped at (${layout.x},${layout.y})")
                         togglePanel()
                     }
                     true
                 }
 
+                MotionEvent.ACTION_CANCEL -> {
+                    // The system took the gesture: the bubble stays where it was dropped, and the X
+                    // goes away without dismissing anything.
+                    touched.isPressed = false
+                    closeDismissTarget()
+                    true
+                }
+
                 else -> false
             }
         }
+    }
+
+    // ------------------------------------------------------------------ drag the bubble down to the X
+
+    /** Puts the X at the bottom of the screen while the bubble is being dragged. */
+    private fun showDismissTarget() {
+        if (dismissView != null) return
+        val context = appContext ?: activity?.applicationContext ?: return
+        val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        val metrics = context.resources.displayMetrics
+        val density = metrics.density
+        val side = (64 * density).toInt()
+        val lift = (96 * density).toInt()
+
+        val target = DismissTarget(context)
+        val layout = WindowManager.LayoutParams(
+            side,
+            side,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        )
+        layout.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        layout.y = lift
+        dismissCx = metrics.widthPixels / 2f
+        dismissCy = metrics.heightPixels - lift - side / 2f
+        try {
+            windowManager.addView(target, layout)
+            dismissWindow = windowManager
+            dismissView = target
+            overDismiss = false
+        } catch (t: Throwable) {
+            note("the X did not go up: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    private fun closeDismissTarget() {
+        val view = dismissView
+        val windowManager = dismissWindow
+        dismissView = null
+        dismissWindow = null
+        overDismiss = false
+        if (view == null || windowManager == null) return
+        try {
+            windowManager.removeView(view)
+        } catch (t: Throwable) {
+            note("the X did not come down: ${t.javaClass.simpleName}")
+        }
+    }
+
+    /** Whether the bubble, at this point on screen, is over the X. */
+    private fun dismissHit(centreX: Float, centreY: Float, reach: Float): Boolean {
+        if (dismissView == null) return false
+        val dx = centreX - dismissCx
+        val dy = centreY - dismissCy
+        val radius = reach + (18f * (appContext?.resources?.displayMetrics?.density ?: 1f))
+        return dx * dx + dy * dy <= radius * radius
+    }
+
+    /**
+     * Dropped on the X: the same hide the panel's Hide button does, without a question, because the
+     * drag was the answer. When the setting says a hide means off, the switch goes off with it.
+     */
+    private fun dropToDismiss() {
+        if (hideUntilMessage) {
+            hideFromPanel()
+            note("dropped on the X: the bubble comes back on the next message")
+            return
+        }
+        hideRequested = true
+        hideWasPermanent = true
+        muted = true
+        enabled = false
+        writeEnabled(false)
+        note("dropped on the X: the switch is off now")
+        closePanel("dropped on the X")
+        removeBubble("dropped on the X")
     }
 
     /**
@@ -1524,6 +1747,7 @@ internal object Overlay {
                 },
                 onHide = { askToHide() },
                 onList = { toggleDmList() },
+                onEmoji = { openEmojiPicker() },
                 onClose = { closePanel("the X in the panel") },
                 onDrag = { dx, dy -> movePanel(dx, dy) },
                 onDragEnd = { rememberPanelNow() },
@@ -1533,6 +1757,10 @@ internal object Overlay {
             )
             view.setAvatarCache(avatarCache)
             view.setSendAvailable(sendAvailable)
+            // The look is sent by the script at start now, and its background picture with it; a panel
+            // opened after a restart used to come up without either until the settings page was opened.
+            view.setPicture(panelPicture)
+            view.setNote(panelNote)
             view.show(chat, avatar, myAvatar)
 
             try {
@@ -1704,6 +1932,201 @@ internal object Overlay {
         }
     }
 
+    // ------------------------------------------------------------------ the emoji and sticker picker
+
+    /**
+     * The picker the panel's smiley opens.
+     *
+     * A grid of emoji over whatever app is behind it: his Discord recent ones first, his servers'
+     * custom emoji as their pictures, then the common set. Tapping one puts it where the caret is in
+     * the panel's field, which is exactly what typing it would do, so it goes out through the same
+     * send. Stickers follow under a heading when this build found any; a sticker is its own message
+     * on Discord's side, so tapping one sends it at once.
+     */
+    private fun openEmojiPicker() {
+        main.post {
+            if (pickerView != null) {
+                closeEmojiPicker()
+                return@post
+            }
+            val context = appContext ?: activity?.applicationContext ?: return@post
+            if (!Settings.canDrawOverlays(context)) {
+                note("the picker needs Display over other apps as well")
+                return@post
+            }
+            val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                ?: return@post
+            val metrics = context.resources.displayMetrics
+            val density = metrics.density
+
+            val scroll = ScrollView(context)
+            val layout = WindowManager.LayoutParams(
+                minOf(metrics.widthPixels - (16 * density).toInt(), (320 * density).toInt()),
+                minOf((metrics.heightPixels * 0.45f).toInt(), (360 * density).toInt()),
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            )
+            layout.gravity = Gravity.CENTER
+            try {
+                windowManager.addView(scroll, layout)
+                pickerWindow = windowManager
+                pickerView = scroll
+                rebuildPicker()
+                note("picker open: ${emojiCells.size} emoji, ${stickerCells.size} stickers")
+            } catch (t: Throwable) {
+                note("the picker did not open: ${t.javaClass.simpleName}: ${t.message}")
+            }
+        }
+    }
+
+    /** Fills the open picker from the lists the script last sent. */
+    private fun rebuildPicker() {
+        val scroll = pickerView as? ScrollView ?: return
+        val context = appContext ?: activity?.applicationContext ?: return
+        val density = context.resources.displayMetrics.density
+        val body = LinearLayout(context)
+        body.orientation = LinearLayout.VERTICAL
+        val pad = (10 * density).toInt()
+        body.setPadding(pad, pad, pad, pad)
+        body.background = GlassBackground(
+            density,
+            panelStyle.radiusDp,
+            panelStyle.bg,
+            panelStyle.border,
+            panelStyle.glass,
+            30,
+        )
+
+        val heading = TextView(context)
+        heading.text = "Emoji"
+        heading.setTextColor(fade(panelStyle.text, 0.7f))
+        heading.textSize = 12f
+        heading.typeface = Typeface.DEFAULT_BOLD
+        body.addView(heading)
+
+        if (emojiCells.isEmpty()) {
+            val empty = TextView(context)
+            empty.text = "No emoji yet."
+            empty.setTextColor(panelStyle.other)
+            empty.textSize = 12f
+            body.addView(empty)
+        } else {
+            val cellSide = (36 * density).toInt()
+            var line: LinearLayout? = null
+            var perLine = 0
+            for (cell in emojiCells) {
+                if (line == null || perLine >= 8) {
+                    val fresh = LinearLayout(context)
+                    fresh.orientation = LinearLayout.HORIZONTAL
+                    body.addView(fresh, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ))
+                    line = fresh
+                    perLine = 0
+                }
+                val cellView: View = if (cell.url.isEmpty()) {
+                    val text = TextView(context)
+                    text.text = cell.char
+                    text.textSize = 22f
+                    text.gravity = Gravity.CENTER
+                    text
+                } else {
+                    val picture = ImageView(context)
+                    picture.scaleType = ImageView.ScaleType.FIT_CENTER
+                    val cached = Pictures.cached(cell.url)
+                    if (cached != null) {
+                        picture.setImageBitmap(cached)
+                    } else {
+                        Pictures.load(cell.url) { bitmap ->
+                            picture.setImageBitmap(bitmap)
+                            picture.requestLayout()
+                        }
+                    }
+                    picture
+                }
+                val params = LinearLayout.LayoutParams(cellSide, cellSide)
+                params.setMargins((1 * density).toInt(), (1 * density).toInt(), (1 * density).toInt(), (1 * density).toInt())
+                cellView.setOnClickListener {
+                    panelView?.insertText(cell.token)
+                    note(if (cell.name.isEmpty()) "emoji put in the field" else "emoji ${cell.name} put in the field")
+                }
+                line?.addView(cellView, params)
+                perLine += 1
+            }
+        }
+
+        if (stickerCells.isNotEmpty()) {
+            val stickerHeading = TextView(context)
+            stickerHeading.text = "Stickers"
+            stickerHeading.setTextColor(fade(panelStyle.text, 0.7f))
+            stickerHeading.textSize = 12f
+            stickerHeading.typeface = Typeface.DEFAULT_BOLD
+            val headingParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            headingParams.topMargin = (10 * density).toInt()
+            body.addView(stickerHeading, headingParams)
+
+            val side = (64 * density).toInt()
+            var line: LinearLayout? = null
+            var perLine = 0
+            for (cell in stickerCells) {
+                if (line == null || perLine >= 4) {
+                    val fresh = LinearLayout(context)
+                    fresh.orientation = LinearLayout.HORIZONTAL
+                    body.addView(fresh, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ))
+                    line = fresh
+                    perLine = 0
+                }
+                val picture = ImageView(context)
+                picture.scaleType = ImageView.ScaleType.FIT_CENTER
+                val cached = Pictures.cached(cell.url)
+                if (cached != null) {
+                    picture.setImageBitmap(cached)
+                } else {
+                    Pictures.load(cell.url) { bitmap ->
+                        picture.setImageBitmap(bitmap)
+                        picture.requestLayout()
+                    }
+                }
+                val params = LinearLayout.LayoutParams(side, side)
+                params.setMargins((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
+                picture.setOnClickListener {
+                    pendingSticker = cell.id
+                    note(if (cell.name.isEmpty()) "a sticker was picked" else "sticker ${cell.name} picked")
+                    closeEmojiPicker()
+                }
+                line?.addView(picture, params)
+                perLine += 1
+            }
+        }
+
+        scroll.removeAllViews()
+        scroll.addView(body)
+    }
+
+    private fun closeEmojiPicker() {
+        val view = pickerView
+        val windowManager = pickerWindow
+        pickerView = null
+        pickerWindow = null
+        if (view == null || windowManager == null) return
+        try {
+            windowManager.removeView(view)
+            note("picker closed")
+        } catch (t: Throwable) {
+            note("picker removeView failed: ${t.javaClass.simpleName}")
+        }
+    }
+
     fun closePanel(reason: String) {
         main.post {
             val view = panelView
@@ -1713,6 +2136,7 @@ internal object Overlay {
             panelWindow = null
             panelOpen = false
             closeDmList()
+            closeEmojiPicker()
             if (view == null || windowManager == null) return@post
             try {
                 windowManager.removeView(view)
@@ -1857,7 +2281,54 @@ internal object Overlay {
     }
 }
 
+/** The X at the bottom of the screen: the bubble is dropped on it to dismiss it. */
+internal class DismissTarget(context: Context) : View(context) {
+    private val density = context.resources.displayMetrics.density
+    private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * density
+        strokeCap = Paint.Cap.ROUND
+    }
+    private var over = false
+
+    init {
+        setBackgroundColor(Color.TRANSPARENT)
+    }
+
+    /** Red and solid while the bubble is over it, so it is clear what letting go will do. */
+    fun setOver(value: Boolean) {
+        if (over == value) return
+        over = value
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val radius = minOf(width, height) / 2f
+        val centreX = width / 2f
+        val centreY = height / 2f
+        disc.color = if (over) 0xFFF23F43.toInt() else 0xD91E1F24.toInt()
+        canvas.drawCircle(centreX, centreY, radius, disc)
+        cross.color = if (over) 0xFFFFFFFF.toInt() else 0xFFE3E5E8.toInt()
+        val arm = radius * 0.32f
+        canvas.drawLine(centreX - arm, centreY - arm, centreX + arm, centreY + arm, cross)
+        canvas.drawLine(centreX + arm, centreY - arm, centreX - arm, centreY + arm, cross)
+    }
+}
+
 /** The bubble: the chat's avatar in a circle, with the unread count on the corner. */
+/** The first letters of a name, at most two: "CutieMahiroChan" gives "C", "John Doe" gives "JD". */
+internal fun initialsOf(name: String): String {
+    val words = name.trim().split(' ', '.', '_', '-').filter { it.isNotEmpty() }
+    val letters = StringBuilder()
+    for (word in words) {
+        val first = word.firstOrNull { it.isLetterOrDigit() } ?: continue
+        letters.append(first.uppercaseChar())
+        if (letters.length >= 2) break
+    }
+    return letters.toString()
+}
+
 /** Reads a colour from the settings: "#rrggbb", "#aarrggbb", a number, or nothing. */
 internal fun colorOf(value: Any?, fallback: Int): Int {
     return try {
@@ -1912,6 +2383,12 @@ internal class BubbleView(context: Context) : View(context) {
     }
     private val oval = RectF()
     private val clip = Path()
+    private val initialsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private var label = ""
     private var unread = 0
     private var showBadge = true
     private var showRing = true
@@ -1936,6 +2413,11 @@ internal class BubbleView(context: Context) : View(context) {
 
     fun setAvatar(bitmap: Bitmap?) {
         avatar = bitmap
+    }
+
+    /** Who the bubble stands for, so a chat with no picture still reads as that chat. */
+    fun setLabel(text: String) {
+        label = text
     }
 
     fun setBadge(show: Boolean) {
@@ -1985,18 +2467,27 @@ internal class BubbleView(context: Context) : View(context) {
             val source = Rect(0, 0, picture.width, picture.height)
             canvas.drawBitmap(picture, source, oval, avatarPaint)
         } else {
-            // Everything here is measured from the circle itself, so the person sits inside the
-            // bubble at every size instead of hanging out of the bottom.
-            val centreX = oval.centerX()
-            val headRadius = diameter * 0.135f
-            canvas.drawCircle(centreX, oval.top + diameter * 0.34f, headRadius, placeholder)
-            val shoulders = RectF(
-                centreX - diameter * 0.26f,
-                oval.top + diameter * 0.60f,
-                centreX + diameter * 0.26f,
-                oval.top + diameter * 0.93f,
-            )
-            canvas.drawOval(shoulders, placeholder)
+            // No picture: their initials, in the middle of the disc. The outline of a person that
+            // used to be drawn here read as nothing at all on a phone, which is what "it shows only
+            // a blue background" was about.
+            val letters = initialsOf(label)
+            if (letters.isEmpty()) {
+                val centreX = oval.centerX()
+                val headRadius = diameter * 0.135f
+                canvas.drawCircle(centreX, oval.top + diameter * 0.34f, headRadius, placeholder)
+                val shoulders = RectF(
+                    centreX - diameter * 0.26f,
+                    oval.top + diameter * 0.60f,
+                    centreX + diameter * 0.26f,
+                    oval.top + diameter * 0.93f,
+                )
+                canvas.drawOval(shoulders, placeholder)
+            } else {
+                initialsPaint.textSize = diameter * if (letters.length > 1) 0.34f else 0.42f
+                initialsPaint.alpha = (alpha * 0.95f).toInt().coerceIn(0, 255)
+                val baseline = oval.centerY() - (initialsPaint.descent() + initialsPaint.ascent()) / 2f
+                canvas.drawText(letters, oval.centerX(), baseline, initialsPaint)
+            }
         }
         canvas.restore()
 
@@ -2158,6 +2649,7 @@ internal class PanelView(
 	private val onSend: (String) -> Unit,
 	private val onHide: () -> Unit,
 	private val onList: () -> Unit = {},
+	private val onEmoji: () -> Unit = {},
 	private val onClose: () -> Unit,
 	private val onDrag: (Int, Int) -> Unit = { _, _ -> },
 	private val onDragEnd: () -> Unit = {},
@@ -2385,6 +2877,19 @@ internal class PanelView(
 			if (!hasFocus) onFocus(false)
 		}
 		field = input
+
+		// Emoji and stickers sit where Discord's own composer keeps them: a smiley at the left of the
+		// field. It is always there, because the picker always has the common set to offer.
+		val emoji = TextView(context)
+		emoji.text = "\uD83D\uDE0A"
+		emoji.textSize = 20f
+		emoji.gravity = Gravity.CENTER
+		emoji.setPadding(0, 0, (8 * density).toInt(), 0)
+		emoji.setOnClickListener { onEmoji() }
+		val emojiParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+		emojiParams.rightMargin = (4 * density).toInt()
+		row.addView(emoji, emojiParams)
+
 		row.addView(input, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
 		val button = TextView(context)
@@ -2419,6 +2924,30 @@ internal class PanelView(
 		val noteParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
 		noteParams.topMargin = (6 * density).toInt()
 		addView(note, noteParams)
+	}
+
+	/** Puts an emoji where the caret is, so one tapped in the picker lands in the message. */
+	fun insertText(text: String) {
+		val input = field ?: return
+		if (text.isEmpty()) return
+		val editable = input.text ?: return
+		val start = input.selectionStart.coerceAtLeast(0)
+		val end = input.selectionEnd.coerceAtLeast(0)
+		editable.replace(minOf(start, end), maxOf(start, end), text)
+		input.setSelection(minOf(start, end) + text.length)
+		input.requestFocus()
+	}
+
+	/** A line under the field: why a sticker did not go, for instance. Empty hides it again. */
+	fun setNote(text: String) {
+		val line = warning ?: return
+		if (text.isEmpty()) {
+			line.text = if (sendReady) "" else "Sending is not available on this build"
+			line.visibility = if (sendReady) View.GONE else View.VISIBLE
+			return
+		}
+		line.text = text
+		line.visibility = View.VISIBLE
 	}
 
 	/** The window is focusable again: take the field and bring the keyboard up. */

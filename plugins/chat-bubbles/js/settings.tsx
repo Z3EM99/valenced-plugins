@@ -13,6 +13,7 @@ import {
 	setSettingsOpen,
 } from './native'
 import type { Snapshot } from './native'
+import { bubbleOptions } from './look'
 import { THEMES, bind, settings, update, useSettings } from './store'
 import type { Settings as SettingsShape } from './store'
 
@@ -172,12 +173,6 @@ function Button({ label, onPress }: { label: string; onPress: () => void }) {
 }
 
 /** "#rrggbb" plus an alpha byte, for the native half, which takes colours as 32-bit ints. */
-function hex8(colour: string, alpha: string): string {
-	const clean = (colour || '#000000').replace('#', '')
-	const six = clean.length >= 6 ? clean.slice(-6) : clean.padEnd(6, '0')
-	return `#${alpha}${six}`
-}
-
 /** Hex to hue/saturation/brightness, and back, for the wheel. */
 function hexToHsv(hex: string): { h: number; s: number; v: number } {
 	const clean = (hex || '#000000').replace('#', '')
@@ -733,48 +728,9 @@ export default function SettingsPage({ api }: { api: any }) {
 	}, [refresh])
 
 	useEffect(() => {
-		void setOptions({
-			sizeDp: values.sizeDp,
-			badge: values.badge,
-			opacity: values.opacity,
-			onlyUnread: values.onlyUnread,
-			hideUntilMessage: values.hideUntilMessage,
-			autoHideInDiscord: values.autoHideInDiscord,
-			ringOn: values.ringOn,
-			ringColor: values.ringColor,
-			ringAlpha: values.ringOpacity,
-			rememberPanel: values.rememberPanel,
-			style: {
-				theme: values.theme,
-				bg: hex8(values.panelBg, values.glass ? '8c' : 'ff'),
-				border: hex8(values.panelBorder, '8c'),
-				text: hex8(values.panelText, 'ff'),
-				name: hex8(values.panelName, 'ff'),
-				nameMine: hex8(values.panelNameMine, 'ff'),
-				nameOther: hex8(values.panelNameOther, 'ff'),
-				mine: hex8(values.panelMine, 'ff'),
-				other: hex8(values.panelOther, 'ff'),
-				radiusDp: values.panelRadius,
-				widthDp: values.panelWidth,
-				heightDp: values.panelHeight,
-				msgSp: values.msgSize,
-				nameSp: values.nameSize,
-				titleSp: values.nameSize + 4,
-				gapDp: values.gap,
-				sendColor: hex8(values.sendColor, 'ff'),
-				sendText: hex8(values.sendText, 'ff'),
-				fieldColor: hex8(values.fieldColor, 'ff'),
-				showHeader: values.showHeader,
-				showAvatar: values.showAvatar,
-				showClose: values.showClose,
-				showHide: values.showHide,
-				avatarBeside: values.avatarBeside,
-				imageUrl: values.bgImage,
-				blur: values.bgBlur,
-				dim: values.bgDim,
-				glass: values.glass,
-			},
-		}).catch((error) => noteError('applying the options', error))
+		void setOptions(bubbleOptions(values)).catch((error) =>
+			noteError('applying the options', error),
+		)
 	}, [
 		values.sizeDp,
 		values.badge,

@@ -5,7 +5,7 @@ import * as DiscordFinders from '@valenced/discord/utils/modules/finders'
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
-import { call } from './native'
+import { call, setPanelNote } from './native'
 import { settings } from './store'
 
 /**
@@ -418,16 +418,26 @@ function recipientsOf(channel: Any | undefined): string[] {
 	return list.filter((id: unknown) => typeof id === 'string' && id.length > 0) as string[]
 }
 
-/** A user's picture at panel size, or nothing when the store will not say. */
+/**
+ * A user's picture at panel size, built from the fields the record carries.
+ *
+ * This used to ask the record for `getAvatarURL`, which the stores do not always answer with: when
+ * it was missing the url came back empty, no picture was ever drawn, and the bubble sat there as a
+ * blue disc with the placeholder on it. The id and the avatar hash are on the record itself, so the
+ * url is built here instead, the same way the group icon already was.
+ *
+ * A user with no picture of their own gets nothing back rather than Discord's default avatar: that
+ * one is the blurple logo, which is the same blue disc by another name. The native half draws their
+ * initials instead.
+ */
 function avatarOf(user: Any | undefined): string {
 	if (!user) return ''
-	try {
-		const url = user.getAvatarURL?.(null, 128) ?? user.getAvatarURL?.(undefined, 128) ?? ''
-		return typeof url === 'string' ? url : ''
-	} catch (error) {
-		noteError('getAvatarURL', error)
-		return ''
-	}
+	const id = typeof user.id === 'string' ? user.id : ''
+	if (!id) return ''
+	const hash = typeof user.avatar === 'string' ? user.avatar : ''
+	if (!hash) return ''
+	const extension = hash.startsWith('a_') ? 'gif' : 'png'
+	return `https://cdn.discordapp.com/avatars/${id}/${hash}.${extension}?size=128`
 }
 
 /** The name a group goes by: its own name if it has one, otherwise the members, him aside. */
@@ -542,31 +552,63 @@ async function fetchHistory(id: string): Promise<void> {
 	if (fetchedFor === id || fetching) return
 	fetchedFor = id
 	fetching = true
+	let worked = false
 	try {
-		let action: Any | undefined
-		for (const found of lookupModules(withProps('fetchMessages')) as any) {
-			const candidate = (Array.isArray(found) ? found[0] : found) as Any
-			const target = candidate?.fetchMessages ? candidate : candidate?.default
-			if (target && typeof target.fetchMessages === 'function') {
-				action = target
-				break
+		for (const name of ['fetchMessages', 'fetchMessageHistory', 'fetchMessagesFromChannel']) {
+			let action: { target: Any; name: string } | undefined
+			try {
+				for (const found of lookupModules(withProps(name)) as any) {
+					const candidate = (Array.isArray(found) ? found[0] : found) as Any
+					const target = candidate?.[name] ? candidate : candidate?.default
+					if (target && typeof target[name] === 'function') {
+						action = { target, name }
+						break
+					}
+				}
+			} catch (error) {
+				noteError(`looking for ${name}`, error)
+			}
+			if (!action) continue
+			// Discord's own fetch has taken an id, an object and a bare limit over the years, so each
+			// shape is tried and the store is read afterwards: whichever puts messages in it wins.
+			const shapes: unknown[][] = [
+				[id],
+				[{ channelId: id, limit: 50 }],
+				[id, undefined, 50],
+			]
+			for (const args of shapes) {
+				try {
+					await action.target[action.name](...args)
+				} catch (error) {
+					log(`${name}(${args.length} argument(s)) did not answer: ${describeError(error)}`)
+					continue
+				}
+				// The store fills a moment after the promise resolves, so it is given a tick.
+				for (let wait = 0; wait < 3; wait += 1) {
+					if (rawMessages(id).length > 0) break
+					await new Promise((resolve) => setTimeout(resolve, 120))
+				}
+				const after = rawMessages(id).length
+				if (after > 0) {
+					worked = true
+					log(`fetched history through ${name}: ${after} messages`)
+					lastPush = ''
+					return
+				}
 			}
 		}
-		if (!action) {
+		if (!worked) {
 			logOnce(
 				'no-fetch',
-				'no history fetch action found; a pinned conversation stays empty until he opens it in Discord',
+				'no history fetch action answered; a chat Discord has not loaded stays empty until it is opened in Discord',
 			)
-			return
 		}
-		await action.fetchMessages(id)
-		const after = rawMessages(id).length
-		log(`fetched history for the pinned conversation: ${after} messages`)
-		lastPush = ''
 	} catch (error) {
-		log(`fetching history for the pinned conversation failed: ${describeError(error)}`)
+		log(`fetching history failed: ${describeError(error)}`)
 	} finally {
 		fetching = false
+		// A miss is not final: the next tick may find the action, so it is asked again.
+		if (!worked && fetchedFor === id) fetchedFor = ''
 	}
 }
 
@@ -639,13 +681,233 @@ export async function pushDmsToNative(): Promise<void> {
 	}
 }
 
+/**
+ * The emoji the panel's picker offers.
+ *
+ * Discord's own recent ones first, then the custom emoji of the servers he is in, then a short set
+ * of common unicode ones. That last part is always there, so the picker is never empty and the
+ * button never does nothing. A custom emoji goes in as its `<:name:id>` token, which is what
+ * Discord's own composer puts in the message, so it renders exactly as it would from Discord.
+ */
+const COMMON_EMOJI = [
+	'\u{1F600}', '\u{1F602}', '\u{1F60D}', '\u{1F60E}', '\u{1F914}', '\u{1F44D}', '\u{1F44E}',
+	'\u{1F44F}', '\u{1F64F}', '\u{1F525}', '\u{1F4AF}', '\u{2764}', '\u{1F494}', '\u{1F495}',
+	'\u{1F60A}', '\u{1F642}', '\u{1F643}', '\u{1F970}', '\u{1F618}', '\u{1F617}', '\u{1F929}',
+	'\u{1F973}', '\u{1F92F}', '\u{1F971}', '\u{1F634}', '\u{1F62D}', '\u{1F621}', '\u{1F620}',
+	'\u{1F92C}', '\u{1F44C}', '\u{270C}', '\u{1F91E}', '\u{1F91D}', '\u{1F4AA}', '\u{1F440}',
+	'\u{1F389}', '\u{2728}', '\u{1F4A5}', '\u{1F4A2}', '\u{1F4AD}', '\u{1F4A4}', '\u{1F44B}',
+	'\u{1F64C}', '\u{1F91F}', '\u{1F4C5}', '\u{1F680}', '\u{1F47B}', '\u{1F480}', '\u{1F921}',
+	'\u{1F916}', '\u{1F436}', '\u{1F431}', '\u{1F339}', '\u{1F48E}', '\u{1F3AF}', '\u{1F4AC}',
+]
+
+interface EmojiRow {
+	char: string
+	token: string
+	name: string
+	url: string
+}
+
+// A store that is not up yet when the plugin starts answers with nothing, so a list that came back
+// with no custom emoji at all is asked for again a few times before it is taken as final.
+let emojiTries = 0
+let stickerTries = 0
+
+export async function pushEmojiToNative(): Promise<void> {
+	const rows: EmojiRow[] = []
+	const seen = new Set<string>()
+	const add = (row: EmojiRow): void => {
+		if (!row.token || seen.has(row.token)) return
+		seen.add(row.token)
+		rows.push(row)
+	}
+
+	// What Discord itself says he uses, so the first row is the emoji he reaches for.
+	try {
+		const emojiStore = store('EmojiStore')
+		const used = emojiStore?.getFrequentlyUsedEmojis?.() ?? []
+		const list = Array.isArray(used) ? used : Object.values(used as Any)
+		for (const emoji of list) {
+			const char = typeof emoji?.surrogates === 'string' ? emoji.surrogates : ''
+			if (!char) continue
+			add({ char, token: char, name: String(emoji?.uniqueName ?? emoji?.name ?? ''), url: '' })
+			if (rows.length >= 24) break
+		}
+	} catch (error) {
+		noteError('reading the recent emoji', error)
+	}
+
+	// The servers' own emoji, drawn as their pictures.
+	try {
+		const emojiStore = store('EmojiStore')
+		const guilds = emojiStore?.getGuilds?.() ?? {}
+		for (const guildId of Object.keys(guilds ?? {}).slice(0, 24)) {
+			const emojis = emojiStore?.getGuildEmojis?.(guildId) ?? (guilds as Any)[guildId] ?? {}
+			const list = Array.isArray(emojis) ? emojis : Object.values(emojis as Any)
+			for (const emoji of list as Any[]) {
+				const id = typeof emoji?.id === 'string' ? emoji.id : ''
+				const name = typeof emoji?.name === 'string' ? emoji.name : ''
+				if (!id || !name) continue
+				const animated = Boolean(emoji?.animated)
+				add({
+					char: '',
+					token: `<${animated ? 'a' : ''}:${name}:${id}>`,
+					name,
+					url: `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=44`,
+				})
+				if (rows.length >= 80) break
+			}
+			if (rows.length >= 80) break
+		}
+	} catch (error) {
+		noteError('reading the custom emoji', error)
+	}
+
+	for (const char of COMMON_EMOJI) add({ char, token: char, name: '', url: '' })
+
+	const custom = rows.filter((row) => row.url.length > 0).length
+	try {
+		await call('setEmojis', [JSON.stringify(rows)])
+		log(`emoji sent to the panel: ${rows.length} (${custom} from his servers)`)
+	} catch (error) {
+		noteError('sending the emoji list', error)
+	}
+	if (custom === 0 && emojiTries < 4) {
+		emojiTries += 1
+		log('no custom emoji found yet; asking again in a few seconds')
+		setTimeout(() => void pushEmojiToNative(), 6000)
+	}
+}
+
+interface StickerRow {
+	id: string
+	name: string
+	url: string
+}
+
+/**
+ * The stickers the panel's picker offers: the servers' own first, since those work for anyone in
+ * the server, then the packs Discord lists for him. When nothing comes back the panel shows no
+ * sticker section at all, rather than a control that cannot do anything.
+ */
+export async function pushStickersToNative(): Promise<void> {
+	const rows: StickerRow[] = []
+	const seen = new Set<string>()
+	const add = (sticker: Any): void => {
+		const id = typeof sticker?.id === 'string' ? sticker.id : ''
+		if (!id || seen.has(id)) return
+		seen.add(id)
+		const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
+		rows.push({
+			id,
+			name: String(sticker?.name ?? ''),
+			url: `https://cdn.discordapp.com/stickers/${id}.${format === 4 ? 'gif' : 'png'}?size=160`,
+		})
+	}
+
+	try {
+		const stickers = store('StickerStore')
+		const guilds = stickers?.getGuilds?.() ?? {}
+		for (const guildId of Object.keys(guilds ?? {}).slice(0, 24)) {
+			const list = stickers?.getStickersByGuildId?.(guildId) ?? (guilds as Any)[guildId] ?? {}
+			const values = Array.isArray(list) ? list : Object.values(list as Any)
+			for (const sticker of values as Any[]) add(sticker)
+			if (rows.length >= 40) break
+		}
+		const packs = stickers?.getPremiumPacks?.() ?? []
+		for (const pack of Array.isArray(packs) ? packs : []) {
+			const values = Array.isArray(pack?.stickers) ? pack.stickers : []
+			for (const sticker of values) add(sticker)
+			if (rows.length >= 60) break
+		}
+	} catch (error) {
+		noteError('reading the stickers', error)
+	}
+
+	try {
+		await call('setStickers', [JSON.stringify(rows)])
+		log(`stickers sent to the panel: ${rows.length}`)
+	} catch (error) {
+		noteError('sending the stickers', error)
+	}
+	if (rows.length === 0 && stickerTries < 4) {
+		stickerTries += 1
+		log('no stickers found yet; asking again in a few seconds')
+		setTimeout(() => void pushStickersToNative(), 6000)
+	}
+}
+
+/** A line under the panel's field, so a sticker that did not go says why instead of vanishing. */
+async function tellPanel(text: string): Promise<void> {
+	try {
+		await setPanelNote(text)
+	} catch (error) {
+		noteError('telling the panel', error)
+	}
+}
+
+/**
+ * A sticker tapped in the picker.
+ *
+ * Discord sends a sticker as a message whose payload carries `sticker_ids` and no text, so the
+ * same send path the replies use is asked first for its sticker method and then, if this build
+ * has none, for the ordinary send with the sticker in the payload.
+ */
+async function sendSticker(id: string): Promise<void> {
+	if (!channelId) {
+		log('the sticker was dropped: no chat picked yet')
+		void tellPanel('No chat is open yet, so the sticker was not sent.')
+		return
+	}
+	resolveSendPath()
+	const module = sendModule
+	if (!module) {
+		log('the sticker was dropped: no send path on this build')
+		void tellPanel('Sending is not available on this build, so the sticker was not sent.')
+		return
+	}
+	const nonce = messageNonce()
+	const payload = {
+		content: '',
+		nonce,
+		ttl: false,
+		tts: false,
+		sticker_ids: [id],
+		invalidEmojis: [],
+		validNonShortcutEmojis: [],
+	}
+	for (const method of ['sendStickerMessage', 'sendSticker', 'sendMessage', '_sendMessage']) {
+		const fn = sendMethodOf(module, method)
+		if (!fn) continue
+		try {
+			const result = fn.method.apply(fn.receiver, [channelId, payload, {}])
+			log(`the sticker went in through ${fn.label}`)
+			if (result && typeof (result as Promise<unknown>).then === 'function') {
+				void (result as Promise<unknown>).then(
+					() => log('the sticker send resolved'),
+					(error: unknown) => {
+						log(`the sticker send failed: ${describeError(error)}`)
+						void tellPanel('That sticker could not be sent.')
+					},
+				)
+			}
+			return
+		} catch (error) {
+			log(`sending the sticker through ${fn.label} threw: ${describeError(error)}`)
+		}
+	}
+	log('the sticker was dropped: nothing took it')
+	void tellPanel('Stickers are not available on this build, so it was not sent.')
+}
+
 /** Builds the payload the native half draws, and hands it over. */
 export async function pushChatToNative(): Promise<void> {
 	const started = Date.now()
 	const newest = pinnedChat() ?? newestDm()
-	if (pinnedChannelId && newest && newest.messages.length === 0) {
-		// Pinned and nothing cached: ask Discord for it, and let the next push show it.
-		void fetchHistory(pinnedChannelId)
+	if (newest && newest.messages.length === 0) {
+		// Discord only keeps the messages it has loaded, so a chat this session never opened holds
+		// nothing: the panel then showed only what arrived while the bubble was up, which reads as
+		// "no previous messages". Ask Discord for them once and let the next push draw them.
+		void fetchHistory(newest.id)
 	}
 	const picked = Date.now() - started
 	if (picked > 400) log(`picking the chat took ${picked}ms`)
@@ -889,6 +1151,14 @@ function signatureOf(method: (...args: any[]) => unknown): string {
 
 /** Takes a reply typed in the panel, if there is one, and sends it through Discord. */
 export async function flushPendingSend(): Promise<void> {
+	// A sticker tapped in the picker goes on its own: it is a message of its own on Discord's side.
+	try {
+		const sticker = (await call<string | null>('takeSticker')) ?? null
+		if (sticker) await sendSticker(sticker)
+	} catch (error) {
+		noteError('takeSticker', error)
+	}
+
 	let text: string | null = null
 	try {
 		text = (await call<string | null>('takeSend')) ?? null
@@ -1309,6 +1579,9 @@ const REST_SHAPES: SendShape[] = [
 /** The panel opening clears the count, the way opening the chat would. */
 export function clearUnread(): void {
 	const messages = rawMessages(channelId)
+	// The panel is on screen and the store has nothing for this chat: ask for it now rather than
+	// leave the panel on "No messages yet" until he opens the chat in Discord.
+	if (channelId && messages.length === 0) void fetchHistory(channelId)
 	const me = currentUserId()
 	const marker = newestMessageId(messages.filter((message) => message.author?.id !== me))
 	if (marker) localMarker = marker

@@ -82,5 +82,17 @@ export const setAppState = (state: string): Promise<null> => call<null>('setAppS
 /** The DM list the panel draws, newest activity first. */
 export const setDms = (json: string): Promise<unknown> => call('setDms', [json])
 
+/** The emoji the panel's picker offers: his recent ones, his servers' custom ones, a common set. */
+export const setEmojis = (json: string): Promise<unknown> => call('setEmojis', [json])
+
+/** The stickers the panel's picker offers, if this build has any. */
+export const setStickers = (json: string): Promise<unknown> => call('setStickers', [json])
+
+/** The sticker he tapped in the picker, taken once by the script and sent. */
+export const takeSticker = (): Promise<string | null> => call<string | null>('takeSticker')
+
+/** A line for the panel to show under the field, e.g. why a sticker did not go. */
+export const setPanelNote = (text: string): Promise<null> => call<null>('setPanelNote', [text])
+
 /** A conversation he picked from the panel's list, if he picked one since the last ask. */
 export const takePickedChannel = (): Promise<string | null> => call<string | null>('takePickedChannel')

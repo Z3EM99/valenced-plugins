@@ -6,9 +6,12 @@ import {
 	pinChannel,
 	pushChatToNative,
 	pushDmsToNative,
+	pushEmojiToNative,
+	pushStickersToNative,
 	resolveSendPath,
 	subscribeToMessages,
 } from './chat'
+import { bubbleOptions } from './look'
 import {
 	closePanel,
 	getState,
@@ -79,20 +82,11 @@ export default plugin({
 		let ticks = 0
 		let pickBridgeWarned = false
 
+		// The whole look goes over at start, not only from the settings page: without it a panel
+		// opened after a restart drew the shipped colours and never the background picture.
 		const applyOptions = async () => {
 			try {
-				const current = settings()
-				await setOptions({
-					sizeDp: current.sizeDp,
-					badge: current.badge,
-					opacity: current.opacity,
-					onlyUnread: current.onlyUnread,
-					hideUntilMessage: current.hideUntilMessage,
-					autoHideInDiscord: current.autoHideInDiscord,
-					ringOn: current.ringOn,
-					ringColor: current.ringColor,
-					ringAlpha: current.ringOpacity,
-				})
+				await setOptions(bubbleOptions(settings()))
 			} catch (error) {
 				noteError('applying the options', error)
 			}
@@ -160,6 +154,9 @@ export default plugin({
 		void applyOptions()
 		void chatTick()
 		void pushDmsToNative()
+		// The emoji and sticker lists the panel offers, sent once at start.
+		void pushEmojiToNative()
+		void pushStickersToNative()
 
 		// Discord's own message events: the count has to move while Discord is in the background,
 		// where a timer is slowed down. The timer stays as the slow safety net underneath.
