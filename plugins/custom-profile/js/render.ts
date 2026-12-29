@@ -21,7 +21,6 @@ import { dataToProfile, projectToProfile, signedInId } from './bridge'
 import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
 import { badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
-import { noteBadgeRowsComponent } from './badgeRows'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
 import {
@@ -232,6 +231,7 @@ let scrollerFoundSaid = false
 let scrollerMissSaid = false
 let rowShapeSaid = false
 let rowPropSaid = false
+let rowSliceSaid = false
 /** The list the row is answered with, and the data it was worked out from */
 let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
@@ -570,6 +570,60 @@ function describeChildren(children: Any): string {
 	const list = Array.isArray(children) ? children : [children]
 	const shown = list.slice(0, 6).map(childShape)
 	return `${list.length} ${Array.isArray(children) ? 'in a list' : 'single'}: ${shown.join(' ; ')}`
+}
+
+/** One badge's width, the gap beside it, and the margin the screen keeps on both sides */
+const BADGE_SIZE = 26
+const BADGE_GAP = 6
+const SIDE_MARGIN = 32
+const MAX_BADGE_ROWS = 3
+
+/** The component behind a type that may be a memo or a forwardRef, or undefined when it cannot be unwrapped */
+function innerComponent(type: Any): Any {
+	if (typeof type === 'function') return type
+	try {
+		if (type && typeof type === 'object') {
+			if (typeof type.type === 'function') return type.type
+			if (typeof type.render === 'function') return type.render
+		}
+	} catch {
+		// Nothing to unwrap.
+	}
+	return undefined
+}
+
+/**
+ * The badge row, drawn more than once. The element that draws it is right there in the tree, so its own type is used:
+ * the same component, handed one slice of the badge list per row. Nothing is swapped and nothing of ours is rendered
+ * inside it, so a row that cannot be sliced is left exactly as it was.
+ */
+function slicedRows(type: Any, props: Any, badges: Any[]): { node: Any; rows: number[] } | undefined {
+	const component = innerComponent(type)
+	if (!component) return undefined
+	let width = 360
+	try {
+		const measured = Dimensions.get('window').width
+		if (typeof measured === 'number' && measured > 0) width = measured
+	} catch {
+		// The default width is used.
+	}
+	const perRow = Math.max(1, Math.floor(Math.max(BADGE_SIZE, width - SIDE_MARGIN) / (BADGE_SIZE + BADGE_GAP)))
+	const slices: Any[][] = []
+	for (let at = 0; at < badges.length; at += perRow) {
+		// The last allowed row takes whatever is left, so no badge is ever dropped
+		if (slices.length === MAX_BADGE_ROWS - 1) {
+			slices.push(badges.slice(at))
+			break
+		}
+		slices.push(badges.slice(at, at + perRow))
+	}
+	if (slices.length < 2) return undefined
+	const node = createElement(
+		View,
+		{ style: { flexDirection: 'column', rowGap: 4 } },
+		...slices.map((slice, index) => createElement(component, { ...props, badges: slice, key: `cp-badge-row-${index}` })),
+	)
+	return { node, rows: slices.map(slice => slice.length) }
 }
 
 /** Whether a value holds one of our badges, looking through element props and one level of lists */
@@ -1507,13 +1561,34 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (props.profile && typeof props.profile === 'object' && mine(props.profile.userId ?? props.profile.id ?? props.profile.user)) {
 						next = { ...next, profile: fakeProfile(props.profile, profile) }
 					}
-					// An element carrying the badge list and the catalogue together is the badge row's own component: it is
-					// handed to the module that wraps it, so the row can be found by what it holds and not only by its name
-					if (Array.isArray(props.badges) && Array.isArray(props.catalogBadges) && typeof args[0] === 'function') {
-						try {
-							noteBadgeRowsComponent(args[0])
-						} catch (error) {
-							noteError('badge rows: note', error)
+					// The badge row: an element carrying the badge list and the catalogue together is the row itself, and its
+					// own type is used to draw it again once per row. Same component, same props, one slice of badges each.
+					if (settings().showAllBadges === true && Array.isArray(props.badges) && props.badges.length > 1) {
+						const typeName = typeof args[0] === 'string' ? args[0] : (args[0]?.displayName || args[0]?.name || '')
+						const isRow = Array.isArray(props.catalogBadges) || /ProfileBadgeRows/i.test(String(typeName))
+						if (isRow) {
+							try {
+								const sliced = slicedRows(args[0], props, props.badges)
+								if (sliced) {
+									args[0] = View
+									args[1] = sliced.node.props
+									if (!rowSliceSaid) {
+										rowSliceSaid = true
+										log(`badge rows: sliced ${props.badges.length} badges into rows of [${sliced.rows.join(',')}]`)
+									}
+									return
+								}
+								if (!rowSliceSaid) {
+									rowSliceSaid = true
+									log('badge rows: left alone, the type cannot be unwrapped to a component')
+								}
+							} catch (error) {
+								noteError('badge rows: slice', error)
+								if (!rowSliceSaid) {
+									rowSliceSaid = true
+									log(`badge rows: left alone, ${String((error as Any)?.message ?? error).slice(0, 60)}`)
+								}
+							}
 						}
 					}
 					// The badge row: an element holding the badges of the account that is ours gets our list, and so does
@@ -2082,6 +2157,7 @@ export function redraw(): void {
 	scrollerMissSaid = false
 	rowShapeSaid = false
 	rowPropSaid = false
+	rowSliceSaid = false
 	refreshManagedBadges()
 	for (const name of ['UserStore', 'UserProfileStore']) {
 		try {
