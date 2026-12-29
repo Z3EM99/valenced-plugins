@@ -558,6 +558,40 @@ const rowsSliced = typeof WeakSet === 'function' ? new WeakSet<object>() : undef
 const MAX_WRAPS_PER_SECOND = 50
 let wrapWindow: { at: number; counts: Map<string, number> } = { at: 0, counts: new Map() }
 let wrapStopSaid = false
+/**
+ * One line per badge row actually drawn. A probe of our own sits between the column and the row, so a row drawn more
+ * than once says so every time: the same container and the same ids means the same row rendered again, different ids
+ * means a different row. The probe is one stable type, so nothing remounts between draws.
+ */
+let rowDrawLines = 0
+const ROW_DRAW_LINES = 30
+let rowContainerSerial = 0
+let resliceSaid = false
+let rowChildrenSaid = false
+let rowHandedSaid = false
+/** The replacement already worked out for one row element, so the same element coming back gets the same answer */
+const rowReplacements: Any = typeof WeakMap === 'function' ? new WeakMap() : undefined
+function BadgeRowProbe(props: Any): Any {
+	try {
+		if (rowDrawLines < ROW_DRAW_LINES) {
+			rowDrawLines++
+			log(`badge row drawn: container ${String(props.__container)} row ${String(props.__row)} of ${String(props.__count)} [${String(props.__ids)}] under ${String(props.__under)}`)
+			if (rowDrawLines === ROW_DRAW_LINES) log('badge row: further draws not logged')
+		}
+	} catch {
+		// A diagnostic never stops a draw.
+	}
+	return props.__rowNode
+}
+/** A badge's own id, short, for the draw line */
+function badgeIdText(entry: Any): string {
+	try {
+		const id = String(entry?.id ?? entry?.badge_id ?? entry?.props?.id ?? '')
+		return id.split(PROFILE_BADGE_PREFIX).join('') || 'none'
+	} catch {
+		return 'none'
+	}
+}
 /** The list the row is answered with, and the data it was worked out from */
 let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
@@ -1028,7 +1062,7 @@ type RowPlan = { node: Any; rows: number[]; width: number; raw: number } | { rea
  * the same component, handed one slice of the badge list per row. Nothing is swapped and nothing of ours is rendered
  * inside it, so a row that cannot be sliced is left exactly as it was, and says why.
  */
-function slicedRows(type: Any, props: Any, badges: Any[]): RowPlan {
+function slicedRows(type: Any, props: Any, badges: Any[], typeName: string): RowPlan {
 	const { width, raw } = windowWidth()
 	const component = innerComponent(type)
 	if (!component) return { reason: 'the type cannot be unwrapped to a component', width, raw }
@@ -1036,6 +1070,8 @@ function slicedRows(type: Any, props: Any, badges: Any[]): RowPlan {
 	if (rows.length < 2) {
 		return { reason: `all ${badges.length} badges fit one row at ${Math.round(width)} wide (${rows[0] ?? 0} per row)`, width, raw }
 	}
+	const container = ++rowContainerSerial
+	log(`badge rows: container ${container} built inside ${typeName || 'unnamed'} (${rows.length} rows of ${badges.length} badges${props.children === undefined ? '' : ', the element carried children'})`)
 	let at = 0
 	const node = createElement(
 		View,
@@ -1051,7 +1087,15 @@ function slicedRows(type: Any, props: Any, badges: Any[]): RowPlan {
 			} catch {
 				// The marker alone has to do.
 			}
-			return createElement(component, childProps)
+			return createElement(BadgeRowProbe, {
+				key: `cp-badge-row-${index}`,
+				__container: container,
+				__row: index + 1,
+				__count: rows.length,
+				__ids: slice.slice(0, 6).map(badgeIdText).join(','),
+				__under: typeName || 'unnamed',
+				__rowNode: createElement(component, childProps),
+			})
 		}),
 	)
 	try {
@@ -2023,14 +2067,37 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 										log('badge rows: left alone, the element has no badges array')
 									}
 								} else {
-									// One slice per element: an element already sliced is never sliced again, so rows cannot stack
-									if (rowsSliced?.has(props)) return
+									// One slice per element: an element already sliced is never sliced again, so rows cannot stack.
+									// The same element coming back is handed the same replacement rather than the original row,
+									// which is what let Discord's own row draw beside ours.
+									if (rowsSliced?.has(props)) {
+										const made = rowReplacements?.get(props)
+										if (made) {
+											if (!resliceSaid) {
+												resliceSaid = true
+												log('badge rows: the same row element came back; its replacement was handed again')
+											}
+											args[0] = View
+											args[1] = made
+											return
+										}
+										return
+									}
 									rowsSliced?.add(props)
-									const plan = slicedRows(args[0], props, list)
+									if (!rowChildrenSaid) {
+										rowChildrenSaid = true
+										log(`badge rows: the row element's own children: ${props.children === undefined ? 'none' : describeChildren(props.children)}`)
+									}
+									const plan = slicedRows(args[0], props, list, String(typeName || ''))
 									if ('node' in plan) {
 										if (!withinWrapBudget(String(typeName || 'unnamed'))) return
 										args[0] = View
 										args[1] = plan.node.props
+										try {
+											rowReplacements?.set(props, plan.node.props)
+										} catch {
+											// The marker alone has to do.
+										}
 										if (!rowSliceSaid) {
 											rowSliceSaid = true
 											const from = list === ours
@@ -2062,6 +2129,13 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						if (mine(props.userId) || (carriesOurs && (who === undefined || mine(who)))) {
 							const ours = rowBadges()
 							if (ours) {
+								// A second element drawing our badges beside the row we slice would be the rows twice over, so the
+								// one that receives them is named once, with whether it is allowed to wrap
+								if (!rowHandedSaid) {
+									rowHandedSaid = true
+									const elementName = typeof args[0] === 'string' ? args[0] : (args[0]?.displayName || args[0]?.name || 'unnamed')
+									log(`badge list: handed ${ours.length} badges to ${elementName} (wrap ${settings().showAllBadges === true ? 'on' : 'off'}, element carried ${props.badges.length})`)
+								}
 								// Exactly his list, never the catalogue mixed in, and the count and ids said once per draw
 								next = { ...next, badges: ours }
 								// With the switch on the row wraps onto more lines rather than running off the edge. Only the
