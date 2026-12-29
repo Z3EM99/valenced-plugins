@@ -8,6 +8,70 @@
  */
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 
+/**
+ * The version this build was installed as, read from the loader at run time. Never a literal: a literal goes stale the
+ * moment the manifest is bumped, and a log that names the wrong build costs more than it tells.
+ *
+ * The loader holds the version as an object (`{ nums: [1, 0, 96], label?: string }`), not a string, so both shapes are
+ * read. When the loader cannot be reached the answer is `unknown`, said plainly rather than guessed.
+ */
+function versionText(value: unknown): string | undefined {
+	if (typeof value === 'string' && value) return value
+	if (value && typeof value === 'object') {
+		const { nums, label } = value as { nums?: unknown; label?: unknown }
+		if (Array.isArray(nums) && nums.length > 0 && nums.every(part => typeof part === 'number')) {
+			const text = nums.join('.')
+			return typeof label === 'string' && label ? `${text} ${label}` : text
+		}
+	}
+	return undefined
+}
+
+/** Every place the loader has been seen to hold this plugin's own manifest, nearest first */
+function readVersion(): string | undefined {
+	try {
+		const scope = globalThis as {
+			plugin?: {
+				manifest?: { version?: unknown }
+				plugin?: { manifest?: { version?: unknown } }
+				definition?: { manifest?: { version?: unknown } }
+			}
+		}
+		for (const place of [scope.plugin?.manifest?.version, scope.plugin?.plugin?.manifest?.version, scope.plugin?.definition?.manifest?.version]) {
+			const text = versionText(place)
+			if (text) return text
+		}
+	} catch {
+		// Nothing readable this time.
+	}
+	return undefined
+}
+
+let versionSaid = ''
+
+export function pluginVersion(): string {
+	return readVersion() ?? 'unknown'
+}
+
+/** Said once, the moment the loader can be read: the start line may have run before the manifest was there */
+export function sayVersionWhenKnown(): void {
+	const found = readVersion()
+	if (!found || found === versionSaid) return
+	versionSaid = found
+	log(`Custom Profile ${found} running`)
+}
+
+/** Looks again after start, in case the loader has the manifest a moment later */
+export function watchVersion(): void {
+	for (const delay of [1000, 3000, 10000]) {
+		try {
+			setTimeout(sayVersionWhenKnown, delay)
+		} catch {
+			// No timers: the settings page still says it the first time it is opened.
+		}
+	}
+}
+
 const MAX = 120
 const lines: string[] = []
 

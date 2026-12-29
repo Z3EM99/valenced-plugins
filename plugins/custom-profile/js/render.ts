@@ -275,12 +275,14 @@ function sizeFromToken(value: Any, depth = 0): number | undefined {
 }
 
 /**
- * Whether a picture is a decoration's, and only that. `collectibles-shop` alone is not: shop tiles, profile frame layers
- * and effects are all collectibles pictures too, and replacing those painted his ring over whole cards and every tile.
+ * Whether the element whose picture this is, is his: his id in the props, or his id inside the picture address itself.
+ * Nothing else counts, so another account's avatar can never be handed his ring.
  */
-function isDecorationPicture(uri: string, props: Any): boolean {
-	if (/avatar-decoration/.test(uri)) return true
-	return /collectibles-shop/.test(uri) && ('avatarDecoration' in props || 'avatarDecorationData' in props)
+function isHis(uri: string, props: Any, me: string | undefined): boolean {
+	if (!me) return false
+	const named = props?.userId ?? props?.user ?? props?.author ?? props?.profile?.userId
+	if (typeof named === 'string' ? named === me : named?.id === me || named?.userId === me) return true
+	return uri.includes(me)
 }
 
 const ringSaid = new Set<string>()
@@ -2013,7 +2015,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					// the one it was given was empty, which is what made it show on some screens and not others
 					const worn = ringFrom(profile)
 					const ringWho = props.userId ?? props.user?.id ?? props.user ?? props.profile?.userId
-					if (worn && (ringWho === undefined || mine(ringWho)) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
+					// Only an element that names him: an avatar that names nobody is not his to ring
+					if (worn && ringWho !== undefined && mine(ringWho) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
 						const ring = { asset: worn.asset, skuId: worn.sku || worn.asset, expiresAt: null }
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
 						if (!drawnSaid.has('element')) {
@@ -2029,12 +2032,11 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.avatar } }
 						} else if (uri.includes('/banners/') && uri.includes(me) && profile.banner) {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.banner } }
-						} else if (worn && isDecorationPicture(uri, props)) {
-							// Said once, so a log can never be read as "the ring was drawn" when it was painted into a
-							// card-sized picture instead
+						} else if (worn && /avatar-decoration/.test(uri) && isHis(uri, props, me)) {
+							// Said once with the element's own props, so a log settles which element this was
 							if (!ringSaid.has('rewrite')) {
 								ringSaid.add('rewrite')
-								log(`decoration picture: replaced ${uri.slice(0, 60)} at an element with a decoration`)
+								log(`decoration picture: replaced ${uri.slice(0, 60)} at ${Object.keys(props).slice(0, 14).join(',')}`)
 							}
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: worn.url } }
 						}
