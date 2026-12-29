@@ -6348,11 +6348,11 @@
     },
     "com.z3em99.vr-status": {
       "name": "VR Status",
-      "description": "Shows the VR headset on your presence, as if you were online from a Meta Quest.",
+      "description": "Shows the Meta Quest headset badge on your profile while the plugin is on.",
       "author": "Z3EM_EGY",
-      "icon": "StatusIdle",
+      "icon": "EyeIcon",
       "channels": {
-        "latest": "1.0.8"
+        "latest": "1.1.0"
       },
       "versions": {
         "1.0.8": {
@@ -6365,6 +6365,19 @@
             },
             "discord": {
               "version": "*"
+            }
+          }
+        },
+        "1.1.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.vr-status@1.1.0.zip",
+          "sha256": "ce63fcabb1bbe45f8fa2f893bd0bd1db03845dc129d4dada1e5efb5c0ce65792",
+          "size": 7495,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
             }
           }
         }
