@@ -584,6 +584,25 @@ function findPictureHelper(): { holder: any; name: string } | undefined {
     return undefined;
 }
 
+/** The address inside what the helper answered: a url, a path on the client's cdn, or an object holding one */
+function usableUrl(value: any, depth = 0): string | undefined {
+    if (depth > 2 || value === null || value === undefined) return undefined;
+    if (typeof value === "string") {
+        if (value.includes("undefined") || value.includes("null")) return undefined;
+        if (value.startsWith("https://")) return value;
+        // A path the client's own cdn answers is as good as a full address
+        if (value.startsWith("/")) return `https://cdn.discordapp.com${value}`;
+        return undefined;
+    }
+    if (typeof value === "object") {
+        for (const key of ["url", "uri", "src", "assetUrl", "asset", "path"]) {
+            const found = usableUrl(value[key], depth + 1);
+            if (found) return found;
+        }
+    }
+    return undefined;
+}
+
 function shopPicture(item: any): string | undefined {
     try {
         if (pictureHelper === null) pictureHelper = findPictureHelper() ?? false;
@@ -597,18 +616,22 @@ function shopPicture(item: any): string | undefined {
         const build = pictureHelper.holder[pictureHelper.name];
         for (const candidate of [item, item?.asset]) {
             if (!candidate) continue;
+            let raw: any;
+            let failure = "";
             try {
-                const url = build(candidate);
-                if (typeof url === "string" && url.startsWith("https://") && !url.includes("undefined") && !url.includes("null")) {
-                    if (!pictureSaid) {
-                        pictureSaid = true;
-                        log(`shop: picture helper ${pictureHelper.name} answers ${url.slice(0, 90)}`);
-                    }
-                    return url;
-                }
-            } catch {
-                // The next shape.
+                raw = build(candidate);
+            } catch (error: any) {
+                failure = ` threw ${String(error?.message ?? error).slice(0, 60)}`;
             }
+            // Whatever it answered is said once: a helper that answers nothing usable is the one case a silent
+            // return cannot be told apart from a helper that was never found
+            if (!pictureSaid) {
+                pictureSaid = true;
+                const shape = raw === undefined ? "nothing" : typeof raw === "string" ? `"${raw.slice(0, 90)}"` : `${typeof raw} ${Object.keys(raw ?? {}).slice(0, 6).join(",")}`;
+                log(`shop: picture helper ${pictureHelper.name} answered ${shape}${failure}`);
+            }
+            const url = usableUrl(raw);
+            if (url) return url;
         }
     } catch {
         // The tiles fall back to the preview fields.
