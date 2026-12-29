@@ -434,6 +434,8 @@ check('the style is the JSON the jar parses', () => {
 		'fill',
 		'meId',
 		'mineColor',
+		'mineGradient',
+		'othersGradient',
 		'padding',
 		'paddingY',
 		'radius',
@@ -758,6 +760,159 @@ check('with the role switch off nothing is attached to the row builder', () => {
 		copied.includes('role text: message rows follow'),
 		false,
 		`a hook was attached with the switch off: ${copied}`,
+	)
+})
+
+check('the thirteen styles are on the screen, above the two colour pickers', () => {
+	const world = makeWorld()
+	const tree = render(world.exported.SettingsComponent({}))
+	const flat = hosts(tree)
+	const names = [
+		'Default',
+		'Graphite',
+		'Cyberpunk',
+		'Mango',
+		'Pulse',
+		'Energy',
+		'Aurora',
+		'Tide',
+		'Plum',
+		'Saffron',
+		'Forest',
+		'Rose',
+		'Indigo',
+	]
+	const where = label =>
+		flat.findIndex(node => texts(node).includes(label) && node.type === 'Text')
+	const mine = where('My messages')
+	assert.ok(mine > 0, 'the colour pickers are not on the screen')
+	for (const name of names) {
+		const at = where(name)
+		assert.ok(at > 0, `the style "${name}" is not on the screen`)
+		assert.ok(at < mine, `the style "${name}" is below the colour pickers`)
+	}
+})
+
+check('picking a style sets both colours and sends its stops', () => {
+	const world = makeWorld()
+	const tree = world.exported.SettingsComponent({})
+	const aurora = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Aurora'),
+	)
+	assert.ok(aurora, 'Aurora is not on the screen')
+	aurora.props.onPress()
+
+	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
+	assert.equal(style.mineColor, '#3B82F6', 'his own colour did not take the style')
+	assert.equal(style.color, '#3B82F6', 'the other people colour did not take the style')
+	assert.deepEqual(style.mineGradient, ['#3B82F6', '#8B5CF6'], 'the stops did not reach the jar')
+	assert.equal(world.storage.cache.preset, 'aurora', 'the style was not saved')
+
+	// A solid style sets one colour and no stops.
+	const mango = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Mango'),
+	)
+	assert.ok(mango, 'Mango is not on the screen')
+	mango.props.onPress()
+	const solid = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
+	assert.equal(solid.mineColor, '#F59E0B')
+	assert.deepEqual(solid.mineGradient, [])
+})
+
+check('the gradient keys the jar reads are arrays of hex, and empty for a solid style', () => {
+	// 0.12.0 reads mineGradient, othersGradient and fillAngle under these exact names. A
+	// solid style must send empty arrays rather than no key, or the jar can read a stale
+	// gradient left over from the style before.
+	for (const [preset, expected] of [
+		['aurora', ['#3B82F6', '#8B5CF6']],
+		['tide', ['#14B8A6', '#3B82F6']],
+		['cyberpunk', ['#7C3AED', '#EC4899']],
+		['mango', []],
+		['default', []],
+	]) {
+		const world = makeWorld({ saved: { preset } })
+		const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE)[0].args[0])
+		for (const key of ['mineGradient', 'othersGradient']) {
+			assert.ok(Array.isArray(style[key]), `${key} is not an array for ${preset}`)
+			assert.deepEqual(style[key], expected, `${key} for ${preset}`)
+			for (const stop of style[key]) assert.match(stop, /^#[0-9A-F]{6}$/)
+		}
+	}
+})
+
+check('picking a colour by hand takes the style off', () => {
+	// The strip must never claim a style the bubbles are not showing.
+	const world = makeWorld({ saved: { preset: 'aurora' } })
+	const tree = world.exported.SettingsComponent({})
+	const wheel = hosts(tree).find(node => typeof node.props?.onPick === 'function')
+	assert.ok(wheel, 'there is no colour wheel')
+	wheel.props.onPick('#123456')
+
+	assert.equal(world.storage.cache.preset, '', 'the style stayed selected after a colour was picked')
+	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
+	assert.equal(style.color, '#123456')
+	assert.deepEqual(style.mineGradient, [], 'the gradient stayed after the style came off')
+})
+
+check('the preview draws a gradient style as a gradient', () => {
+	const strips = world => {
+		const tree = render(world.exported.SettingsComponent({}))
+		return hosts(tree)
+			.map(node => node.props?.style)
+			.filter(style => style && style.position === 'absolute' && style.flexDirection === 'row')
+	}
+	const gradient = strips(makeWorld({ saved: { preset: 'aurora' } }))
+	assert.ok(gradient.length >= 1, 'the preview draws no gradient')
+	const stops = hosts(
+		render(makeWorld({ saved: { preset: 'aurora' } }).exported.SettingsComponent({})),
+	).filter(node => typeof node.props?.style?.flex === 'number' && node.props?.style?.backgroundColor)
+	assert.ok(stops.length >= 12, `the preview drew ${stops.length} gradient strips`)
+	const colours = new Set(stops.map(node => node.props.style.backgroundColor))
+	assert.ok(colours.size > 6, 'the gradient strips are all one colour')
+
+	const solid = strips(makeWorld({ saved: { preset: 'mango' } }))
+	assert.equal(solid.length, 0, 'a solid style drew a gradient')
+})
+
+check('the log says which two colours went out, and whether the jar has an id', () => {
+	// "Every bubble is the other people's colour" has two causes that look the same in
+	// the chat: the two saved colours are equal, or the jar has no id to compare an
+	// author against. One line tells them apart.
+	const world = makeWorld({
+		saved: { mine: '#FF3382', others: '#2B7FFF' },
+		userStore: { getCurrentUser: () => ({ id: 'me-123' }) },
+	})
+	const copied = logAfterStart(world)
+	assert.ok(
+		copied.includes('colours mine #FF3382 others #2B7FFF, meId me-123'),
+		`the log does not say the two colours: ${copied}`,
+	)
+
+	const blind = makeWorld({ saved: { mine: '#FF3382', others: '#2B7FFF' }, noUserStore: true })
+	assert.ok(
+		logAfterStart(blind).includes('colours mine #FF3382 others #2B7FFF, meId none'),
+		'a missing id is not named in the colours line',
+	)
+})
+
+check('two equal colours are called out on the screen', () => {
+	// If both saved colours are the same, no bubble can look different, and that is said
+	// on the screen instead of leaving him to work it out from the chat.
+	const same = makeWorld({ saved: { mine: '#FF3382', others: '#FF3382' } })
+	assert.ok(
+		texts(render(same.exported.SettingsComponent({}))).some(line =>
+			line.includes('Both colours are the same'),
+		),
+		'two equal colours are not called out',
+	)
+
+	const different = makeWorld({ saved: { mine: '#FF3382', others: '#2B7FFF' } })
+	assert.equal(
+		texts(render(different.exported.SettingsComponent({}))).some(line =>
+			line.includes('Both colours are the same'),
+		),
+		false,
+		'the hint shows when the colours differ',
 	)
 })
 

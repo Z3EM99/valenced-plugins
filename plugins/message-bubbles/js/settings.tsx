@@ -26,6 +26,16 @@ import {
 	missingRuntime,
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
+import {
+	GRADIENT_STEPS,
+	PRESETS,
+	type Preset,
+	firstStop,
+	gradientStops,
+	isGradient,
+	mixStops,
+	presetById,
+} from './presets'
 import { paddingYDp } from './style'
 import { copyLog, log, once } from './log'
 import { type HookState, rowHookReason, rowHookState, syncRowHook } from './hook'
@@ -358,12 +368,15 @@ function BubblePreview({ current }: { current: Settings }) {
 	// The preview draws the same thing, so the two never disagree.
 	const inside = false
 	const on = current.bubbleOn !== false
+	const preset = presetById(current.preset)
+	const stops = gradientStops(preset)
 
 	const bubble = (fill: string, border: string, children: any) =>
 		React.createElement(
 			View,
 			{
 				style: {
+					overflow: 'hidden',
 					backgroundColor: on ? withTransparency(fill, current.fill) : 'transparent',
 					borderColor:
 						on && current.borderWidth > 0
@@ -386,7 +399,27 @@ function BubblePreview({ current }: { current: Settings }) {
 					gap: 6,
 				},
 			},
-			children,
+			stops.length > 0
+				? [
+						React.createElement(
+							View,
+							{ key: 'gradient', style: st.gradient },
+							Array.from({ length: GRADIENT_STEPS }, (_, index) =>
+								React.createElement(View, {
+									key: `stop-${index}`,
+									style: {
+										flex: 1,
+										backgroundColor: withTransparency(
+											mixStops(stops, index / Math.max(1, GRADIENT_STEPS - 1)),
+											current.fill,
+										),
+									},
+								}),
+							),
+						),
+						...(Array.isArray(children) ? children : [children]),
+					]
+				: children,
 		)
 
 	const line = (
@@ -669,6 +702,14 @@ export default function SettingsScreen() {
 			}),
 		)
 
+	// A style sets both colours at once: his own messages and everyone else's, with the
+	// gradient stops when the style has them. Picking a colour by hand afterwards clears
+	// the selection, so the screen never claims a style it is not showing.
+	const pickPreset = React.useCallback((preset: Preset) => {
+		const colour = firstStop(preset)
+		apply({ preset: preset.id, mine: colour, others: colour })
+	}, [])
+
 	// One line per open, not one per draw: the client redraws this screen whenever
 	// its host does, and a line each time filled the log in seconds. If it really is
 	// drawing itself in a loop, that is said once, with the count.
@@ -732,7 +773,61 @@ export default function SettingsScreen() {
 								current.bubbleOn ? 'On' : 'Off',
 							),
 				),
+				React.createElement(Text, { style: st.hint }, 'Bubble style'),
+				React.createElement(
+					ScrollView,
+					{
+						horizontal: true,
+						showsHorizontalScrollIndicator: false,
+						style: st.presetStrip,
+						contentContainerStyle: st.presetRow,
+					},
+					PRESETS.map(preset =>
+						React.createElement(
+							Pressable,
+							{
+								key: preset.id,
+								onPress: () => pickPreset(preset),
+								style: st.presetChip,
+							},
+							React.createElement(
+								View,
+								{
+									style: [
+										st.presetSwatch,
+										current.preset === preset.id ? st.presetOn : null,
+									],
+								},
+								isGradient(preset)
+									? React.createElement(
+											View,
+											{ style: st.presetSplit },
+											React.createElement(View, {
+												style: { flex: 1, backgroundColor: preset.stops[0] },
+											}),
+											React.createElement(View, {
+												style: { flex: 1, backgroundColor: preset.stops[1] },
+											}),
+										)
+									: React.createElement(View, {
+											style: { flex: 1, backgroundColor: preset.stops[0] },
+										}),
+							),
+							React.createElement(Text, { style: st.presetName }, preset.name),
+						),
+					),
+				),
 				colourRow('My messages', current.mine, 'mine'),
+				// If the two colours are the same, no bubble can look different, and that
+				// is worth saying rather than leaving him to work it out from the chat.
+				!current.preset &&
+				String(current.mine).toUpperCase() === String(current.others).toUpperCase()
+					? React.createElement(
+							Text,
+							{ style: st.hint },
+							'Both colours are the same, so your messages look like everyone else’s.',
+						)
+					: null,
 				colourRow("Other people's", current.others, 'others'),
 				// The jar paints the fill and the border at these two percentages now,
 				// so both sliders change the pill on the phone, not only the preview.
@@ -870,10 +965,12 @@ export default function SettingsScreen() {
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
-				if (picking === 'mine') apply({ mine: clean })
+				// A colour of his own means the style is his own: the preset comes off, so
+				// the strip cannot claim a style the bubbles are not showing.
+				if (picking === 'mine') apply({ mine: clean, preset: '' })
 				else if (picking === 'border') apply({ borderColour: clean })
 				else if (picking === 'text') apply({ textColor: clean })
-				else apply({ others: clean })
+				else apply({ others: clean, preset: '' })
 			},
 			onClose: () => setPicking(null),
 		}),
@@ -962,6 +1059,21 @@ const st = styles({
 		backgroundColor: '#FFFFFF',
 		marginLeft: -8,
 	},
+	presetStrip: { marginHorizontal: -4, marginBottom: 6 },
+	presetRow: { gap: 10, paddingHorizontal: 4, paddingVertical: 2 },
+	presetChip: { alignItems: 'center', width: 60, gap: 4 },
+	presetSwatch: {
+		width: 40,
+		height: 40,
+		borderRadius: 13,
+		overflow: 'hidden',
+		borderWidth: 2,
+		borderColor: 'transparent',
+	},
+	presetOn: { borderColor: C.text },
+	presetSplit: { flex: 1, flexDirection: 'row' },
+	presetName: { color: C.muted, fontSize: 9.5 },
+	gradient: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row' },
 	previewCard: { backgroundColor: C.card, borderRadius: 14, padding: 10, gap: 8 },
 	previewRow: { flexDirection: 'row', gap: 8 },
 	previewHead: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },

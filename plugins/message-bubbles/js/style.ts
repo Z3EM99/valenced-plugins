@@ -12,6 +12,7 @@
  * setting says otherwise.
  */
 
+import { firstStop, gradientStops, presetById } from './presets.ts'
 import type { Settings } from './store'
 
 /** A colour the jar accepts: #RRGGBB, or the fallback when it is not one. */
@@ -56,14 +57,25 @@ export function paddingYDp(padding: any): number {
  */
 export function nativeStyle(current: Settings, meId = ''): string {
 	const width = dp(current.borderWidth, 8)
+	// A style he picked owns both colours: it is what the strip says is selected, so the
+	// JSON says the same thing rather than trusting whatever was saved beside it. A
+	// style with a gradient sends its stops; a solid style sends none.
+	const preset = presetById(current.preset)
+	const stops = gradientStops(preset)
+	const presetColour = firstStop(preset)
 	const radius = dp(current.radius, 34)
 	const padding = dp(current.padding, 24) || DEFAULT_PADDING
 
 	// Every field, every time: a key left out is a key the jar can read as stale.
 	return JSON.stringify({
 		enabled: current.bubbleOn !== false,
-		color: colourOf(current.others, '#2B7FFF'),
-		mineColor: colourOf(current.mine, '#7C5CFF'),
+		color: colourOf(presetColour || current.others, '#2B7FFF'),
+		mineColor: colourOf(presetColour || current.mine, '#7C5CFF'),
+		// The gradient stops of the style he picked, in order, or none at all. The jar
+		// needs these to draw Aurora, Cyberpunk and Tide; until it does, the colours
+		// above are the first stop, so nothing looks broken.
+		mineGradient: stops,
+		othersGradient: [...stops],
 		// Role colour is not reachable on this client: the message carries a white
 		// textColor and no verified store path. The keys stay, always false, because
 		// the jar reads them and a missing key is a key it can read as stale.

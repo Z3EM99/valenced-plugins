@@ -15,6 +15,11 @@ export type Avatar = 'outside' | 'inside'
 export interface Settings {
 	/** Whether a bubble is drawn at all. Off clears what the jar painted. */
 	bubbleOn: boolean
+	/**
+	 * The bubble style he picked, by id, or an empty string when he set the colours by
+	 * hand. Storage keeps the id so the screen never claims a style it is not showing.
+	 */
+	preset: string
 	/** The border's width in dp. 0 is no border. */
 	borderWidth: number
 	/** Space between the text and the bubble's edge, in dp. */
@@ -59,6 +64,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
 	bubbleOn: true,
+	preset: '',
 	borderWidth: 0,
 	padding: 8,
 	textRoleColor: false,

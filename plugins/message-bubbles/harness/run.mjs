@@ -23,6 +23,13 @@ import {
 } from '../js/bubble.ts'
 import { bind, DEFAULTS, settings, update } from '../js/store.ts'
 import { nativeStyle, paddingYDp } from '../js/style.ts'
+import {
+	PRESETS,
+	gradientStops,
+	isGradient,
+	mixStops,
+	presetById,
+} from '../js/presets.ts'
 
 let checks = 0
 function check(name, fn) {
@@ -259,6 +266,8 @@ check('the style is the JSON the jar parses', () => {
 		'fill',
 		'meId',
 		'mineColor',
+		'mineGradient',
+		'othersGradient',
 		'padding',
 		'paddingY',
 		'radius',
@@ -303,6 +312,66 @@ check('the vertical padding is the jar rule, in the style and in the preview', (
 		assert.equal(style.paddingY, vertical, `padding ${padding} sent paddingY ${style.paddingY}`)
 		assert.equal(paddingYDp(padding), style.paddingY, 'the preview and the style disagree')
 	}
+})
+
+check('the thirteen styles are the ones he asked for, named as TikTok names them', () => {
+	const names = PRESETS.map(preset => preset.name)
+	assert.deepEqual(names, [
+		'Default',
+		'Graphite',
+		'Cyberpunk',
+		'Mango',
+		'Pulse',
+		'Energy',
+		'Aurora',
+		'Tide',
+		'Plum',
+		'Saffron',
+		'Forest',
+		'Rose',
+		'Indigo',
+	])
+	assert.equal(new Set(PRESETS.map(preset => preset.id)).size, PRESETS.length, 'two ids are the same')
+	for (const preset of PRESETS) {
+		assert.ok(preset.stops.length >= 1, `${preset.name} has no colour`)
+		for (const stop of preset.stops) {
+			assert.match(stop, /^#[0-9A-F]{6}$/, `${preset.name} has a stop that is not a colour`)
+		}
+	}
+	assert.deepEqual(PRESETS.filter(preset => isGradient(preset)).map(preset => preset.name), [
+		'Cyberpunk',
+		'Aurora',
+		'Tide',
+	])
+})
+
+check('a style sends its colours and its stops, and a solid one sends no stops', () => {
+	const aurora = JSON.parse(nativeStyle(styled({ preset: 'aurora' })))
+	assert.equal(aurora.mineColor, '#3B82F6', 'the first stop is not the colour')
+	assert.equal(aurora.color, '#3B82F6', 'the other people colour is not the first stop')
+	assert.deepEqual(aurora.mineGradient, ['#3B82F6', '#8B5CF6'])
+	assert.deepEqual(aurora.othersGradient, ['#3B82F6', '#8B5CF6'])
+
+	const mango = JSON.parse(nativeStyle(styled({ preset: 'mango' })))
+	assert.equal(mango.mineColor, '#F59E0B')
+	assert.deepEqual(mango.mineGradient, [], 'a solid style sent gradient stops')
+
+	// No style picked, and a stored id that is not one of ours: the colours he set stand.
+	for (const preset of ['', 'gone']) {
+		const style = JSON.parse(nativeStyle(styled({ preset, mine: '#123456', others: '#654321' })))
+		assert.equal(style.mineColor, '#123456', `preset "${preset}" overrode his own colour`)
+		assert.deepEqual(style.mineGradient, [])
+	}
+})
+
+check('a gradient mixes between its stops and lands on both ends', () => {
+	const stops = ['#000000', '#FFFFFF']
+	assert.equal(mixStops(stops, 0), '#000000')
+	assert.equal(mixStops(stops, 1), '#FFFFFF')
+	assert.equal(mixStops(stops, 0.5), '#808080')
+	assert.equal(mixStops(['#3B82F6'], 0.7), '#3B82F6')
+	assert.equal(mixStops(['#14B8A6', '#3B82F6'], -1), '#14B8A6')
+	assert.equal(mixStops(['#14B8A6', '#3B82F6'], 4), '#3B82F6')
 })
 
 check('the two transparency sliders reach the jar as percentages', () => {
@@ -411,6 +480,7 @@ check('a bubble that is off still describes itself as off', () => {
 check('the defaults are what the approved design shows', () => {
 	assert.deepEqual(DEFAULTS, {
 		bubbleOn: true,
+		preset: '',
 		borderWidth: 0,
 		padding: 8,
 		textRoleColor: false,

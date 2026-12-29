@@ -16,7 +16,7 @@
 import { log, noteError, once } from './log'
 import { Stores, native } from './runtime'
 import { nativeStyle } from './style'
-import type { Settings } from './store'
+import { type Settings, settings } from './store'
 
 export const SET_STYLE = 'com.z3em99.message-bubbles.setStyle'
 export const CLEAR = 'com.z3em99.message-bubbles.clear'
@@ -88,6 +88,30 @@ function resolveMeId(): string {
 	return ''
 }
 
+/** The id the last look found, or an empty string. */
+export function currentMeId(): string {
+	return meId
+}
+
+/**
+ * One line with the two colours that went to the jar and whether it can tell his
+ * messages apart yet.
+ *
+ * "Every bubble is the other people's colour" has two very different causes: the two
+ * saved colours are the same, or the jar has no id to compare an author against. One
+ * line tells them apart on the next log without a second round of guessing.
+ */
+export function logColours(current: Settings): void {
+	try {
+		const style = JSON.parse(nativeStyle(current, meId))
+		log(
+			`bubble: colours mine ${style.mineColor} others ${style.color}, meId ${style.meId || 'none'}`,
+		)
+	} catch (error) {
+		noteError('colours', error)
+	}
+}
+
 /** One line saying where the id came from, or that nothing answered. */
 export function logMeId(): void {
 	log(meId ? `bubble: meId from ${meIdFrom}` : 'bubble: meId not found')
@@ -106,18 +130,25 @@ export function logMeId(): void {
  */
 const MEID_DELAYS = [400, 1000, 1600, 2200, 2800, 3400, 4000, 5000, 6500, 8000, 10000]
 
-export function retryMeId(current: Settings): void {
+export function retryMeId(_current?: Settings): void {
 	MEID_DELAYS.forEach((delay, index) => {
 		try {
 			const timer = setTimeout(() => {
 				if (meId) return
 				try {
-					pushStyle(current)
+					// The settings as they are now, not as they were at start: a colour he
+					// picked in the meantime must not be undone by this re-send.
+					pushStyle(settings())
 				} catch (error) {
 					noteError('meId retry', error)
 				}
-				if (meId) log(`bubble: meId from ${meIdFrom}`)
-				else if (index === MEID_DELAYS.length - 1) log('bubble: meId not found')
+				if (meId) {
+					log(`bubble: meId from ${meIdFrom}`)
+					// The jar decides mine from this id, so ask it again now that it has
+					// one: the answer says whether the branch works or the comparison does
+					// not, without a second round of guessing.
+					logMineMode()
+				} else if (index === MEID_DELAYS.length - 1) log('bubble: meId not found')
 			}, delay)
 			// Node's timer, in the harness, would otherwise hold the run open.
 			if (timer && typeof (timer as any).unref === 'function') (timer as any).unref()

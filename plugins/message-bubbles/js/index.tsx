@@ -37,7 +37,7 @@ import {
 	isValidElement,
 } from './runtime'
 import { stopRowHook, syncRowHook } from './hook'
-import { clearStyle, logMeId, logMineMode, pushStyle, retryMeId } from './native'
+import { clearStyle, currentMeId, logColours, logMeId, logMineMode, pushStyle, retryMeId } from './native'
 import { bind, DEFAULTS, settings } from './store'
 
 declare const plugin: any
@@ -923,6 +923,9 @@ export default plugin({
 		log(current.bubbleOn === false ? 'bubble: off' : 'bubble: on, sent to the jar')
 		pushStyle(current)
 		logMeId()
+		// The two colours as they go out, and whether the jar can tell his own messages
+		// apart yet: the only way to see from a log why every bubble came out one colour.
+		logColours(current)
 		logMineMode()
 		retryMeId(current)
 
