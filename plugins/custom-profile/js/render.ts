@@ -304,6 +304,24 @@ function recordNamesHis(props: Any, ring: { asset: string; sku: string; }): bool
 
 const pictureSaid = new Set<string>()
 
+/** A value as one short line, for a log that has to say what an element was handed */
+function shortValue(value: Any): string {
+	try {
+		if (value === null) return 'null'
+		if (value === undefined) return 'undefined'
+		if (typeof value === 'string') return value.slice(0, 60)
+		if (typeof value !== 'object') return String(value).slice(0, 60)
+		const keys = Object.keys(value).slice(0, 8)
+		return `{${keys.map(key => `${key}=${String((value as Any)[key]).slice(0, 40)}`).join(',')}}`
+	} catch {
+		return 'unreadable'
+	}
+}
+
+/** The child walk's own count, for the one line that says whether there was anything inside to rewrite */
+let walkStats: { visited: number; images: number; rewritten: number; } | undefined
+let walkSaid = false
+
 /** A picture address that is missing, empty, or one of the collectibles shapes: the ones that never load for him */
 function needsHisPicture(value: Any): boolean {
 	const uri = typeof value === 'string' ? value : typeof value?.uri === 'string' ? value.uri : ''
@@ -330,7 +348,12 @@ function rewriteChildren(children: Any, url: string, depth = 0): Any {
 	if (typeof children !== 'object') return undefined
 	const props = (children as Any).props
 	if (!props || typeof props !== 'object') return undefined
+	if (walkStats) walkStats.visited++
 	if (props[OUR_ROW_MARK] === true) return undefined
+	if ('source' in props) {
+		if (walkStats) walkStats.images++
+		if (walkStats) walkStats.rewritten += needsHisPicture(props.source) ? 1 : 0
+	}
 	// An image: no picture, or a collectibles picture that will not load
 	if ('source' in props && needsHisPicture(props.source)) {
 		if (!pictureSaid.has('rewritten')) {
@@ -354,6 +377,7 @@ const ringSaid = new Set<string>()
  * own avatar element is read from his own log.
  */
 let decorationElements = 0
+let wrapperSaid = false
 let decorationTotalSaid = false
 const censusSaid = new Set<string>()
 
@@ -389,6 +413,14 @@ function censusDecoration(props: Any): void {
 					.join(' ')
 				log(`decoration elements: keys ${keys.slice(0, 18).join(',')}; names a user ${named || 'nothing'}`)
 			}
+		}
+		// The wrapper that carries his record and names nobody: what its record actually holds, and whether it has
+		// children at all, is the whole question for the child walk
+		if (!wrapperSaid && !keys.some(key => idShaped((props as Any)[key]) !== undefined)) {
+			wrapperSaid = true
+			const record = (props as Any).avatarDecoration ?? (props as Any).avatarDecorationData
+			const sku = record && typeof record === 'object' ? ((record as Any).skuId ?? (record as Any).sku) : undefined
+			log(`decoration wrapper: avatarDecoration=${shortValue(record)} sku=${shortValue(sku)} children=${props.children === undefined ? 'none' : describeChildren(props.children)}`)
 		}
 		if (!decorationTotalSaid) {
 			decorationTotalSaid = true
@@ -552,8 +584,9 @@ let rowTypeSaid = false
 /** The marker carried by every element this file builds for the row, so the hook never treats one as a client row */
 const OUR_ROW_MARK = '__mbRows'
 const ourRowProps: Any = typeof WeakSet === 'function' ? new WeakSet() : undefined
-/** Props of an element whose badge row was already sliced, so a re-render cannot stack rows */
-const rowsSliced = typeof WeakSet === 'function' ? new WeakSet<object>() : undefined
+/** The replacement built for a badge row, keyed by something that survives a re-render (see rowKey) */
+const rowPlans: Any = typeof Map === 'function' ? new Map<string, Any>() : undefined
+let rowKeySaid = false
 /** One element type may be wrapped this many times in a second; past that the wrapping stops, so a loop cannot freeze */
 const MAX_WRAPS_PER_SECOND = 50
 let wrapWindow: { at: number; counts: Map<string, number> } = { at: 0, counts: new Map() }
@@ -570,7 +603,21 @@ let resliceSaid = false
 let rowChildrenSaid = false
 let rowHandedSaid = false
 /** The replacement already worked out for one row element, so the same element coming back gets the same answer */
-const rowReplacements: Any = typeof WeakMap === 'function' ? new WeakMap() : undefined
+/**
+ * A badge row's key that survives a re-render. The client builds a fresh element object on every render, so the props
+ * object can never say "this row was already sliced": the user, the badge list and the width can. The list is hashed so
+ * the key stays short.
+ */
+function rowKey(props: Any, list: Any[]): string {
+	const who = String(props.userId ?? props.user?.id ?? props.user ?? props.profile?.userId ?? 'me').slice(0, 24)
+	const ids = list.map(entry => badgeIdText(entry)).join('.')
+	let hash = 2166136261
+	for (let at = 0; at < ids.length; at++) {
+		hash ^= ids.charCodeAt(at)
+		hash = Math.imul(hash, 16777619)
+	}
+	return `${who}:${list.length}:${Math.round(windowWidth().width)}:${(hash >>> 0).toString(36)}`
+}
 function BadgeRowProbe(props: Any): Any {
 	try {
 		if (rowDrawLines < ROW_DRAW_LINES) {
@@ -2067,23 +2114,21 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 										log('badge rows: left alone, the element has no badges array')
 									}
 								} else {
-									// One slice per element: an element already sliced is never sliced again, so rows cannot stack.
-									// The same element coming back is handed the same replacement rather than the original row,
-									// which is what let Discord's own row draw beside ours.
-									if (rowsSliced?.has(props)) {
-										const made = rowReplacements?.get(props)
-										if (made) {
-											if (!resliceSaid) {
-												resliceSaid = true
-												log('badge rows: the same row element came back; its replacement was handed again')
-											}
-											args[0] = View
-											args[1] = made
-											return
+									// One column per row, ever. The key is the user, the badge list and the width, not the element
+									// object: the client builds a fresh one on every render, which is why every visit looked like a
+									// new row and built another column. The same key is handed the first replacement and never
+									// builds a second column, so a render storm cannot multiply the rows.
+									const key = rowKey(props, list)
+									const known = rowPlans?.get(key)
+									if (known) {
+										if (!rowKeySaid) {
+											rowKeySaid = true
+											log(`badge rows: the row ${key} came back; the first replacement was handed again, no second column`)
 										}
+										args[0] = View
+										args[1] = known
 										return
 									}
-									rowsSliced?.add(props)
 									if (!rowChildrenSaid) {
 										rowChildrenSaid = true
 										log(`badge rows: the row element's own children: ${props.children === undefined ? 'none' : describeChildren(props.children)}`)
@@ -2094,7 +2139,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 										args[0] = View
 										args[1] = plan.node.props
 										try {
-											rowReplacements?.set(props, plan.node.props)
+											if (rowPlans && rowPlans.size < 64) rowPlans.set(key, plan.node.props)
 										} catch {
 											// The marker alone has to do.
 										}
@@ -2258,7 +2303,12 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					// His own decoration record: the picture inside it is Discord's to build from his real account, which has
 					// no decoration, so the picture is handed over here - inside this element only
 					if (worn && recordNamesHis(props, worn)) {
+						walkStats = { visited: 0, images: 0, rewritten: 0 }
 						const rewritten = rewriteChildren(next.children ?? props.children, worn.url)
+						if (walkStats && !walkSaid) {
+							walkSaid = true
+							log(`decoration child walk: visited=${walkStats.visited} images=${walkStats.images} rewritten=${walkStats.rewritten}`)
+						}
 						if (rewritten !== undefined) next = { ...next, children: rewritten }
 						// The edit sheet asks whether this decoration is the selected one, and his account never says so
 						if ('isSelected' in props && props.isSelected !== true) next = { ...next, isSelected: true }
