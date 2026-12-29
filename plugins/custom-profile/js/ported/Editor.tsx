@@ -1121,6 +1121,24 @@ class NamePreviewBoundary extends Component<{ fallback: ReactNode; children: Rea
     }
 }
 
+/**
+ * The client's own drawing, cut down to the name. It draws an arrow beside the name that no prop of ours has turned off,
+ * so the same component is drawn again with an empty name: whatever width that still has is what it draws beside a name,
+ * and exactly that much is cut from the right. When the empty drawing is as wide as the real one there is nothing beside
+ * the name, and nothing is cut at all - so a component that stops drawing the arrow is never cropped.
+ */
+const ClippedName = remember(function ClippedName({ element, beside }: { element: ReactNode; beside: ReactNode; }) {
+    const [full, setFull] = useState(0);
+    const [extra, setExtra] = useState(0);
+    const cut = full > 0 && extra >= 6 && full > extra + 6 ? full - extra : undefined;
+    return <View style={{ alignItems: "center", justifyContent: "center" }}>
+        <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, opacity: 0 }} onLayout={event => setExtra(Math.round(event.nativeEvent.layout.width))}>{beside}</View>
+        <View style={{ overflow: "hidden", width: cut }}>
+            <View style={{ alignSelf: "flex-start" }} onLayout={event => setFull(Math.round(event.nativeEvent.layout.width))}>{element}</View>
+        </View>
+    </View>;
+});
+
 const STYLE_TILE = { width: 78, height: 64, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: 4 };
 
 // Not memoised: the preview and the tiles have to follow every change on the spot
@@ -1200,10 +1218,12 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
         <StyledSample sample={previewName} {...previewProps} size={22} />
     </View>;
     const clientName = styledNameElement(current, previewName);
+    // The same drawing with an empty name: its width is what the client puts beside a name
+    const besideName = clientName ? styledNameElement(current, "") : undefined;
     return <Stack spacing={10}>
         <SectionLabel>{t("Display name style")}</SectionLabel>
         {clientName
-            ? <NamePreviewBoundary fallback={ownPreview}>{clientName}</NamePreviewBoundary>
+            ? <NamePreviewBoundary fallback={ownPreview}><ClippedName element={clientName} beside={besideName} /></NamePreviewBoundary>
             : ownPreview}
         <View style={styles.wrap}>
             <StyleCard label={t("None")} sample="Aa" active={!current} onPress={() => { setLocal(undefined); set("displayNameStyles", undefined); }} />

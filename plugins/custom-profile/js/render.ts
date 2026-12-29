@@ -3328,6 +3328,8 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
 				isArrowVisible: false,
 				displayNameStyles: picked,
 				displayNameStyle: picked,
+				fontId: picked?.fontId,
+				effectId: picked?.effectId,
 			} as Any)
 		}
 		const component = findNameComponent()
