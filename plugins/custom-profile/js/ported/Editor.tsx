@@ -10,7 +10,7 @@ import { t } from "../adapters/i18n";
 import { attempt, log, noteError } from "../log";
 import { findAssetId } from "../adapters/assets";
 import { showToast } from "../adapters/toasts";
-import { findByProps } from "../adapters/metro";
+import { findByProps, findByPropsAll } from "../adapters/metro";
 import { FluxUtils } from "../adapters/common";
 import { Button, Stack, TableRow, TableRowGroup, TableSwitchRow, Text, TextInput } from "../adapters/components";
 import { semanticColorOf } from "../adapters/color";
@@ -547,24 +547,71 @@ function productsFromStore(): ShopCollectible[] {
     }
 }
 
-/** The shop's own picture for one item, from the helper Discord builds those pictures with */
-let pictureHelper: any = null;
+/**
+ * The shop's own picture for one item, from the helper Discord builds those pictures with.
+ *
+ * The collectibles cdn answers 403 to a picture address this plugin builds itself: those addresses carry a signature
+ * the client adds. So the only address that draws is the one Discord builds, and this looks for its helper under every
+ * name the client has carried, then for any module with a function that names a collectible and an asset or a url.
+ */
+const PICTURE_HELPERS = [
+    "getCollectiblesItemAssetUrl",
+    "getCollectibleItemAssetUrl",
+    "getCollectiblesAssetUrl",
+    "getCollectibleAssetUrl",
+    "getCollectiblesItemUrl",
+    "getShopItemAssetUrl",
+];
+let pictureHelper: { holder: any; name: string } | null | false = null;
+let pictureSaid = false;
+
+function findPictureHelper(): { holder: any; name: string } | undefined {
+    for (const name of PICTURE_HELPERS) {
+        const holder = findByProps(name);
+        if (holder && typeof holder[name] === "function") return { holder, name };
+    }
+    // A build that renamed it: any module holding one function that names a collectible and an asset or a url
+    try {
+        const found = findByPropsAll("getCollectiblesItemAssetUrl");
+        for (const holder of found) {
+            for (const key of Object.keys(holder ?? {})) {
+                if (/collectible/i.test(key) && /(asset|url)/i.test(key) && typeof holder[key] === "function") return { holder, name: key };
+            }
+        }
+    } catch {
+        // Nothing found by name.
+    }
+    return undefined;
+}
+
 function shopPicture(item: any): string | undefined {
     try {
-        if (pictureHelper === null) pictureHelper = findByProps("getCollectiblesItemAssetUrl") ?? false;
-        const build = pictureHelper?.getCollectiblesItemAssetUrl;
-        if (typeof build !== "function") return undefined;
+        if (pictureHelper === null) pictureHelper = findPictureHelper() ?? false;
+        if (!pictureHelper) {
+            if (!pictureSaid) {
+                pictureSaid = true;
+                log("shop: no picture helper found, tiles fall back to the shop's own preview fields");
+            }
+            return undefined;
+        }
+        const build = pictureHelper.holder[pictureHelper.name];
         for (const candidate of [item, item?.asset]) {
             if (!candidate) continue;
             try {
                 const url = build(candidate);
-                if (typeof url === "string" && url.startsWith("https://") && !url.includes("undefined") && !url.includes("null")) return url;
+                if (typeof url === "string" && url.startsWith("https://") && !url.includes("undefined") && !url.includes("null")) {
+                    if (!pictureSaid) {
+                        pictureSaid = true;
+                        log(`shop: picture helper ${pictureHelper.name} answers ${url.slice(0, 90)}`);
+                    }
+                    return url;
+                }
             } catch {
                 // The next shape.
             }
         }
     } catch {
-        // The tiles fall back to the cdn.
+        // The tiles fall back to the preview fields.
     }
     return undefined;
 }
@@ -938,7 +985,12 @@ const DecorationPicker = remember(function DecorationPicker({ selected, shop, se
         const seen = new Set<string>();
         return [...shop.map(dec => ({ id: dec.skuId, label: dec.name, item: dec.item })), ...AVATAR_DECORATIONS]
             .filter(dec => !seen.has(dec.id) && !!seen.add(dec.id))
-            .map(dec => ({ id: dec.id, name: dec.label, asset: (dec as any).item?.asset as string | undefined, thumbnail: shopThumbnail(shopPicture((dec as any).item) ?? getDecorationUrl(dec.id), thumbSizes().decoration, thumbSizes().decoration) }));
+            .map(dec => {
+                const item = (dec as any).item;
+                // Discord's own address first: one this plugin builds is refused by the cdn
+                const url = shopPicture(item) ?? shopPicture({ asset: (dec as any).asset ?? dec.id });
+                return { id: dec.id, name: dec.label, asset: item?.asset as string | undefined, thumbnail: url ? shopThumbnail(url, thumbSizes().decoration, thumbSizes().decoration) : undefined };
+            });
     }, [shop]);
     // The sku is what the record names, and the asset is what Discord draws the picture from: both are kept, because
     // Discord looks the decoration up by sku and builds its image from the asset.
@@ -957,7 +1009,8 @@ const EffectPicker = remember(function EffectPicker({ selected, shop, set, loadi
         // The shop's preview, like Endcord PC, but shrunk to the tile: the originals are over a megabyte each, and the
         // list shows dozens at once
         const preview = item.thumbnailPreviewSrc ?? item.staticFrameSrc ?? item.reducedMotionSrc;
-        return { id: skuId, name, thumbnail: typeof preview === "string" ? shopThumbnail(preview, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
+        const url = typeof preview === "string" ? preview : shopPicture(item);
+        return { id: skuId, name, thumbnail: typeof url === "string" ? shopThumbnail(url, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick effect", () => set("profileEffectId", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection loading={loading} label={t("Profile Effect")} items={items} tile={EFFECT_TILE} selected={selected} fit="cover" named={true}
@@ -976,9 +1029,10 @@ function frameThumbnail(frame: ShopCollectible): string | undefined {
 
 const FramePicker = remember(function FramePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(frame => {
-        const image = shopThumbnail(getDecorationUrl(frame.skuId), thumbSizes().frame.width, thumbSizes().frame.height);
+        const own = shopPicture(frame.item);
+        const image = own ? shopThumbnail(own, thumbSizes().frame.width, thumbSizes().frame.height) : undefined;
         const layer = frameThumbnail(frame);
-        return { id: frame.skuId, name: frame.name, thumbnail: layer ? shopThumbnail(layer, thumbSizes().frame.width, thumbSizes().frame.height) : image, fallback: layer ? image : undefined };
+        return { id: frame.skuId, name: frame.name, thumbnail: image ?? (layer ? shopThumbnail(layer, thumbSizes().frame.width, thumbSizes().frame.height) : undefined) };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick frame", () => set("profileFrameId", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection loading={loading} label={t("Profile frame")} items={items} tile={EFFECT_TILE} selected={selected} fit="contain" named={true}
@@ -989,7 +1043,7 @@ const NameplatePicker = remember(function NameplatePicker({ selected, shop, set,
     const items = useMemo(() => shop.map(plate => ({
         id: plate.skuId,
         name: plate.name,
-        thumbnail: shopThumbnail(getDecorationUrl(plate.skuId), thumbSizes().nameplate.width, thumbSizes().nameplate.height),
+        thumbnail: (() => { const own = shopPicture(plate.item); return own ? shopThumbnail(own, thumbSizes().nameplate.width, thumbSizes().nameplate.height) : undefined; })(),
     })), [shop]);
     const pick = useCallback((id: string) => attempt("pick nameplate", () => {
         const plate = shop.find(p => p.skuId === id);
