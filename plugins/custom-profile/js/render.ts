@@ -507,26 +507,42 @@ export function directoryTierIcons(entryName: string): Record<string, string> {
  * the directory is readable and has no such badge. An id Discord does not know draws an empty slot, so a badge we
  * cannot place is left out rather than sent to be drawn blank.
  */
+/**
+ * A value that is text, or nothing. Discord's badge names and descriptions are message descriptors on this client,
+ * objects of the form {locale, ast}, and an object in a field that is drawn as text is what React refuses to render.
+ */
+function textOf(value: Any): string | undefined {
+	if (typeof value === 'string') return value || undefined
+	if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+	return undefined
+}
+
 function badgeEntry(names: string[], description: string, tierName?: string, fallbackId?: string, fallbackPicture?: string): Any | undefined {
 	const found = directoryBadge(names, tierName)
-	const id = found ? String(found.badge_id ?? found.id ?? '') : ''
-	const picture = (found ? found.simple_icon_url ?? found.simple_icon_raster_url ?? found.icon : fallbackPicture) as string | undefined
+	const id = found ? textOf(found.badge_id) ?? textOf(found.id) ?? '' : ''
+	const picture = textOf(found?.simple_icon_url) ?? textOf(found?.simple_icon_raster_url) ?? textOf(found?.icon) ?? fallbackPicture
 	// A badge Discord's directory does not carry is kept with our own id and picture rather than dropped: dropping it
 	// made the row show fewer badges than he picked, and took its picture out of the editor with it.
-	if (!picture || !String(picture).startsWith('https://')) return undefined
-	const raster = (found?.simple_icon_raster_url ?? picture) as string
+	if (!picture || !picture.startsWith('https://')) return undefined
+	const raster = textOf(found?.simple_icon_raster_url) ?? picture
 	// Discord builds a badge's picture from its icon hash where it has one, and an empty hash draws the placeholder
 	// with a plus in it. The hash is taken from the picture link, and left out entirely when there is none.
 	const hash = /badge-icons\/([0-9a-f]{16,64})\./i.exec(picture)?.[1]
-	// The directory's own entry is the object Discord's panel draws, so every field of it is carried over and only
-	// the ones we add are ours: a badge reduced to id/description/icon is one its renderer cannot place.
+	// Only a primitive field of the directory's entry is carried over. Its name, description and tiers can be message
+	// descriptors or nested objects, and one of those reaching a text field is what took the You tab down twice.
+	const carried: Any = {}
+	if (found) {
+		for (const [key, value] of Object.entries(found)) {
+			if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') carried[key] = value
+		}
+	}
 	const entry: Any = {
-		...(found ?? {}),
+		...carried,
 		id: PROFILE_BADGE_PREFIX + (id || fallbackId || names[0]),
-		badge_id: found?.badge_id ?? found?.id ?? (id || undefined),
-		name: found?.name ?? description,
-		description: found?.description ?? description,
-		icon: hash ?? found?.icon ?? 'custom',
+		badge_id: textOf(found?.badge_id) ?? textOf(found?.id) ?? (id || undefined),
+		name: textOf(found?.name) ?? description,
+		description: textOf(found?.description) ?? description,
+		icon: hash ?? textOf(found?.icon) ?? 'custom',
 		iconSrc: picture,
 		simple_icon_url: picture,
 		simple_icon_raster_url: raster,
@@ -643,7 +659,9 @@ function looksLikeBadge(value: Any): boolean {
 function badgeFields(badge: Any, key: string): Any {
 	const fields: Any = { key }
 	for (const name of ['id', 'badge_id', 'description', 'name', 'icon', 'iconSrc', 'simple_icon_url', 'simple_icon_raster_url', 'owned']) {
-		if (badge[name] !== undefined && typeof badge[name] !== 'object') fields[name] = badge[name]
+		const value = badge[name]
+		// Only text and numbers: an object here would be handed to React as a child by whatever draws the badge
+		if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') fields[name] = value
 	}
 	return fields
 }
