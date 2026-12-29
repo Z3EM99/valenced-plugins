@@ -1566,9 +1566,16 @@ function fakeUser(user: Any, profile: Profile): Any {
 	const look = previewLook
 	if (look && isMe((user as Any).id ?? (user as Any).userId)) {
 		if (look.style && (typeof look.style.fontId === 'number' || typeof look.style.effectId === 'number')) {
-			// Both spellings: the client's name component reads one of them, and the style is the numeric font and effect
+			// Every spelling of the two numbers the client might read, all at once: the style object under both names, and
+			// the font and the effect on their own fields as Copy Look writes them to the account
 			overrides.displayNameStyles = look.style
 			overrides.display_name_styles = look.style
+			overrides.displayNameFont = look.style.fontId
+			overrides.displayNameFontId = look.style.fontId
+			overrides.display_name_font_id = look.style.fontId
+			overrides.displayNameEffect = look.style.effectId
+			overrides.displayNameEffectId = look.style.effectId
+			overrides.display_name_effect_id = look.style.effectId
 		}
 		if (look.name) {
 			overrides.globalName = look.name
@@ -3310,9 +3317,15 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
 				userId: id,
 				username: name,
 				key: `name-${previewLookStamp}`,
+				// Every name the arrow beside a name could have, all off at once: we cannot read the component's props
 				disableArrow: true,
 				showChevron: false,
 				hideChevron: true,
+				arrow: false,
+				showArrow: false,
+				hideArrow: true,
+				withArrow: false,
+				isArrowVisible: false,
 				displayNameStyles: picked,
 				displayNameStyle: picked,
 			} as Any)
