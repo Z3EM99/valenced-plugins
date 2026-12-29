@@ -23,6 +23,7 @@ import type { Settings } from './store'
 export const SET_STYLE = 'com.z3em99.message-bubbles.setStyle'
 export const CLEAR = 'com.z3em99.message-bubbles.clear'
 export const STATUS = 'com.z3em99.message-bubbles.status'
+export const NOTE_ROWS = 'com.z3em99.message-bubbles.noteRows'
 
 /** The bridge, or null when this build of the client has none. */
 function bridge(): any {
@@ -104,6 +105,23 @@ export function logStatus(): void {
 			(error as { message?: string })?.message ??
 			String(error)
 		log(`bubble status failed: ${message}`)
+	}
+}
+
+/**
+ * Tells the jar which message rows the client has just made.
+ *
+ * One call per batch, with a JSON array of message ids. The jar dresses a row at
+ * its next bind when that row's message id is in the set, which is how a bubble
+ * reaches every message without the jar having to guess from the text.
+ */
+export function noteRows(ids: string[]): void {
+	const call = bridge()
+	if (!call || ids.length === 0) return
+	try {
+		call(NOTE_ROWS, [JSON.stringify(ids)])
+	} catch (error) {
+		noteError('note rows', error)
 	}
 }
 

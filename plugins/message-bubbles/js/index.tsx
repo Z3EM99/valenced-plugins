@@ -27,6 +27,7 @@ import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { missingRuntime } from './runtime'
 import { clearStyle, logStatus, logStyle, pushStyle } from './native'
+import { attachRows, detachRows, rowCounts } from './rows'
 import { bind, DEFAULTS, settings } from './store'
 
 declare const plugin: any
@@ -155,6 +156,10 @@ export default plugin({
 		logStatus()
 		logStyle(current)
 
+		// Every message row the client makes is noted for the jar, so a bubble does
+		// not depend on the jar guessing which rows are messages.
+		attachRows(cleanup)
+
 		// One more look at the rows that were on screen before the style arrived.
 		// A change push, so the jar re-dresses what it holds; the first push stays
 		// the only one marked initial, so nothing is forced to re-measure.
@@ -168,6 +173,7 @@ export default plugin({
 
 		cleanup(() => {
 			clearTimeout(redress)
+			detachRows()
 			bind(null)
 			clearStyle()
 		})

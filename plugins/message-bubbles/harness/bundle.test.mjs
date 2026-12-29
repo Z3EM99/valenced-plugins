@@ -57,6 +57,7 @@ function makeWorld({
 	/** The chat list's row builder, as the client has one. */
 	class RowManager {
 		generate(args) {
+			if (args?.row) return args.row
 			return {
 				type: 1,
 				message: {
@@ -469,6 +470,7 @@ check('the version baked into the script is the one in the manifest', () => {
 
 const SET_STYLE = 'com.z3em99.message-bubbles.setStyle'
 const CLEAR = 'com.z3em99.message-bubbles.clear'
+const NOTE_ROWS = 'com.z3em99.message-bubbles.noteRows'
 
 const callsTo = (nativeCalls, name) => nativeCalls.filter(call => call.name === name)
 
@@ -795,15 +797,90 @@ check('the screen has two sections and the picture field the jar now draws', () 
 	assert.ok(withPicture.stateCalls.length > 0, 'a picture that fails does not drop itself')
 })
 
-check('the plugin leaves the chat rows alone entirely', () => {
-	// Text colour belongs to his own Role Text Color plugin again, so nothing here
-	// hooks RowManager: a row comes back exactly as the client built it.
+check('every message row is noted for the jar and marked, and its colour left alone', () => {
+	// The hook is his Role Text Color plugin's mechanism: patch RowManager.generate,
+	// which every chat row comes from, so a bubble cannot miss a row the way a view
+	// walk could. This half only notes the id and marks the row; the jar draws.
 	const world = makeWorld()
-	const Rows = world.finderModules[0].default
-	const row = new Rows().generate({ rowType: 1, message: { id: 'x' } })
+	const manager = new (world.finderModules[0].default)()
+	const built = { type: 1, message: { id: 'm-1', textColor: 0xdbdee1 } }
+	const row = manager.generate({ row: built })
+
+	assert.equal(row.message.bubbleStyle, 1, 'the row is not marked for the jar')
 	assert.equal(row.message.textColor, 0xdbdee1, 'the plugin wrote a message text colour')
-	const copied = logAfterStart(world)
-	assert.equal(copied.includes('role text'), false, `the log still talks about role text: ${copied}`)
+	assert.notEqual(row, built, 'the row was mutated instead of copied')
+	assert.equal(built.message.bubbleStyle, undefined, 'the client row was written to')
+
+	// One row waits for company: nothing goes out per row.
+	assert.equal(callsTo(world.nativeCalls, NOTE_ROWS).length, 0, 'a call went out per row')
+	runTimers(world)
+	const notes = callsTo(world.nativeCalls, NOTE_ROWS)
+	assert.equal(notes.length, 1, `${notes.length} calls for one row`)
+	assert.deepEqual(JSON.parse(notes[0].args[0]), ['m-1'], 'the id did not reach the jar')
+})
+
+check('a scroll is a handful of calls, not one per row', () => {
+	const world = makeWorld()
+	const manager = new (world.finderModules[0].default)()
+	for (let index = 0; index < 500; index++) {
+		manager.generate({ row: { type: 1, message: { id: `m-${index}` } } })
+	}
+	assert.ok(
+		callsTo(world.nativeCalls, NOTE_ROWS).length <= 3,
+		`${callsTo(world.nativeCalls, NOTE_ROWS).length} calls for 500 rows before the batch closed`,
+	)
+	runTimers(world)
+	const notes = callsTo(world.nativeCalls, NOTE_ROWS)
+	const ids = notes.flatMap(call => JSON.parse(call.args[0]))
+	assert.equal(ids.length, 500, `${ids.length} ids for 500 rows`)
+	assert.equal(new Set(ids).size, 500, 'an id was sent twice')
+	assert.ok(notes.length <= 3, `${notes.length} calls for 500 rows`)
+})
+
+check('a row that is not a message, or has no id, is left exactly as it came', () => {
+	const world = makeWorld()
+	const manager = new (world.finderModules[0].default)()
+	const other = { type: 2, message: { id: 'x' } }
+	assert.equal(manager.generate({ row: other }), other, 'a non-message row was copied')
+	const noId = { type: 1, message: {} }
+	assert.equal(manager.generate({ row: noId }), noId, 'a message with no id was copied')
+	const noMessage = { type: 1 }
+	assert.equal(manager.generate({ row: noMessage }), noMessage, 'a row with no message was copied')
+	runTimers(world)
+	assert.equal(callsTo(world.nativeCalls, NOTE_ROWS).length, 0, 'an id was noted for a row with none')
+})
+
+check('the same message twice is one id in the batch', () => {
+	const world = makeWorld()
+	const manager = new (world.finderModules[0].default)()
+	manager.generate({ row: { type: 1, message: { id: 'm-same' } } })
+	manager.generate({ row: { type: 1, message: { id: 'm-same' } } })
+	manager.generate({ row: { type: 1, message: { id: 'm-other' } } })
+	runTimers(world)
+	const notes = callsTo(world.nativeCalls, NOTE_ROWS)
+	assert.equal(notes.length, 1)
+	assert.deepEqual(JSON.parse(notes[0].args[0]).sort(), ['m-other', 'm-same'])
+})
+
+check('stopping the plugin takes the hook out and drops what was waiting', () => {
+	const world = makeWorld()
+	const manager = new (world.finderModules[0].default)()
+	manager.generate({ row: { type: 1, message: { id: 'm-stop' } } })
+	for (const fn of world.cleanups) fn()
+	runTimers(world)
+	assert.equal(callsTo(world.nativeCalls, NOTE_ROWS).length, 0, 'a stopped plugin still noted rows')
+
+	const after = manager.generate({ row: { type: 1, message: { id: 'm-after' } } })
+	assert.equal(after.message.bubbleStyle, undefined, 'the hook is still in place after a stop')
+})
+
+check('a client with no RowManager still starts, and says so once', () => {
+	const world = makeWorld({ noFinders: true })
+	assert.equal(callsTo(world.nativeCalls, SET_STYLE).length, 1, 'the style was not sent')
+	assert.ok(
+		logAfterStart(world).includes('the module finder is missing'),
+		'the log does not say the finder was missing',
+	)
 })
 
 check('the colour styles sit under the colour row, the drawn ones under Styles', () => {
