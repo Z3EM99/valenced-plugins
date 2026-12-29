@@ -1304,7 +1304,6 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
                     <Divider />
                     <NameplatePicker loading={shop.loading} selected={data.nameplate?.skuId} shop={shop.byType[CollectibleType.NAMEPLATE]} set={set} />
                     <Divider />
-                    <NameStylePicker value={data.displayNameStyles} previewName={previewName} set={set} />
                 </Part>}
 
                 <Part name="footer">

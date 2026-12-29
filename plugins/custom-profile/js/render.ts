@@ -21,8 +21,6 @@ import { dataToProfile, projectToProfile, signedInId } from './bridge'
 import { accountData, isSavedHere, layoutOf, saveLayout } from './ported/store'
 import { badgeTypeId, setBadgeLayout, setManagedBadges, startBadgeManagement } from './ported/badges'
 import { hasAnyCustomData } from './ported/data'
-import { nameTextStyle } from './fontShapes'
-import { nameEffects, nameFonts } from './ported/discordTables'
 import { log, noteError } from './log'
 import { BADGES, BOOST_ICONS, BOOST_LABELS, GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, SPECIAL_BADGES, TIERED_BADGES, VOID_TIER_ART, VOID_TIERS } from './ported/data'
 import {
@@ -513,13 +511,7 @@ export function directoryTierIcons(entryName: string): Record<string, string> {
  * cannot place is left out rather than sent to be drawn blank.
  */
 /** The font a stored id names, and the effect a stored id names, for drawing a name ourselves */
-function fontNameOf(id?: number): string | undefined {
-	return nameFonts().find(option => option.id === id)?.name
-}
 
-function effectNameOf(id?: number): string | undefined {
-	return nameEffects().find(option => option.id === id)?.name
-}
 
 /**
  * Whether the client carries a renderer for a display name style. Discord ships these as shop items, so a renderer
@@ -786,15 +778,6 @@ function fakeUser(user: Any, profile: Profile): Any {
 		overrides.avatarDecoration = worn
 		overrides.avatarDecorationData = worn
 	}
-	// A display name style is drawn from the record it belongs to, and the name itself is drawn from the user
-	const styles = profile.cosmetics
-	if (styles && (typeof styles.nameFont === 'number' || typeof styles.nameEffect === 'number')) {
-		overrides.displayNameStyles = {
-			fontId: styles.nameFont ?? 0,
-			effectId: styles.nameEffect ?? 0,
-			colors: styles.nameColors?.filter(value => typeof value === 'number') ?? [],
-		}
-	}
 	const nameplate = profile.cosmetics?.nameplateSku
 	if (nameplate) {
 		overrides.collectibles = {
@@ -876,13 +859,6 @@ function fakeProfile(record: Any, profile: Profile): Any {
 				asset: shop.nameplateAsset || 'nameplate',
 				label: shop.nameplateLabel || '',
 				palette: shop.nameplatePalette || '',
-			}
-		}
-		if (typeof shop.nameFont === 'number' || typeof shop.nameEffect === 'number') {
-			overrides.displayNameStyles = {
-				fontId: shop.nameFont ?? 0,
-				effectId: shop.nameEffect ?? 0,
-				colors: shop.nameColors?.filter(value => typeof value === 'number') ?? [],
 			}
 		}
 	}
@@ -1506,32 +1482,6 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					}
 					if (props.author && typeof props.author === 'object' && mine(props.author)) {
 						next = { ...next, author: fakeUser(props.author, profile) }
-					}
-					// The name itself: the effect is drawn here rather than left to the client, whose own renderer applies
-					// only some of them. Only a text element whose whole content is his own name is touched, and only its
-					// style, so nothing of ours can land where a child is drawn.
-					try {
-						const cosmetics = profile.cosmetics
-						const name = profile.globalName || profile.username
-						const plain = typeof props.children === 'string'
-							? props.children
-							: Array.isArray(props.children) && props.children.length === 1 && typeof props.children[0] === 'string'
-								? props.children[0]
-								: undefined
-						const styled = cosmetics && (cosmetics.nameFont || cosmetics.nameEffect || cosmetics.nameColors?.length)
-						if (styled && name && plain && (plain === name || plain.toLowerCase() === name.toLowerCase())) {
-							const colors = (cosmetics.nameColors ?? []).filter((value: Any) => typeof value === 'number')
-							const hex = (value?: number) => (typeof value === 'number' ? `#${value.toString(16).padStart(6, '0')}` : undefined)
-							const style = nameTextStyle({
-								font: fontNameOf(cosmetics.nameFont),
-								effect: effectNameOf(cosmetics.nameEffect),
-								color: hex(colors[0]),
-								color2: hex(colors[1]),
-							})
-							next = { ...next, style: [props.style, style] }
-						}
-					} catch (error) {
-						noteError('name style', error)
 					}
 					// An element that draws a styled name is handed the style itself, whichever prop it reads it from
 					const wanted = profile.cosmetics
