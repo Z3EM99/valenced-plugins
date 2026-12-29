@@ -593,6 +593,7 @@ function dressChat(tree: any): any {
 		noteError('count', error)
 	}
 
+	scheduleInterceptionReport()
 	dumpTree(withList)
 
 	if (!reportedShape) {
@@ -621,6 +622,48 @@ function dressChat(tree: any): any {
 
 
 /* --------------------------------------------------------- element hook --- */
+
+/** How many elements the hooks have intercepted, and the first distinct types. */
+let intercepted = 0
+const interceptedTypes = new Map<string, string>()
+let reportedInterception = false
+
+function noteIntercepted(element: any): void {
+	intercepted++
+	if (interceptedTypes.size >= 15) return
+	const label = nameOf(element?.type)
+	if (interceptedTypes.has(label)) return
+	let keys: string[] = []
+	try {
+		keys = Object.keys(element?.props ?? {}).slice(0, 6)
+	} catch {
+		keys = []
+	}
+	interceptedTypes.set(label, keys.join(','))
+}
+
+/** One report, five seconds after the chat first renders, in two short lines. */
+function scheduleInterceptionReport(): void {
+	if (reportedInterception) return
+	reportedInterception = true
+	try {
+		setTimeout(() => {
+			try {
+				log(`elements seen: ${intercepted}`)
+				const body = Array.from(interceptedTypes.entries())
+					.map(([label, keys]) => `${label}(${keys})`)
+					.join(' | ')
+				log(
+					`intercepted types: ${body.length > 600 ? `${body.slice(0, 600)}...` : body || 'none'}`,
+				)
+			} catch (error) {
+				noteError('interception report', error)
+			}
+		}, 5000)
+	} catch {
+		// No timers: the count is lost rather than the plugin broken.
+	}
+}
 
 /** Messages already dressed in this tick, so one message cannot get two bubbles. */
 const dressedThisTick = new Set<string>()
@@ -850,6 +893,9 @@ function installElementHooks(cleanup: (fn: () => void) => void): void {
 	try {
 		const names = patcher ? Object.keys(patcher) : []
 		log(`patcher methods: ${names.join(', ') || 'none'}`)
+		log(
+			`react source: valenced.react.React is ${typeof react}, jsx runtime is ${typeof runtime?.jsx}`,
+		)
 	} catch {
 		log('patcher methods: could not be read')
 	}
@@ -861,6 +907,7 @@ function installElementHooks(cleanup: (fn: () => void) => void): void {
 
 	const hook = (element: any) => {
 		try {
+			noteIntercepted(element)
 			return dressElement(element)
 		} catch (error) {
 			noteError('element hook', error)
@@ -892,7 +939,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.14 started')
+		log('Message Bubbles 1.0.15 started')
 
 		try {
 			const missing = missingRuntime()
@@ -916,6 +963,9 @@ export default plugin({
 			named.clear()
 			rejected = 0
 			dumpedTree = false
+			intercepted = 0
+			interceptedTypes.clear()
+			reportedInterception = false
 			probeLines = 0
 			keyedCounts.clear()
 			probed.clear()
