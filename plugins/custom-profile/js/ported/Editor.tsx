@@ -30,7 +30,7 @@ import { knownStyle, nameEffects, nameFonts } from "./discordTables";
 import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
-import { currentUserName, directoryTierIcons, styledNameElement } from "../render";
+import { directoryTierIcons, styledNameElement } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
@@ -1259,16 +1259,14 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
     const account = accounts.find(a => a?.id === accountId);
     const accountAvatar = useMemo(() => account && avatarOf(account), [account]);
     const shop = useShopCollectibles();
-    // The name the client itself holds for him, so the preview is his real name and not one we keep. The order matters:
-    // the signed-in user record first, then what he saved here, then the account record, and a placeholder only if the
-    // account is not readable at all.
-    const clientName = currentUserName();
-    const previewName = clientName ?? data.globalName ?? data.username ?? account?.globalName ?? account?.username ?? "Your name";
-    const nameSource = clientName ? "the signed-in user" : data.globalName || data.username ? "the saved profile" : account ? "the account record" : "a placeholder";
+    // The preview shows the name HE typed in this editor, not his account name: that is what he wants to judge the style
+    // against. Only when those fields are empty does a plain default stand in.
+    const typedName = (typeof data.globalName === "string" && data.globalName.trim()) || (typeof data.username === "string" && data.username.trim()) || "";
+    const previewName = typedName || "Your name";
     const saidName = useRef(false);
     if (!saidName.current) {
         saidName.current = true;
-        log(`name preview: showing ${previewName} from ${nameSource}`);
+        log(`name preview: showing ${previewName} from ${typedName ? "the name he typed" : "a default, the field is empty"}`);
     }
 
     const save = () => {
