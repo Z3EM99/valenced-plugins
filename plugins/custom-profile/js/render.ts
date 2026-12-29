@@ -324,18 +324,23 @@ function skuOf(record: Any): string | undefined {
 	}
 }
 
-/** The most recent decoration record seen on screen, so a sku exists even when the element we hand has none */
-let lastRecordSku: string | undefined
+/** Every decoration record seen on screen, as asset -> sku: a sku is only ever used with the asset it came with */
+const seenSkus: Any = typeof Map === 'function' ? new Map<string, string>() : undefined
 let lastRecordAsset: string | undefined
+let profileRecordSaid = false
 
 /**
  * The record to hand an element: his asset, and the sku the element already carries - then the last sku seen on screen,
  * then his own from settings. Never the asset in the sku field; with no sku at all the field is left out.
  */
-function recordForHisAsset(asset: string, own: Any[], profileSku: string | undefined): { record: Any; from: string; } {
+function recordForHisAsset(asset: string, own: Any[], profileSku: string | undefined, profileAsset?: string): { record: Any; from: string; } {
 	let sku: string | undefined
 	let from = 'none'
+	// A record on the element is only reused when it is a record for THIS asset: another decoration's sku paired with his
+	// asset is a record Discord resolves to the other decoration, which is what drew the original ring every time
 	for (const candidate of own) {
+		if (!candidate || typeof candidate !== 'object') continue
+		if ((candidate as Any).asset !== asset) continue
 		const found = skuOf(candidate)
 		if (found) {
 			sku = found
@@ -343,11 +348,16 @@ function recordForHisAsset(asset: string, own: Any[], profileSku: string | undef
 			break
 		}
 	}
-	if (!sku && lastRecordSku) {
-		sku = lastRecordSku
-		from = 'the wrapper'
+	// The sku seen on screen beside this same asset
+	if (!sku) {
+		const paired = seenSkus?.get(asset)
+		if (paired) {
+			sku = paired
+			from = 'the screen'
+		}
 	}
-	if (!sku && profileSku && /^\d{5,25}$/.test(profileSku)) {
+	// His own settings, only when the sku and the asset there are a pair
+	if (!sku && profileSku && /^\d{5,25}$/.test(profileSku) && (!profileAsset || profileAsset === asset)) {
 		sku = profileSku
 		from = 'the profile'
 	}
@@ -467,9 +477,10 @@ function censusDecoration(props: Any): void {
 		// The newest decoration record on screen: its numeric sku is the one Discord accepts when we hand a record
 		for (const record of [(props as Any).avatarDecoration, (props as Any).avatarDecorationData]) {
 			const sku = skuOf(record)
-			if (sku) lastRecordSku = sku
 			const asset = typeof (record as Any)?.asset === 'string' ? (record as Any).asset : undefined
 			if (asset) lastRecordAsset = asset
+			// The pair as Discord wrote it: this sku belongs to this asset, and to nothing else
+			if (asset && sku && seenSkus && !seenSkus.has(asset)) seenSkus.set(asset, sku)
 		}
 		// The wrapper that carries his record and names nobody: what its record actually holds, and whether it has
 		// children at all, is the whole question for the child walk
@@ -1515,7 +1526,7 @@ function fakeUser(user: Any, profile: Profile): Any {
 		// Both fields carry the same object. A string here is what threw inside Discord's own avatar component:
 		// it checks `'expiresAt' in decoration`, and a string is not an object to check in.
 		const asset = decoration.asset
-		const made = recordForHisAsset(asset, [(user as Any).avatarDecoration, (user as Any).avatarDecorationData], decoration.sku)
+		const made = recordForHisAsset(asset, [(user as Any).avatarDecoration, (user as Any).avatarDecorationData], decoration.sku, textOf(profile.cosmetics?.decorationHash))
 		const worn = made.record
 		overrides.avatarDecoration = worn
 		overrides.avatarDecorationData = worn
@@ -1594,14 +1605,20 @@ function fakeProfile(record: Any, profile: Profile): Any {
 	if (shop) {
 		// A decoration, effect, frame or nameplate is a Nitro cosmetic to Discord: without this it draws none of them
 		if (shop.decoration || shop.effect || shop.frame || shop.nameplateSku) overrides.premiumType = 2
-		if (shop.decoration) {
+		if (shop.decoration || ringFrom(profile)) {
 			// Discord looks the decoration up by sku and builds its picture from the asset. Both fields are objects: an
 			// avatar component that checks a field of one throws when it is handed a string.
 			const ring = ringFrom(profile)
-			const asset = ring?.asset ?? shop.decorationHash ?? shop.decoration
-			const worn = { asset, skuId: ring?.sku || shop.decoration }
-			overrides.avatarDecorationData = worn
-			overrides.avatarDecoration = worn
+			const asset = ring?.asset ?? textOf(shop.decorationHash) ?? shop.decoration
+			// The profile record carries the decoration whenever the asset is known: gating this on the sku left the
+			// record with no decoration at all whenever only the asset had been saved, which is his case
+			const made = recordForHisAsset(asset, [record.avatarDecoration, record.avatarDecorationData], shop.decoration, textOf(shop.decorationHash))
+			overrides.avatarDecorationData = made.record
+			overrides.avatarDecoration = made.record
+			if (!profileRecordSaid) {
+				profileRecordSaid = true
+				log(`decoration profile record: handed asset=${asset} sku=${String(made.record.skuId ?? 'none')} (sku from ${made.from})`)
+			}
 		}
 		if (shop.effect) overrides.profileEffect = { skuId: shop.effect }
 		if (shop.frame) overrides.profileFrame = { skuId: shop.frame }
@@ -2429,7 +2446,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (worn && ringWho !== undefined && mine(ringWho) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
 						// The sku the element already carries is kept and only the asset changes: a record with the asset in
 						// its sku field is invalid, and Discord answered it by drawing its own real decoration instead
-						const made = recordForHisAsset(worn.asset, [props.avatarDecoration, props.avatarDecorationData], worn.sku)
+						const made = recordForHisAsset(worn.asset, [props.avatarDecoration, props.avatarDecorationData], worn.sku, textOf(profile.cosmetics?.decorationHash))
 						const ring = made.record
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
 						// Which element was handed the record: the props it carries are what tells his avatar apart from

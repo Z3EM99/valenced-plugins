@@ -34,6 +34,7 @@ import { directoryTierIcons } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
+import { settings as pluginSettings } from "../store";
 
 const BRAND = "#5865f2";
 
@@ -855,9 +856,23 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone,
     const styles = useStyles();
     // A shop section holds hundreds: a search above it, then the first ten matches, is how one is found
     const [query, setQuery] = useState("");
+    // His own item first: the tile he is wearing is moved to the front of its section, so a shop of hundreds does not
+    // have to be searched for the one thing he already has. A switch in the plugin's settings, on by default.
+    const ordered = useMemo(() => {
+        let first = false;
+        try {
+            first = pluginSettings().chosenFirst !== false;
+        } catch {
+            first = true;
+        }
+        if (!first || !selected) return items;
+        const at = items.findIndex(item => item.id === selected);
+        if (at <= 0) return items;
+        return [items[at], ...items.slice(0, at), ...items.slice(at + 1)];
+    }, [items, selected]);
     const matches = useMemo(() => {
         const needle = query.trim().toLowerCase();
-        if (!needle) return items;
+        if (!needle) return ordered;
         return items.filter(item => {
             const name = item.name.toLowerCase();
             if (name.includes(needle)) return true;
@@ -870,7 +885,7 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone,
             }
             return true;
         });
-    }, [items, query]);
+    }, [ordered, query]);
     const [visible, setVisible] = useState(SHOWN);
     // A search starts again from the first ten
     useEffect(() => setVisible(SHOWN), [query, items.length]);
