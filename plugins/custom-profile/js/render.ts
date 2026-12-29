@@ -1527,7 +1527,7 @@ const PROFILE_BADGE_PREFIX = 'cp_'
 function fakeUser(user: Any, profile: Profile): Any {
 	if (!user || typeof user !== 'object') return user
 	const cached = userCache.get(user)
-	if (cached && cached.version === dataVersion()) return cached.fake
+	if (cached && cached.version === dataVersion() && (cached as Any).look === previewLookStamp) return cached.fake
 	const overrides: Any = {}
 	if (profile.username) overrides.username = profile.username.toLowerCase()
 	if (profile.globalName) {
@@ -1562,6 +1562,15 @@ function fakeUser(user: Any, profile: Profile): Any {
 			colors: nameStyle.nameColors?.filter((value: Any) => typeof value === 'number') ?? [],
 		}
 	}
+	// The preview in the editor draws through this record: the name he typed and the style he is picking, before saving
+	const look = previewLook
+	if (look && isMe((user as Any).id ?? (user as Any).userId)) {
+		if (look.style && (typeof look.style.fontId === 'number' || typeof look.style.effectId === 'number')) overrides.displayNameStyles = look.style
+		if (look.name) {
+			overrides.globalName = look.name
+			overrides.displayName = look.name
+		}
+	}
 	const nameplate = profile.cosmetics?.nameplateSku
 	if (nameplate) {
 		overrides.collectibles = {
@@ -1581,7 +1590,7 @@ function fakeUser(user: Any, profile: Profile): Any {
 	if (!fake || fake.id === undefined || fake.id === null) return user
 	if (typeof fake.username !== 'string') fake.username = String(user.username ?? '')
 	if (typeof fake.discriminator !== 'string') fake.discriminator = String(user.discriminator ?? '0')
-	userCache.set(user, { version: dataVersion(), fake })
+	userCache.set(user, { version: dataVersion(), fake, look: previewLookStamp } as Any)
 	return fake
 }
 
@@ -2220,6 +2229,8 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (!props || typeof props !== 'object') return
 					// Which element types the client hands his user to, once each: the drawer is one of these
 					traceNameElement(args[0], props)
+					// The client's own name component: a type named after a username, handed a userId and a username
+					captureUsernameType(args[0], props)
 					// An element this file built is never wrapped again: the marker first, the props object second
 					if (props[OUR_ROW_MARK] === true) return
 					if (ourRowProps && ourRowProps.has(props)) return
@@ -2973,6 +2984,19 @@ let nameComponentsWalked = false
 let nameComponentSaid = false
 /** The component the client itself hands a displayNameStyles prop to: the one it draws a styled name with */
 let capturedNameComponent: Any
+/**
+ * The client's own name component: the one that takes a userId and a username and works the style out from the record
+ * by id. That is the whole point of using it - it is Discord drawing the name, with the record our own patch supplies.
+ */
+let usernameType: Any
+let usernameSaid = false
+let usernameLookedUp = false
+/** What the editor's preview is drawing right now: the name he typed and the style he is picking, before either is saved */
+let previewLook: { name?: string; style?: Any; } | null = null
+let previewLookStamp = 0
+/** Types that carry a name string but are not a name: what broke 1.0.126 when it drew one of them */
+const REFUSED_TYPES = /^(PortalHost|Screen|NavTTIView|TableRowIcon|BaseChannelName)$/i
+const REFUSED_PROPS = ['children', 'render', 'navigation', 'route', 'options', 'childNodes', 'definition']
 /** The module the client's own name helpers live in, kept so the diagnostics can read all of its exports */
 let namesModule: Any
 /** One line per element type that carries his user: the log that names the drawer */
@@ -3113,6 +3137,87 @@ export function logNameDiagnostics(): void {
 	}
 }
 
+function labelOf(type: Any): string {
+	try {
+		return String((type as Any)?.displayName || (type as Any)?.name || '')
+	} catch {
+		return ''
+	}
+}
+
+/** What React can render: a function, or the memo/forwardRef object around one */
+function renderableType(type: Any): Any {
+	if (typeof type === 'function') return type
+	if (type && typeof type === 'object' && typeof (type as Any).$$typeof === 'symbol') {
+		if (typeof (type as Any).type === 'function' || typeof (type as Any).render === 'function') return type
+	}
+	return undefined
+}
+
+function tellNameDrawer(): void {
+	for (const listener of [...nameDrawerListeners]) {
+		try {
+			listener()
+		} catch (error) {
+			noteError('name preview listener', error)
+		}
+	}
+}
+
+/**
+ * The client's own name component, taken from an element it built itself: a type named after a username that was handed
+ * a userId and a username string, and nothing a screen, a portal or a row would carry. Verified by its props, not guessed.
+ */
+function captureUsernameType(type: Any, props: Any): void {
+	if (usernameType || !type || !props || typeof props !== 'object') return
+	try {
+		const label = labelOf(type)
+		if (!/username/i.test(label) || REFUSED_TYPES.test(label)) return
+		for (const key of REFUSED_PROPS) if (key in props) return
+		if (typeof (props as Any).userId !== 'string' || typeof (props as Any).username !== 'string') return
+		const renderable = renderableType(type)
+		if (!renderable) return
+		usernameType = renderable
+		log(`name preview: the client's name component is ${label} (handed userId and username)`)
+		tellNameDrawer()
+	} catch {
+		// An element that cannot be read says nothing about the name.
+	}
+}
+
+/** The same component when no element has been seen yet: looked up by its name across the registry */
+function findUsernameType(): Any | undefined {
+	if (usernameType) return usernameType
+	// One walk of the registry per run: a preview that redraws must not scan it again
+	if (usernameLookedUp) return undefined
+	usernameLookedUp = true
+	let found: Any
+	try {
+		for (const [exports] of lookupModules(() => true) as unknown as Array<[Any, number]>) {
+			for (const holder of [exports, (exports as Any)?.default]) {
+				if (!holder || typeof holder !== 'object') continue
+				for (const key of Object.keys(holder)) {
+					for (const shape of componentShapes(holder[key], key)) {
+						if (!/username/i.test(shape.label) || REFUSED_TYPES.test(shape.label)) continue
+						found = renderableType(shape.value) ?? shape.value
+						break
+					}
+					if (found) break
+				}
+				if (found) break
+			}
+			if (found) break
+		}
+	} catch (error) {
+		noteError('name component lookup', error)
+	}
+	if (found) {
+		usernameType = found
+		log(`name preview: the client's name component is ${labelOf(found) || 'unnamed'} (found in the registry by its name)`)
+	}
+	return found
+}
+
 function findNameComponent(): Any | undefined {
 	if (!nameComponentsWalked) {
 		nameComponentsWalked = true
@@ -3177,6 +3282,17 @@ function findNameComponent(): Any | undefined {
  */
 export function styledNameElement(style: Any, name: string): Any | undefined {
 	try {
+		// The client's own name component, drawn the way the client draws it: his id and the name he typed. It reads the
+		// style off the record by id, and the record our UserStore patch answers with carries the pick being edited.
+		const drawer = findUsernameType()
+		if (drawer) {
+			const id = myId() ?? ''
+			if (!usernameSaid) {
+				usernameSaid = true
+				log(`name preview: drew with ${labelOf(drawer) || 'the client name component'} for userId ${id}`)
+			}
+			return createElement(drawer, { userId: id, username: name } as Any)
+		}
 		const component = findNameComponent()
 		if (!component) return undefined
 		const base = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
@@ -3186,6 +3302,21 @@ export function styledNameElement(style: Any, name: string): Any | undefined {
 	} catch (error) {
 		noteError('name preview element', error)
 		return undefined
+	}
+}
+
+/**
+ * The editor tells the drawing side what its preview is showing: the name typed in the box and the style being picked.
+ * The client's own name component reads the record by id, so the record is where the pick has to be while it is drawn.
+ */
+export function setPreviewLook(name: string | undefined, style: Any | undefined): void {
+	const next = name || style ? { name, style } : null
+	previewLook = next
+	previewLookStamp++
+	try {
+		;(Stores as Any)?.UserStore?.emitChange?.()
+	} catch {
+		// A store that will not redraw catches up on the next change.
 	}
 }
 

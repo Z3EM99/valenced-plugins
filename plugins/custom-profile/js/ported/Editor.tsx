@@ -30,7 +30,7 @@ import { knownStyle, nameEffects, nameFonts } from "./discordTables";
 import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
-import { directoryTierIcons, logNameDiagnostics, onNameDrawerCaptured, styledNameElement } from "../render";
+import { directoryTierIcons, logNameDiagnostics, onNameDrawerCaptured, setPreviewLook, styledNameElement } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
@@ -1162,6 +1162,13 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
     };
     const first = current.colors[0] ?? NAME_COLOR;
     const second = current.colors[1];
+    // The client's own name component reads the record by id, so the record carries the name he typed and the pick he is
+    // making while this page is open, and lets go of both when it closes
+    const pickedColours = (current.colors ?? []).join(",");
+    useEffect(() => {
+        setPreviewLook(previewName, { fontId: current.fontId, effectId: current.effectId, colors: current.colors });
+        return () => setPreviewLook(undefined, undefined);
+    }, [previewName, current.fontId, current.effectId, pickedColours]);
     const gradient = second != null;
     // Said once per render, so the log shows what the tiles were drawn with: the effect and the shadow it got
     log(`style tiles drawn: ${effects.map(effect => {
