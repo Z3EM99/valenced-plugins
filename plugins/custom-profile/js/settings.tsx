@@ -11,7 +11,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-nat
 import PortedEditorHost from './ported-host'
 import { copyLog } from './log'
 import { redraw } from './render'
-import { ensureBound, hasAnything, setLookInEdit, setShowAllBadges, useSettings, type Profile } from './store'
+import { ensureBound, hasAnything, setShowAllBadges, useSettings, type Profile } from './store'
 
 const BG = '#000000'
 const CARD = '#1a1b1e'
@@ -71,25 +71,6 @@ export default function SettingsScreen() {
 					/>
 					<View style={s.divider} />
 					<Row
-						title="Custom look in Edit"
-						hint={
-							settings.lookInEdit
-								? 'On: your profile screen shows your custom look.'
-								: 'Off: your profile screen shows the real one.'
-						}
-						right={
-							<Switch
-								value={settings.lookInEdit}
-								onValueChange={next => {
-									setLookInEdit(next)
-									// Screens already open read the new setting on their next draw
-									redraw()
-								}}
-							/>
-						}
-					/>
-					<View style={s.divider} />
-					<Row
 						title="Show all badges"
 						hint={
 							settings.showAllBadges
@@ -119,7 +100,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.61</Text>
+				<Text style={s.foot}>Custom Profile 1.0.62</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>

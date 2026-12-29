@@ -170,10 +170,19 @@ export function replaceAccount(id: string, data: CustomProfileData) {
         // they were being dropped here, which is why the list was empty on the next run
         const kept = plain(saved.accounts?.[id] ?? readPorted().accounts?.[id] ?? {});
         const record: any = { ...plain(data) };
-        if (Array.isArray((kept as any).presets)) record.presets = (kept as any).presets;
+        // The list is looked for in the record and then in the flat key, because a build that wrote only one of the two
+        // would otherwise lose it here: loading a preset replaces the look, never the presets saved beside it.
+        const flat = readFlat(FLAT_PRESETS);
+        const keptList = Array.isArray((kept as any).presets)
+            ? (kept as any).presets
+            : Array.isArray(flat) && flat.length
+                ? flat
+                : undefined;
+        if (keptList) record.presets = plain(keptList);
         const accounts = { ...plain(saved.accounts ?? {}), [id]: record };
         const enabled = { ...plain(saved.enabled ?? {}), [id]: true };
         writeSections({ accounts, enabled });
+        if (keptList) writeFlat(FLAT_PRESETS, plain(keptList));
         syncFromStorage();
         onChange();
     });

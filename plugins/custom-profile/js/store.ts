@@ -172,7 +172,8 @@ export function settings(): Settings {
 		badgeArt: { ...(cached?.badgeArt ?? {}) },
 		// The editor's own record lives in this document; a save that left it out would delete it
 		ported: (cached?.ported ?? DEFAULTS.ported) as PortedSaved,
-		lookInEdit: cached?.lookInEdit === true,
+		// Always on: the switch was taken out of the settings screen, and the look is drawn wherever he edits
+		lookInEdit: true,
 		showAllBadges: cached?.showAllBadges === true,
 	}
 }
