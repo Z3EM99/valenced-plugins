@@ -188,6 +188,8 @@ let lastRing: { sku: string; asset: string } | undefined
 let announcedRing = ''
 const askedSaid = new Set<string>()
 const drawnSaid = new Set<string>()
+/** Said once: which element had its own decoration record replaced by his */
+let recordSaid = false
 
 type Ring = { sku: string; asset: string; url: string; source: { uri: string } }
 
@@ -229,6 +231,8 @@ function announceRing(asset: string): void {
 	log(`decoration: ready, ${asset}`)
 	setTimeout(() => {
 		try {
+			// The picture of his id may already be in a memo: it is cleared before the draw, so the draw rebuilds it
+			clearDecorationCaches('ring ready')
 			bumpVersion()
 			redraw()
 		} catch {
@@ -441,6 +445,75 @@ function censusDecoration(props: Any): void {
 const LIST_SHAPED = /section|purchase|categor|list|table|count|all/i
 
 /** One entry point that can answer a decoration, answering ours for him and its own for everyone else */
+/**
+ * The links that can answer a decoration, and the originals behind them, so a memoised picture can be cleared rather
+ * than sat under: a cache keyed by user id holds the picture built before the link was ours.
+ */
+const decorationLinks: Array<{ label: string; holder: Any; key: string; }> = []
+const decorationOriginals: Any[] = []
+let decorationCacheSaid = 0
+
+/** A memo's cache, when the function carries one: a Map, or anything with clear() */
+function cacheOf(fn: Any): Any {
+	try {
+		const cache = fn?.cache
+		if (!cache) return undefined
+		if (typeof cache.clear === 'function') return cache
+		if (typeof cache.delete === 'function' && typeof cache.forEach === 'function') return cache
+		return undefined
+	} catch {
+		return undefined
+	}
+}
+
+/** Clears every memoised decoration picture we can reach, so the next ask is built again - this time by us */
+function clearDecorationCaches(why: string): number {
+	let cleared = 0
+	const seen = new Set<Any>()
+	for (const fn of [...decorationOriginals, ...decorationLinks.map(link => link.holder?.[link.key])]) {
+		const cache = cacheOf(fn)
+		if (!cache || seen.has(cache)) continue
+		seen.add(cache)
+		try {
+			cache.clear()
+			cleared++
+		} catch {
+			// A cache that will not clear is left alone.
+		}
+	}
+	if (cleared && decorationCacheSaid < 4) {
+		decorationCacheSaid++
+		log(`decoration cache: cleared ${cleared} (${why})`)
+	}
+	return cleared
+}
+
+/**
+ * Whether his own decoration is in a call's arguments: as a string, or inside the record a builder is handed. This is the
+ * identity a builder has when it is given an asset rather than a user.
+ */
+function argsNameHisAsset(args: Any[], ring: { asset: string; sku: string; }): boolean {
+	const wanted = [ring.asset, ring.sku].filter(text => !!text)
+	if (!wanted.length) return false
+	const seen = new Set<Any>()
+	const walk = (value: Any, depth: number): boolean => {
+		if (depth > 2 || value === null || value === undefined) return false
+		if (typeof value === 'string') return wanted.some(text => value.includes(text))
+		if (typeof value !== 'object') return false
+		if (seen.has(value)) return false
+		seen.add(value)
+		for (const key of ['asset', 'skuId', 'sku', 'avatarDecoration', 'avatarDecorationData', 'decoration', 'url', 'uri']) {
+			if (walk((value as Any)[key], depth + 1)) return true
+		}
+		return false
+	}
+	try {
+		return args.some(value => walk(value, 0))
+	} catch {
+		return false
+	}
+}
+
 function decorationEntry(name: string, original: Any): Any {
 	return function (this: Any, ...args: Any[]) {
 		const ring = decorationNow()
@@ -456,7 +529,11 @@ function decorationEntry(name: string, original: Any): Any {
 			return sizeFromToken(first) ?? sizeFromToken(args[1]) ?? measured
 		}
 		const id = typeof first === 'string' ? first : first?.userId ?? first?.user?.id ?? first?.id
-		const ours = !!ring && (id === undefined || isMe(id))
+		// The builder is often handed the asset, not the user: his own asset or sku in the arguments is his identity too
+		const namesHisAsset = !!ring && argsNameHisAsset(args, ring)
+		// A call with no arguments at all is about the signed-in account. A call that carries a record but names nobody is
+		// not: that is how the wide match painted his ring on every avatar, so it passes straight through.
+		const ours = !!ring && (isMe(id) || namesHisAsset || (id === undefined && args.length === 0))
 		if (!askedSaid.has(name)) {
 			askedSaid.add(name)
 			log(`decoration asked: ${name} for ${String(id ?? 'no id').slice(0, 20)} ready=${ours ? 'yes' : 'no'}`)
@@ -495,7 +572,18 @@ function decorationEntry(name: string, original: Any): Any {
 /** Wraps every entry point the registry carries that can answer a decoration, not only the one name we knew */
 function attachDecorationPatches(undos: Array<(() => void) | null>): number {
 	let count = 0
-	const isEntry = (value: string): boolean => /decoration/i.test(value) && /^(get|use|resolve|compute|find)/i.test(value)
+	// Getters and builders alike: the address is built somewhere, and a cached picture sits above the builder
+	const isEntry = (value: string): boolean => /decoration/i.test(value) && /^(get|use|resolve|compute|find|build|make|construct|create|format|render)/i.test(value)
+	// A minified name says nothing: a function whose own source talks about a decoration address is a builder as well
+	const sourceIsBuilder = (fn: Any): boolean => {
+		try {
+			const source = String(fn).slice(0, 4000)
+			if (!/decoration/i.test(source)) return false
+			return /avatar-decoration|collectibles-shop|cdn\.discordapp|media\/v1/i.test(source) || /(url|asset|source)/i.test(source)
+		} catch {
+			return false
+		}
+	}
 	try {
 		walkAll((exports: Any) => {
 			try {
@@ -511,12 +599,29 @@ function attachDecorationPatches(undos: Array<(() => void) | null>): number {
 					const fn = holder[key]
 					if (typeof fn !== 'function') continue
 					const name = String(fn.name || key)
-					if (!isEntry(name) && !isEntry(key)) continue
-					const label = isEntry(name) ? name : key
+					const named = isEntry(name) || isEntry(key)
+					if (!named && !sourceIsBuilder(fn)) continue
+					const label = isEntry(name) ? name : isEntry(key) ? key : (name || key)
 					if (decorationWrapped.has(label)) continue
 					decorationWrapped.add(label)
-					undos.push(wrap(holder, key, original => decorationEntry(label, original)))
-					count++
+					const undo = wrap(holder, key, original => {
+						try {
+							decorationOriginals.push(original)
+						} catch {
+							// The original is only needed for its cache.
+						}
+						return decorationEntry(label, original)
+					})
+					undos.push(undo)
+					if (undo) {
+						count++
+						try {
+							decorationLinks.push({ label, holder, key })
+						} catch {
+							// The cache is the only thing lost.
+						}
+						log(`decoration link: ${label} wrapped (arity ${fn.length}, cache ${cacheOf(fn) ? 'yes' : 'no'}, by ${named ? 'name' : 'source'})`)
+					}
 				}
 			} catch {
 				// One module that cannot be read says nothing about the rest.
@@ -530,6 +635,7 @@ function attachDecorationPatches(undos: Array<(() => void) | null>): number {
 }
 
 const decorationWrapped = new Set<string>()
+let decorationRedrawSaid = false
 
 function findHolders(wanted: string[]): Record<string, { holder: Any; key: string; }> {
 	const found: Record<string, { holder: Any; key: string; }> = {}
@@ -2269,6 +2375,12 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					if (worn && ringWho !== undefined && mine(ringWho) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
 						const ring = { asset: worn.asset, skuId: worn.sku || worn.asset, expiresAt: null }
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
+						// Which element was handed the record: the props it carries are what tells his avatar apart from
+						// every other surface that takes a decoration
+						if (!recordSaid) {
+							recordSaid = true
+							log(`decoration record: replaced on ${Object.keys(props).slice(0, 16).join(',')} with ${ring.asset}/${String(ring.skuId)}`)
+						}
 						if (!drawnSaid.has('element')) {
 							drawnSaid.add('element')
 							log(`decoration drawn: element ${worn.asset}`)
@@ -2403,6 +2515,21 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 	const decorationCount = attachDecorationPatches(undos)
 	if (decorationCount > 0) {
 		attached.add('decoration')
+		// A picture built before the link was wrapped stays built: the draw that made 1.0.81 alternate was the order of
+		// these two, so the draw is asked for once more now that the link is ours, after any cache is cleared
+		if (!decorationRedrawSaid) {
+			decorationRedrawSaid = true
+			setTimeout(() => {
+				try {
+					clearDecorationCaches('links attached')
+					bumpVersion()
+					redraw()
+					log('decoration links: attached, a fresh draw asked for')
+				} catch (error) {
+					noteError('decoration redraw', error)
+				}
+			}, 0)
+		}
 	} else if (!attached.has('decoration')) {
 		sayOnce('decoration-missing', 'decoration links: not found, the decoration keeps Discord\'s picture')
 	}
