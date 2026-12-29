@@ -13,7 +13,7 @@
  * off. Copy log says which of them attached.
  */
 import { createElement } from 'react'
-import { Dimensions, StyleSheet, View } from 'react-native'
+import { Dimensions, PixelRatio, StyleSheet, View } from 'react-native'
 import { Stores } from '@valenced/discord/flux'
 import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
@@ -629,38 +629,78 @@ function typeShape(type: Any): string {
 	}
 }
 
+/** A phone screen is never wider than this in dp; a larger number came through in pixels */
+const MAX_SCREEN_DP = 600
+/** More badges than this on one line is not a line on any phone, whatever width the client reports */
+const MAX_PER_ROW = 12
+
+/** The window width in dp, with the number the client actually reported kept beside it for the log */
+function windowWidth(): { width: number; raw: number } {
+	let raw = 0
+	try {
+		const measured = Dimensions.get('window')?.width
+		if (typeof measured === 'number' && measured > 0) raw = measured
+	} catch {
+		// The default is used.
+	}
+	if (!(raw > 0)) return { width: 360, raw: 0 }
+	// A phone reports about 390 in dp and about 1080 in pixels, and a pixel number would put every badge on one line
+	if (raw > MAX_SCREEN_DP) {
+		try {
+			const ratio = (PixelRatio as Any)?.get?.()
+			if (typeof ratio === 'number' && ratio > 1) {
+				const dp = raw / ratio
+				if (dp >= 200 && dp <= MAX_SCREEN_DP) return { width: dp, raw }
+			}
+		} catch {
+			// The number is used as it came.
+		}
+	}
+	return { width: raw, raw }
+}
+
+/** How many badges go on each row: the width left after the margins, one badge and its gap at a time */
+export function rowsFor(width: number, count: number): number[] {
+	const usable = Math.max(BADGE_SIZE, width - SIDE_MARGIN)
+	const perRow = Math.max(1, Math.min(MAX_PER_ROW, Math.floor(usable / (BADGE_SIZE + BADGE_GAP))))
+	const rows: number[] = []
+	for (let at = 0; at < count; at += perRow) {
+		// The last allowed row takes whatever is left, so no badge is ever dropped
+		if (rows.length === MAX_BADGE_ROWS - 1) {
+			rows.push(count - at)
+			break
+		}
+		rows.push(Math.min(perRow, count - at))
+	}
+	return rows
+}
+
+type RowPlan = { node: Any; rows: number[]; width: number; raw: number } | { reason: string; width: number; raw: number }
+
 /**
  * The badge row, drawn more than once. The element that draws it is right there in the tree, so its own type is used:
  * the same component, handed one slice of the badge list per row. Nothing is swapped and nothing of ours is rendered
- * inside it, so a row that cannot be sliced is left exactly as it was.
+ * inside it, so a row that cannot be sliced is left exactly as it was, and says why.
  */
-function slicedRows(type: Any, props: Any, badges: Any[]): { node: Any; rows: number[] } | undefined {
+function slicedRows(type: Any, props: Any, badges: Any[]): RowPlan {
+	const { width, raw } = windowWidth()
 	const component = innerComponent(type)
-	if (!component) return undefined
-	let width = 360
-	try {
-		const measured = Dimensions.get('window').width
-		if (typeof measured === 'number' && measured > 0) width = measured
-	} catch {
-		// The default width is used.
+	if (!component) return { reason: 'the type cannot be unwrapped to a component', width, raw }
+	const rows = rowsFor(width, badges.length)
+	if (rows.length < 2) {
+		return { reason: `all ${badges.length} badges fit one row at ${Math.round(width)} wide (${rows[0] ?? 0} per row)`, width, raw }
 	}
-	const perRow = Math.max(1, Math.floor(Math.max(BADGE_SIZE, width - SIDE_MARGIN) / (BADGE_SIZE + BADGE_GAP)))
-	const slices: Any[][] = []
-	for (let at = 0; at < badges.length; at += perRow) {
-		// The last allowed row takes whatever is left, so no badge is ever dropped
-		if (slices.length === MAX_BADGE_ROWS - 1) {
-			slices.push(badges.slice(at))
-			break
-		}
-		slices.push(badges.slice(at, at + perRow))
-	}
-	if (slices.length < 2) return undefined
+	let at = 0
 	const node = createElement(
 		View,
 		{ style: { flexDirection: 'column', rowGap: 4 } },
-		...slices.map((slice, index) => createElement(component, { ...props, badges: slice, key: `cp-badge-row-${index}` })),
+		...rows.map((size, index) => {
+			const slice = badges.slice(at, at + size)
+			at += size
+			return createElement(component, { ...props, badges: slice, key: `cp-badge-row-${index}` })
+		}),
 	)
-	return { node, rows: slices.map(slice => slice.length) }
+	return { node, rows, width, raw }
 }
 
 /** Whether a value holds one of our badges, looking through element props and one level of lists */
@@ -1609,19 +1649,19 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 								log(`badge rows: the row type is ${typeShape(args[0])}`)
 							}
 							try {
-								const sliced = slicedRows(args[0], props, props.badges)
-								if (sliced) {
+								const plan = slicedRows(args[0], props, props.badges)
+								if ('node' in plan) {
 									args[0] = View
-									args[1] = sliced.node.props
+									args[1] = plan.node.props
 									if (!rowSliceSaid) {
 										rowSliceSaid = true
-										log(`badge rows: sliced ${props.badges.length} badges into rows of [${sliced.rows.join(',')}]`)
+										log(`badge rows: sliced ${props.badges.length} badges into rows of [${plan.rows.join(',')}] at ${Math.round(plan.width)} wide (raw ${plan.raw}, ${plan.rows[0]} per row)`)
 									}
 									return
 								}
 								if (!rowSliceSaid) {
 									rowSliceSaid = true
-									log('badge rows: left alone, the type cannot be unwrapped to a component')
+									log(`badge rows: left alone, ${plan.reason}`)
 								}
 							} catch (error) {
 								noteError('badge rows: slice', error)
