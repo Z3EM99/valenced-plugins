@@ -45,7 +45,6 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -117,7 +116,6 @@ val chatBubbles = plugin {
         registerNativeMethod("$ID.takeHideRequest") { args -> Overlay.takeHideRequest() }
         registerNativeMethod("$ID.setDms") { args -> Overlay.setDms(args.firstOrNull() as? String) }
         registerNativeMethod("$ID.takePickedChannel") { args -> Overlay.takePickedChannel() }
-        registerNativeMethod("$ID.setEmojis") { args -> Overlay.setEmojis(args.firstOrNull() as? String) }
         registerNativeMethod("$ID.setPanelNote") { args ->
             Overlay.setPanelNote(args.firstOrNull() as? String)
             null
@@ -157,17 +155,6 @@ private val EMOJI_TOKEN = Regex("<a?:([A-Za-z0-9_~]+):(\\d{5,})>")
 /** The picture a custom emoji token stands for. */
 private fun emojiTokenUrl(token: String, id: String): String =
     "https://cdn.discordapp.com/emojis/$id.${if (token.startsWith("<a:")) "gif" else "png"}?size=44"
-
-/** One cell of the panel's emoji picker: a character, or a custom emoji and its picture. */
-internal data class EmojiCell(
-    val char: String,
-    val token: String,
-    val name: String,
-    val url: String,
-    /** The server the emoji belongs to; empty for a plain unicode one. */
-    val guild: String = "",
-    val guildName: String = "",
-)
 
 /** One row of the panel's conversation list. */
 internal data class DmRow(
@@ -267,14 +254,7 @@ internal object Overlay {
     private var dmListView: View? = null
     private var pendingPick = ""
 
-    // The picker the panel's smiley button opens.
-    private val emojiCells = ArrayList<EmojiCell>()
-    private var pickerWindow: WindowManager? = null
-    private var pickerView: View? = null
     private var panelNote = ""
-    // The server the picker is filtered to: empty means every server. Remembered across restarts,
-    // because picking his server again every time he opens the sheet is not a filter, it is a chore.
-    private var pickerGuild = ""
 
     // The X the bubble is dragged down to, and whether it is under the finger right now.
     private var dismissWindow: WindowManager? = null
@@ -300,7 +280,6 @@ internal object Overlay {
 
         startWatchdog()
         readPanelPosition()
-        readPickerGuild()
         pluginScope.withAppContext { context ->
             appContext = context.applicationContext
             note("app context ready (${context.packageName})")
@@ -455,43 +434,6 @@ internal object Overlay {
         val picked = pendingPick
         pendingPick = ""
         return picked.ifEmpty { null }
-    }
-
-    /** The emoji the picker offers: his recent ones, his servers' custom ones, a common set. */
-    fun setEmojis(json: String?): Map<String, Any?> {
-        if (json == null || json.isEmpty()) return snapshot()
-        val parsed = ArrayList<EmojiCell>()
-        try {
-            val array = JSONArray(json)
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val token = item.optString("token", "")
-                if (token.isEmpty()) continue
-                parsed.add(
-                    EmojiCell(
-                        char = item.optString("char", ""),
-                        token = token,
-                        name = item.optString("name", ""),
-                        url = item.optString("url", ""),
-                        guild = item.optString("guild", ""),
-                        guildName = item.optString("guildName", ""),
-                    ),
-                )
-            }
-        } catch (t: Throwable) {
-            note("the emoji list could not be read: ${t.javaClass.simpleName}: ${t.message}")
-            return snapshot()
-        }
-        // Swapped on the main thread, where the picker reads it. Replacing it from the bridge thread
-        // while the grid was being drawn is how a cell could end up showing one emoji and carrying
-        // another's token.
-        main.post {
-            emojiCells.clear()
-            emojiCells.addAll(parsed)
-            note("emoji ready in the picker: ${emojiCells.size}")
-            if (pickerView != null) rebuildPicker()
-        }
-        return snapshot()
     }
 
     /** Puts a reply back where it was typed, when no send shape took it. */
@@ -928,34 +870,6 @@ internal object Overlay {
         }
         note("avatar download failed after 3 tries: ${last?.javaClass?.simpleName}: ${last?.message}")
         return null
-    }
-
-    /** One chip of the picker's server filter. */
-    private fun pickerChip(
-        context: Context,
-        label: String,
-        selected: Boolean,
-        density: Float,
-        onClick: () -> Unit,
-    ): TextView {
-        val chip = TextView(context)
-        chip.text = label
-        chip.textSize = 11f
-        chip.maxLines = 1
-        chip.ellipsize = android.text.TextUtils.TruncateAt.END
-        chip.setPadding((9 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
-        chip.setTextColor(if (selected) panelStyle.sendText else fade(panelStyle.text, 0.8f))
-        chip.maxWidth = (140 * density).toInt()
-        val shape = GradientDrawable()
-        shape.cornerRadius = 12f * density
-        shape.setColor(if (selected) panelStyle.sendColor else 0x22FFFFFF)
-        shape.setStroke((1 * density).toInt(), fade(panelStyle.border, if (selected) 1f else 0.5f))
-        chip.background = shape
-        chip.setOnClickListener {
-            note(if (label == "All") "server filter cleared" else "server filter set to $label")
-            onClick()
-        }
-        return chip
     }
 
     // ------------------------------------------------------------------ the bubble window
@@ -1923,7 +1837,6 @@ internal object Overlay {
                 },
                 onHide = { askToHide() },
                 onList = { toggleDmList() },
-                onEmoji = { openEmojiPicker() },
                 onClose = { closePanel("the X in the panel") },
                 onDrag = { dx, dy -> movePanel(dx, dy) },
                 onDragEnd = { rememberPanelNow() },
@@ -2108,245 +2021,6 @@ internal object Overlay {
         }
     }
 
-    // ------------------------------------------------------------------ the emoji picker
-
-    /**
-     * The picker the panel's smiley opens.
-     *
-     * A grid of emoji over whatever app is behind it: his Discord recent ones first, his servers'
-     * custom emoji as their pictures, then the common set. Tapping one puts it where the caret is in
-     * the panel's field, which is exactly what typing it would do, so it goes out through the same
-     * send.
-     */
-    private fun openEmojiPicker() {
-        main.post {
-            if (pickerView != null) {
-                closeEmojiPicker()
-                return@post
-            }
-            val context = appContext ?: activity?.applicationContext ?: return@post
-            if (!Settings.canDrawOverlays(context)) {
-                note("the picker needs Display over other apps as well")
-                return@post
-            }
-            val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-                ?: return@post
-            val metrics = context.resources.displayMetrics
-            val density = metrics.density
-
-            val scroll = ScrollView(context)
-            val layout = WindowManager.LayoutParams(
-                minOf(metrics.widthPixels - (16 * density).toInt(), (320 * density).toInt()),
-                minOf((metrics.heightPixels * 0.45f).toInt(), (360 * density).toInt()),
-                overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT,
-            )
-            layout.gravity = Gravity.CENTER
-            // A tap anywhere off the sheet closes it, so it can never sit over the panel with no way
-            // out. The listener only takes the outside tap and lets every other touch through to the
-            // grid, which still scrolls and still takes its taps.
-            scroll.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                    note("picker closed by a tap outside it")
-                    closeEmojiPicker()
-                    true
-                } else {
-                    false
-                }
-            }
-            try {
-                windowManager.addView(scroll, layout)
-                pickerWindow = windowManager
-                pickerView = scroll
-                rebuildPicker()
-                note("picker open: ${emojiCells.size} emoji")
-            } catch (t: Throwable) {
-                note("the picker did not open: ${t.javaClass.simpleName}: ${t.message}")
-            }
-        }
-    }
-
-    /** Fills the open picker from the lists the script last sent. */
-    private fun rebuildPicker() {
-        val scroll = pickerView as? ScrollView ?: return
-        val context = appContext ?: activity?.applicationContext ?: return
-        val density = context.resources.displayMetrics.density
-        val body = LinearLayout(context)
-        body.orientation = LinearLayout.VERTICAL
-        val pad = (10 * density).toInt()
-        body.setPadding(pad, pad, pad, pad)
-        body.background = GlassBackground(
-            density,
-            panelStyle.radiusDp,
-            panelStyle.bg,
-            panelStyle.border,
-            panelStyle.glass,
-            30,
-        )
-
-        // A heading with a way out of the sheet on it: the sheet sits over the emoji grid, and
-        // without a close of its own the only way back was the smiley under it.
-        val header = LinearLayout(context)
-        header.orientation = LinearLayout.HORIZONTAL
-        header.gravity = Gravity.CENTER_VERTICAL
-        val heading = TextView(context)
-        heading.text = "Emoji"
-        heading.setTextColor(fade(panelStyle.text, 0.7f))
-        heading.textSize = 12f
-        heading.typeface = Typeface.DEFAULT_BOLD
-        header.addView(heading, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val close = TextView(context)
-        close.text = "\u2715"
-        close.textSize = 15f
-        close.gravity = Gravity.CENTER
-        close.setTextColor(fade(panelStyle.text, 0.85f))
-        val closeSide = (28 * density).toInt()
-        close.setOnClickListener {
-            note("picker closed from its own X")
-            closeEmojiPicker()
-        }
-        header.addView(close, LinearLayout.LayoutParams(closeSide, closeSide))
-        body.addView(header)
-
-        // One chip per server that actually has emoji, taken from the emoji records themselves:
-        // his build keeps nothing on the guild objects, so that is where the grouping can come from.
-        val servers = LinkedHashMap<String, String>()
-        for (cell in emojiCells) {
-            if (cell.guild.isEmpty() || servers.containsKey(cell.guild)) continue
-            servers[cell.guild] = cell.guildName.ifEmpty { cell.guild.takeLast(4) }
-        }
-        if (servers.isNotEmpty()) {
-            if (pickerGuild.isNotEmpty() && !servers.containsKey(pickerGuild)) pickerGuild = ""
-            val strip = HorizontalScrollView(context)
-            strip.isHorizontalScrollBarEnabled = false
-            val chips = LinearLayout(context)
-            chips.orientation = LinearLayout.HORIZONTAL
-            strip.addView(chips)
-            val topGap = (6 * density).toInt()
-            val chipParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { setMargins(0, topGap, (6 * density).toInt(), topGap) }
-            chips.addView(pickerChip(context, "All", pickerGuild.isEmpty(), density) {
-                pickerGuild = ""
-                savePickerGuild()
-                rebuildPicker()
-            }, chipParams)
-            for ((id, label) in servers) {
-                chips.addView(pickerChip(context, label, pickerGuild == id, density) {
-                    pickerGuild = id
-                    savePickerGuild()
-                    rebuildPicker()
-                }, chipParams)
-            }
-            body.addView(strip, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ))
-        }
-
-        val shown = if (pickerGuild.isEmpty()) emojiCells else emojiCells.filter { it.guild == pickerGuild }
-        if (shown.isEmpty()) {
-            val empty = TextView(context)
-            empty.text = if (emojiCells.isEmpty()) "No emoji yet." else "No emoji from this server."
-            empty.setTextColor(panelStyle.other)
-            empty.textSize = 12f
-            body.addView(empty)
-        } else {
-            val cellSide = (36 * density).toInt()
-            var line: LinearLayout? = null
-            var perLine = 0
-            for (cell in shown) {
-                if (line == null || perLine >= 8) {
-                    val fresh = LinearLayout(context)
-                    fresh.orientation = LinearLayout.HORIZONTAL
-                    body.addView(fresh, LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ))
-                    line = fresh
-                    perLine = 0
-                }
-                val cellView: View = if (cell.url.isEmpty()) {
-                    val text = TextView(context)
-                    text.text = cell.char
-                    text.textSize = 22f
-                    text.gravity = Gravity.CENTER
-                    text
-                } else {
-                    // The name stands on the cell until its picture lands: a blank square is a cell
-                    // he cannot tell from any other, and tapping it then sent an emoji he had not
-                    // seen.
-                    val holder = FrameLayout(context)
-                    val label = TextView(context)
-                    label.text = cell.name.take(3)
-                    label.textSize = 8f
-                    label.maxLines = 1
-                    label.ellipsize = android.text.TextUtils.TruncateAt.END
-                    label.gravity = Gravity.CENTER
-                    label.setTextColor(fade(panelStyle.text, 0.8f))
-                    holder.addView(
-                        label,
-                        FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                        ),
-                    )
-                    val picture = ImageView(context)
-                    picture.scaleType = ImageView.ScaleType.FIT_CENTER
-                    holder.addView(
-                        picture,
-                        FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                        ),
-                    )
-                    val cached = Pictures.cached(cell.url)
-                    if (cached != null) {
-                        picture.setImageBitmap(cached)
-                        label.visibility = View.GONE
-                    } else {
-                        Pictures.load(cell.url) { bitmap ->
-                            picture.setImageBitmap(bitmap)
-                            label.visibility = View.GONE
-                            picture.requestLayout()
-                        }
-                    }
-                    holder
-                }
-                val params = LinearLayout.LayoutParams(cellSide, cellSide)
-                params.setMargins((1 * density).toInt(), (1 * density).toInt(), (1 * density).toInt(), (1 * density).toInt())
-                cellView.setOnClickListener {
-                    panelView?.insertText(cell.token)
-                    note(if (cell.name.isEmpty()) "emoji put in the field" else "emoji ${cell.name} put in the field")
-                }
-                line?.addView(cellView, params)
-                perLine += 1
-            }
-        }
-
-        scroll.removeAllViews()
-        scroll.addView(body)
-    }
-
-    private fun closeEmojiPicker() {
-        val view = pickerView
-        val windowManager = pickerWindow
-        pickerView = null
-        pickerWindow = null
-        if (view == null || windowManager == null) return
-        try {
-            windowManager.removeView(view)
-            note("picker closed")
-        } catch (t: Throwable) {
-            note("picker removeView failed: ${t.javaClass.simpleName}")
-        }
-    }
-
     fun closePanel(reason: String) {
         main.post {
             val view = panelView
@@ -2357,7 +2031,6 @@ internal object Overlay {
             panelOpen = false
             unparkBubble()
             closeDmList()
-            closeEmojiPicker()
             if (view == null || windowManager == null) return@post
             try {
                 windowManager.removeView(view)
@@ -2457,29 +2130,6 @@ internal object Overlay {
             }
         } catch (t: Throwable) {
             note("could not read the panel position: ${t.message}")
-        }
-    }
-
-    private fun pickerGuildFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, "picker-server.txt")
-
-    private fun readPickerGuild() {
-        val pluginScope = scope ?: return
-        try {
-            val file = pickerGuildFile(pluginScope)
-            if (!file.isFile) return
-            pickerGuild = file.readText().trim()
-        } catch (t: Throwable) {
-            note("could not read the picked server: ${t.message}")
-        }
-    }
-
-    private fun savePickerGuild() {
-        val pluginScope = scope ?: return
-        try {
-            pluginScope.storageDir.mkdirs()
-            pickerGuildFile(pluginScope).writeText(pickerGuild)
-        } catch (t: Throwable) {
-            note("could not save the picked server: ${t.message}")
         }
     }
 
@@ -2844,9 +2494,9 @@ internal fun stringsOf(array: JSONArray?): List<String> {
 
 /** Pictures the panel draws: fetched once, kept, and handed back on the main thread. */
 internal object Pictures {
-    // Keyed by url with a byte budget rather than a count: the picker can hold a few hundred emoji,
-    // and a twenty-four slot ring threw away what it had just fetched every time the grid was
-    // rebuilt, which on mobile data is a lot of downloading for nothing.
+    // Keyed by url with a byte budget rather than a count: a chat with pictures in it throws away
+    // more than a twenty-four slot ring can hold, and a ring dropped what it had just fetched every
+    // time a message came in, which on mobile data is a lot of downloading for nothing.
     private val cache = object : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -2880,8 +2530,8 @@ internal object Pictures {
         }
     }
 
-    // The same three tries the avatars get: a picker cell whose picture was cut off on the way is a
-    // cell he cannot tell from any other, and the grid is the one place he picks by sight.
+    // The same three tries the avatars get: a message picture that was cut off on the way is a
+    // blank in the chat, and a chat he reads by sight is no place for a blank.
     private fun fetch(url: String): Bitmap? {
         for (attempt in 1..3) {
             try {
@@ -2919,7 +2569,6 @@ internal class PanelView(
 	private val onSend: (String) -> Unit,
 	private val onHide: () -> Unit,
 	private val onList: () -> Unit = {},
-	private val onEmoji: () -> Unit = {},
 	private val onClose: () -> Unit,
 	private val onDrag: (Int, Int) -> Unit = { _, _ -> },
 	private val onDragEnd: () -> Unit = {},
@@ -3160,18 +2809,7 @@ internal class PanelView(
 		})
 		field = input
 
-		// The emoji button sits where Discord's own composer keeps it: a smiley at the left of the
-		// field. It is always there, because the picker always has the common set to offer.
-		val emoji = TextView(context)
-		emoji.text = "\uD83D\uDE0A"
-		emoji.textSize = 20f
-		emoji.gravity = Gravity.CENTER
-		emoji.setPadding(0, 0, (8 * density).toInt(), 0)
-		emoji.setOnClickListener { onEmoji() }
-		val emojiParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-		emojiParams.rightMargin = (4 * density).toInt()
-		row.addView(emoji, emojiParams)
-
+		// The field takes the width the Send button leaves, with nothing between them.
 		row.addView(input, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
 		val button = TextView(context)
@@ -3262,18 +2900,6 @@ internal class PanelView(
 		val fontHeight = metrics.descent - metrics.ascent
 		val wanted = view.textSize * 1.4f
 		view.setLineSpacing((wanted - fontHeight).coerceAtLeast(0f), 1f)
-	}
-
-	/** Puts an emoji where the caret is, so one tapped in the picker lands in the message. */
-	fun insertText(text: String) {
-		val input = field ?: return
-		if (text.isEmpty()) return
-		val editable = input.text ?: return
-		val start = input.selectionStart.coerceAtLeast(0)
-		val end = input.selectionEnd.coerceAtLeast(0)
-		editable.replace(minOf(start, end), maxOf(start, end), text)
-		input.setSelection(minOf(start, end) + text.length)
-		input.requestFocus()
 	}
 
 	/** Puts a reply back in the field, after the Send that tapped it left it empty. */

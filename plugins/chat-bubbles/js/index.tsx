@@ -6,7 +6,6 @@ import {
 	pinChannel,
 	pushChatToNative,
 	pushDmsToNative,
-	pushEmojiToNative,
 	resolveSendPath,
 	subscribeToMessages,
 } from './chat'
@@ -157,8 +156,6 @@ export default plugin({
 		void applyOptions()
 		void chatTick()
 		void pushDmsToNative()
-		// The emoji list the panel offers, sent once at start.
-		void pushEmojiToNative()
 
 		// Discord's own message events: the count has to move while Discord is in the background,
 		// where a timer is slowed down. The timer stays as the slow safety net underneath.
