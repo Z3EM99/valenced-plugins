@@ -106,13 +106,18 @@ const useStyles = createStyles({
         backgroundColor: "rgba(0, 0, 0, 0.55)",
         color: "#ffffff",
     },
-    namePreview: {
-        ...TextStyleSheet["text-lg/semibold"],
+    // The box around the preview, not the text itself: the text carries the effect style and nothing of the client's
+    // own text style, because that base style is what was swallowing the shadow and leaving every effect invisible
+    namePreviewBox: {
         paddingHorizontal: 12,
         paddingVertical: 10,
         borderRadius: 8,
         overflow: "visible",
         backgroundColor: "rgba(0, 0, 0, 0.25)",
+    },
+    namePreview: {
+        fontSize: 24,
+        overflow: "visible",
     },
     divider: {
         height: 1,
@@ -1161,7 +1166,11 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
     useEffect(() => onNameDrawerCaptured(() => setNameDrawer(n => n + 1)), []);
     // His typed name, drawn by the client's own name component with the style being edited, so the preview shows what
     // the app will actually draw. Our own drawing is only the fallback for a build with no such component.
-    const ownPreview = <PlainText testID="name-preview" style={[styles.namePreview, previewText]} numberOfLines={1}>{previewName}</PlainText>;
+    // Drawn exactly the way a tile is drawn - the effect style first, on a plain text, with no client base style under
+    // it - because that shape is the one the tiles prove renders every effect
+    const ownPreview = <View style={styles.namePreviewBox}>
+        <PlainText testID="name-preview" style={[previewText, styles.namePreview]} numberOfLines={1}>{previewName}</PlainText>
+    </View>;
     const clientName = styledNameElement(current, previewName);
     return <Stack spacing={10}>
         <SectionLabel>{t("Display name style")}</SectionLabel>

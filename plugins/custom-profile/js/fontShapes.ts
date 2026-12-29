@@ -73,10 +73,11 @@ export function nameTextStyle({ font, effect, color, color2 }: { font?: string; 
 		if (shape.letterSpacing !== undefined) text.letterSpacing = shape.letterSpacing;
 		if (shape.transform) text.textTransform = shape.transform;
 	}
-	const behind = color2 ?? color ?? '#ffffff';
+	// An effect that needs a second colour gets a default of its own when none is set, rather than glowing or edging in
+	// the letter colour: a shadow the same colour as the letters reads as no effect at all, which is what he saw.
 	if (effect === 'Neon') {
-		text.textShadowColor = behind;
-		text.textShadowRadius = 6;
+		text.textShadowColor = color2 ?? '#b46bff';
+		text.textShadowRadius = 8;
 		text.textShadowOffset = { width: 0, height: 0 };
 	} else if (effect === 'Toon') {
 		// A radius of zero draws no shadow at all on Android, which is why only Neon showed: every other effect here
@@ -89,15 +90,16 @@ export function nameTextStyle({ font, effect, color, color2 }: { font?: string; 
 		text.textShadowRadius = 1;
 		text.textShadowOffset = { width: 3, height: 3 };
 	} else if (effect === 'Gummy') {
-		text.textShadowColor = color2 ?? '#ffd9ec';
-		text.textShadowRadius = 3;
+		text.textShadowColor = color2 ?? '#ffb8dd';
+		text.textShadowRadius = 4;
 		text.textShadowOffset = { width: 0, height: 0 };
 	} else if (effect === 'Gradient') {
-		text.textShadowColor = behind;
-		text.textShadowRadius = 1;
+		// Both colours have to show: the second one smeared behind the first, so the edge reads as a second tone
+		text.textShadowColor = color2 ?? '#ff7ad9';
+		text.textShadowRadius = 2;
 		text.textShadowOffset = { width: 1, height: 1 };
 	} else if (effect === 'Prism') {
-		text.textShadowColor = behind;
+		text.textShadowColor = color2 ?? '#7ad7ff';
 		text.textShadowRadius = 1;
 		text.textShadowOffset = { width: 2, height: 2 };
 	}
