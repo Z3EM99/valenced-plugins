@@ -45,9 +45,26 @@ export function paddingYDp(padding: any): number {
 	return Math.max(0, Math.round(horizontal * 0.6))
 }
 
-/** The colour a style paints, whether or not a style is picked. */
+/** The colour a fresh install paints, and what a style that is gone falls back to. */
+const DEFAULT_COLOUR = '#2B7FFF'
+
+/**
+ * The colour a style paints, whether or not a style is picked.
+ *
+ * Three cases, in order. A style this build has: its first colour. A style it does not
+ * have any more - the sixteen country styles were removed at his request - is not a
+ * style at all, and its id stays in storage, so the bubble takes the default rather
+ * than a colour from a style the screen cannot show; an install that had Egypt picked
+ * comes up on the default instead of an empty pill. And no style at all is his own
+ * colour, with the approved default when even that is unreadable.
+ */
 export function bubbleColourOf(current: Settings): string {
-	return colourOf(firstStop(presetById(current.preset)) || current.colour, '#2B7FFF')
+	const preset = presetById(current.preset)
+	if (preset) return colourOf(firstStop(preset), DEFAULT_COLOUR)
+
+	if (typeof current.preset === 'string' && current.preset.length > 0) return DEFAULT_COLOUR
+
+	return colourOf(current.colour, DEFAULT_COLOUR)
 }
 
 /**

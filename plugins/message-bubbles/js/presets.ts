@@ -16,7 +16,7 @@
  */
 export type Pattern = 'dots' | 'paws' | 'stripes' | 'waves' | 'stars' | 'confetti' | 'hearts' | 'petals' | 'snow' | 'leaves' | 'rings' | 'zigzag'
 
-export type Family = 'Colour' | 'Animals and shapes' | 'Countries' | 'Seasonal'
+export type Family = 'Colour' | 'Animals and shapes' | 'Seasonal'
 
 export interface Preset {
 	/** Stable id, kept in storage: the name may be translated, this may not. */
@@ -80,25 +80,6 @@ export const PRESETS: Preset[] = [
 	{ id: 'kite', name: 'Kite', stops: ['#0EA5E9', '#F472B6'], pattern: 'stars', accent: '#FDFDA1', family: 'Animals and shapes' },
 	{ id: 'cactus', name: 'Cactus', stops: ['#20934B', '#4ADE80'], pattern: 'stripes', accent: '#FDE68C', family: 'Animals and shapes' },
 
-	// Flags: the first colour fills the pill, the rest are thin bands along its foot,
-	// with a small shape of our own over them. No artwork is copied from anywhere.
-	{ id: 'egypt', name: 'Egypt', stops: ['#CE1126', '#FFFFFF', '#000000'], bands: true, accent: '#F4D35E', family: 'Countries' },
-	{ id: 'saudi', name: 'Saudi Arabia', stops: ['#006C35', '#FFFFFF'], bands: true, accent: '#F4D35E', family: 'Countries' },
-	{ id: 'algeria', name: 'Algeria', stops: ['#006233', '#FFFFFF', '#D21034'], bands: true, accent: '#F4D35E', family: 'Countries' },
-	{ id: 'morocco', name: 'Morocco', stops: ['#C1272D', '#006233'], bands: true, accent: '#F4D35E', family: 'Countries' },
-	{ id: 'tunisia', name: 'Tunisia', stops: ['#E70013', '#FFFFFF'], bands: true, accent: '#F4D35E', family: 'Countries' },
-	{ id: 'jordan', name: 'Jordan', stops: ['#000000', '#FFFFFF', '#007A3D', '#CE1126'], bands: true, accent: '#F4D35E', family: 'Countries' },
-	{ id: 'qatar', name: 'Qatar', stops: ['#8A1538', '#FFFFFF'], bands: true, accent: '#F4D35E', family: 'Countries' },
-	{ id: 'japan', name: 'Japan', stops: ['#FFFFFF', '#BC002D'], bands: true, accent: '#1F2937', family: 'Countries' },
-	{ id: 'england', name: 'England', stops: ['#FFFFFF', '#CE1124'], bands: true, accent: '#1F2937', family: 'Countries' },
-	{ id: 'spain', name: 'Spain', stops: ['#AA151B', '#F1BF00'], bands: true, accent: '#FFF3C4', family: 'Countries' },
-	{ id: 'argentina', name: 'Argentina', stops: ['#74ACDF', '#FFFFFF'], bands: true, accent: '#1F2937', family: 'Countries' },
-	{ id: 'brazil', name: 'Brazil', stops: ['#009C3B', '#FFDF00', '#002776'], bands: true, accent: '#FFDF00', family: 'Countries' },
-	{ id: 'france', name: 'France', stops: ['#0055A4', '#FFFFFF', '#EF4135'], bands: true, accent: '#F4D35E', family: 'Countries' },
-	{ id: 'germany', name: 'Germany', stops: ['#000000', '#DD0000', '#FFCE00'], bands: true, accent: '#FFCE00', family: 'Countries' },
-	{ id: 'italy', name: 'Italy', stops: ['#009246', '#FFFFFF', '#CE2B37'], bands: true, accent: '#1F2937', family: 'Countries' },
-	{ id: 'turkiye', name: 'Turkiye', stops: ['#E30A17', '#FFFFFF'], bands: true, accent: '#F4D35E', family: 'Countries' },
-
 	// Seasonal styles, ours, kept all year: he wants them available rather than only in
 	// their season. Each is a colour or a gradient with one of our own shapes over it.
 	{ id: 'ramadan', name: 'Ramadan', stops: ['#1E1B4B', '#5B21B6'], pattern: 'stars', accent: '#A16207', family: 'Seasonal' },
@@ -114,7 +95,7 @@ export const PRESETS: Preset[] = [
 ]
 
 /** The families in the order the strip shows them. */
-export const FAMILIES: Family[] = ['Colour', 'Animals and shapes', 'Countries', 'Seasonal']
+export const FAMILIES: Family[] = ['Colour', 'Animals and shapes', 'Seasonal']
 
 /** The styles of one family, in list order. */
 export function presetsIn(family: Family): Preset[] {
@@ -122,9 +103,9 @@ export function presetsIn(family: Family): Preset[] {
 }
 
 /**
- * Everything drawn: the animals and shapes, the countries and the seasonal styles in
- * one list, which is the "Styles" section on the screen. He asked for one section
- * rather than a heading per family.
+ * Everything drawn: the animals and shapes and the seasonal styles in one list, which
+ * is the "Styles" section on the screen. He asked for one section rather than a heading
+ * per family, and he had the country styles taken out.
  */
 export const STYLE_PRESETS: Preset[] = PRESETS.filter(preset => preset.family !== 'Colour')
 

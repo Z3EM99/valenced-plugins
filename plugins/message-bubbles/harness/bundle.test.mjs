@@ -913,12 +913,12 @@ check('the colour styles sit under the colour row, the drawn ones under Styles',
 		const at = where(name)
 		assert.ok(at > colourRow && at < stylesHeading, `"${name}" is not in the colour strip`)
 	}
-	for (const drawn of ['Panda', 'Fox', 'Snow day', 'Moonlight', 'Party', 'Egypt', 'Ramadan']) {
+	for (const drawn of ['Panda', 'Fox', 'Snow day', 'Moonlight', 'Party', 'Ramadan']) {
 		const at = where(drawn)
 		assert.ok(at > stylesHeading, `"${drawn}" is not in the Styles section`)
 	}
 
-	// Sixty styles, each reachable once: thirteen in the colour strip, forty-seven
+	// Forty-four styles, each reachable once: thirteen in the colour strip, thirty-one
 	// in the Styles grid.
 	const names = flat
 		.filter(node => node.type === 'Pressable')
@@ -928,9 +928,13 @@ check('the colour styles sit under the colour row, the drawn ones under Styles',
 	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
 	const presetNames = [...counts.keys()].filter(name => counts.get(name) === 1)
 	assert.ok(
-		presetNames.length >= 60,
-		`only ${presetNames.length} styles are on the screen once each, not sixty`,
+		presetNames.length >= 44,
+		`only ${presetNames.length} styles are on the screen once each, not forty-four`,
 	)
+	// And nothing of the country styles is left to press.
+	for (const gone of ['Egypt', 'Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
+		assert.equal(counts.has(gone), false, `"${gone}" is still a chip on the screen`)
+	}
 })
 
 check('picking a style sets the one colour and sends its stops', () => {
@@ -1142,37 +1146,52 @@ check('the preview draws a drawn style as shapes over its colour', () => {
 	assert.equal(shapesOf('mango').length, 0, 'a plain style drew shapes')
 })
 
-check('two sections hold all sixty styles: Colour, then Styles', () => {
+check('two sections hold all forty-four styles: Colour, then Styles', () => {
 	const world = makeWorld()
 	const tree = render(world.exported.SettingsComponent({}))
 	const chips = hosts(tree).filter(
 		node => typeof node.props?.onPress === 'function' && node.props?.style?.width === 60,
 	)
-	assert.equal(chips.length, 60, `the screen has ${chips.length} style chips`)
+	assert.equal(chips.length, 44, `the screen has ${chips.length} style chips`)
 	const lines = texts(tree)
 	assert.ok(lines.includes('Colour'), 'the Colour heading is missing')
 	assert.ok(lines.includes('Styles'), 'the Styles heading is missing')
-	// He asked for one Styles section, so the family headings are gone from the screen.
+	// He asked for one Styles section, so the family headings are gone from the screen,
+	// and the country styles with them: no chip and no word of them anywhere.
 	for (const family of ['Animals and shapes', 'Countries', 'Seasonal']) {
 		assert.equal(lines.includes(family), false, `the "${family}" heading is still there`)
 	}
+	for (const gone of ['Egypt', 'Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
+		assert.equal(lines.includes(gone), false, `the "${gone}" style is still on the screen`)
+	}
 })
 
-check('a flag style is drawn as its bands and a shape of its own', () => {
-	const world = makeWorld({ saved: { preset: 'egypt', fill: 0 } })
+check('a storage that names a removed style loads on the default, with nothing missing', () => {
+	// His install may still have one of the sixteen country styles picked. The screen
+	// has to draw, the pill has to come up in the default colour, and nothing of the
+	// old style may survive: no bands along its foot, no shape, no gradient.
+	const world = makeWorld({ saved: { preset: 'egypt', colour: '#CE1126', fill: 0 } })
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
+	assert.equal(style.color, '#2B7FFF', 'the removed style did not fall back to the default')
+	assert.equal(style.mineColor, '#2B7FFF', 'the two colours came apart')
+	assert.deepEqual(style.mineGradient, [], 'the removed style kept gradient stops')
+	assert.equal(style.pattern, '', 'the removed style still sends a shape')
+
 	const tree = render(world.exported.SettingsComponent({}))
+	assert.ok(tree, 'the screen drew nothing for a removed style')
 	const bands = hosts(tree).filter(
 		node =>
 			node.props?.style?.position === 'absolute' &&
 			node.props?.style?.height === 7 &&
 			node.props?.style?.bottom === 0,
 	)
-	// Two preview rows, so two pills, each with the flag's bands along its foot.
-	assert.equal(bands.length, 2, `the flag bands are drawn ${bands.length} times`)
-	for (const foot of bands) {
-		const strips = hosts(foot).filter(node => typeof node.props?.style?.flex === 'number')
-		assert.equal(strips.length, 2, `the flag drew ${strips.length} bands for two spare colours`)
-	}
+	assert.equal(bands.length, 0, 'the removed style still draws its bands')
+
+	// And the preview paints the default, so the pill he sees is the pill the jar gets.
+	const pills = hosts(tree).filter(
+		node => node.props?.style?.backgroundColor === 'rgba(43,127,255,1)',
+	)
+	assert.ok(pills.length > 0, 'the preview did not paint the default colour')
 })
 
 check('the text colour is gone from the screen, the payload and the preview', () => {

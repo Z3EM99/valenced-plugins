@@ -377,11 +377,13 @@ check('a style sends its colours and its stops, and a solid one sends no stops',
 	assert.equal(mango.mineColor, '#F59E0B')
 	assert.deepEqual(mango.mineGradient, [], 'a solid style sent gradient stops')
 
-	// No style picked, and a stored id that is not one of ours: the colour he set stands.
-	for (const preset of ['', 'gone']) {
-		const style = JSON.parse(nativeStyle(styled({ preset, colour: '#123456' })))
-		assert.equal(style.mineColor, '#123456', `preset "${preset}" overrode his own colour`)
-		assert.equal(style.color, '#123456', `preset "${preset}" split the two colours`)
+	// No style picked: the colour he set stands. A stored id that names no style this
+	// build has - the country styles were removed - is not a style at all and falls back
+	// to the default, which the next check covers.
+	{
+		const style = JSON.parse(nativeStyle(styled({ preset: '', colour: '#123456' })))
+		assert.equal(style.mineColor, '#123456', 'no preset overrode his own colour')
+		assert.equal(style.color, '#123456', 'no preset split the two colours')
 		assert.deepEqual(style.mineGradient, [])
 	}
 })
@@ -411,17 +413,24 @@ function contrast(a, b) {
 	return (high + 0.05) / (low + 0.05)
 }
 
-check('the strip has sixty styles in four families', () => {
-	assert.equal(PRESETS.length, 60, `${PRESETS.length} styles`)
+check('the strip has forty-four styles in three families', () => {
+	assert.equal(PRESETS.length, 44, `${PRESETS.length} styles`)
 	assert.deepEqual(
 		FAMILIES.map(family => [family, presetsIn(family).length]),
 		[
 			['Colour', 13],
 			['Animals and shapes', 21],
-			['Countries', 16],
 			['Seasonal', 10],
 		],
 	)
+	// He had the country styles taken out, and nothing else in the styles moved: the
+	// family is gone from the type, from the list and from the strip.
+	assert.equal(
+		PRESETS.some(preset => preset.family === 'Countries'),
+		false,
+		'a style still sits in Countries',
+	)
+	assert.equal(FAMILIES.includes('Countries'), false, 'Countries is still a family')
 	// He wants the seasonal ones kept all year, not only in their season, so they are
 	// ordinary styles like the rest: nothing about the date can hide them.
 	for (const name of [
@@ -442,25 +451,34 @@ check('the strip has sixty styles in four families', () => {
 		assert.ok(FAMILIES.includes(preset.family), `${preset.name} has no family`)
 		assert.ok(preset.name.length > 0, 'a style has no name')
 	}
-	// The countries he asked for by name are all there.
-	const countries = presetsIn('Countries').map(preset => preset.name)
-	for (const country of [
-		'Egypt', 'Saudi Arabia', 'Algeria', 'Morocco', 'Tunisia', 'Jordan', 'Qatar',
-		'Japan', 'England', 'Spain', 'Argentina', 'Brazil', 'France', 'Germany',
-		'Italy', 'Turkiye',
-	]) {
-		assert.ok(countries.includes(country), `${country} is missing`)
-	}
+	// The thirteen he named are still first and still in his order.
+	assert.deepEqual(PRESETS.slice(0, 13).map(preset => preset.name), [
+		'Default', 'Graphite', 'Cyberpunk', 'Mango', 'Pulse', 'Energy', 'Aurora',
+		'Tide', 'Plum', 'Saffron', 'Forest', 'Rose', 'Indigo',
+	])
 })
 
-check('a flag style fills with one colour and bands the rest along its foot', () => {
-	// A flag cannot stripe the words: the text sits on the first colour and the rest of
-	// the flag runs as thin bands along the foot, which is what keeps it readable.
-	for (const preset of presetsIn('Countries')) {
-		assert.equal(preset.bands, true, `${preset.name} is not a flag style`)
-		assert.ok(preset.stops.length >= 2, `${preset.name} has no bands`)
-		assert.match(preset.accent ?? '', /^#[0-9A-F]{6}$/, `${preset.name} has no shape colour`)
+check('a style that was removed falls back to the default, never to an empty bubble', () => {
+	// His install may have one of the sixteen country styles picked when this build
+	// arrives. The id stays in storage, so it has to load without a crash and the pill
+	// has to come up on the default style rather than on nothing.
+	const removed = [
+		'egypt', 'saudi', 'algeria', 'morocco', 'tunisia', 'jordan', 'qatar', 'japan',
+		'england', 'spain', 'argentina', 'brazil', 'france', 'germany', 'italy', 'turkiye',
+	]
+	for (const id of removed) {
+		assert.equal(presetById(id), undefined, `${id} is still a style`)
+		const style = JSON.parse(nativeStyle(styled({ preset: id, colour: '#CE1126' })))
+		assert.equal(style.color, '#2B7FFF', `${id} did not fall back to the default colour`)
+		assert.equal(style.mineColor, '#2B7FFF', `${id} left the two colours apart`)
+		assert.deepEqual(style.mineGradient, [], `${id} kept gradient stops`)
+		assert.equal(style.pattern, '', `${id} still sends a shape`)
+		assert.equal(style.enabled, true, `${id} turned the bubble off`)
 	}
+	// Any other id this build does not have behaves the same way, so a hand-edited
+	// storage cannot leave a colour no style owns.
+	const unknown = JSON.parse(nativeStyle(styled({ preset: 'gone', colour: '#123456' })))
+	assert.equal(unknown.color, '#2B7FFF', 'an unknown id kept the stored colour')
 })
 
 check('every drawn style leaves a readable text colour, pattern colour included', () => {
