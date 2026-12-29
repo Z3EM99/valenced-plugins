@@ -188,6 +188,7 @@ let lastRing: { sku: string; asset: string } | undefined
 let announcedRing = ''
 const askedSaid = new Set<string>()
 const drawnSaid = new Set<string>()
+const passedSaid = new Set<string>()
 
 /** What a user id looks like. A size token such as `youBar60` is not one, and must never be read as one */
 const ID_SHAPE = /^\d{15,25}$/
@@ -267,6 +268,16 @@ function decorationNow(): Ring | undefined {
 /** One entry point that can answer a decoration, answering ours for him and its own for everyone else */
 function decorationEntry(name: string, original: Any): Any {
 	return function (this: Any, ...args: Any[]) {
+		// A measurement, or a hook called with nothing at all, is not a question about a user: it is passed straight
+		// through and answers exactly what Discord answered. Adding nothing and removing nothing is what keeps those
+		// callers safe, and it is the only thing this wrapper promises about them.
+		if (/(size|cutout)/i.test(name) || args.length === 0) {
+			if (!passedSaid.has(name)) {
+				passedSaid.add(name)
+				log(`decoration pass: ${name} left to Discord`)
+			}
+			return original.apply(this, args)
+		}
 		const ring = decorationNow()
 		// The id comes from whatever this entry point was handed, never from a guess: a call with no id in it is not
 		// about him, so it answers its own value and his ring can never land on another account's avatar

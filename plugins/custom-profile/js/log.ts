@@ -8,6 +8,22 @@
  */
 import { Clipboard } from '@valenced/externals/react-native-clipboard'
 
+/**
+ * The version this build was installed as, read from the manifest at run time. Never a literal: a literal goes stale the
+ * moment the manifest is bumped, and a log line that names the wrong build costs more than it tells. When the manifest
+ * cannot be read the answer is `unknown`, said plainly rather than guessed.
+ */
+export function pluginVersion(): string {
+	try {
+		const manifest = (globalThis as { plugin?: { manifest?: { version?: unknown } } }).plugin?.manifest
+		const version = manifest?.version
+		if (typeof version === 'string' && version) return version
+	} catch {
+		// Nothing readable.
+	}
+	return 'unknown'
+}
+
 const MAX = 120
 const lines: string[] = []
 

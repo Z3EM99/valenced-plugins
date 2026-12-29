@@ -9,7 +9,7 @@
 import { useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import PortedEditorHost from './ported-host'
-import { copyLog } from './log'
+import { copyLog, pluginVersion } from './log'
 import { redraw } from './render'
 import { ensureBound, hasAnything, setShowAllBadges, useSettings, type Profile } from './store'
 
@@ -100,7 +100,7 @@ export default function SettingsScreen() {
 					/>
 				</View>
 
-				<Text style={s.foot}>Custom Profile 1.0.82</Text>
+				<Text style={s.foot}>Custom Profile {pluginVersion()}</Text>
 				<Text style={s.foot}>
 					Name, avatar, banner, bio, colours, pronouns, badges and shop items, from Discord's own shop. Nothing leaves this phone.
 				</Text>
