@@ -332,6 +332,17 @@ const KNOWN_PAIRS: Record<string, string> = {
 	a_8f70b6172e13d7934a8a02349745c4b6: '1572019899818315888',
 }
 
+/**
+ * Whether a sku is usable: a numeric snowflake that is not the asset itself. A record carrying an asset in its sku field
+ * is one Discord rejects, and it was put there by an earlier build of ours, so it is repaired rather than preserved.
+ */
+function validSku(sku: string | undefined, asset: string): string | undefined {
+	if (!sku) return undefined
+	if (!/^\d{5,25}$/.test(sku)) return undefined
+	if (sku === asset) return undefined
+	return sku
+}
+
 /** Every decoration record seen on screen, as asset -> sku: a sku is only ever used with the asset it came with */
 const seenSkus: Any = typeof Map === 'function' ? new Map<string, string>() : undefined
 let lastRecordAsset: string | undefined
@@ -343,6 +354,8 @@ let profileRecordSaid = false
  */
 let currentUserSaid = false
 let lastPatchedUser: Any
+let ifNotExpiredSaid = false
+let objectSwapSaid = false
 let lastPatchedAsset: string | undefined
 let patchTimer: Any
 /**
@@ -351,7 +364,7 @@ let patchTimer: Any
  * future timestamp, then no expiresAt key at all. Each write switches, and the log names the shape it used, so one log
  * says which one the bar keeps.
  */
-let recordShape: 'future' | 'none' = 'future'
+const recordShape = 'future'
 let recordWrites = 0
 const FUTURE_EXPIRY = '2099-01-01T00:00:00.000Z'
 
@@ -383,12 +396,19 @@ function patchCurrentUserRecord(why: string): boolean {
 		// The record has to survive Discord's own fetch of the signed-in user, which lands after ours and swaps the object.
 		// So the write is not one-shot: it is repeated whenever the object is a different one, or the record is gone.
 		const sameObject = user === lastPatchedUser
-		if (sameObject && lastPatchedAsset === ring.asset && recordNamesHis(user, ring)) return false
 		const made = recordForHisAsset(ring.asset, [(user as Any).avatarDecoration, (user as Any).avatarDecorationData], ring.sku, textOf(profile?.cosmetics?.decorationHash))
-		// This write uses the shape now in force; the next one switches, so both shapes are tried in one session
+		// A record that names his asset but carries a sku that is not a sku is one of ours from an earlier build: it is
+		// repaired rather than accepted. What counts as clean is exactly what we would write, so a record the store keeps
+		// as it is never turns into a write every few seconds - and a record whose expiry the client strips does not either.
+		const existing = (user as Any).avatarDecoration ?? (user as Any).avatarDecorationData
+		const existingSku = validSku(skuOf(existing), ring.asset)
+		const wantedSku = validSku(skuOf(made.record), ring.asset)
+		const clean = recordNamesHis(user, ring) && existingSku === wantedSku
+		if (sameObject && lastPatchedAsset === ring.asset && clean) return false
+		// One shape, kept stable: a record that changes shape every few seconds is a record the surface cannot settle on.
+		// A far-future expiry is the shape every working surface uses.
 		const usedShape = recordShape
 		const record = shapedRecord(made.record)
-		recordShape = recordShape === 'future' ? 'none' : 'future'
 		try {
 			;(user as Any).avatarDecoration = record
 			;(user as Any).avatarDecorationData = record
@@ -418,6 +438,13 @@ function patchCurrentUserRecord(why: string): boolean {
 		} catch (error) {
 			noteError('decoration current user read back', error)
 		}
+		if (!objectSwapSaid && lastPatchedUser && !sameObject) {
+			objectSwapSaid = true
+			// The object we wrote to was replaced. If the new one already carries our record, the replacement came from
+			// something that had read our write - possibly the emit our own redraw sends.
+			const carries = recordNamesHis(user, ring) ? 'carries' : 'does not carry'
+			log(`decoration current user: the object was replaced after write #${recordWrites} and the new one ${carries} our record`)
+		}
 		lastPatchedUser = user
 		lastPatchedAsset = ring.asset
 		recordWrites++
@@ -436,7 +463,7 @@ function recordForHisAsset(asset: string, own: Any[], profileSku: string | undef
 	let sku: string | undefined
 	let from = 'none'
 	// A pair already known to belong together wins: it came from Discord's own record for this asset
-	const known = KNOWN_PAIRS[asset]
+	const known = validSku(KNOWN_PAIRS[asset], asset)
 	if (known) {
 		sku = known
 		from = 'the known pair'
@@ -446,7 +473,7 @@ function recordForHisAsset(asset: string, own: Any[], profileSku: string | undef
 	for (const candidate of sku ? [] : own) {
 		if (!candidate || typeof candidate !== 'object') continue
 		if ((candidate as Any).asset !== asset) continue
-		const found = skuOf(candidate)
+		const found = validSku(skuOf(candidate), asset)
 		if (found) {
 			sku = found
 			from = 'the element'
@@ -455,7 +482,7 @@ function recordForHisAsset(asset: string, own: Any[], profileSku: string | undef
 	}
 	// The sku seen on screen beside this same asset
 	if (!sku) {
-		const paired = seenSkus?.get(asset)
+		const paired = validSku(seenSkus?.get(asset), asset)
 		if (paired) {
 			sku = paired
 			from = 'the screen'
@@ -703,6 +730,20 @@ function decorationEntry(name: string, original: Any): Any {
 		// A call with no arguments at all is about the signed-in account. A call that carries a record but names nobody is
 		// not: that is how the wide match painted his ring on every avatar, so it passes straight through.
 		const ours = !!ring && (isMe(id) || namesHisAsset || (id === undefined && args.length === 0))
+		// The variant the You bar asks is the only one called with no id at all: it reads a current-user source of its own,
+		// so what the store holds at that exact moment is the thing worth saying
+		if (/IfNotExpired/i.test(name) && !ifNotExpiredSaid) {
+			ifNotExpiredSaid = true
+			let stored = 'none'
+			try {
+				const current = (Stores as Any)?.UserStore?.getCurrentUser?.() as Any
+				const record = current?.avatarDecoration ?? current?.avatarDecorationData
+				stored = record ? `${String(record.asset ?? 'no asset')}/${String(record.skuId ?? 'no sku')}` : 'none'
+			} catch {
+				stored = 'unreadable'
+			}
+			log(`decoration IfNotExpired: asked with ${args.length} arguments (id ${String(id ?? 'none')}), we answer ${ring ? ring.asset : 'nothing'}; the store holds ${stored}`)
+		}
 		const askedKey = `${name}|${String(id ?? 'no id')}`
 		if (!askedSaid.has(askedKey) && askedSaid.size < 24) {
 			askedSaid.add(askedKey)
