@@ -74,8 +74,14 @@ private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
 private const val STATE_FILE = "state.txt"
 
-/** How long the native half waits for a word from the script before it closes the bubble. */
-private const val SCRIPT_SILENCE_MS = 20_000L
+/**
+ * How long the native half waits for a word from the script before it closes the bubble.
+ *
+ * An OEM battery saver can freeze Discord's JS thread for minutes, and that is exactly when the
+ * bubble is the only thing on screen: twenty seconds was too eager and took it away in the case
+ * this plugin exists for.
+ */
+private const val SCRIPT_SILENCE_MS = 90_000L
 
 val chatBubbles = plugin {
     start {
@@ -112,6 +118,10 @@ val chatBubbles = plugin {
         registerNativeMethod("$ID.takeSticker") { args -> Overlay.takeSticker() }
         registerNativeMethod("$ID.setPanelNote") { args ->
             Overlay.setPanelNote(args.firstOrNull() as? String)
+            null
+        }
+        registerNativeMethod("$ID.restoreDraft") { args ->
+            Overlay.restoreDraft(args.firstOrNull() as? String)
             null
         }
         registerNativeMethod("$ID.setAppState") { args ->
@@ -204,6 +214,7 @@ internal object Overlay {
     private var avatar: Bitmap? = null
     private var myAvatar: Bitmap? = null
     private var myAvatarFor: String = ""
+    private var avatarChannel: String = ""
     private var groupFor: String = ""
     private val avatarCache = HashMap<String, Bitmap>()
     private var senderLoading = ""
@@ -368,7 +379,7 @@ internal object Overlay {
             note("chat updated: ${parsed.messages.size} messages")
         }
 
-        loadAvatar(parsed.avatarUrl)
+        loadAvatar(parsed.avatarUrl, parsed.channelId)
         loadMyAvatar(parsed.myAvatarUrl)
         loadSenderAvatars(parsed.messages)
         if (parsed.avatarUrl.isEmpty() && parsed.memberAvatars.isNotEmpty()) {
@@ -494,6 +505,13 @@ internal object Overlay {
         pendingSticker = null
         if (id != null) note("the script took the sticker")
         return id
+    }
+
+    /** Puts a reply back where it was typed, when no send shape took it. */
+    fun restoreDraft(text: String?) {
+        val draft = text?.takeIf { it.isNotEmpty() } ?: return
+        note("the reply went back in the field")
+        main.post { panelView?.restoreDraft(draft) }
     }
 
     /** A line for the panel to show under its field: why a sticker did not go, for instance. */
@@ -777,8 +795,27 @@ internal object Overlay {
         }.start()
     }
 
-    /** Downloads the avatar once per URL, off the main thread. */
-    private fun loadAvatar(url: String) {
+    /**
+     * Downloads the avatar once per URL, off the main thread.
+     *
+     * The chat id comes with it: when the bubble moves to another conversation the old face is
+     * cleared first, because a bitmap left over from the previous chat under the new chat's name is
+     * worse than initials for a moment. A download that fails resets the guard, so the next push
+     * tries again instead of leaving the placeholder up for good.
+     */
+    private fun loadAvatar(url: String, channel: String) {
+        if (channel.isNotEmpty() && channel != avatarChannel) {
+            avatarChannel = channel
+            val cached = if (url.isEmpty()) null else avatarCache[url]
+            if (cached == null) {
+                avatar = null
+                avatarFor = ""
+                main.post {
+                    bubbleView?.setAvatar(null)
+                    bubbleView?.invalidate()
+                }
+            }
+        }
         if (url.isEmpty()) {
             note("their picture: no url from the script; keeping the one on screen")
             return
@@ -807,7 +844,10 @@ internal object Overlay {
                 bitmap = download(url.replace(".gif", ".png"))
             }
             if (bitmap == null) {
-                note("their picture did not download ($url)")
+                // The guard is dropped so the next push asks again, instead of this url being treated
+                // as already tried for the rest of the session.
+                avatarFor = ""
+                note("their picture did not download ($url); it will be asked for again")
                 return@Thread
             }
             remember(url, bitmap)
@@ -900,9 +940,10 @@ internal object Overlay {
                 return@post
             }
 
-            // The window stays at the largest bubble size and the circle is drawn inside it, so the
-            // slider only redraws: no window churn, no flicker, and the picture and badge scale with it.
-            val size = (MAX_BUBBLE_DP * context.resources.displayMetrics.density).toInt()
+            // The window is the circle itself, at whatever size the slider asks for. It used to be
+            // the largest bubble with the circle drawn inside, and the transparent margin around a
+            // small bubble swallowed taps meant for the app underneath.
+            val size = (sizeDp * context.resources.displayMetrics.density).toInt()
             val layout = WindowManager.LayoutParams(
                 size,
                 size,
@@ -1071,10 +1112,32 @@ internal object Overlay {
         bubbleView?.invalidate()
     }
 
-    /** Draws the bubble at its new size where it stands. The window itself never changes. */
+    /**
+     * Draws the bubble at its new size and shrinks the window with it, around the same centre so the
+     * bubble does not walk across the screen when the slider moves.
+     */
     private fun resizeBubble() {
         val view = bubbleView ?: return
         view.setSize(sizeDp)
+        val windowManager = bubbleWindow
+        val params = bubbleParams
+        val context = appContext ?: activity?.applicationContext
+        if (windowManager != null && params != null && context != null) {
+            val side = (sizeDp * context.resources.displayMetrics.density).toInt()
+            if (params.width != side || params.height != side) {
+                val centreX = params.x + params.width / 2
+                val centreY = params.y + params.height / 2
+                params.width = side
+                params.height = side
+                params.x = centreX - side / 2
+                params.y = centreY - side / 2
+                try {
+                    windowManager.updateViewLayout(view, params)
+                } catch (t: Throwable) {
+                    note("the bubble window did not resize: ${t.javaClass.simpleName}: ${t.message}")
+                }
+            }
+        }
         view.requestLayout()
         view.invalidate()
     }
@@ -1680,7 +1743,9 @@ internal object Overlay {
             val bubbleSize = (sizeDp * density).toInt()
             val gap = (10 * density).toInt()
             val keyboard = (metrics.heightPixels * 0.32f).toInt()
-            val windowSize = (MAX_BUBBLE_DP * density).toInt()
+            // The bubble window is the circle now, so the inset is what is left of it, not of the
+            // largest bubble the window used to be.
+            val windowSize = bubbleParams?.width ?: bubbleSize
             val windowInset = ((windowSize - bubbleSize) / 2).coerceAtLeast(0)
             val bubbleTop = (bubbleParams?.y ?: 0) + windowInset
             val bubbleBottom = bubbleTop + bubbleSize
@@ -1703,7 +1768,7 @@ internal object Overlay {
             )
             layout.gravity = Gravity.TOP or Gravity.START
             val bubble = bubbleParams
-            val bubbleCentre = (bubble?.x ?: 0) + (MAX_BUBBLE_DP * density).toInt() / 2
+            val bubbleCentre = (bubble?.x ?: 0) + (bubble?.width ?: (MAX_BUBBLE_DP * density).toInt()) / 2
             layout.x = (bubbleCentre - width / 2).coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
             var top = if (below) bubbleBottom + gap else bubbleTop - gap - height
             top = top.coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
@@ -2600,7 +2665,12 @@ internal fun stringsOf(array: JSONArray?): List<String> {
 
 /** Pictures the panel draws: fetched once, kept, and handed back on the main thread. */
 internal object Pictures {
-    private val cache = android.util.LruCache<String, Bitmap>(24)
+    // Keyed by url with a byte budget rather than a count: the picker can hold eighty emoji and
+    // sixty stickers, and a twenty-four slot ring threw away what it had just fetched every time
+    // the grid was rebuilt, which on mobile data is a lot of downloading for nothing.
+    private val cache = object : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
     private val loading = java.util.Collections.synchronizedSet(HashSet<String>())
     private val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
     private val main = Handler(Looper.getMainLooper())
@@ -2938,6 +3008,15 @@ internal class PanelView(
 		input.requestFocus()
 	}
 
+	/** Puts a reply back in the field, after the Send that tapped it left it empty. */
+	fun restoreDraft(text: String) {
+		val input = field ?: return
+		val typed = input.text?.toString().orEmpty()
+		input.setText(if (typed.isEmpty()) text else "$text $typed")
+		input.setSelection(text.length)
+		input.requestFocus()
+	}
+
 	/** A line under the field: why a sticker did not go, for instance. Empty hides it again. */
 	fun setNote(text: String) {
 		val line = warning ?: return
@@ -3050,6 +3129,9 @@ internal class PanelView(
 	}
 
 	fun show(chat: ChatSnapshot?, avatar: Bitmap?, myAvatar: Bitmap? = null) {
+		// Read before the list is rebuilt, because the rebuild loses the scroll position either way.
+		val wasAtBottom = scroll?.let { !it.canScrollVertically(1) } ?: true
+		val previousChannel = lastChat?.channelId ?: ""
 		lastMyAvatar = myAvatar ?: lastMyAvatar
 		lastChat = chat
 		lastAvatar = avatar ?: lastAvatar
@@ -3139,7 +3221,12 @@ internal class PanelView(
 			}
 		}
 
-		post { scroll?.fullScroll(View.FOCUS_DOWN) }
+		// Follow the newest message only when he was already at the bottom, or when the panel moved to
+		// another chat. A rebuild for a style change or a picture landing must not pull him off the
+		// older messages he was reading.
+		if (wasAtBottom || previousChannel != (chat?.channelId ?: "")) {
+			post { scroll?.fullScroll(View.FOCUS_DOWN) }
+		}
 	}
 }
 

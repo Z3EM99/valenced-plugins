@@ -2,10 +2,10 @@ import { Stores } from '@valenced/discord/flux'
 import { getModules, lookupModule, lookupModules } from '@valenced/modules/finders'
 import * as Finders from '@valenced/modules/finders'
 import * as DiscordFinders from '@valenced/discord/utils/modules/finders'
-import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
+import { lookupModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { log, noteError } from './log'
-import { call, setPanelNote } from './native'
+import { call, restoreDraft, setPanelNote } from './native'
 import { settings } from './store'
 
 /**
@@ -342,9 +342,10 @@ function describeType(message: Any): void {
 	const type = typeof message?.type === 'number' ? message.type : 0
 	if (ORDINARY_TYPES.has(type) || SYSTEM_TYPES.has(type) || describedTypes.has(type)) return
 	describedTypes.add(type)
-	const content = typeof message?.content === 'string' ? message.content.slice(0, 60) : ''
+	// No content here: the log is copied and shared, and what he types in a chat is not ours to
+	// repeat. The type and who sent it are enough to know what did not render.
 	log(
-		`message type ${type} seen: content "${content}", call ${message?.call ? 'yes' : 'no'}, ` +
+		`message type ${type} seen: ${message?.call ? 'a call' : 'not a call'}, ` +
 			`author ${message?.author?.username ?? 'none'}`,
 	)
 }
@@ -524,8 +525,11 @@ export function subscribeToMessages(onMessage: () => void): () => void {
 		}
 	}
 
+	// The dispatcher hands back a token and unsubscribes by that token, not by the name it was given.
+	// Calling unsubscribe with the name left the handler in place, so every restart added another one.
+	let token: unknown = null
 	try {
-		dispatcher.subscribe('CHAT_BUBBLES_MESSAGES', handler)
+		token = dispatcher.subscribe('CHAT_BUBBLES_MESSAGES', handler)
 		log('listening to Discord message events (MESSAGE_CREATE, MESSAGE_UPDATE, MESSAGE_DELETE)')
 	} catch (error) {
 		noteError('subscribing to message events', error)
@@ -533,7 +537,11 @@ export function subscribeToMessages(onMessage: () => void): () => void {
 	}
 	return () => {
 		try {
-			dispatcher?.unsubscribe('CHAT_BUBBLES_MESSAGES')
+			if (token !== null && token !== undefined) {
+				dispatcher?.unsubscribe(token)
+			} else {
+				dispatcher?.unsubscribe('CHAT_BUBBLES_MESSAGES')
+			}
 			log('stopped listening to Discord message events')
 		} catch (error) {
 			noteError('unsubscribing from message events', error)
@@ -711,6 +719,8 @@ interface EmojiRow {
 // with no custom emoji at all is asked for again a few times before it is taken as final.
 let emojiTries = 0
 let stickerTries = 0
+let lastEmojiList = ''
+let lastStickerList = ''
 
 export async function pushEmojiToNative(): Promise<void> {
 	const rows: EmojiRow[] = []
@@ -765,11 +775,17 @@ export async function pushEmojiToNative(): Promise<void> {
 	for (const char of COMMON_EMOJI) add({ char, token: char, name: '', url: '' })
 
 	const custom = rows.filter((row) => row.url.length > 0).length
-	try {
-		await call('setEmojis', [JSON.stringify(rows)])
-		log(`emoji sent to the panel: ${rows.length} (${custom} from his servers)`)
-	} catch (error) {
-		noteError('sending the emoji list', error)
+	const body = JSON.stringify(rows)
+	// The retries below ask again for a list the stores may not have had yet; when the answer is the
+	// same one, it is not worth another bridge call or another rebuild of the grid on his data.
+	if (body !== lastEmojiList) {
+		try {
+			await call('setEmojis', [body])
+			lastEmojiList = body
+			log(`emoji sent to the panel: ${rows.length} (${custom} from his servers)`)
+		} catch (error) {
+			noteError('sending the emoji list', error)
+		}
 	}
 	if (custom === 0 && emojiTries < 4) {
 		emojiTries += 1
@@ -823,11 +839,15 @@ export async function pushStickersToNative(): Promise<void> {
 		noteError('reading the stickers', error)
 	}
 
-	try {
-		await call('setStickers', [JSON.stringify(rows)])
-		log(`stickers sent to the panel: ${rows.length}`)
-	} catch (error) {
-		noteError('sending the stickers', error)
+	const body = JSON.stringify(rows)
+	if (body !== lastStickerList) {
+		try {
+			await call('setStickers', [body])
+			lastStickerList = body
+			log(`stickers sent to the panel: ${rows.length}`)
+		} catch (error) {
+			noteError('sending the stickers', error)
+		}
 	}
 	if (rows.length === 0 && stickerTries < 4) {
 		stickerTries += 1
@@ -875,38 +895,47 @@ async function sendSticker(id: string): Promise<void> {
 		invalidEmojis: [],
 		validNonShortcutEmojis: [],
 	}
-	for (const method of ['sendStickerMessage', 'sendSticker', 'sendMessage', '_sendMessage']) {
-		const fn = sendMethodOf(module, method)
+	// Every shape is awaited before the next one is tried. A method that rejects has sent nothing, so
+	// the old code's "it did not throw, we are done" left the sticker unsent whenever the first
+	// method existed but refused the payload. sendStickerMessage wants a sticker record rather than a
+	// message payload, so that shape is tried first, with the payload forms behind it.
+	const shapes: { method: string; args: any[] }[] = [
+		{ method: 'sendStickerMessage', args: [channelId, { id }, {}] },
+		{ method: 'sendStickerMessage', args: [channelId, payload, {}] },
+		{ method: 'sendSticker', args: [channelId, id, {}] },
+		{ method: 'sendSticker', args: [channelId, payload, {}] },
+		{ method: 'sendMessage', args: [channelId, payload, {}] },
+		{ method: '_sendMessage', args: [channelId, payload, {}] },
+	]
+	for (const shape of shapes) {
+		const fn = sendMethodOf(module, shape.method)
 		if (!fn) continue
 		try {
-			const result = fn.method.apply(fn.receiver, [channelId, payload, {}])
-			log(`the sticker went in through ${fn.label}`)
+			const result = fn.method.apply(fn.receiver, shape.args)
 			if (result && typeof (result as Promise<unknown>).then === 'function') {
-				void (result as Promise<unknown>).then(
-					() => log('the sticker send resolved'),
-					(error: unknown) => {
-						log(`the sticker send failed: ${describeError(error)}`)
-						void tellPanel('That sticker could not be sent.')
-					},
-				)
+				await (result as Promise<unknown>)
 			}
+			log(`the sticker went in through ${fn.label}`)
 			return
 		} catch (error) {
-			log(`sending the sticker through ${fn.label} threw: ${describeError(error)}`)
+			log(`${fn.label} did not take the sticker: ${describeError(error)}`)
 		}
 	}
 	log('the sticker was dropped: nothing took it')
-	void tellPanel('Stickers are not available on this build, so it was not sent.')
+	void tellPanel('That sticker could not be sent.')
 }
 
 /** Builds the payload the native half draws, and hands it over. */
 export async function pushChatToNative(): Promise<void> {
 	const started = Date.now()
+	// How much of the chat the panel wants. The history fetch below needs it, so it is read here.
+	const wanted = Math.min(100, Math.max(1, settings().messages))
 	const newest = pinnedChat() ?? newestDm()
-	if (newest && newest.messages.length === 0) {
-		// Discord only keeps the messages it has loaded, so a chat this session never opened holds
-		// nothing: the panel then showed only what arrived while the bubble was up, which reads as
-		// "no previous messages". Ask Discord for them once and let the next push draw them.
+	if (newest && newest.messages.length < Math.min(20, wanted)) {
+		// Discord puts the message it has just received into the store even for a DM whose history was
+		// never loaded, so "the store is empty" almost never held and the panel stayed on that one
+		// message: her complaint. Anything thinner than a screenful counts as not loaded and is asked
+		// for once; the guard inside makes that once per channel.
 		void fetchHistory(newest.id)
 	}
 	const picked = Date.now() - started
@@ -988,7 +1017,6 @@ export async function pushChatToNative(): Promise<void> {
 				),
 		)
 	// The whole conversation he asked for, up to a hundred messages.
-	const wanted = Math.min(100, Math.max(1, settings().messages))
 	const recent = sorted.slice(-wanted)
 	const incoming = sorted.filter((message) => message.author?.id !== me)
 
@@ -1150,31 +1178,13 @@ function signatureOf(method: (...args: any[]) => unknown): string {
 }
 
 /** Takes a reply typed in the panel, if there is one, and sends it through Discord. */
-export async function flushPendingSend(): Promise<void> {
-	// A sticker tapped in the picker goes on its own: it is a message of its own on Discord's side.
-	try {
-		const sticker = (await call<string | null>('takeSticker')) ?? null
-		if (sticker) await sendSticker(sticker)
-	} catch (error) {
-		noteError('takeSticker', error)
-	}
-
-	let text: string | null = null
-	try {
-		text = (await call<string | null>('takeSend')) ?? null
-	} catch (error) {
-		noteError('takeSend', error)
-		return
-	}
-	if (!text) return
-	if (!channelId) {
-		log(`the reply was dropped: no chat picked yet (${text.length} characters)`)
-		return
-	}
-	log(`a reply is ready (${text.length} characters) for ${channelId}`)
-
-	resolveSendPath()
-
+/**
+ * Sends a typed reply through whichever of Discord's own send shapes this build answers.
+ *
+ * Returns true only when one of them actually resolved. A shape that throws or rejects has sent
+ * nothing, so the next one is tried instead of the reply being written off.
+ */
+async function deliverText(text: string): Promise<boolean> {
 	const module = sendModule
 	if (module) {
 		const channel = channelOf(channelId) ?? { id: channelId }
@@ -1213,26 +1223,18 @@ export async function flushPendingSend(): Promise<void> {
 				// Called with the object the function was read from as its receiver: detached, Discord's own
 				// code reads a property off undefined and the send dies inside its bundle.
 				const result = fn.method.apply(fn.receiver, shape.args)
-				log(`the reply went in through ${shape.label} (found at ${fn.label}, called with its own object as receiver)`)
 				if (result && typeof (result as Promise<unknown>).then === 'function') {
-					void (result as Promise<unknown>).then(
-						() => {
-							log('the send resolved')
-							rememberSent(text)
-						},
-						(error: unknown) => {
-							noteError('the send rejected', error)
-							log(`the send failed: ${describeError(error)}`)
-						},
-					)
+					await (result as Promise<unknown>)
 				}
-				return
+				log(`the reply went in through ${shape.label} (found at ${fn.label}, called with its own object as receiver)`)
+				rememberSent(text)
+				return true
 			} catch (error) {
 				noteError(`${shape.label}`, error)
-				log(`the send threw: ${(error as Error)?.stack ?? String(error)}`)
+				log(`${shape.label} did not take the reply: ${describeError(error)}`)
 			}
 		}
-		log('the message actions module gave no sendMessage or _sendMessage')
+		log('the message actions module gave no shape that took the reply')
 	}
 
 	// Discord's own REST layer: how a message really leaves the client.
@@ -1240,20 +1242,58 @@ export async function flushPendingSend(): Promise<void> {
 		for (const shape of REST_SHAPES) {
 			try {
 				const result = shape.call(candidate.module, channelId, text)
-				if (result && typeof (result as Promise<unknown>).catch === 'function') {
-					void (result as Promise<unknown>).catch((error: unknown) =>
-						noteError(`the REST send on ${candidate.label} rejected`, error),
-					)
+				if (result && typeof (result as Promise<unknown>).then === 'function') {
+					await (result as Promise<unknown>)
 				}
 				log(`reply sent through REST (${candidate.label}, ${shape.label})`)
-				return
+				rememberSent(text)
+				return true
 			} catch (error) {
 				noteError(`REST ${candidate.label} as ${shape.label}`, error)
 			}
 		}
 	}
 
-	log('the reply was dropped: nothing took it')
+	return false
+}
+
+export async function flushPendingSend(): Promise<void> {
+	// A sticker tapped in the picker goes on its own: it is a message of its own on Discord's side.
+	try {
+		const sticker = (await call<string | null>('takeSticker')) ?? null
+		if (sticker) await sendSticker(sticker)
+	} catch (error) {
+		noteError('takeSticker', error)
+	}
+
+	let text: string | null = null
+	try {
+		text = (await call<string | null>('takeSend')) ?? null
+	} catch (error) {
+		noteError('takeSend', error)
+		return
+	}
+	if (!text) return
+	if (!channelId) {
+		log(`the reply was dropped: no chat picked yet (${text.length} characters)`)
+		return
+	}
+	log(`a reply is ready (${text.length} characters) for ${channelId}`)
+
+	resolveSendPath()
+
+	// Every shape is awaited, and a rejection falls through to the next one: the old code returned
+	// as soon as a method did not throw, so a method that existed but refused the call ended the
+	// search and the reply was gone with the field already cleared.
+	const delivered = await deliverText(text)
+	if (delivered) return
+	log('the reply was dropped: nothing took it; the text goes back in the field')
+	await tellPanel('Not sent. The message is back in the field.')
+	try {
+		await restoreDraft(text)
+	} catch (error) {
+		noteError('restoring the draft', error)
+	}
 }
 
 /**
@@ -1502,11 +1542,17 @@ function sendMethodOf(
 	return null
 }
 
-/** One module by the path the app imports it under, which is how Discord's own code reaches it. */
+/**
+ * One module by the path the app imports it under, which is how Discord's own code reaches it.
+ *
+ * The lookup is the synchronous one: the other imported-path finders are callback based and hand
+ * back an unsubscribe function, so the old call here never returned a module at all.
+ */
 function byImportedPath(path: string): Any | null {
 	try {
-		const found = getModuleWithImportedPath(path as never) as unknown
-		return (found as Any) ?? null
+		const found = lookupModuleWithImportedPath(path) as unknown
+		if (Array.isArray(found) && found.length > 0) return (found[0] as Any) ?? null
+		return null
 	} catch (error) {
 		noteError(`module path ${path}`, error)
 		return null
@@ -1579,9 +1625,9 @@ const REST_SHAPES: SendShape[] = [
 /** The panel opening clears the count, the way opening the chat would. */
 export function clearUnread(): void {
 	const messages = rawMessages(channelId)
-	// The panel is on screen and the store has nothing for this chat: ask for it now rather than
-	// leave the panel on "No messages yet" until he opens the chat in Discord.
-	if (channelId && messages.length === 0) void fetchHistory(channelId)
+	// The panel is on screen and the store holds less of this chat than a screenful: ask for the rest
+	// now rather than leave the panel on the one message Discord had cached.
+	if (channelId && messages.length < 20) void fetchHistory(channelId)
 	const me = currentUserId()
 	const marker = newestMessageId(messages.filter((message) => message.author?.id !== me))
 	if (marker) localMarker = marker

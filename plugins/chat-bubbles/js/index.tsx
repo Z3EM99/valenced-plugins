@@ -66,9 +66,13 @@ export default plugin({
 			const value = typeof state === 'string' && state.length > 0 ? state : 'unknown'
 			setAppState(value).catch((error) => noteError('telling the native half the app state', error))
 		}
+		// The listener is kept so a stop/start cycle does not stack another one on top of it.
+		let appStateSubscription: { remove?: () => void } | null = null
 		try {
 			sendAppState(AppState.currentState)
-			AppState.addEventListener('change', sendAppState)
+			appStateSubscription = AppState.addEventListener('change', sendAppState) as unknown as {
+				remove?: () => void
+			}
 		} catch (error) {
 			noteError('watching the app state', error)
 		}
@@ -172,6 +176,17 @@ export default plugin({
 		cleanup(() => {
 			stopped = true
 			unsubscribeEvents()
+			try {
+				if (appStateSubscription?.remove) {
+					appStateSubscription.remove()
+				} else {
+					// Older React Native builds answer with removeEventListener instead.
+					;(AppState as unknown as { removeEventListener?: (type: string, handler: unknown) => void })
+						.removeEventListener?.('change', sendAppState)
+				}
+			} catch (error) {
+				noteError('letting go of the app state listener', error)
+			}
 			stopLoops()
 			loops = Math.max(0, loops - 1)
 			log(`plugin stopped; poll loops running: ${loops}`)

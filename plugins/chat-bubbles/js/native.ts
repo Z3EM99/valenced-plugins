@@ -94,5 +94,8 @@ export const takeSticker = (): Promise<string | null> => call<string | null>('ta
 /** A line for the panel to show under the field, e.g. why a sticker did not go. */
 export const setPanelNote = (text: string): Promise<null> => call<null>('setPanelNote', [text])
 
+/** Puts a reply back in the panel's field when no send shape took it. */
+export const restoreDraft = (text: string): Promise<null> => call<null>('restoreDraft', [text])
+
 /** A conversation he picked from the panel's list, if he picked one since the last ask. */
 export const takePickedChannel = (): Promise<string | null> => call<string | null>('takePickedChannel')
