@@ -9,7 +9,7 @@
 import { useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import PortedEditorHost from './ported-host'
-import { copyLog, pluginVersion } from './log'
+import { copyLog, pluginVersion, sayVersionWhenKnown } from './log'
 import { redraw } from './render'
 import { ensureBound, hasAnything, setShowAllBadges, useSettings, type Profile } from './store'
 
@@ -45,6 +45,8 @@ export default function SettingsScreen() {
 	// The storage document is bound here, the first time this screen is drawn,
 	// rather than while the app was starting.
 	ensureBound()
+	// Opening this screen is another chance to say the version, for a start that ran before the manifest was there
+	sayVersionWhenKnown()
 	const settings = useSettings()
 	const [editing, setEditing] = useState(false)
 	const [copied, setCopied] = useState(false)

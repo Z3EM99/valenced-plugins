@@ -15,7 +15,7 @@
  */
 import { bindPorted, projectToProfile } from './bridge'
 import { syncFromStorage } from './ported/store'
-import { log, noteError, pluginVersion } from './log'
+import { log, noteError, pluginVersion, sayVersionWhenKnown, watchVersion } from './log'
 import { installRenderPatches, redraw } from './render'
 import SettingsScreen from './settings'
 import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
@@ -84,6 +84,9 @@ export default plugin<{ jsonStorage: Settings }>({
 		}, 1000)
 
 		log(`Custom Profile ${pluginVersion()} started`)
+		// The loader may not have the manifest yet: the version is logged again as soon as it can be read
+		sayVersionWhenKnown()
+		watchVersion()
 	},
 	SettingsComponent: SettingsScreen,
 })
