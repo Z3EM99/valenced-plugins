@@ -302,6 +302,50 @@ function recordNamesHis(props: Any, ring: { asset: string; sku: string; }): bool
 	return false
 }
 
+const pictureSaid = new Set<string>()
+
+/** A picture address that is missing, empty, or one of the collectibles shapes: the ones that never load for him */
+function needsHisPicture(value: Any): boolean {
+	const uri = typeof value === 'string' ? value : typeof value?.uri === 'string' ? value.uri : ''
+	if (!uri) return true
+	return /collectibles-shop|avatar-decoration/.test(uri)
+}
+
+/**
+ * Walks an element's children and hands his picture to any image inside it that has none, or has one of the collectibles
+ * shapes that no longer load. Only ever called on an element whose own decoration record is his, so nothing outside his
+ * own decoration can be touched. Returns undefined when nothing changed.
+ */
+function rewriteChildren(children: Any, url: string, depth = 0): Any {
+	if (depth > 5 || children === null || children === undefined) return undefined
+	if (Array.isArray(children)) {
+		let changed = false
+		const nextChildren = children.map(child => {
+			const rewritten = rewriteChildren(child, url, depth + 1)
+			if (rewritten !== undefined) changed = true
+			return rewritten === undefined ? child : rewritten
+		})
+		return changed ? nextChildren : undefined
+	}
+	if (typeof children !== 'object') return undefined
+	const props = (children as Any).props
+	if (!props || typeof props !== 'object') return undefined
+	if (props[OUR_ROW_MARK] === true) return undefined
+	// An image: no picture, or a collectibles picture that will not load
+	if ('source' in props && needsHisPicture(props.source)) {
+		if (!pictureSaid.has('rewritten')) {
+			pictureSaid.add('rewritten')
+			log(`decoration picture: rewritten inside ${String(props.source === undefined ? 'no source' : 'a collectibles source')} at ${Object.keys(props).slice(0, 12).join(',')}`)
+		}
+		return { ...(children as Any), props: { ...props, source: { uri: url } } }
+	}
+	if (props.children !== undefined) {
+		const inner = rewriteChildren(props.children, url, depth + 1)
+		if (inner !== undefined) return { ...(children as Any), props: { ...props, children: inner } }
+	}
+	return undefined
+}
+
 const ringSaid = new Set<string>()
 
 /**
@@ -2136,6 +2180,14 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					// The banner element: the record's marker, with the picture saved here
 					if (props.banner === CUSTOM_BANNER && profile.banner && !props.source) {
 						next = { ...next, source: { uri: profile.banner } }
+					}
+					// His own decoration record: the picture inside it is Discord's to build from his real account, which has
+					// no decoration, so the picture is handed over here - inside this element only
+					if (worn && recordNamesHis(props, worn)) {
+						const rewritten = rewriteChildren(next.children ?? props.children, worn.url)
+						if (rewritten !== undefined) next = { ...next, children: rewritten }
+						// The edit sheet asks whether this decoration is the selected one, and his account never says so
+						if ('isSelected' in props && props.isSelected !== true) next = { ...next, isSelected: true }
 					}
 					if (next !== props) args[1] = next
 				} catch {
