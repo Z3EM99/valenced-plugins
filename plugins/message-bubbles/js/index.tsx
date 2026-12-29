@@ -486,6 +486,63 @@ function dressList(node: any, state: { found: boolean }): any {
 }
 
 let reportedShape = false
+let dumpedTree = false
+
+/**
+ * One dump per session of what the chat actually renders: the type name and prop
+ * key names of each distinct element, capped at twenty lines and 600 characters,
+ * plus one line of the type names in order. No module lists, nothing per element
+ * after that, so the log stays short enough not to hurt the phone.
+ */
+function dumpTree(tree: any): void {
+	if (dumpedTree) return
+	dumpedTree = true
+
+	const lines: string[] = []
+	const types: string[] = []
+	const seen = new Set<string>()
+	let visited = 0
+
+	const visit = (node: any, depth: number): void => {
+		if (lines.length >= 20 || depth > 8 || visited > 400) return
+		if (Array.isArray(node)) {
+			for (const child of node) visit(child, depth)
+			return
+		}
+		if (!isValidElement?.(node)) return
+
+		visited++
+		const element = node as any
+		const label = nameOf(element.type)
+		if (!types.includes(label) && types.length < 20) types.push(label)
+
+		let keys: string[] = []
+		try {
+			keys = Object.keys(element.props ?? {})
+		} catch {
+			keys = []
+		}
+		if (keys.length > 0 && !seen.has(label) && lines.length < 20) {
+			seen.add(label)
+			lines.push(`${label}(${keys.slice(0, 8).join(',')})`)
+		}
+
+		visit(element.props?.children, depth + 1)
+	}
+
+	try {
+		visit(tree, 0)
+		const body = lines.join(' | ')
+		log(
+			`render elements (${visited} visited): ${
+				body.length > 600 ? `${body.slice(0, 600)}...` : body || 'none'
+			}`,
+		)
+		log(`render types: ${types.join(' > ')}`)
+	} catch (error) {
+		noteError('dump', error)
+	}
+}
 
 /** Names the elements in a tree, for the log, so a log says what the chat holds. */
 function describe(node: any, out: string[], depth = 0): void {
@@ -535,6 +592,8 @@ function dressChat(tree: any): any {
 	} catch (error) {
 		noteError('count', error)
 	}
+
+	dumpTree(withList)
 
 	if (!reportedShape) {
 		reportedShape = true
@@ -833,7 +892,7 @@ export default plugin({
 	},
 	start({ cleanup, jsonStorage }: any) {
 		bind(jsonStorage)
-		log('Message Bubbles 1.0.13 started')
+		log('Message Bubbles 1.0.14 started')
 
 		try {
 			const missing = missingRuntime()
@@ -856,6 +915,7 @@ export default plugin({
 			skipped = 0
 			named.clear()
 			rejected = 0
+			dumpedTree = false
 			probeLines = 0
 			keyedCounts.clear()
 			probed.clear()
