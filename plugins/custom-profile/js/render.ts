@@ -697,7 +697,8 @@ function slicedRows(type: Any, props: Any, badges: Any[]): RowPlan {
 		...rows.map((size, index) => {
 			const slice = badges.slice(at, at + size)
 			at += size
-			return createElement(component, { ...props, badges: slice, key: `cp-badge-row-${index}` })
+			// If the width was overestimated a row wraps inside itself instead of running off the edge
+			return createElement(component, { ...props, badges: slice, key: `cp-badge-row-${index}`, style: [props.style, { flexWrap: 'wrap', rowGap: 4 }] })
 		}),
 	)
 	return { node, rows, width, raw }
@@ -1640,7 +1641,7 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					}
 					// The badge row: an element carrying the badge list and the catalogue together is the row itself, and its
 					// own type is used to draw it again once per row. Same component, same props, one slice of badges each.
-					if (settings().showAllBadges === true && Array.isArray(props.badges) && props.badges.length > 1) {
+					if (settings().showAllBadges === true) {
 						const typeName = typeof args[0] === 'string' ? args[0] : (args[0]?.displayName || args[0]?.name || '')
 						const isRow = Array.isArray(props.catalogBadges) || /ProfileBadgeRows/i.test(String(typeName))
 						if (isRow) {
@@ -1649,19 +1650,34 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 								log(`badge rows: the row type is ${typeShape(args[0])}`)
 							}
 							try {
-								const plan = slicedRows(args[0], props, props.badges)
-								if ('node' in plan) {
-									args[0] = View
-									args[1] = plan.node.props
+								// The list to wrap is the one the row is handed below anyway: his own. The element the client
+								// builds carries only the badges it would draw before the limit is lifted (six of twenty-four
+								// in his log), so counting those says the list is short when it is not.
+								const ours = mine(props.userId) ? rowBadges() : undefined
+								const list = ours && ours.length > 1 ? ours : (Array.isArray(props.badges) ? props.badges : undefined)
+								if (!list) {
 									if (!rowSliceSaid) {
 										rowSliceSaid = true
-										log(`badge rows: sliced ${props.badges.length} badges into rows of [${plan.rows.join(',')}] at ${Math.round(plan.width)} wide (raw ${plan.raw}, ${plan.rows[0]} per row)`)
+										log('badge rows: left alone, the element has no badges array')
 									}
-									return
-								}
-								if (!rowSliceSaid) {
-									rowSliceSaid = true
-									log(`badge rows: left alone, ${plan.reason}`)
+								} else {
+									const plan = slicedRows(args[0], props, list)
+									if ('node' in plan) {
+										args[0] = View
+										args[1] = plan.node.props
+										if (!rowSliceSaid) {
+											rowSliceSaid = true
+											const from = list === ours
+												? ` (his list; the element carried ${Array.isArray(props.badges) ? props.badges.length : 'none'})`
+												: ''
+											log(`badge rows: sliced ${list.length} badges${from} into rows of [${plan.rows.join(',')}] at ${Math.round(plan.width)} wide (raw ${plan.raw}, ${plan.rows[0]} per row)`)
+										}
+										return
+									}
+									if (!rowSliceSaid) {
+										rowSliceSaid = true
+										log(`badge rows: left alone, ${plan.reason}`)
+									}
 								}
 							} catch (error) {
 								noteError('badge rows: slice', error)
