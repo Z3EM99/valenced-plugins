@@ -96,10 +96,8 @@ export function nativeStyle(current: Settings, initial = false): string {
 		// A link that cannot load falls back to the colour on the phone, so a broken
 		// link can never leave a message with no bubble at all.
 		imageUrl: typeof current.imageUrl === 'string' ? current.imageUrl.trim() : '',
-		// The custom text colour, and nothing else about text: the role colour belongs
-		// to his own Role Text Color plugin, so no role key is sent and the jar paints a
-		// text colour only when this switch is on.
-		textCustomColor: current.textCustomColor === true,
-		textColor: colourOf(current.textColor, '#DBDEE1'),
+		// No text key at all. The message text belongs to his own Role Text Color
+		// plugin and to Custom Text Color, so this style says nothing about it and the
+		// jar paints no text colour of its own.
 	})
 }

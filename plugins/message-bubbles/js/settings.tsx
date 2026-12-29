@@ -502,15 +502,9 @@ function BubblePreview({ current }: { current: Settings }) {
 			React.createElement(Text, { style: st.previewName }, name),
 			React.createElement(Text, { style: st.previewTime }, 'Today at 9:12 PM'),
 		)
-		const textEl = React.createElement(
-			Text,
-			{
-				style: current.textCustomColor
-					? [st.previewText, { color: current.textColor }]
-					: st.previewText,
-			},
-			text,
-		)
+		// The text draws in the plugin's own style. No colour override: the message
+		// text belongs to Role Text Color and Custom Text Color.
+		const textEl = React.createElement(Text, { style: st.previewText }, text)
 
 		return React.createElement(
 			View,
@@ -715,7 +709,7 @@ export default function SettingsScreen() {
 		}
 	}
 	const [page, setPage] = React.useState<'main' | 'blacklist'>('main')
-	const [picking, setPicking] = React.useState<null | 'colour' | 'border' | 'text'>(null)
+	const [picking, setPicking] = React.useState<null | 'colour' | 'border'>(null)
 
 	// Every change goes to the jar as well as into storage: the bubble is drawn on
 	// the Android side, so the settings are only real once they have been sent.
@@ -736,7 +730,7 @@ export default function SettingsScreen() {
 	const colourRow = (
 		label: string,
 		value: string,
-		which: 'colour' | 'border' | 'text',
+		which: 'colour' | 'border',
 		first?: boolean,
 	) =>
 		React.createElement(
@@ -915,34 +909,9 @@ export default function SettingsScreen() {
 				}),
 				// No avatar-inside row: the jar accepts the key and ignores it, and he
 				// does not accept a control that does nothing.
-				React.createElement(
-					Pressable,
-					{
-						style: st.pressRow,
-						onPress: () =>
-							apply({ textCustomColor: settings().textCustomColor !== true }),
-					},
-					React.createElement(Text, { style: st.label }, 'Custom text colour'),
-					React.createElement(
-						Text,
-						{ style: st.value },
-						current.textCustomColor ? 'On' : 'Off',
-					),
-				),
-				current.textCustomColor
-					? colourRow('Text colour', current.textColor, 'text')
-					: null,
-				current.textCustomColor
-					? React.createElement(
-							Text,
-							{ style: st.hint },
-							'Your messages and everyone else\u2019s take this colour.',
-						)
-					: React.createElement(
-							Text,
-							{ style: st.hint },
-							'Off, so the text keeps the colour your own Role Text Color plugin gives it.',
-						),
+				// No custom text colour row: the message text is not this plugin's to
+				// colour. Role Text Color and Custom Text Color own it, and two plugins
+				// writing one field would fight without saying so.
 			),
 
 			React.createElement(Section, { label: 'Styles' }),
@@ -1026,19 +995,13 @@ export default function SettingsScreen() {
 		),
 		React.createElement(ColourWheel, {
 			visible: picking !== null,
-			colour:
-				picking === 'border'
-					? current.borderColour
-					: picking === 'text'
-						? current.textColor
-						: bubbleColourOf(current),
+			colour: picking === 'border' ? current.borderColour : bubbleColourOf(current),
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
 				// A colour of his own means the style is his own: the preset comes off, so
 				// the strip cannot claim a style the bubbles are not showing.
 				if (picking === 'border') apply({ borderColour: clean })
-				else if (picking === 'text') apply({ textColor: clean })
 				else apply({ colour: clean, preset: '' })
 			},
 			onClose: () => setPicking(null),

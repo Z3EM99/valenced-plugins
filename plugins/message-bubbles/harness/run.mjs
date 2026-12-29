@@ -284,8 +284,6 @@ check('the style is the JSON the jar parses', () => {
 		'radius',
 		'strokeColor',
 		'strokeWidth',
-		'textColor',
-		'textCustomColor',
 	])
 	assert.equal(style.enabled, true)
 	// One colour for every bubble: both keys carry the same value, so nothing
@@ -631,27 +629,20 @@ check('a padding he sets is what is sent', () => {
 	assert.equal(JSON.parse(nativeStyle(styled({ padding: 400 }))).padding, 24)
 })
 
-check('the custom text colour is sent, and no role text and no id', () => {
-	// He asked for the custom text colour back, so it goes, and the jar paints it only
-	// when the switch is on. The role colour belongs to his own Role Text Color plugin,
-	// and one colour for every bubble means the jar needs no id to compare.
-	const off = JSON.parse(nativeStyle(DEFAULTS))
-	assert.equal(off.textCustomColor, false)
-	for (const key of ['textRoleColor', 'meId', 'roleColor', 'avatarInside']) {
-		assert.equal(key in off, false, `${key} is still in the payload`)
+check('no text colour goes out, and no role key and no id either', () => {
+	// The message text is not this plugin's to colour: Role Text Color and Custom
+	// Text Color own it, and a plugin that sends a text colour fights them silently.
+	const style = JSON.parse(nativeStyle(DEFAULTS))
+	for (const key of ['textColor', 'textCustomColor', 'textRoleColor', 'meId', 'roleColor', 'avatarInside']) {
+		assert.equal(key in style, false, `${key} is still in the payload`)
 	}
-
-	const on = JSON.parse(nativeStyle(styled({ textCustomColor: true, textColor: '#FF0000' })))
-	assert.equal(on.textCustomColor, true)
-	assert.equal(on.textColor, '#FF0000')
-	assert.equal(
-		JSON.parse(nativeStyle(styled({ textCustomColor: 'true', textColor: 'nope' }))).textCustomColor,
-		false,
-		'a hand-edited storage turned the switch on',
+	// Even a storage saved by a version that had the fields cannot bring them back.
+	const old = JSON.parse(
+		nativeStyle(styled({ textCustomColor: true, textColor: '#FF0000' })),
 	)
-	assert.equal(JSON.parse(nativeStyle(styled({ textColor: 'nope' }))).textColor, '#DBDEE1')
+	assert.equal('textColor' in old, false, 'an old storage put a text colour back')
+	assert.equal('textCustomColor' in old, false, 'an old storage put the switch back')
 })
-
 check('a bubble that is off still describes itself as off', () => {
 	const style = JSON.parse(nativeStyle(styled({ bubbleOn: false })))
 	assert.equal(style.enabled, false)
@@ -664,8 +655,6 @@ check('the defaults are what the approved design shows', () => {
 		borderWidth: 0,
 		padding: 8,
 		imageUrl: '',
-		textCustomColor: false,
-		textColor: '#DBDEE1',
 		mode: 'custom',
 		colour: '#2B7FFF',
 		radius: 16,

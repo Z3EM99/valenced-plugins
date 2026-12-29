@@ -26,10 +26,6 @@ export interface Settings {
 	padding: number
 	/** A link to a picture drawn inside the pill instead of its colour. */
 	imageUrl: string
-	/** Whether the message text takes the custom colour below. */
-	textCustomColor: boolean
-	/** The text colour used when the custom text colour is on. */
-	textColor: string
 	/** Where a bubble's colour comes from. */
 	mode: Mode
 	/**
@@ -67,8 +63,6 @@ export const DEFAULTS: Settings = {
 	borderWidth: 0,
 	padding: 8,
 	imageUrl: '',
-	textCustomColor: false,
-	textColor: '#DBDEE1',
 	mode: 'custom',
 	colour: '#2B7FFF',
 	radius: 16,

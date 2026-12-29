@@ -529,8 +529,6 @@ check('the style is the JSON the jar parses', () => {
 		'radius',
 		'strokeColor',
 		'strokeWidth',
-		'textColor',
-		'textCustomColor',
 	])
 	assert.equal(style.enabled, true)
 	// One colour for every bubble: both keys carry the same value, so the jar never
@@ -638,7 +636,6 @@ check('the settings screen draws the four controls the jar has', () => {
 		'Fill transparency',
 		'Border transparency',
 		'Padding',
-		'Custom text colour',
 		'Copy log',
 	]) {
 		assert.ok(
@@ -1159,32 +1156,39 @@ check('a flag style is drawn as its bands and a shape of its own', () => {
 	}
 })
 
-check('the custom text colour reaches the jar and the preview', () => {
+check('the text colour is gone from the screen, the payload and the preview', () => {
+	// He moved the message text colour to his own Custom Text Color plugin, so this
+	// one draws no text colour and offers no row for it.
 	const world = makeWorld()
-	const tree = world.exported.SettingsComponent({})
-	const row = hosts(tree).find(
-		node =>
-			typeof node.props?.onPress === 'function' && texts(node).includes('Custom text colour'),
-	)
-	assert.ok(row, 'the custom text colour row is not on the screen')
-	row.props.onPress()
-	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
-	assert.equal(style.textCustomColor, true)
+	const words = hosts(screen(world)).flatMap(node => texts(node))
+	assert.equal(words.includes('Custom text colour'), false, 'the row is still on the screen')
+	assert.equal(words.includes('Text colour'), false, 'the text colour row is still on the screen')
 
-	const on = makeWorld({ saved: { textCustomColor: true, textColor: '#FF0000' } })
-	const preview = hosts(render(on.exported.SettingsComponent({}))).find(
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
+	assert.equal('textColor' in style, false, 'a text colour still goes to the jar')
+	assert.equal('textCustomColor' in style, false, 'the switch still goes to the jar')
+
+	// A storage saved by a version that had them loads, and is ignored.
+	const old = makeWorld({ saved: { textCustomColor: true, textColor: '#FF0000' } })
+	const oldStyle = JSON.parse(callsTo(old.nativeCalls, SET_STYLE).at(-1).args[0])
+	assert.equal('textColor' in oldStyle, false, 'an old storage put a text colour back in the payload')
+	assert.equal('textCustomColor' in oldStyle, false, 'an old storage put the switch back in the payload')
+
+	const preview = hosts(screen(old)).find(
 		node =>
 			node.type === 'Text' &&
 			JSON.stringify(node.props?.children) === JSON.stringify(['Are we still on for tonight?']),
 	)
-	assert.ok(preview, 'the preview text is not on the screen')
-	const previewStyle = Array.isArray(preview.props.style) ? preview.props.style : [preview.props.style]
-	assert.ok(
+	assert.ok(preview, 'the preview text is not on the screen with an old storage')
+	const previewStyle = Array.isArray(preview.props.style)
+		? preview.props.style
+		: [preview.props.style]
+	assert.equal(
 		previewStyle.some(one => one && one.color === '#FF0000'),
-		'the preview did not take the custom text colour',
+		false,
+		'the preview still takes a text colour from an old storage',
 	)
 })
-
 check('the preview folds the pill around the text, whatever storage says', () => {
 	// The jar has no width setting: it folds the pill around the text. An old storage
 	// that still says the bubble is full width used to stretch the preview, which is
