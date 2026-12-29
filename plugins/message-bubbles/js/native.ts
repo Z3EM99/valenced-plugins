@@ -94,14 +94,20 @@ export function logMeId(): void {
 }
 
 /**
- * The client may not know who is signed in when a plugin starts. Ask again a few
- * times; when something answers, send the style again so the jar can tell his own
- * messages apart, and say where the id came from.
+ * The client may not know who is signed in when a plugin starts. On 1.2.17 his log
+ * showed the id arriving seven seconds in, and the jar draws no bubble at all until
+ * it does, so the wait was seven seconds of no bubbles at every start.
+ *
+ * The store read is synchronous and costs nothing: asking early is safe, it just
+ * answers nothing until the client has built its user store. So the first retry is
+ * 400 ms in, and the tries keep coming every 600 ms for the first few seconds, then
+ * every couple of seconds up to ten, which is the earliest safe retry and a much
+ * shorter wait than waiting for the store's own event.
  */
-export function retryMeId(current: Settings): void {
-	const delays = [3000, 10000, 20000]
+const MEID_DELAYS = [400, 1000, 1600, 2200, 2800, 3400, 4000, 5000, 6500, 8000, 10000]
 
-	delays.forEach((delay, index) => {
+export function retryMeId(current: Settings): void {
+	MEID_DELAYS.forEach((delay, index) => {
 		try {
 			const timer = setTimeout(() => {
 				if (meId) return
@@ -111,7 +117,7 @@ export function retryMeId(current: Settings): void {
 					noteError('meId retry', error)
 				}
 				if (meId) log(`bubble: meId from ${meIdFrom}`)
-				else if (index === delays.length - 1) log('bubble: meId not found')
+				else if (index === MEID_DELAYS.length - 1) log('bubble: meId not found')
 			}, delay)
 			// Node's timer, in the harness, would otherwise hold the run open.
 			if (timer && typeof (timer as any).unref === 'function') (timer as any).unref()

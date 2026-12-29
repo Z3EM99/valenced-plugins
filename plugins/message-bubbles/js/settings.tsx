@@ -28,7 +28,7 @@ import {
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
 import { paddingYDp } from './style'
 import { copyLog, log, once } from './log'
-import { type HookState, rowHookReason, rowHookState, setRowHook } from './hook'
+import { type HookState, rowHookReason, rowHookState, syncRowHook } from './hook'
 import { pushStyle } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
@@ -633,13 +633,19 @@ export default function SettingsScreen() {
 	// Every change goes to the jar as well as into storage: the bubble is drawn on
 	// the Android side, so the settings are only real once they have been sent.
 	const apply = React.useCallback((patch: Partial<Settings>) => {
+		// A write that changes nothing is not a change: 1.2.17 sent every event through
+		// here, and on his phone that redrew the screen once a second for a value that
+		// was already saved.
+		const before = settings()
+		const keys = Object.keys(patch) as (keyof Settings)[]
+		if (keys.every(key => before[key] === patch[key])) return
+
 		const next = update(patch)
 		setCurrent(next)
 		pushStyle(next)
-		// The row hook follows its switch: on while the switch is on, taken off the
-		// row builder the moment it goes off, so nothing runs per row for a colour
-		// that is not wanted.
-		setRowHook(next.textRoleColor === true)
+		// The row hook follows the saved switch, and only moves when the saved answer
+		// changes, so no amount of redrawing can flap it on and off.
+		syncRowHook()
 		setHook(rowHookState())
 	}, [])
 
@@ -774,20 +780,23 @@ export default function SettingsScreen() {
 				// switch for a hook that never attached would do nothing.
 				// The row always shows, and it says what is true: the hook is attached,
 				// or it is on its way, or it could not attach and why.
+				// A press row, not a switch: a switch on this client reports its state
+				// back on redraw, and this row both writes a setting and changes what it
+				// says about the hook, which is what had it flipping once a second.
 				React.createElement(
-					Row,
-					{ label: 'Role text colour', first: true },
-					Switch
-						? React.createElement(Switch, {
-								value: current.textRoleColor,
-								onValueChange: (textRoleColor: boolean) =>
-									apply({ textRoleColor }),
-							})
-						: React.createElement(
-								Text,
-								{ style: st.hint },
-								current.textRoleColor ? 'On' : 'Off',
-							),
+					Pressable,
+					{
+						style: st.pressRow,
+						// Read the saved value, not the one captured when this screen was
+						// drawn, so a second tap always means the opposite of what is saved.
+						onPress: () => apply({ textRoleColor: settings().textRoleColor !== true }),
+					},
+					React.createElement(Text, { style: st.label }, 'Role text colour'),
+					React.createElement(
+						Text,
+						{ style: st.value },
+						current.textRoleColor ? 'On' : 'Off',
+					),
 				),
 				current.textRoleColor
 					? React.createElement(
@@ -960,6 +969,13 @@ const st = styles({
 	previewTime: { color: C.muted, fontSize: 9.5 },
 	previewText: { color: C.text, fontSize: 11.5, flexShrink: 1 },
 	avatar: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+	pressRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		paddingHorizontal: 14,
+		paddingVertical: 12,
+	},
 	copyRow: {
 		backgroundColor: C.card,
 		borderRadius: 12,

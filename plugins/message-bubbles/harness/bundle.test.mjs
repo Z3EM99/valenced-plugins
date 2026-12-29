@@ -347,6 +347,9 @@ function logAfterStart(world) {
 	const tree = render(world.exported.SettingsComponent({}))
 	for (const host of hosts(tree)) {
 		if (typeof host.props?.onPress !== 'function') continue
+		// The role row toggles a setting when pressed; this helper only wants the rows
+		// that do something harmless, like copying the log.
+		if (texts(host).includes('Role text colour')) continue
 		try {
 			host.props.onPress()
 		} catch {
@@ -645,6 +648,13 @@ check('every row on the screen reaches the jar', () => {
 	const quiet = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
 	assert.equal(quiet.roleColor, false)
 
+	const rolePress = tree =>
+		hosts(tree).find(
+			node =>
+				typeof node.props?.onPress === 'function' &&
+				texts(node).includes('Role text colour'),
+		)
+
 	const switches = label => {
 		const row = hosts(tree).find(node => node.props?.label === label)
 		assert.ok(row, `${label} is not on the screen`)
@@ -657,7 +667,9 @@ check('every row on the screen reaches the jar', () => {
 	const textStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 	assert.equal(textStyle.textCustomColor, true)
 
-	switches('Role text colour').props.onValueChange(true)
+	// The role row is a press row, not a switch: a switch on this client reports its
+	// state back on redraw, which had this row flipping once a second on his phone.
+	rolePress(tree).props.onPress()
 	const roleText = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 	assert.equal(roleText.textRoleColor, true)
 
@@ -715,7 +727,11 @@ check('a role switch that cannot attach says so instead of pretending', () => {
 	// the log and on the row.
 	const world = makeWorld({ noFinders: true, saved: { textRoleColor: true } })
 	const tree = world.exported.SettingsComponent({})
-	const rows = hosts(tree).filter(node => node.props?.label === 'Role text colour')
+	const rows = hosts(tree).filter(
+		node =>
+			typeof node.props?.onPress === 'function' &&
+			texts(node).includes('Role text colour'),
+	)
 	assert.equal(rows.length, 1, 'the role row is missing from the screen')
 	assert.ok(
 		texts(render(tree)).some(line => line.includes('the row hook is not attached')),
@@ -745,21 +761,55 @@ check('with the role switch off nothing is attached to the row builder', () => {
 	)
 })
 
+check('writing the value that is already saved does nothing at all', () => {
+	// 1.2.17 sent every event through the settings write, and on his phone that redrew
+	// the screen once a second for values that were already saved. A write that changes
+	// nothing must not touch storage, the jar, or the screen.
+	const world = makeWorld()
+	const tree = world.exported.SettingsComponent({})
+	const radius = hosts(tree).find(node => node.props?.label === 'Radius')
+	assert.ok(radius, 'the radius row is not on the screen')
+	const before = world.nativeCalls.length
+	const drawsBefore = world.stateCalls.length
+
+	for (let i = 0; i < 5; i++) radius.props.onChange(16) // 16 is what is already saved
+
+	assert.equal(world.nativeCalls.length, before, 'an unchanged value was sent to the jar')
+	assert.equal(world.stateCalls.length, drawsBefore, 'an unchanged value redrew the screen')
+})
+
+check('the hook moves once for the switch, not once per event', () => {
+	// The flapping in his 1.2.17 log: six attach and detach pairs in six seconds. The
+	// hook follows the saved switch now and ignores everything else.
+	const world = makeWorld({ saved: { textRoleColor: true, bubbleOn: false } })
+	const tree = world.exported.SettingsComponent({})
+	const radius = hosts(tree).find(node => node.props?.label === 'Radius')
+	for (let i = 0; i < 4; i++) radius.props.onChange(20 + i)
+
+	const copied = logAfterStart(world)
+	const attaches = copied.split('role text: message rows follow').length - 1
+	assert.equal(attaches, 1, `the hook attached ${attaches} times for one switch`)
+	assert.equal(copied.includes('role text: the row hook is off'), false, 'the hook came off by itself')
+})
+
 check('the role switch attaches the row hook and takes it off again', () => {
 	const world = makeWorld({ saved: { bubbleOn: false } })
 	const tree = world.exported.SettingsComponent({})
-	const roleRowNode = hosts(tree).find(node => node.props?.label === 'Role text colour')
+	const roleRowNode = hosts(tree).find(
+		node =>
+			typeof node.props?.onPress === 'function' &&
+			texts(node).includes('Role text colour'),
+	)
 	assert.ok(roleRowNode, 'the role row is not on the screen')
-	const toggle = hosts(roleRowNode).find(node => typeof node.props?.onValueChange === 'function')
-	assert.ok(toggle, 'the role row has no switch')
+	const toggle = roleRowNode
 
 	const Rows = world.finderModules[0].default
 
-	toggle.props.onValueChange(true)
+	toggle.props.onPress()
 	const coloured = new Rows().generate({ rowType: 1, message: { id: 'x' } })
 	assert.equal(coloured.message.textColor, 0xff0000, 'turning the switch on did not attach the hook')
 
-	toggle.props.onValueChange(false)
+	toggle.props.onPress()
 	const plain = new Rows().generate({ rowType: 1, message: { id: 'x' } })
 	assert.equal(
 		plain.message.textColor,
@@ -767,7 +817,7 @@ check('the role switch attaches the row hook and takes it off again', () => {
 		'turning the switch off left the hook on the row builder',
 	)
 
-	toggle.props.onValueChange(true)
+	toggle.props.onPress()
 	const again = new Rows().generate({ rowType: 1, message: { id: 'x' } })
 	assert.equal(again.message.textColor, 0xff0000, 'turning the switch back on did not reattach')
 })
@@ -1000,6 +1050,30 @@ check('a jar with no mine mode says unknown, once', () => {
 	assert.equal(lines.length, 1, `${lines.length} mine mode lines`)
 	assert.ok(lines[0].includes('bubble: mine mode unknown'), lines[0])
 })
+
+// The meId retry is the one thing here that needs the clock, so it runs last and waits.
+{
+	let looks = 0
+	const world = makeWorld({
+		userStore: {
+			getCurrentUser: () => {
+				looks += 1
+				return looks === 1 ? null : { id: 'me-late' }
+			},
+		},
+	})
+	await new Promise(resolve => setTimeout(resolve, 700))
+	const sends = callsTo(world.nativeCalls, SET_STYLE)
+	const late = sends.length > 1 ? JSON.parse(sends[1].args[0]) : null
+	assert.ok(late, 'the style was never sent again after the id arrived')
+	assert.equal(late.meId, 'me-late', 'the late id never reached the jar')
+	assert.ok(
+		logAfterStart(world).includes('bubble: meId from UserStore.getCurrentUser'),
+		'the log does not say where the late id came from',
+	)
+	checks++
+	console.log('ok  the id is retried within the first second, not after seven')
+}
 
 check('stop runs its cleanups without throwing', () => {
 	const { cleanups } = makeWorld()

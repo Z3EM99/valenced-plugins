@@ -131,17 +131,35 @@ function attach(): void {
 	}
 }
 
-/** Turns the row hook on or off to match the switch. */
-export function setRowHook(on: boolean): void {
-	if (on) {
-		if (state === 'attached' || state === 'pending') return
-		attach()
-		return
+/**
+ * What the switch asked for last time. Kept apart from the stored setting so a
+ * second sync with the same answer costs nothing: 1.2.17 re-read the switch on every
+ * settings write, and on his phone that ran the attach and the detach once a second.
+ */
+let wanted: boolean | null = null
+
+/**
+ * Puts the hook in line with the saved switch.
+ *
+ * This is the only way the hook moves: it reads the setting itself and does nothing
+ * when the answer has not changed, so no amount of redrawing, re-applying or
+ * repeated events can flap it on and off.
+ */
+export function syncRowHook(): void {
+	let on = false
+	try {
+		on = settings().textRoleColor === true
+	} catch {
+		on = false
 	}
-	if (state !== 'off') detach()
+	if (wanted === on) return
+	wanted = on
+	if (on) attach()
+	else detach()
 }
 
 /** Takes the hook off for good, when the plugin stops. */
 export function stopRowHook(): void {
-	detach()
+	wanted = false
+	if (state !== 'off') detach()
 }
