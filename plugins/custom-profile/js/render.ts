@@ -188,7 +188,6 @@ let lastRing: { sku: string; asset: string } | undefined
 let announcedRing = ''
 const askedSaid = new Set<string>()
 const drawnSaid = new Set<string>()
-const sizedSaid = new Set<string>()
 
 /** What a user id looks like. A size token such as `youBar60` is not one, and must never be read as one */
 const ID_SHAPE = /^\d{15,25}$/
@@ -208,48 +207,6 @@ function idIn(value: Any, depth = 0): string | undefined {
 		if (found) return found
 	}
 	return undefined
-}
-
-/** The avatar size an entry point was asked about, whether it hands over a number or a token such as `youBar60` */
-function sizeIn(value: Any, depth = 0): number | undefined {
-	if (depth > 2 || value === null || value === undefined) return undefined
-	if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : undefined
-	if (typeof value === 'string') {
-		const digits = value.match(/(\d+(?:\.\d+)?)\s*$/)
-		return digits ? Number(digits[1]) : undefined
-	}
-	if (typeof value !== 'object') return undefined
-	for (const key of ['size', 'avatarSize', 'width', 'height', 'value', 'cutout']) {
-		const found = sizeIn((value as Any)[key], depth + 1)
-		if (found) return found
-	}
-	return undefined
-}
-
-/** How much wider than the avatar the ring is drawn: it has to sit outside the picture it circles */
-const RING_GROWTH = 1.25
-
-/**
- * The size and cutout resolvers answer a measurement, not a person: they are asked about every avatar on screen, so
- * they are never held back by an id. Their own answer is used when they have one, and a size worked out from the
- * avatar size they were given when they have none, which is what a surface Discord does not list for was getting.
- */
-function sizedAnswer(name: string, original: Any, self: Any, args: Any[]): Any {
-	let answer: Any
-	try {
-		answer = original.apply(self, args)
-	} catch {
-		answer = undefined
-	}
-	if (answer !== undefined && answer !== null) return answer
-	const base = sizeIn(args[0]) ?? sizeIn(args[1])
-	if (!base) return answer
-	const bigger = Math.round(base * RING_GROWTH)
-	if (!sizedSaid.has(name)) {
-		sizedSaid.add(name)
-		log(`decoration size: ${name} for ${String(args[0] ?? 'no argument').slice(0, 20)} answered ${bigger}, the original had none`)
-	}
-	return bigger
 }
 
 type Ring = { sku: string; asset: string; url: string; source: { uri: string } }
@@ -309,9 +266,7 @@ function decorationNow(): Ring | undefined {
 
 /** One entry point that can answer a decoration, answering ours for him and its own for everyone else */
 function decorationEntry(name: string, original: Any): Any {
-	const sizing = /decoration(size|cutout)/i.test(name)
 	return function (this: Any, ...args: Any[]) {
-		if (sizing) return sizedAnswer(name, original, this, args)
 		const ring = decorationNow()
 		// The id comes from whatever this entry point was handed, never from a guess: a call with no id in it is not
 		// about him, so it answers its own value and his ring can never land on another account's avatar
@@ -327,7 +282,6 @@ function decorationEntry(name: string, original: Any): Any {
 			drawnSaid.add(name)
 			log(`decoration drawn: ${name} ${ring!.asset} for ${String(id).slice(0, 20)}`)
 		}
-		const data = { asset: ring!.asset, skuId: ring!.sku || ring!.asset, expiresAt: null }
 		// The name says which shape this entry point answers with; where it does not, the shape of its own answer does
 		if (/url$/i.test(name)) {
 			said()
@@ -337,18 +291,22 @@ function decorationEntry(name: string, original: Any): Any {
 			said()
 			return ring!.source
 		}
-		if (/data$/i.test(name) || /decoration$/i.test(name)) {
+		if (/data$/i.test(name)) {
 			said()
-			return data
+			return { asset: ring!.asset, skuId: ring!.sku || ring!.asset, expiresAt: null }
 		}
 		const answer = original.apply(this, args)
+		// An entry point that answers nothing keeps answering nothing: a type is never invented for a caller that
+		// reads a property of the answer, and a hook is always called, because skipping one shifts every hook after
+		// it in the caller and React then reads the wrong slot and crashes.
+		if (answer === undefined || answer === null) return answer
 		said()
 		if (typeof answer === 'string') return ring!.url
 		if (answer && typeof answer === 'object') {
 			if ('uri' in answer) return ring!.source
-			return { ...answer, ...data }
+			return { ...answer, asset: ring!.asset, skuId: ring!.sku || ring!.asset }
 		}
-		return data
+		return ring!.url
 	}
 }
 
@@ -2031,19 +1989,14 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 					// The ring around the avatar: an element that takes a decoration at all is handed ours, whether or not
 					// the one it was given was empty, which is what made it show on some screens and not others
 					const worn = ringFrom(profile)
-					const ringWho = props.userId ?? props.user?.id ?? props.user ?? props.profile?.userId ?? idIn(props.source) ?? idIn(props.avatarSource)
-					const slot = 'avatarDecoration' in props || 'avatarDecorationData' in props
-					// A surface that carries no decoration key at all is still his avatar when the element says whose picture
-					// it is: the You bar draws its avatar that way, and the ring never went there
-					const hisAvatar = !slot && ringWho !== undefined && mine(ringWho)
-					if (worn && (ringWho === undefined ? slot : mine(ringWho)) && (slot || hisAvatar)) {
+					const ringWho = props.userId ?? props.user?.id ?? props.user ?? props.profile?.userId
+					if (worn && (ringWho === undefined || mine(ringWho)) && ('avatarDecoration' in props || 'avatarDecorationData' in props)) {
 						const ring = { asset: worn.asset, skuId: worn.sku || worn.asset, expiresAt: null }
 						next = { ...next, avatarDecoration: ring, avatarDecorationData: ring }
-						const surface = slot ? 'element' : 'element with no decoration key'
-						if (!drawnSaid.has(surface)) {
-							drawnSaid.add(surface)
-							const who = typeof ringWho === 'object' ? (ringWho?.id ?? 'an object') : (ringWho ?? 'no id')
-							log(`decoration drawn: ${surface} ${worn.asset} for ${String(who).slice(0, 20)}`)
+						if (!drawnSaid.has('element')) {
+							drawnSaid.add('element')
+							const who = typeof ringWho === 'string' ? ringWho : (ringWho?.id ?? 'no id')
+							log(`decoration drawn: element ${worn.asset} for ${String(who).slice(0, 20)}`)
 						}
 					}
 					// Any picture of ours that Discord built from its own CDN is replaced at the element that draws it
