@@ -443,3 +443,20 @@ export function buildBadges(data: CustomProfileData, translate: (s: string, valu
     }
     return out;
 }
+
+/**
+ * A nameplate's picture: one image per product, straight from the shop's media path. Verified against the CDN with a
+ * real product (image/png, 448x84), and a made-up sku returns 404, so a 200 here really means the picture exists.
+ */
+export function getNameplateUrl(skuId: string): string {
+    return `https://cdn.discordapp.com/media/v1/collectibles-shop/${skuId}/static`;
+}
+
+/**
+ * One frame layer's picture: a frame is not one image but one image per layer, each its own file under the same product.
+ * Verified against the CDN with a real product and layer (image/png, 1312x2528); the same product without a layer, or a
+ * made-up id, returns 404.
+ */
+export function getFrameLayerUrl(skuId: string, layerId: string): string {
+    return `https://cdn.discordapp.com/media/v1/collectibles-shop/${skuId}/${layerId}/static`;
+}

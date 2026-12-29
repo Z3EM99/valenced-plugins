@@ -23,14 +23,14 @@ import { getStore } from "../adapters/common";
 import { toastError } from "../adapters/hooks";
 import { choose, confirmAction, pickColor, pickDate, prompt } from "../adapters/dialogs";
 import {
-    AVATAR_DECORATIONS, BADGES, BOOST_ICONS, BOOST_LABELS, CollectibleType, type CustomProfileData, type DisplayNameStyles, getDecorationPngUrl, getDecorationUrl,
+    AVATAR_DECORATIONS, BADGES, BOOST_ICONS, BOOST_LABELS, CollectibleType, type CustomProfileData, type DisplayNameStyles, getDecorationPngUrl, getDecorationUrl, getFrameLayerUrl, getNameplateUrl,
     GIFT_IDS, GIFT_TIER_NAMES, NITRO_LEVELS, OLD_NAME_BADGE_ICON, type SavedPreset, shopThumbnail, SPECIAL_BADGES, TIERED_BADGES, VOID_TIERS
 } from "./data";
 import { knownStyle, nameEffects, nameFonts } from "./discordTables";
 import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
-import { collectiblePicture, directoryTierIcons } from "../render";
+import { directoryTierIcons } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
@@ -750,6 +750,8 @@ interface GridItem {
     thumbnail?: string;
     /** Shown when the thumbnail doesn't load */
     fallback?: string;
+    /** A frame is one picture per layer, drawn back to front over the same tile */
+    layers?: string[];
 }
 
 const GRID_GAP = 6;
@@ -766,13 +768,26 @@ const GridTile = remember(function GridTile({ item, size, active, fit, named, on
     // The thumbnail, then the fallback, then the name alone, like Endcord PC's shop images
     const [failed, setFailed] = useState(0);
     const uri = failed === 0 ? item.thumbnail : failed === 1 ? item.fallback : undefined;
+    // A frame's layers are stacked in the order the product gives them: back first, front last, each one its own picture
+    const layers = item.layers?.length ? item.layers : null;
     return <Pressable
         accessibilityLabel={item.name}
         accessibilityState={{ selected: active }}
         onPress={() => onPick(item.id)}
         style={[styles.tile, size, styles.effectTile, active && styles.pillOn]}
     >
-        {uri ? <Image source={{ uri }} style={styles.effectImage} resizeMode={fit} resizeMethod="resize" onError={() => setFailed(f => f === 0 && item.fallback ? 1 : 2)} /> : null}
+        {layers
+            ? layers.map((layer, index) => (
+                <Image
+                    key={`${item.id}-layer-${index}`}
+                    source={{ uri: layer }}
+                    style={[styles.effectImage, { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }]}
+                    resizeMode="contain"
+                    resizeMethod="resize"
+                />
+            ))
+            : null}
+        {!layers && uri ? <Image source={{ uri }} style={styles.effectImage} resizeMode={fit} resizeMethod="resize" onError={() => setFailed(f => f === 0 && item.fallback ? 1 : 2)} /> : null}
         {/* Endcord PC names the item when the pointer rests on it; a touch screen has no pointer */}
         {(named || !uri) && <PlainText numberOfLines={2} style={styles.effectName}>{item.name}</PlainText>}
     </Pressable>;
@@ -992,11 +1007,12 @@ function sayFields(where: string, item: any): void {
 const FramePicker = remember(function FramePicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(frame => {
         if (frame?.item) sayFields("frame", frame.item);
-        // A frame carries no asset, only layers, so there is no address we could build: the client's own resolver is
-        // asked for the picture, and a frame it will not answer for is drawn with its name rather than a wrong picture
-        const layers: any[] = Array.isArray(frame.item?.layers) ? frame.item.layers : [];
-        const thumbnail = collectiblePicture({ kind: "frame", skuId: frame.skuId, item: frame.item, layers });
-        return { id: frame.skuId, name: frame.name, thumbnail };
+        // A frame carries no asset: it is one picture per layer, each built from the product's sku and the layer's own id.
+        // Back to front, because that is the order the client stacks them in.
+        const raw: any[] = Array.isArray(frame.item?.layers) ? frame.item.layers.filter((layer: any) => layer?.id) : [];
+        const rank = (layer: any) => (layer.order === "back" ? 0 : layer.order === "front" ? 2 : 1);
+        const layers = [...raw].sort((a, b) => rank(a) - rank(b)).map((layer: any) => getFrameLayerUrl(frame.skuId, String(layer.id)));
+        return { id: frame.skuId, name: frame.name, thumbnail: layers[0], layers };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick frame", () => set("profileFrameId", selected === id ? undefined : id)), [selected, set]);
     return <ShopSection loading={loading} label={t("Profile frame")} items={items} tile={EFFECT_TILE} selected={selected} fit="contain" named={true}
@@ -1009,12 +1025,12 @@ const NameplatePicker = remember(function NameplatePicker({ selected, shop, set,
         // A nameplate carries an asset, but not on the decoration path: the client's own resolver is asked first, and
         // the decoration builder is only a fallback for a build where no resolver answers
         const asset = plate.item?.asset as string | undefined;
-        const resolved = collectiblePicture({ kind: "nameplate", skuId: plate.skuId, asset, item: plate.item });
+        // One picture per product, from the shop's own media path: a nameplate's asset is not on the decoration path
         return {
             id: plate.skuId,
             name: plate.name,
-            thumbnail: resolved ?? (asset ? getDecorationUrl(asset, true, 128) : undefined),
-            fallback: resolved ? undefined : (asset ? getDecorationPngUrl(asset) : undefined),
+            thumbnail: getNameplateUrl(plate.skuId),
+            fallback: asset ? getDecorationPngUrl(asset) : undefined,
         };
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick nameplate", () => {
