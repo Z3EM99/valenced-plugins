@@ -409,6 +409,20 @@ function previewNodes(world) {
 	return at > 0 ? flat.slice(0, at) : flat
 }
 
+/** The style of an element as one object: the script passes arrays of them. */
+function styleOf(node) {
+	const style = node?.props?.style
+	if (!style) return {}
+	const list = Array.isArray(style) ? style : [style]
+	const out = {}
+	for (const item of list) {
+		if (!item) continue
+		if (Array.isArray(item)) Object.assign(out, styleOf({ props: { style: item } }))
+		else Object.assign(out, item)
+	}
+	return out
+}
+
 /** The bands of a gradient: each pinned to its own left edge and running to the end. */
 function bandsIn(nodes) {
 	return nodes.filter(node => {
@@ -848,26 +862,47 @@ check('the screen has two sections and the picture field the jar now draws', () 
 	}
 
 	// 0.17.0 reads imageUrl and paints it, so the field is on the screen and the
-	// link reaches the jar in the style.
+	// link reaches the jar in the style. Typing no longer applies it: a half-typed
+	// link went to the jar and into storage on every keystroke, so the field sets a
+	// draft and a Set button applies it.
 	const field = flat.find(node => node.props?.placeholder === 'Paste an image link')
 	assert.ok(field, 'there is no field for a bubble picture')
-	assert.equal(field.props.value, '', 'the picture starts from an empty link')
+	assert.equal(field.props.defaultValue, '', 'the picture starts from an empty link')
 	assert.equal(
 		JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0]).imageUrl,
 		'',
 		'the style does not carry an empty picture',
 	)
-	field.props.onChangeText('https://example.test/bubble.png')
+	const before = callsTo(world.nativeCalls, SET_STYLE).length
+	field.props.onChangeText('https://example.test/bubble')
+	runTimers(world, 20)
+	assert.equal(
+		callsTo(world.nativeCalls, SET_STYLE).length,
+		before,
+		'a half-typed link was sent to the jar',
+	)
+	assert.equal(world.storage.cache.imageUrl ?? '', '', 'a half-typed link was saved')
+
+	const set = flat.find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Set'),
+	)
+	assert.ok(set, 'there is no Set button for the picture')
+	set.props.onPress()
 	runTimers(world, 20)
 	const typed = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
-	assert.equal(typed.imageUrl, 'https://example.test/bubble.png', 'the link did not reach the jar')
-	assert.equal(world.storage.cache.imageUrl, 'https://example.test/bubble.png', 'the link was not saved')
+	assert.equal(typed.imageUrl, 'https://example.test/bubble', 'the link did not reach the jar')
+	assert.equal(world.storage.cache.imageUrl, 'https://example.test/bubble', 'the link was not saved')
 
 	// The preview draws the same picture clipped inside the pill, with the colour
 	// underneath, so a link that will not load still leaves a bubble.
 	const withPicture = makeWorld({ saved: { imageUrl: 'https://example.test/bubble.png' } })
+	// Two in the preview pill (one per message) and one in the small field thumbnail,
+	// which is a plain style object rather than the pill's absolute fill.
 	const drawn = hosts(render(withPicture.exported.SettingsComponent({}))).filter(
-		node => node.type === 'Image' && node.props?.source?.uri === 'https://example.test/bubble.png',
+		node =>
+			node.type === 'Image' &&
+			node.props?.source?.uri === 'https://example.test/bubble.png' &&
+			Array.isArray(node.props?.style),
 	)
 	assert.equal(drawn.length, 2, 'the preview does not draw the picture in both bubbles')
 	const coloured = hosts(render(withPicture.exported.SettingsComponent({}))).filter(node => {
@@ -1099,6 +1134,73 @@ check('picking a colour by hand takes the style off', () => {
 	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
 	assert.equal(style.color, '#123456')
 	assert.deepEqual(style.mineGradient, [], 'the gradient stayed after the style came off')
+})
+
+check('a second colour is the one row: plus adds it, the bar and the pill blend it', () => {
+	// Two colours are the stops the jar already paints, and the row shows them as From
+	// and To with the blend between them. The + is what turns a flat bubble into one,
+	// so nothing changes for anyone who never presses it.
+	const world = makeWorld({ saved: { colour: '#F97316' } })
+	const tree = world.exported.SettingsComponent({})
+	const plus = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('+'),
+	)
+	assert.ok(plus, 'there is no + to add a second colour')
+	assert.equal(world.storage.cache.colourB ?? '', '', 'a second colour was already set')
+
+	plus.props.onPress()
+	assert.equal(world.storage.cache.colourB, '#F97316', 'the second colour did not start from the first')
+
+	// Two ends that differ draw the row and the blend bar between them. The + starts the
+	// second end on the first colour, so the row shows two ends and no bar until he
+	// picks something different: a bar between two equal colours would be a lie.
+	const two = world.exported.SettingsComponent({})
+	const ends = hosts(two).filter(node => {
+		const style = styleOf(node)
+		return style.width === 26 && style.height === 26 && typeof node.props?.onPress === 'function'
+	})
+	assert.equal(ends.length, 2, `the row drew ${ends.length} ends`)
+	const differ = makeWorld({ saved: { colour: '#F97316', colourB: '#DB2777' } })
+	const bar = hosts(differ.exported.SettingsComponent({})).find(node => {
+		const style = styleOf(node)
+		return style.width === 34 && style.height === 10
+	})
+	assert.ok(bar, 'the row does not draw the blend bar')
+
+	// And the pill in the preview is the blend, drawn from his two colours.
+	const blended = previewNodes(makeWorld({ saved: { colour: '#F97316', colourB: '#DB2777' } }))
+	const stops = bandsIn(blended)
+	assert.ok(stops.length >= 12, `the preview drew ${stops.length} blend bands`)
+	const colours = new Set(stops.map(node => node.props.style.backgroundColor))
+	assert.ok(colours.size > 6, 'the blend bands are all one colour')
+
+	// One colour draws no bands at all.
+	const flat = previewNodes(makeWorld({ saved: { colour: '#F97316', colourB: '' } }))
+	assert.equal(bandsIn(flat).length, 0, 'a flat colour drew a gradient')
+})
+
+check('the wheel has From and To, and a style takes the second colour with it', () => {
+	const world = makeWorld({ saved: { colour: '#F97316', colourB: '#DB2777' } })
+	const tree = world.exported.SettingsComponent({})
+	const wheel = hosts(tree).find(node => typeof node.props?.onPick === 'function')
+	assert.ok(wheel, 'the colour sheet is not on the screen')
+	assert.equal(wheel.props.which, 'colour', 'the sheet does not say which end it edits')
+	assert.equal(typeof wheel.props.onEnd, 'function', 'the sheet has no From/To switch')
+
+	// Switching the end is a state change: the sheet is redrawn on that end.
+	const before = world.stateCalls.length
+	wheel.props.onEnd('colourB')
+	assert.ok(world.stateCalls.length > before, 'switching to To changed nothing')
+
+	// A style brings its own colours, so the second colour goes with the style he had.
+	const chip = hosts(world.exported.SettingsComponent({})).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Panda'),
+	)
+	assert.ok(chip, 'the Panda style is not on the screen')
+	chip.props.onPress()
+	assert.equal(world.storage.cache.colourB, '', 'the second colour survived a style')
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
+	assert.equal(style.mineGradient.length, 2, 'the style did not bring its own stops back')
 })
 
 check('the preview draws a gradient style as a gradient', () => {
@@ -1830,9 +1932,74 @@ check('a drag is quiet, and the jar hears one value when the finger comes up', (
 	assert.ok(line, 'the drag left no timing line in the log')
 	assert.match(
 		line,
-		/settings: drag took \d+ms, 10 changes, tree \d+ms in \d+ builds?, handlers \d+ms, pushes 1 \(\d+ms, last \d+ms\)$/,
+		/settings: drag took \d+ms, 10 changes, tree \d+ms in \d+ builds?, units \d+ new of \d+, handlers \d+ms, pushes 1 \(\d+ms, last \d+ms\)$/,
 		`the timing line does not carry the numbers: ${line}`,
 	)
+})
+
+check('a slider step rebuilds the preview and its own row, and nothing else', () => {
+	// The hang: every step of a drag rebuilt the whole screen, 1153 elements, and the
+	// style grid alone is 933 of them. Each piece is now built once and kept until a
+	// value it shows changes, so React gets the identical object back for everything a
+	// step did not touch and skips those subtrees. Identity is the proof: the same
+	// object across two builds is a subtree React does not reconcile.
+	const world = makeWorld()
+	// Two views of one build: the raw element tree still has the slider elements on it,
+	// and the rendered tree has what the preview component expands into.
+	const draw = () => {
+		const element = world.exported.SettingsComponent({})
+		return { element, tree: render(element) }
+	}
+	const find = (nodes, test) => hosts(nodes).find(test)
+	const grid = build => find(build.element, node => node.props?.style?.flexWrap === 'wrap')
+	// The preview component's own element: identical props are an identical element,
+	// and React bails out of a component whose element it was handed twice.
+	const preview = build =>
+		find(
+			build.element,
+			node => node.props?.current && typeof node.props.current.radius === 'number',
+		)
+	const radiusRow = build => find(build.element, node => node.props?.label === 'Radius')
+
+	const first = draw()
+	const grid1 = grid(first)
+	const preview1 = preview(first)
+	const row1 = radiusRow(first)
+	assert.ok(grid1 && preview1 && row1, 'the screen is missing the grid, the preview or the radius row')
+
+	// A host redraw with nothing changed hands every element back untouched.
+	const same = draw()
+	assert.equal(grid(same), grid1, 'a redraw rebuilt the style grid')
+	assert.equal(preview(same), preview1, 'a redraw rebuilt the preview')
+	assert.equal(radiusRow(same), row1, 'a redraw rebuilt a slider row')
+
+	// A radius step rebuilds the two things that must follow the value, and leaves the
+	// grid alone.
+	radiusRow(first).props.onChange(20)
+	const after = draw()
+	assert.notEqual(radiusRow(after), row1, 'the radius row did not follow the value')
+	assert.notEqual(preview(after), preview1, 'the preview did not follow the value')
+	assert.equal(grid(after), grid1, 'a radius step rebuilt the style grid')
+})
+
+check('a cached control still works on a second visit to the screen', () => {
+	// The pieces are kept between builds, and the second visit to this screen is a
+	// second component instance: a kept piece holds the handler it was built with, so
+	// every handler reaches the screen through a live pointer instead of closing over
+	// the instance that built it.
+	const world = makeWorld()
+	const first = world.exported.SettingsComponent({})
+	world.exported.SettingsComponent({}) // the second visit
+
+	const radius = hosts(first).find(node => node.props?.label === 'Radius')
+	assert.ok(radius, 'the radius row is not on the screen')
+	const before = callsTo(world.nativeCalls, SET_STYLE).length
+	radius.props.onChange(21)
+	radius.props.onRelease()
+
+	const pushes = callsTo(world.nativeCalls, SET_STYLE)
+	assert.equal(pushes.length, before + 1, 'a kept control stopped working after a second visit')
+	assert.equal(JSON.parse(pushes.at(-1).args[0]).radius, 21, 'the value did not reach the jar')
 })
 
 check('a tap pushes at once and writes no timing line', () => {

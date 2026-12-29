@@ -68,6 +68,26 @@ export function bubbleColourOf(current: Settings): string {
 }
 
 /**
+ * The two colours he picked by hand, as the stops the jar paints, or null for one
+ * colour.
+ *
+ * The jar already draws a gradient from a list of stops: that is what a preset with
+ * two colours sends. So his own two colours are the same thing, in his order, and the
+ * jar needs nothing new. A picked style keeps its own stops - touching either end
+ * clears the style - and an unreadable or equal second colour is one flat colour.
+ */
+export function customStops(current: Settings): string[] | null {
+	// A picked style keeps its own stops. The screen takes the style off when he touches
+	// either end, so the two cannot both be in force, and this is what settles it if an
+	// old storage ever holds both.
+	if (presetById(current.preset)) return null
+	const second = String(current.colourB ?? '').trim().toUpperCase()
+	if (!/^#[0-9A-F]{6}$/.test(second)) return null
+	const first = bubbleColourOf(current)
+	return second === first ? null : [first, second]
+}
+
+/**
  * The style the jar reads, built from the settings.
  *
  * Every field, every time: a key left out is a key the jar can read as stale. The
@@ -80,7 +100,9 @@ export function nativeStyle(current: Settings, initial = false): string {
 	const padding = dp(current.padding, 24) || DEFAULT_PADDING
 	const colour = bubbleColourOf(current)
 	const preset = presetById(current.preset)
-	const stops = gradientStops(preset)
+	// His own two colours win over a style's stops: touching an end takes the style off,
+	// so the two cannot both be in force, and this is the one place that decides.
+	const stops = customStops(current) ?? gradientStops(preset)
 
 	return JSON.stringify({
 		enabled: current.bubbleOn !== false,

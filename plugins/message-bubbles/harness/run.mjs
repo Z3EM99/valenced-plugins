@@ -26,6 +26,7 @@ import { nativeStyle, paddingYDp } from '../js/style.ts'
 import {
 	FAMILIES,
 	PRESETS,
+	firstStop,
 	presetsIn,
 	gradientStops,
 	isGradient,
@@ -666,6 +667,31 @@ check('a media switch is only on when storage really says so', () => {
 	}
 })
 
+check('two colours go out as the two stops the jar blends', () => {
+	// The jar already paints a gradient from a list of stops: that is how the presets
+	// work. Two colours of his own are the same list with two entries, in his order, so
+	// the jar needs nothing new.
+	const style = JSON.parse(nativeStyle(styled({ colour: '#F97316', colourB: '#DB2777' })))
+	assert.deepEqual(style.mineGradient, ['#F97316', '#DB2777'], 'the blend is not in the style')
+	assert.deepEqual(style.othersGradient, ['#F97316', '#DB2777'], 'the other bubbles do not blend')
+	assert.equal(style.color, '#F97316', 'the flat colour under the blend is wrong')
+
+	// One colour, or two that are the same, or a second colour that is not a colour:
+	// all flat, and none of them may leave a half-written gradient behind.
+	for (const second of ['', '#F97316', 'nonsense', undefined]) {
+		const flat = JSON.parse(nativeStyle(styled({ colour: '#F97316', colourB: second })))
+		assert.deepEqual(flat.mineGradient, [], `a gradient went out for ${JSON.stringify(second)}`)
+	}
+
+	// A style in force keeps its own stops, whatever a storage from an older version
+	// left in the second colour.
+	const cyber = PRESETS.find(preset => preset.stops.length > 2)
+	const picked = JSON.parse(
+		nativeStyle(styled({ preset: cyber.id, colour: firstStop(cyber), colourB: '#DB2777' })),
+	)
+	assert.deepEqual(picked.mineGradient, gradientStops(cyber), 'a style lost its own stops')
+})
+
 check('a padding he sets is what is sent', () => {
 	assert.equal(JSON.parse(nativeStyle(styled({ padding: 12 }))).padding, 12)
 	assert.equal(JSON.parse(nativeStyle(styled({ padding: 0 }))).padding, 8)
@@ -702,6 +728,8 @@ check('the defaults are what the approved design shows', () => {
 		mediaStickers: false,
 		mode: 'custom',
 		colour: '#2B7FFF',
+		// No second colour: a fresh install is one flat colour until he presses +.
+		colourB: '',
 		radius: 16,
 		fill: 20,
 		border: 45,

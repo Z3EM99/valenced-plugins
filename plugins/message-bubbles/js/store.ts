@@ -50,6 +50,14 @@ export interface Settings {
 	 * colour, which is why the jar no longer has to work out which message is his.
 	 */
 	colour: string
+	/**
+	 * The second colour, when he wants the fill to blend from `colour` to this one.
+	 *
+	 * Empty is one flat colour, which is what every install has until he presses the
+	 * +. The jar already paints a gradient from the style's stops - that is how the
+	 * presets work - so two colours are two stops and no new field on the jar side.
+	 */
+	colourB: string
 	/** Corner radius, in dp. */
 	radius: number
 	/** How see-through the bubble's fill is, 0 solid to 100 invisible. */
@@ -84,6 +92,7 @@ export const DEFAULTS: Settings = {
 	mediaStickers: false,
 	mode: 'custom',
 	colour: '#2B7FFF',
+	colourB: '',
 	radius: 16,
 	fill: 20,
 	border: 45,

@@ -37,7 +37,7 @@ import {
 	presetById,
 	presetsIn,
 } from './presets'
-import { bubbleColourOf, paddingYDp } from './style'
+import { bubbleColourOf, customStops, paddingYDp } from './style'
 import { copyLog, log, once } from './log'
 import { logStatus, pushCost, pushStyle, resetPushCost } from './native'
 import { DEFAULTS, settings, update } from './store'
@@ -235,12 +235,18 @@ const WHEEL_SIZE = 260
 function ColourWheel({
 	visible,
 	colour,
+	which,
+	onEnd,
 	onPreview,
 	onPick,
 	onClose,
 }: {
 	visible: boolean
 	colour: string
+	/** Which colour the wheel is on: the fill's two ends, or the border. */
+	which: 'colour' | 'colourB' | 'border'
+	/** The other end was chosen in the sheet. */
+	onEnd: (which: 'colour' | 'colourB') => void
 	/** A colour under the finger while it is down: the preview only, no push. */
 	onPreview: (hex: string) => void
 	/** The colour he settled on: a tap on the wheel, a lift, or a quick swatch. */
@@ -302,7 +308,23 @@ function ColourWheel({
 			React.createElement(
 				Pressable,
 				{ style: st.sheet, onPress: () => {} },
-				React.createElement(Text, { style: st.sheetTitle }, 'Bubble colour'),
+				React.createElement(
+					Text,
+					{ style: st.sheetTitle },
+					which === 'border' ? 'Border colour' : 'Bubble colour',
+				),
+				// From and To, for the two ends of a blend. A border has one colour, so it
+				// has no switch.
+				which === 'border'
+					? null
+					: React.createElement(Segmented, {
+							options: [
+								{ key: 'colour' as const, label: 'From' },
+								{ key: 'colourB' as const, label: 'To' },
+							],
+							value: which === 'colourB' ? ('colourB' as const) : ('colour' as const),
+							onChange: onEnd,
+						}),
 				React.createElement(
 					View,
 					{
@@ -559,7 +581,8 @@ function BubblePreview({ current }: { current: Settings }) {
 	// The avatar always stays outside the pill, which is what the jar draws.
 	const on = current.bubbleOn !== false
 	const preset = presetById(current.preset)
-	const stops = gradientStops(preset)
+	// His own two colours, when he set a second one; a style's stops otherwise.
+	const stops = customStops(current) ?? gradientStops(preset)
 	// The drawn styles: our own shapes over the colour, painted with plain views.
 	const shapes = patternShapes(preset?.pattern)
 	// Sized by the jar's rule, at the jar's alpha, so the preview is the bubble.
@@ -865,6 +888,69 @@ let reportedMissing = false
 const LOOP_AFTER = 30
 
 /**
+ * The handlers the screen is running with right now.
+ *
+ * A cached piece holds the handler that came with the build that made it, and a second
+ * visit to this screen is a second component instance: the first instance's state setter
+ * writes to a screen that is no longer on display. So a piece calls through this pointer
+ * instead of closing over an instance, and always reaches the one that is live.
+ */
+type LiveScreen = {
+	apply: (patch: Partial<Settings>, quiet?: boolean) => void
+	settle: () => void
+	pick: (which: 'colour' | 'colourB' | 'border' | null) => void
+}
+
+let liveScreen: LiveScreen | null = null
+
+const applyNow = (patch: Partial<Settings>, quiet?: boolean) => liveScreen?.apply(patch, quiet)
+const settleNow = () => liveScreen?.settle()
+const pickNow = (which: 'colour' | 'colourB' | 'border' | null) => liveScreen?.pick(which)
+
+/**
+ * The screen's reusable pieces.
+ *
+ * A drag used to rebuild every element on this screen once per step. A unit is one
+ * piece of it, built once and kept until a value it shows changes; the key names every
+ * value the unit reads, so a changed value is a new key and a stale element cannot
+ * happen. React gets the identical object back for everything a step did not touch and
+ * skips those subtrees entirely.
+ */
+const units = new Map<string, any>()
+
+/** How many units a build had to build rather than reuse. */
+let unitsNew = 0
+
+function unit(key: string, build: () => any): any {
+	const hit = units.get(key)
+	if (hit !== undefined) return hit
+	const made = build()
+	unitsNew += 1
+	// The keys carry values, so they accumulate: a colour of his own is a new one every
+	// time he picks. Starting over costs one rebuild and keeps the map small.
+	if (units.size > 600) units.clear()
+	units.set(key, made)
+	return made
+}
+
+/** Every value the preview draws, so only a change to one of them rebuilds it. */
+function previewKey(current: Settings): string {
+	return [
+		current.bubbleOn ? 1 : 0,
+		current.preset,
+		bubbleColourOf(current),
+		current.colourB ?? '',
+		current.fill,
+		current.borderWidth,
+		current.borderColour,
+		current.border,
+		current.radius,
+		current.padding,
+		typeof current.imageUrl === 'string' ? current.imageUrl : '',
+	].join('|')
+}
+
+/**
  * What one gesture cost, in the only terms that matter here: how many changes it made,
  * what building the tree took, what the handlers took, and what the pushes to the jar
  * took. Logged when the finger comes up (or after a tap), so his next log says where
@@ -874,6 +960,7 @@ const gesture = {
 	changes: 0,
 	builds: 0,
 	buildMs: 0,
+	units: 0,
 	handlerMs: 0,
 	startedAt: 0,
 }
@@ -899,6 +986,7 @@ function endGesture(where: string): void {
 		gesture.changes = 0
 		gesture.builds = 0
 		gesture.buildMs = 0
+		gesture.units = 0
 		gesture.handlerMs = 0
 		gesture.startedAt = 0
 		resetPushCost()
@@ -907,11 +995,12 @@ function endGesture(where: string): void {
 	const cost = pushCost()
 	const took = Date.now() - gesture.startedAt
 	log(
-		`settings: ${where} took ${took}ms, ${gesture.changes} change${gesture.changes === 1 ? '' : 's'}, tree ${gesture.buildMs}ms in ${gesture.builds} build${gesture.builds === 1 ? '' : 's'}, handlers ${gesture.handlerMs}ms, pushes ${cost.count} (${cost.totalMs}ms, last ${cost.lastMs}ms)`,
+		`settings: ${where} took ${took}ms, ${gesture.changes} change${gesture.changes === 1 ? '' : 's'}, tree ${gesture.buildMs}ms in ${gesture.builds} build${gesture.builds === 1 ? '' : 's'}, units ${gesture.units} new of ${units.size}, handlers ${gesture.handlerMs}ms, pushes ${cost.count} (${cost.totalMs}ms, last ${cost.lastMs}ms)`,
 	)
 	gesture.changes = 0
 	gesture.builds = 0
 	gesture.buildMs = 0
+	gesture.units = 0
 	gesture.handlerMs = 0
 	gesture.startedAt = 0
 	resetPushCost()
@@ -924,6 +1013,9 @@ export default function SettingsScreen() {
 	// the client redrawing, and draws with writes are ours.
 	const writes = React.useRef(0)
 	const said = React.useRef(false)
+	// The link as he is typing it. The field applies on Set, not on every keystroke: a
+	// half-typed link used to go straight to the jar and be saved.
+	const pictureDraft = React.useRef<string | null>(null)
 	const openedAt = React.useRef(0)
 	if (draws.current === 0) openedAt.current = Date.now()
 	draws.current++
@@ -941,7 +1033,11 @@ export default function SettingsScreen() {
 		}
 	}
 	const [page, setPage] = React.useState<'main' | 'blacklist'>('main')
-	const [picking, setPicking] = React.useState<null | 'colour' | 'border'>(null)
+	// Which end the wheel is editing. A fill has two ends now: `colour` is where the
+	// blend starts and `colourB` is where it runs to, and the ring on the row shows
+	// which of them the wheel is on.
+	const [picking, setPicking] = React.useState<null | 'colour' | 'colourB' | 'border'>(null)
+	const [end, setEnd] = React.useState<'colour' | 'colourB'>('colour')
 
 	// Every change goes to the jar as well as into storage: the bubble is drawn on
 	// the Android side, so the settings are only real once they have been sent.
@@ -986,11 +1082,11 @@ export default function SettingsScreen() {
 			{ label, first },
 			React.createElement(Text, { style: st.hex }, value.toUpperCase()),
 			React.createElement(Pressable, {
-				onPress: () => setPicking(which),
+				onPress: () => pickNow(which),
 				style: [st.swatch, { backgroundColor: value }],
 			}),
 			React.createElement(Pressable, {
-				onPress: () => setPicking(which),
+				onPress: () => pickNow(which),
 				style: st.wheelButton,
 			}),
 		)
@@ -999,7 +1095,10 @@ export default function SettingsScreen() {
 	// Picking a colour by hand afterwards clears the selection, so the screen never
 	// claims a style it is not showing.
 	const pickPreset = React.useCallback((preset: Preset) => {
-		apply({ preset: preset.id, colour: firstStop(preset) })
+		// A style brings its own stops, so a second colour of his own goes with the
+		// style he had: keeping it would blend his colour into a style that says
+		// something else, and the strip would claim a look the bubbles are not showing.
+		applyNow({ preset: preset.id, colour: firstStop(preset), colourB: '' })
 	}, [])
 
 	// One line per open, not one per draw: the client redraws this screen whenever
@@ -1025,8 +1124,53 @@ export default function SettingsScreen() {
 	// whole tree. Built once per change now: a host redraw gets the same elements
 	// back, and React does nothing with them.
 
+	// Handed to the cached pieces: they call through this, so a second visit to the
+	// screen cannot leave a button writing to the first visit's state.
+	liveScreen = {
+		apply,
+		settle,
+		pick: which => {
+			if (which === 'colour' || which === 'colourB') setEnd(which)
+			setPicking(which)
+		},
+	}
+
+	// The pieces of the screen a drag must not touch.
+	//
+	// Every step of a drag used to rebuild the whole tree: 1153 elements, thirty-four
+	// times in one drag, and the style grid alone is 933 of them. A unit is one of those
+	// pieces, built once and kept until a value it shows changes. The key names every
+	// value the unit reads, so a stale element is not possible: a changed value is a new
+	// key. A radius drag now rebuilds the preview and the radius row, and gets the rest
+	// back as the identical element objects, which React skips.
+	const picture = typeof current.imageUrl === 'string' ? current.imageUrl : ''
+	// The bar between the two ends: the blend he will get, drawn with the same bands the
+	// pill uses, so the row and the bubble cannot disagree about the mix.
+	const blendStops = customStops(current)
+	const fillBlend = blendStops
+		? React.createElement(
+				View,
+				{ style: st.blendBar },
+				React.createElement(GradientFill, { stops: blendStops, steps: 12 }),
+			)
+		: null
+
+	const slider = (label: string, field: keyof Settings, max: number) =>
+		unit(`slider|${label}|${String(current[field])}`, () =>
+			React.createElement(Slider, {
+				label,
+				value: current[field] as number,
+				max,
+				// Quiet while the finger is down: the preview follows through the state
+				// alone, and one push lands when he lets go.
+				onChange: (next: number) => applyNow({ [field]: next } as Partial<Settings>, true),
+				onRelease: settleNow,
+			}),
+		)
+
 	const screen = React.useMemo(() => {
 	const buildStart = Date.now()
+	unitsNew = 0
 	try {
 	return React.createElement(
 		View,
@@ -1034,128 +1178,194 @@ export default function SettingsScreen() {
 		React.createElement(
 			ScrollView,
 			{ style: st.page, contentContainerStyle: st.pageContent },
-			React.createElement(Text, { style: st.title }, 'Message Bubbles'),
+			unit('title', () => React.createElement(Text, { style: st.title }, 'Message Bubbles')),
 
 			// The shape, colours and radius, drawn here so a change can be seen before
-			// it is on a message.
-			React.createElement(BubblePreview, { current }),
+			// it is on a message. This is the piece a drag has to rebuild: it is the one
+			// following his finger.
+			unit(`preview|${previewKey(current)}`, () =>
+				React.createElement(BubblePreview, { current }),
+			),
 
-			React.createElement(Section, { label: 'Colour' }),
+			unit('section|colour', () => React.createElement(Section, { label: 'Colour' })),
 			React.createElement(
 				Card,
 				null,
 				// A press row, like the role row was: a switch on this client reports its
 				// state back on every redraw, and each of those echoes was a write, a redraw
 				// and a style re-sent to the jar. His log counted thirty of them in one open.
-				React.createElement(
-					Pressable,
-					{
-						style: st.pressRow,
-						onPress: () => apply({ bubbleOn: settings().bubbleOn !== true }),
-					},
-					React.createElement(Text, { style: st.label }, 'Bubble'),
-					React.createElement(Text, { style: st.value }, current.bubbleOn ? 'On' : 'Off'),
+				unit(`bubbleRow|${current.bubbleOn ? 1 : 0}`, () =>
+					React.createElement(
+						Pressable,
+						{
+							style: st.pressRow,
+							onPress: () => applyNow({ bubbleOn: settings().bubbleOn !== true }),
+						},
+						React.createElement(Text, { style: st.label }, 'Bubble'),
+						React.createElement(Text, { style: st.value }, current.bubbleOn ? 'On' : 'Off'),
+					),
 				),
-				// One colour for every bubble, his own messages included.
-				colourRow('Bubble colour', bubbleColourOf(current), 'colour'),
-				React.createElement(
-					ScrollView,
-					{
-						horizontal: true,
-						showsHorizontalScrollIndicator: false,
-						style: st.presetStrip,
-						contentContainerStyle: st.presetRow,
-					},
-					presetsIn('Colour').map(preset =>
+				// One colour for every bubble, his own messages included, and a second one
+				// when he wants the fill to blend. The ring marks the end the wheel edits,
+				// the bar between the two is the blend itself, and the + is what turns a
+				// flat bubble into one.
+				unit(
+					`fillRow|${bubbleColourOf(current)}|${current.colourB ?? ''}|${end}`,
+					() =>
 						React.createElement(
-							Pressable,
-							{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
+							Row,
+							{ label: 'Bubble colour' },
 							React.createElement(
-								View,
-								{ style: st.swatchBox },
-								swatchFor(preset),
-								current.preset === preset.id
-									? React.createElement(View, { style: st.presetRing })
-									: null,
+								Text,
+								{ style: st.hex },
+								(end === 'colourB' && normaliseHex(current.colourB)
+									? normaliseHex(current.colourB)
+									: bubbleColourOf(current)
+								).toUpperCase(),
 							),
-							React.createElement(Text, { style: st.presetName }, preset.name),
+							React.createElement(Pressable, {
+								style: [
+									st.endSwatch,
+									{ backgroundColor: bubbleColourOf(current) },
+									end === 'colour' ? st.endRing : null,
+								],
+								onPress: () => pickNow('colour'),
+							}),
+							fillBlend,
+							normaliseHex(current.colourB)
+								? React.createElement(Pressable, {
+										style: [
+											st.endSwatch,
+											{ backgroundColor: normaliseHex(current.colourB) },
+											end === 'colourB' ? st.endRing : null,
+										],
+										onPress: () => pickNow('colourB'),
+									})
+								: React.createElement(
+										Pressable,
+										{
+											style: st.addEnd,
+											onPress: () => {
+												// The second colour starts as the first one, so the row
+												// shows a second end straight away and the wheel opens on it.
+												applyNow({ colourB: bubbleColourOf(current) })
+												pickNow('colourB')
+											},
+										},
+										React.createElement(Text, { style: st.addEndText }, '+'),
+									),
+						),
+				),
+				unit(`colourStrip|${current.preset}`, () =>
+					React.createElement(
+						ScrollView,
+						{
+							horizontal: true,
+							showsHorizontalScrollIndicator: false,
+							style: st.presetStrip,
+							contentContainerStyle: st.presetRow,
+						},
+						presetsIn('Colour').map(preset =>
+							React.createElement(
+								Pressable,
+								{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
+								React.createElement(
+									View,
+									{ style: st.swatchBox },
+									swatchFor(preset),
+									current.preset === preset.id
+										? React.createElement(View, { style: st.presetRing })
+										: null,
+								),
+								React.createElement(Text, { style: st.presetName }, preset.name),
+							),
 						),
 					),
 				),
-				// A picture for the pill is built and sent, but the jar that draws it does
-				// not read one yet: 0.16.0 has no image code at all and no imageUrl key.
-				// A field here would do nothing on the phone, so it stays off the screen
-				// until a jar takes it. Flip this when one does.
-				PICTURE_SUPPORTED
-					? React.createElement(
-							Row,
-							{ label: 'Bubble picture' },
+				// A picture for the pill, with its own small preview and a Set button he
+				// can reach. The field no longer applies on every keystroke: a half-typed
+				// link used to go straight to the jar, and the whole block sat below the
+				// fold with nothing to press.
+				unit(`picture|${picture}`, () =>
+					React.createElement(
+						View,
+						{ style: st.pictureBlock },
+						React.createElement(
+							View,
+							{ style: st.pictureHead },
+							React.createElement(Text, { style: st.label }, 'Bubble picture'),
+							React.createElement(
+								View,
+								{ style: st.pictureThumbBox },
+								picture
+									? React.createElement(Image, {
+											source: { uri: picture },
+											resizeMode: 'cover',
+											style: st.pictureThumb,
+										})
+									: React.createElement(Text, { style: st.pictureThumbNone }, 'none'),
+							),
+						),
+						// One line: the link, Clear when there is one, and Set. The Set button
+						// has to be on the line the field is on, because this block is already
+						// the last thing the screen shows and a button under it lands below the
+						// fold, which is how it got lost the first time.
+						React.createElement(
+							View,
+							{ style: st.pictureInputRow },
 							React.createElement(TextInput, {
-								value: current.imageUrl,
-								onChangeText: (imageUrl: string) => apply({ imageUrl }),
+								defaultValue: picture,
+								onChangeText: (text: string) => {
+									pictureDraft.current = text
+								},
 								placeholder: 'Paste an image link',
 								placeholderTextColor: C.muted,
 								autoCapitalize: 'none',
 								autoCorrect: false,
 								style: st.imageInput,
 							}),
-						)
-					: null,
-				PICTURE_SUPPORTED && current.imageUrl
-					? React.createElement(
-							Text,
-							{ style: st.hint },
-							'Drawn inside the pill instead of the colour. If it cannot load, the colour comes back.',
-						)
-					: null,
+							picture
+								? React.createElement(
+										Pressable,
+										{
+											style: st.clearButton,
+											onPress: () => {
+												pictureDraft.current = ''
+												applyNow({ imageUrl: '' })
+											},
+										},
+										React.createElement(Text, { style: st.clearText }, 'Clear'),
+									)
+								: null,
+							React.createElement(
+								Pressable,
+								{
+									style: st.setButton,
+									onPress: () =>
+										applyNow({ imageUrl: (pictureDraft.current ?? picture).trim() }),
+								},
+								React.createElement(Text, { style: st.setText }, 'Set'),
+							),
+						),
+						picture
+							? React.createElement(
+									Text,
+									{ style: st.hint },
+									'Drawn inside the pill instead of the colour. If it cannot load, the colour comes back.',
+								)
+							: null,
+					),
+				),
 				// The jar paints the fill and the border at these two percentages now,
 				// so both sliders change the pill on the phone, not only the preview.
-				React.createElement(Slider, {
-					label: 'Fill transparency',
-					value: current.fill,
-					max: 100,
-					// Quiet while the finger is down: the preview follows through the state
-					// alone, and one push lands when he lets go.
-					onChange: fill => apply({ fill }, true),
-					onRelease: settle,
-				}),
-				React.createElement(Slider, {
-					label: 'Radius',
-					value: current.radius,
-					max: 34,
-					// Quiet while the finger is down: the preview follows through the state
-					// alone, and one push lands when he lets go.
-					onChange: radius => apply({ radius }, true),
-					onRelease: settle,
-				}),
-				React.createElement(Slider, {
-					label: 'Border width',
-					value: current.borderWidth,
-					max: 8,
-					// Quiet while the finger is down: the preview follows through the state
-					// alone, and one push lands when he lets go.
-					onChange: borderWidth => apply({ borderWidth }, true),
-					onRelease: settle,
-				}),
-				colourRow('Border colour', current.borderColour, 'border'),
-				React.createElement(Slider, {
-					label: 'Border transparency',
-					value: current.border,
-					max: 100,
-					// Quiet while the finger is down: the preview follows through the state
-					// alone, and one push lands when he lets go.
-					onChange: border => apply({ border }, true),
-					onRelease: settle,
-				}),
-				React.createElement(Slider, {
-					label: 'Padding',
-					value: current.padding,
-					max: 24,
-					// Quiet while the finger is down: the preview follows through the state
-					// alone, and one push lands when he lets go.
-					onChange: padding => apply({ padding }, true),
-					onRelease: settle,
-				}),
+				slider('Fill transparency', 'fill', 100),
+				slider('Radius', 'radius', 34),
+				slider('Border width', 'borderWidth', 8),
+				unit(`colourRow|border|${current.borderColour}`, () =>
+					colourRow('Border colour', current.borderColour, 'border'),
+				),
+				slider('Border transparency', 'border', 100),
+				slider('Padding', 'padding', 24),
 				// No avatar-inside row: the jar accepts the key and ignores it, and he
 				// does not accept a control that does nothing.
 				// No custom text colour row: the message text is not this plugin's to
@@ -1195,68 +1405,86 @@ export default function SettingsScreen() {
 			)
 				: null,
 
-			React.createElement(Section, { label: 'Styles' }),
-			React.createElement(
-				Card,
-				null,
+			unit('section|styles', () => React.createElement(Section, { label: 'Styles' })),
+			unit(`styleGrid|${current.preset}`, () =>
 				React.createElement(
-					View,
-					{ style: st.presetGrid },
-					STYLE_PRESETS.map(preset =>
-						React.createElement(
-							Pressable,
-							{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
+					Card,
+					null,
+					React.createElement(
+						View,
+						{ style: st.presetGrid },
+						STYLE_PRESETS.map(preset =>
 							React.createElement(
-								View,
-								{ style: st.swatchBox },
-								swatchFor(preset),
-								current.preset === preset.id
-									? React.createElement(View, { style: st.presetRing })
-									: null,
+								Pressable,
+								{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
+								React.createElement(
+									View,
+									{ style: st.swatchBox },
+									swatchFor(preset),
+									current.preset === preset.id
+										? React.createElement(View, { style: st.presetRing })
+										: null,
+								),
+								React.createElement(Text, { style: st.presetName }, preset.name),
 							),
-							React.createElement(Text, { style: st.presetName }, preset.name),
 						),
 					),
 				),
 			),
 
-			current.bubbleOn
-				? null
-				: React.createElement(
-						Text,
-						{ style: st.hint },
-						'No bubble. Every message looks exactly as Discord draws it.',
-					),
+			unit(`bubbleOff|${current.bubbleOn ? 1 : 0}`, () =>
+				current.bubbleOn
+					? null
+					: React.createElement(
+							Text,
+							{ style: st.hint },
+							'No bubble. Every message looks exactly as Discord draws it.',
+						),
+			),
 
-			React.createElement(
-				Pressable,
-				{
-					style: st.copyRow,
-					// The jar's status goes into the log immediately before the copy, so
-					// the text he pastes carries the jar's own numbers.
-					onPress: () => {
-						logStatus()
-						copyLog()
+			unit('copyRow', () =>
+				React.createElement(
+					Pressable,
+					{
+						style: st.copyRow,
+						// The jar's status goes into the log immediately before the copy, so
+						// the text he pastes carries the jar's own numbers.
+						onPress: () => {
+							logStatus()
+							copyLog()
+						},
 					},
-				},
-				React.createElement(Text, { style: st.label }, 'Copy log'),
+					React.createElement(Text, { style: st.label }, 'Copy log'),
+				),
 			),
 		),
 		React.createElement(ColourWheel, {
 			visible: picking !== null,
-			colour: picking === 'border' ? current.borderColour : bubbleColourOf(current),
+			which: picking === 'border' ? 'border' : picking === 'colourB' ? 'colourB' : 'colour',
+			colour:
+				picking === 'border'
+					? current.borderColour
+					: picking === 'colourB'
+						? normaliseHex(current.colourB) ?? bubbleColourOf(current)
+						: bubbleColourOf(current),
+			onEnd: which => {
+				setEnd(which)
+				setPicking(which)
+			},
 			onPreview: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
 				if (picking === 'border') apply({ borderColour: clean }, true)
+				// Either end of the fill is his own colour, so the style comes off: the
+				// strip cannot claim a style the bubbles are not showing.
+				else if (picking === 'colourB') apply({ colourB: clean, preset: '' }, true)
 				else apply({ colour: clean, preset: '' }, true)
 			},
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
-				// A colour of his own means the style is his own: the preset comes off, so
-				// the strip cannot claim a style the bubbles are not showing.
 				if (picking === 'border') apply({ borderColour: clean })
+				else if (picking === 'colourB') apply({ colourB: clean, preset: '' })
 				else apply({ colour: clean, preset: '' })
 			},
 			onClose: () => setPicking(null),
@@ -1280,6 +1508,7 @@ export default function SettingsScreen() {
 		// the gesture its time.
 		gesture.builds += 1
 		gesture.buildMs += Date.now() - buildStart
+		gesture.units += unitsNew
 	}
 	}, [current, picking])
 
@@ -1353,6 +1582,28 @@ const st = styles({
 	},
 	presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingVertical: 4 },
 	bubblePicture: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+	endSwatch: {
+		width: 26,
+		height: 26,
+		borderRadius: 13,
+		borderWidth: 2,
+		borderColor: 'transparent',
+	},
+	// The ring marks the end the wheel is editing, and it is a border colour rather
+	// than a wider border so nothing on the row moves when it moves.
+	endRing: { borderColor: C.text },
+	blendBar: { width: 34, height: 10, borderRadius: 5, overflow: 'hidden' },
+	addEnd: {
+		width: 26,
+		height: 26,
+		borderRadius: 13,
+		borderWidth: 1,
+		borderStyle: 'dashed',
+		borderColor: '#4A4D54',
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	addEndText: { color: C.muted, fontSize: 15, lineHeight: 17 },
 	imageInput: {
 		flex: 1,
 		backgroundColor: C.line,
@@ -1361,8 +1612,37 @@ const st = styles({
 		paddingVertical: 8,
 		color: C.text,
 		fontSize: 12,
-		marginLeft: 10,
 	},
+	pictureBlock: {
+		paddingHorizontal: 14,
+		paddingVertical: 12,
+		borderTopWidth: StyleSheet.hairlineWidth ?? 1,
+		borderTopColor: C.line,
+	},
+	pictureHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+	// Small on purpose: the preview used to be the pill at full size, which pushed the
+	// Set button past the bottom of the screen.
+	pictureThumbBox: {
+		width: 34,
+		height: 34,
+		borderRadius: 9,
+		backgroundColor: '#0C0D0F',
+		alignItems: 'center',
+		justifyContent: 'center',
+		overflow: 'hidden',
+	},
+	pictureThumb: { width: 34, height: 34 },
+	pictureThumbNone: { color: C.muted, fontSize: 10 },
+	pictureInputRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+	setButton: {
+		paddingHorizontal: 16,
+		paddingVertical: 8,
+		borderRadius: 8,
+		backgroundColor: C.accent,
+	},
+	setText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+	clearButton: { paddingHorizontal: 4, paddingVertical: 8 },
+	clearText: { color: C.muted, fontSize: 13 },
 	presetStrip: { marginHorizontal: -4, marginBottom: 6 },
 	presetRow: { gap: 10, paddingHorizontal: 4, paddingVertical: 2 },
 	presetChip: { alignItems: 'center', width: 60, gap: 4 },
