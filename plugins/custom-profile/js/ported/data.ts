@@ -1,9 +1,9 @@
 /*
- * Endcord for Android
+ * Custom Profile
  * Copyright (c) 2026 rootpoi and contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * CustomProfile's catalog, the same as Endcord PC's: badges, Nitro and boost levels, tiered badges and decorations.
+ * CustomProfile's catalog, the same as the desktop client's: badges, Nitro and boost levels, tiered badges and decorations.
  */
 
 import { tx } from "../adapters/i18n";
@@ -45,7 +45,7 @@ export interface CustomProfileData {
     displayNameColors?: Record<string, number[]>;
 }
 
-/** What Discord keeps on a user for their nameplate, as Endcord PC saves it */
+/** What Discord keeps on a user for their nameplate, as the desktop client saves it */
 export interface NameplateData {
     skuId: string;
     asset: string;
@@ -126,7 +126,7 @@ export const NITRO_LEVELS = [
 ];
 export const NITRO_LEVEL_MONTHS = [0, 1, 3, 6, 12, 24, 36, 60, 72];
 
-/** When the Nitro badge says they subscribed: the date picked on Endcord PC, or as long ago as their level takes */
+/** When the Nitro badge says they subscribed: the date picked on the desktop client, or as long ago as their level takes */
 export function nitroSinceDate(pd: CustomProfileData | null | undefined, now = new Date()) {
     if (pd?.nitroSince && /^\d{4}-\d{2}-\d{2}$/.test(pd.nitroSince)) {
         // Noon, so the day stays the same in every time zone
@@ -377,7 +377,7 @@ export interface ShownBadge {
     label: string;
 }
 
-/** The badges a profile shows, in Endcord PC's order */
+/** The badges a profile shows, in the desktop client's order */
 export function buildBadges(data: CustomProfileData, translate: (s: string, values?: Record<string, string>) => string): ShownBadge[] {
     const out: ShownBadge[] = [];
     // Each badge once: badgeFlags and a customBadgeId naming the same flag would otherwise draw it twice, with one key

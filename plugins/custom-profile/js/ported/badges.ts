@@ -1,9 +1,9 @@
 /*
- * Endcord for Android
+ * Custom Profile
  * Copyright (c) 2026 rootpoi and contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Lets CustomProfile's badges take part in Discord's "Customize your badges" panel, like on Endcord PC, so they can be
+ * Lets CustomProfile's badges take part in Discord's "Customize your badges" panel, as on the desktop client, so they can be
  * reordered and hidden like real ones.
  *
  * Discord keys every badge by a numeric id from its badge-type enum and maps profile badge ids to it with
@@ -22,7 +22,7 @@ let shapeSaid = false;
 let panelSaid = false;
 
 /**
- * Endcord's patcher took the method name first; this client's takes the object first. Handing them round the wrong way
+ * the desktop patcher took the method name first; this client's takes the object first. Handing them round the wrong way
  * put the property on the string "getBadges", which is what the log said. The holder is also checked first: a name is
  * never something to assign onto.
  */

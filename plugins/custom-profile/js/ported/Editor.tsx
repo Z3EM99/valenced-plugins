@@ -1,9 +1,9 @@
 /*
- * Endcord for Android
+ * Custom Profile
  * Copyright (c) 2026 rootpoi and contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * CustomProfile's editor: Endcord PC's Custom Profile window, as a page.
+ * CustomProfile's editor: the desktop client's Custom Profile window, as a page.
  */
 
 import { t } from "../adapters/i18n";
@@ -30,7 +30,7 @@ import { knownStyle, nameEffects, nameFonts } from "./discordTables";
 import { nameTextStyle } from "../fontShapes";
 import { badgeTypeId } from "./badges";
 import JoinCard from "./JoinCard";
-import { directoryTierIcons, logNameDiagnostics, onNameDrawerCaptured, setPreviewLook, styledDisplayNameElement, styledUsernameElement } from "../render";
+import { directoryTierIcons, logNameDiagnostics, onNameDrawerCaptured, setPreviewLook, styledNameElement } from "../render";
 import { shareMyProfile } from "./publish";
 import { dataToProfile } from "../bridge";
 import { accountData, currentSharable, layoutOf, myId, presetKeys, presetsOf, repair, replaceAccount, resetAccount, saveAccount, saveLayout, setPresets } from "./store";
@@ -449,7 +449,7 @@ const VoidPicker = remember(function VoidPicker({ tiered, set }: { tiered: Recor
     </Stack>;
 });
 
-/** One of the shop's products, as Endcord PC lists them */
+/** One of the shop's products, as the desktop client lists them */
 interface ShopCollectible {
     skuId: string;
     name: string;
@@ -603,7 +603,7 @@ function logShopAnswer(raw: any): void {
 }
 
 // Discord draws a decoration, profile effect, frame or nameplate only when its skuId is a shop product it can look up,
-// so the choices come from its own shop catalog, as on Endcord PC: every one it sells, always current, in the user's
+// so the choices come from its own shop catalog, as on the desktop client: every one it sells, always current, in the user's
 // language, with previews. The shop is read through its own fetch, not through the shop screen's store: a build where
 // that store cannot be found by name would otherwise offer only what this plugin was written with.
 // The catalogue read once stays read: a shop that is asked again on every open is a shop that starts refusing. It is
@@ -770,7 +770,7 @@ const GridTile = remember(function GridTile({ item, size, active, fit, named, on
     onPick: (id: string) => void;
 }) {
     const styles = useStyles();
-    // The thumbnail, then the fallback, then the name alone, like Endcord PC's shop images
+    // The thumbnail, then the fallback, then the name alone, like the desktop client's shop images
     const [failed, setFailed] = useState(0);
     const uri = failed === 0 ? item.thumbnail : failed === 1 ? item.fallback : undefined;
     // A frame's layers are stacked in the order the product gives them: back first, front last, each one its own picture
@@ -793,12 +793,12 @@ const GridTile = remember(function GridTile({ item, size, active, fit, named, on
             ))
             : null}
         {!layers && uri ? <Image source={{ uri }} style={styles.effectImage} resizeMode={fit} resizeMethod="resize" onError={() => setFailed(f => f === 0 && item.fallback ? 1 : 2)} /> : null}
-        {/* Endcord PC names the item when the pointer rests on it; a touch screen has no pointer */}
+        {/* the desktop client names the item when the pointer rests on it; a touch screen has no pointer */}
         {(named || !uri) && <PlainText numberOfLines={2} style={styles.effectName}>{item.name}</PlainText>}
     </Pressable>;
 });
 
-// The shop has hundreds of items: a list that only draws the rows on screen, in a box like Endcord PC's
+// The shop has hundreds of items: a list that only draws the rows on screen, in a box like the desktop client's
 // A section shows this many at a time; the search above it is how the rest of the shop is reached
 const SHOWN = 10;
 
@@ -860,7 +860,7 @@ function thumbSizes() {
     return thumbs;
 }
 
-/** A picker of shop items, with None first, as on Endcord PC */
+/** A picker of shop items, with None first, as on the desktop client */
 function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone, loading }: {
     label: string;
     items: GridItem[];
@@ -939,7 +939,7 @@ function ShopSection({ label, items, tile, selected, fit, named, onPick, onNone,
 }
 
 const DecorationPicker = remember(function DecorationPicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
-    // The shop's decorations, then the ones it no longer sells that Endcord still knows, as on Endcord PC
+    // The shop's decorations, then the ones it no longer sells that the client still knows, as on the desktop client
     const items = useMemo(() => {
         const seen = new Set<string>();
         return [...shop.map(dec => ({ id: dec.skuId, label: dec.name, item: dec.item })), ...AVATAR_DECORATIONS]
@@ -966,7 +966,7 @@ const DecorationPicker = remember(function DecorationPicker({ selected, shop, se
 
 const EffectPicker = remember(function EffectPicker({ selected, shop, set, loading }: { selected?: string; shop: ShopCollectible[]; set: Setter; loading?: boolean; }) {
     const items = useMemo(() => shop.map(({ skuId, name, item }) => {
-        // The shop's preview, like Endcord PC, but shrunk to the tile: the originals are over a megabyte each, and the
+        // The shop's preview, like the desktop client, but shrunk to the tile: the originals are over a megabyte each, and the
         // list shows dozens at once
         const preview = item.thumbnailPreviewSrc ?? item.staticFrameSrc ?? item.reducedMotionSrc;
         return { id: skuId, name, thumbnail: typeof preview === "string" ? shopThumbnail(preview, thumbSizes().effectWidth, thumbSizes().effectWidth * EFFECT_ASPECT) : undefined };
@@ -977,7 +977,7 @@ const EffectPicker = remember(function EffectPicker({ selected, shop, set, loadi
 });
 
 // A profile frame has no single picture in the shop: Discord draws it from layers around the profile card, each its
-// own image. As on Endcord PC, the tile shows the one layer that says the most about the frame: the ornament on top,
+// own image. As on the desktop client, the tile shows the one layer that says the most about the frame: the ornament on top,
 // else whatever comes first
 function frameThumbnail(frame: ShopCollectible): string | undefined {
     const layers: any[] = Array.isArray(frame.item?.layers) ? frame.item.layers.filter((layer: any) => layer?.id) : [];
@@ -1040,7 +1040,7 @@ const NameplatePicker = remember(function NameplatePicker({ selected, shop, set,
     }), [shop]);
     const pick = useCallback((id: string) => attempt("pick nameplate", () => {
         const plate = shop.find(p => p.skuId === id);
-        // What Discord keeps on a user for their nameplate, as Endcord PC saves it
+        // What Discord keeps on a user for their nameplate, as the desktop client saves it
         set("nameplate", selected === id || !plate ? undefined : { skuId: plate.skuId, asset: plate.item.asset, label: plate.item.label, palette: plate.item.palette });
     }), [selected, shop, set]);
     return <ShopSection loading={loading} label={t("Nameplate")} items={items} tile={NAMEPLATE_TILE} selected={selected} fit="cover" named={true}
@@ -1217,20 +1217,14 @@ export const NameStylePicker = function NameStylePicker({ value, previewName, se
     const ownPreview = <View style={styles.namePreviewBox}>
         <StyledSample sample={previewName} {...previewProps} size={22} />
     </View>;
-    // The client's own drawing, in the order that keeps a working effect: the display-name component first, since it wants
-    // the record itself, then the username component that showed the effect, then our plain text. Each one is inside its own
-    // boundary, so a component that throws hands over to the next instead of leaving the preview plain.
-    const usernameDrawing = styledUsernameElement(current, previewName);
-    const displayDrawing = styledDisplayNameElement(current, previewName);
-    const usernamePreview = usernameDrawing
-        ? <NamePreviewBoundary fallback={ownPreview}><ClippedName element={usernameDrawing} beside={styledUsernameElement(current, "")} /></NamePreviewBoundary>
-        : ownPreview;
-    const clientPreview = displayDrawing
-        ? <NamePreviewBoundary fallback={usernamePreview}><ClippedName element={displayDrawing} beside={styledDisplayNameElement(current, "")} /></NamePreviewBoundary>
-        : usernamePreview;
+    const clientName = styledNameElement(current, previewName);
+    // The same drawing with an empty name: its width is what the client puts beside a name
+    const besideName = clientName ? styledNameElement(current, "") : undefined;
     return <Stack spacing={10}>
         <SectionLabel>{t("Display name style")}</SectionLabel>
-        {clientPreview}
+        {clientName
+            ? <NamePreviewBoundary fallback={ownPreview}><ClippedName element={clientName} beside={besideName} /></NamePreviewBoundary>
+            : ownPreview}
         <View style={styles.wrap}>
             <StyleCard label={t("None")} sample="Aa" active={!current} onPress={() => { setLocal(undefined); set("displayNameStyles", undefined); }} />
         </View>
@@ -1374,7 +1368,7 @@ export default function CustomProfileEditor({ onClose }: { onClose: () => void; 
             const id = accountId || me;
             resetAccount(id);
             showToast(t("Profile Reset"), findAssetId("CheckmarkLargeIcon"));
-            // Taken back from other Endcord users too
+            // Taken back from other users too
             if (id && id === myId()) shareMyProfile(id, null).catch(e => console.error("[Custom Profile] CustomProfile couldn't take the profile back", e));
         } catch (e) {
             noteError("tap Reset", e);

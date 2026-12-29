@@ -1,9 +1,9 @@
 /*
- * Endcord for Android
+ * Custom Profile
  * Copyright (c) 2026 rootpoi and contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * What CustomProfile saves, per account like on Endcord PC: each account's profile and whether it's on, its presets
+ * What CustomProfile saves, per account as on the desktop client: each account's profile and whether it's on, its presets
  * and its badge layout.
  */
 
@@ -67,7 +67,7 @@ function ensureSynced(): void {
 
 export const myId = (): string | undefined => getStore("AuthenticationStore")?.getId?.() ?? undefined;
 
-/** Another Endcord user's shared profile, while they're shown; set by CustomProfile when sharing starts */
+/** Another the client user's shared profile, while they're shown; set by CustomProfile when sharing starts */
 let sharedProfileOf: (userId: string) => CustomProfileData | null = () => null;
 
 export function setSharedProfiles(resolver: (userId: string) => CustomProfileData | null) {
@@ -80,9 +80,9 @@ export function bumpDataVersion() {
 }
 
 /**
- * The custom profile shown for a user: one of your accounts that has one turned on comes first, as on Endcord PC; the
+ * The custom profile shown for a user: one of your accounts that has one turned on comes first, as on the desktop client; the
  * account you're signed in to shows what's saved here, never what it shared from another device; anyone else, what
- * they shared with Endcord users
+ * they shared with users
  */
 export function getProfileDataFor(userId: string | null | undefined): CustomProfileData | null {
     if (!userId) return null;
@@ -92,7 +92,7 @@ export function getProfileDataFor(userId: string | null | undefined): CustomProf
         return hasAnyCustomData(data) ? data : null;
     }
     if (userId === myId()) return null;
-    // As on Endcord PC, whatever they shared: a profile that only turns Nitro off, or only sets a nameplate, is one too
+    // As on the desktop client, whatever they shared: a profile that only turns Nitro off, or only sets a nameplate, is one too
     return sharedProfileOf(userId);
 }
 
@@ -103,7 +103,7 @@ export const isSavedHere = (userId: string | null | undefined) => {
     return !!enabled[userId];
 };
 
-/** The signed-in account and the profile it has on, to share with other Endcord users */
+/** The signed-in account and the profile it has on, to share with other users */
 export function currentSharable(): { id: string; data: CustomProfileData | null; } | null {
     ensureSynced();
     const id = myId();
