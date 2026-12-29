@@ -19,7 +19,6 @@ import {
 	Stores,
 	StyleSheet,
 	styles,
-	Switch,
 	Text,
 	TextInput,
 	View,
@@ -27,7 +26,6 @@ import {
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
 import {
-	FAMILIES,
 	GRADIENT_STEPS,
 	PRESETS,
 	type Preset,
@@ -35,6 +33,7 @@ import {
 	gradientStops,
 	isGradient,
 	mixStops,
+	STYLE_PRESETS,
 	patternShapes,
 	presetById,
 	presetsIn,
@@ -70,6 +69,16 @@ const SWATCHES = [
 ]
 
 /* ---------------------------------------------------------------- pieces --- */
+
+/**
+ * Whether the jar draws a picture inside the pill.
+ *
+ * 0.17.0 reads imageUrl and paints it with a BitmapShader, so the field is on:
+ * the link goes to the jar in the style and the preview draws the same picture
+ * clipped inside the same pill. The colour stays underneath, so a link that
+ * will not load leaves a bubble rather than a bare line of text.
+ */
+const PICTURE_SUPPORTED = true
 
 function Section({ label }: { label: string }) {
 	return React.createElement(
@@ -377,6 +386,11 @@ function BubblePreview({ current }: { current: Settings }) {
 	// foot with a small shape over them, so the words sit on one colour and stay readable.
 	const bands = preset?.bands ? preset.stops.slice(1) : []
 	const bandColours = bands.map(colour => withTransparency(colour, current.fill))
+	// A picture he gave, drawn inside the pill instead of the colour. If it will not
+	// load, the colour stays: a broken link must never leave a message with no bubble.
+	const picture = typeof current.imageUrl === 'string' ? current.imageUrl.trim() : ''
+	const [brokenPicture, setBrokenPicture] = React.useState('')
+	const showPicture = picture.length > 0 && brokenPicture !== picture
 
 	const bubble = (fill: string, border: string, children: any) =>
 		React.createElement(
@@ -406,6 +420,15 @@ function BubblePreview({ current }: { current: Settings }) {
 					gap: 6,
 				},
 			},
+			showPicture
+				? React.createElement(Image, {
+						key: 'picture',
+						source: { uri: picture },
+						resizeMode: 'cover',
+						style: [st.bubblePicture, { borderRadius: radiusPx(current.radius) }],
+						onError: () => setBrokenPicture(picture),
+					})
+				: null,
 			bands.length > 0
 				? React.createElement(
 						View,
@@ -774,94 +797,89 @@ export default function SettingsScreen() {
 			// it is on a message.
 			React.createElement(BubblePreview, { current }),
 
-			React.createElement(Section, { label: 'Bubble' }),
+			React.createElement(Section, { label: 'Colour' }),
 			React.createElement(
 				Card,
 				null,
+				// A press row, like the role row was: a switch on this client reports its
+				// state back on every redraw, and each of those echoes was a write, a redraw
+				// and a style re-sent to the jar. His log counted thirty of them in one open.
 				React.createElement(
-					Row,
-					{ label: 'Bubble', first: true },
-					Switch
-						? React.createElement(Switch, {
-								value: current.bubbleOn,
-								onValueChange: (bubbleOn: boolean) => apply({ bubbleOn }),
-							})
-						: React.createElement(
-								Text,
-								{ style: st.hint },
-								current.bubbleOn ? 'On' : 'Off',
-							),
-				),
-				React.createElement(Text, { style: st.hint }, 'Bubble style'),
-				...FAMILIES.map(family =>
-					React.createElement(
-						View,
-						{ key: family },
-						React.createElement(Text, { style: st.family }, family),
-						React.createElement(
-							ScrollView,
-							{
-								horizontal: true,
-								showsHorizontalScrollIndicator: false,
-								style: st.presetStrip,
-								contentContainerStyle: st.presetRow,
-							},
-							presetsIn(family).map(preset =>
-								React.createElement(
-									Pressable,
-									{
-										key: preset.id,
-										onPress: () => pickPreset(preset),
-										style: st.presetChip,
-									},
-									React.createElement(
-										View,
-										{
-											style: [
-												st.presetSwatch,
-												current.preset === preset.id ? st.presetOn : null,
-											],
-										},
-										preset.bands
-											? React.createElement(
-													View,
-													{ style: { flex: 1 } },
-													React.createElement(View, {
-														style: { flex: 1, backgroundColor: preset.stops[0] },
-													}),
-													React.createElement(View, {
-														style: { height: 8, flexDirection: 'row' },
-														...preset.stops.slice(1).map((colour, index) =>
-															React.createElement(View, {
-																key: `band-${index}`,
-																style: { flex: 1, backgroundColor: colour },
-															}),
-														),
-													}),
-												)
-											: isGradient(preset)
-												? React.createElement(
-														View,
-														{ style: st.presetSplit },
-														React.createElement(View, {
-															style: { flex: 1, backgroundColor: preset.stops[0] },
-														}),
-														React.createElement(View, {
-															style: { flex: 1, backgroundColor: preset.stops[1] },
-														}),
-													)
-												: React.createElement(View, {
-														style: { flex: 1, backgroundColor: preset.stops[0] },
-													}),
-									),
-									React.createElement(Text, { style: st.presetName }, preset.name),
-								),
-							),
-						),
-					),
+					Pressable,
+					{
+						style: st.pressRow,
+						onPress: () => apply({ bubbleOn: settings().bubbleOn !== true }),
+					},
+					React.createElement(Text, { style: st.label }, 'Bubble'),
+					React.createElement(Text, { style: st.value }, current.bubbleOn ? 'On' : 'Off'),
 				),
 				// One colour for every bubble, his own messages included.
 				colourRow('Bubble colour', bubbleColourOf(current), 'colour'),
+				React.createElement(
+					ScrollView,
+					{
+						horizontal: true,
+						showsHorizontalScrollIndicator: false,
+						style: st.presetStrip,
+						contentContainerStyle: st.presetRow,
+					},
+					presetsIn('Colour').map(preset =>
+						React.createElement(
+							Pressable,
+							{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
+							React.createElement(
+								View,
+								{
+									style: [
+										st.presetSwatch,
+										current.preset === preset.id ? st.presetOn : null,
+									],
+								},
+								isGradient(preset)
+									? React.createElement(
+											View,
+											{ style: st.presetSplit },
+											React.createElement(View, {
+												style: { flex: 1, backgroundColor: preset.stops[0] },
+											}),
+											React.createElement(View, {
+												style: { flex: 1, backgroundColor: preset.stops[1] },
+											}),
+										)
+									: React.createElement(View, {
+											style: { flex: 1, backgroundColor: preset.stops[0] },
+										}),
+							),
+							React.createElement(Text, { style: st.presetName }, preset.name),
+						),
+					),
+				),
+				// A picture for the pill is built and sent, but the jar that draws it does
+				// not read one yet: 0.16.0 has no image code at all and no imageUrl key.
+				// A field here would do nothing on the phone, so it stays off the screen
+				// until a jar takes it. Flip this when one does.
+				PICTURE_SUPPORTED
+					? React.createElement(
+							Row,
+							{ label: 'Bubble picture' },
+							React.createElement(TextInput, {
+								value: current.imageUrl,
+								onChangeText: (imageUrl: string) => apply({ imageUrl }),
+								placeholder: 'Paste an image link',
+								placeholderTextColor: C.muted,
+								autoCapitalize: 'none',
+								autoCorrect: false,
+								style: st.imageInput,
+							}),
+						)
+					: null,
+				PICTURE_SUPPORTED && current.imageUrl
+					? React.createElement(
+							Text,
+							{ style: st.hint },
+							'Drawn inside the pill instead of the colour. If it cannot load, the colour comes back.',
+						)
+					: null,
 				// The jar paints the fill and the border at these two percentages now,
 				// so both sliders change the pill on the phone, not only the preview.
 				React.createElement(Slider, {
@@ -897,26 +915,19 @@ export default function SettingsScreen() {
 				}),
 				// No avatar-inside row: the jar accepts the key and ignores it, and he
 				// does not accept a control that does nothing.
-			),
-
-			React.createElement(Section, { label: 'Text' }),
-			React.createElement(
-				Card,
-				null,
 				React.createElement(
-					Row,
-					{ label: 'Custom text colour', first: true },
-					Switch
-						? React.createElement(Switch, {
-								value: current.textCustomColor,
-								onValueChange: (textCustomColor: boolean) =>
-									apply({ textCustomColor }),
-							})
-						: React.createElement(
-								Text,
-								{ style: st.hint },
-								current.textCustomColor ? 'On' : 'Off',
-							),
+					Pressable,
+					{
+						style: st.pressRow,
+						onPress: () =>
+							apply({ textCustomColor: settings().textCustomColor !== true }),
+					},
+					React.createElement(Text, { style: st.label }, 'Custom text colour'),
+					React.createElement(
+						Text,
+						{ style: st.value },
+						current.textCustomColor ? 'On' : 'Off',
+					),
 				),
 				current.textCustomColor
 					? colourRow('Text colour', current.textColor, 'text')
@@ -932,6 +943,63 @@ export default function SettingsScreen() {
 							{ style: st.hint },
 							'Off, so the text keeps the colour your own Role Text Color plugin gives it.',
 						),
+			),
+
+			React.createElement(Section, { label: 'Styles' }),
+			React.createElement(
+				Card,
+				null,
+				React.createElement(
+					View,
+					{ style: st.presetGrid },
+					STYLE_PRESETS.map(preset =>
+						React.createElement(
+							Pressable,
+							{ key: preset.id, onPress: () => pickPreset(preset), style: st.presetChip },
+							React.createElement(
+								View,
+								{
+									style: [
+										st.presetSwatch,
+										current.preset === preset.id ? st.presetOn : null,
+									],
+								},
+								preset.bands
+									? React.createElement(
+											View,
+											{ style: { flex: 1 } },
+											React.createElement(View, {
+												style: { flex: 1, backgroundColor: preset.stops[0] },
+											}),
+											React.createElement(View, {
+												style: { height: 8, flexDirection: 'row' },
+												...preset.stops.slice(1).map((colour, index) =>
+													React.createElement(View, {
+														key: `band-${index}`,
+														style: { flex: 1, backgroundColor: colour },
+													}),
+												),
+											}),
+										)
+									: isGradient(preset)
+										? React.createElement(
+												View,
+												{ style: st.presetSplit },
+												React.createElement(View, {
+													style: { flex: 1, backgroundColor: preset.stops[0] },
+												}),
+												React.createElement(View, {
+													style: { flex: 1, backgroundColor: preset.stops[1] },
+												}),
+											)
+										: React.createElement(View, {
+												style: { flex: 1, backgroundColor: preset.stops[0] },
+											}),
+							),
+							React.createElement(Text, { style: st.presetName }, preset.name),
+						),
+					),
+				),
 			),
 
 			current.bubbleOn
@@ -1052,7 +1120,18 @@ const st = styles({
 		backgroundColor: '#FFFFFF',
 		marginLeft: -8,
 	},
-	family: { color: C.muted, fontSize: 10, marginTop: 6, marginLeft: 2 },
+	presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingVertical: 4 },
+	bubblePicture: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+	imageInput: {
+		flex: 1,
+		backgroundColor: C.line,
+		borderRadius: 8,
+		paddingHorizontal: 10,
+		paddingVertical: 8,
+		color: C.text,
+		fontSize: 12,
+		marginLeft: 10,
+	},
 	presetStrip: { marginHorizontal: -4, marginBottom: 6 },
 	presetRow: { gap: 10, paddingHorizontal: 4, paddingVertical: 2 },
 	presetChip: { alignItems: 'center', width: 60, gap: 4 },

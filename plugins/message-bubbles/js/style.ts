@@ -87,6 +87,10 @@ export function nativeStyle(current: Settings): string {
 		// solid, 100 is invisible.
 		fill: dp(current.fill, 100),
 		border: dp(current.border, 100),
+		// A picture for the pill, drawn clipped to it; an empty string means the colour.
+		// A link that cannot load falls back to the colour on the phone, so a broken
+		// link can never leave a message with no bubble at all.
+		imageUrl: typeof current.imageUrl === 'string' ? current.imageUrl.trim() : '',
 		// The custom text colour, and nothing else about text: the role colour belongs
 		// to his own Role Text Color plugin, so no role key is sent and the jar paints a
 		// text colour only when this switch is on.

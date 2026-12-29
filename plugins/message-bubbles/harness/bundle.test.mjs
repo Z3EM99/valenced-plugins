@@ -47,6 +47,7 @@ function makeWorld({
 	noUserStore = false,
 	userStore,
 	noFinders = false,
+	echoControls = false,
 } = {}) {
 	const nativeCalls = []
 
@@ -144,7 +145,25 @@ function makeWorld({
 				Pressable: 'Pressable',
 				ScrollView: 'ScrollView',
 				Image: 'Image',
-				Switch: 'Switch',
+				Slider: echoControls
+					? function EchoSlider(props) {
+							// Same client, same habit: a slider reports its value back when the
+							// screen redraws.
+							echoes.n += 1
+							props?.onChange?.(props?.value)
+							return { type: 'Slider', props }
+						}
+					: 'Slider',
+				Switch: echoControls
+					? function EchoSwitch(props) {
+							// His client reports a switch's state back when the screen redraws,
+							// which is what turned one draw into one write, one style send and
+							// another draw. This is that client.
+							echoes.n += 1
+							props?.onValueChange?.(!props?.value)
+							return { type: 'Switch', props }
+						}
+					: 'Switch',
 				Modal: 'Modal',
 				TextInput: 'TextInput',
 				StyleSheet: { create: s => s, hairlineWidth: 1 },
@@ -193,6 +212,7 @@ function makeWorld({
 	const cleanups = []
 	const clipboard = []
 	const stateCalls = []
+	const echoes = { n: 0 }
 	let config = null
 	const sandbox = {
 		// The client fills this in around the plugin's lifecycle, so the script is
@@ -256,6 +276,7 @@ function makeWorld({
 		nativeCalls,
 		clipboard,
 		stateCalls,
+		echoes,
 		config,
 	}
 }
@@ -306,6 +327,17 @@ function render(element, depth = 0) {
 		type: element.type,
 		props: { ...element.props, children: render(children, depth + 1) },
 	}
+}
+
+/**
+ * The screen as it looks after the client has drawn it once.
+ *
+ * The script resolves the client's components the first time it draws, so the very
+ * first tree is a placeholder; the second is the screen a person sees.
+ */
+function screen(world) {
+	render(world.exported.SettingsComponent({}))
+	return render(world.exported.SettingsComponent({}))
 }
 
 /* ------------------------------------------------------------- exports --- */
@@ -431,6 +463,7 @@ check('the style is the JSON the jar parses', () => {
 		'color',
 		'enabled',
 		'fill',
+		'imageUrl',
 		'mineColor',
 		'mineGradient',
 		'othersGradient',
@@ -541,8 +574,9 @@ check('the settings screen draws the four controls the jar has', () => {
 	for (const label of [
 		'Message Bubbles',
 		'Bubble',
-		'Bubble style',
 		'Bubble colour',
+		'Bubble picture',
+		'Styles',
 		'Radius',
 		'Border width',
 		'Border colour',
@@ -621,6 +655,93 @@ check('every row on the screen reaches the jar', () => {
 	assert.equal(style.mineColor, '#123456', 'the two colour keys came apart')
 })
 
+check('thirty redraws write nothing and send nothing, even on a client that echoes', () => {
+	// His log: "settings: drew 31 times in 45546ms of one open, 30 from us". The screen had
+	// switches, and every redraw made each switch report its state back, which was a write,
+	// a style re-sent to the jar and another redraw. This reproduces that client: every
+	// switch and slider on the screen reports its value on every redraw, so a screen that
+	// writes on a draw produces thirty writes here. It did, before the switches became
+	// press rows; now it produces none.
+	const world = makeWorld({ echoControls: true })
+	const sends = callsTo(world.nativeCalls, SET_STYLE).length
+	const drawsBefore = world.stateCalls.length
+
+	for (let draw = 0; draw < 30; draw++) render(world.exported.SettingsComponent({}))
+
+	assert.equal(
+		world.stateCalls.length,
+		drawsBefore,
+		`${world.stateCalls.length - drawsBefore} writes came from redrawing the screen`,
+	)
+	assert.equal(
+		callsTo(world.nativeCalls, SET_STYLE).length,
+		sends,
+		'a style was re-sent while nothing was touched',
+	)
+	// Nothing on this screen is a host control that reports its own state back, which
+	// is the path that looped: no switch, no host slider. If one comes back, the
+	// echoing client above starts counting and the write count goes up with it.
+	assert.equal(
+		world.echoes.n,
+		0,
+		'a control on the screen reports its own state back on every redraw',
+	)
+	// And the reason: there is no switch left on this screen to echo at all.
+	const tree = render(world.exported.SettingsComponent({}))
+	assert.equal(
+		hosts(tree).filter(node => node.type === 'Switch').length,
+		0,
+		'a switch is back on the settings screen',
+	)
+})
+
+check('the screen has two sections and the picture field the jar now draws', () => {
+	const world = makeWorld()
+	const flat = hosts(screen(world))
+	const words = flat.filter(node => node.type === 'Text').flatMap(node => texts(node))
+
+	for (const heading of ['Colour', 'Styles']) {
+		assert.ok(words.includes(heading), `there is no "${heading}" section (in ${JSON.stringify(words).slice(0, 900)})`)
+	}
+	// The four families are one Styles section now: their own headings are gone.
+	for (const gone of ['Animals and shapes', 'Countries', 'Seasonal', 'Text']) {
+		assert.equal(words.includes(gone), false, `the "${gone}" heading is still on the screen`)
+	}
+
+	// 0.17.0 reads imageUrl and paints it, so the field is on the screen and the
+	// link reaches the jar in the style.
+	const field = flat.find(node => node.props?.placeholder === 'Paste an image link')
+	assert.ok(field, 'there is no field for a bubble picture')
+	assert.equal(field.props.value, '', 'the picture starts from an empty link')
+	assert.equal(
+		JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0]).imageUrl,
+		'',
+		'the style does not carry an empty picture',
+	)
+	field.props.onChangeText('https://example.test/bubble.png')
+	const typed = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
+	assert.equal(typed.imageUrl, 'https://example.test/bubble.png', 'the link did not reach the jar')
+	assert.equal(world.storage.cache.imageUrl, 'https://example.test/bubble.png', 'the link was not saved')
+
+	// The preview draws the same picture clipped inside the pill, with the colour
+	// underneath, so a link that will not load still leaves a bubble.
+	const withPicture = makeWorld({ saved: { imageUrl: 'https://example.test/bubble.png' } })
+	const drawn = hosts(render(withPicture.exported.SettingsComponent({}))).filter(
+		node => node.type === 'Image' && node.props?.source?.uri === 'https://example.test/bubble.png',
+	)
+	assert.equal(drawn.length, 2, 'the preview does not draw the picture in both bubbles')
+	const coloured = hosts(render(withPicture.exported.SettingsComponent({}))).filter(node => {
+		const background = node.props?.style?.backgroundColor
+		return typeof background === 'string' && background.startsWith('rgba(43,127,255')
+	})
+	assert.equal(coloured.length, 2, 'the colour is not under the picture')
+	for (const picture of drawn) {
+		assert.equal(typeof picture.props.onError, 'function', 'a picture that fails has no fallback')
+		picture.props.onError()
+	}
+	assert.ok(withPicture.stateCalls.length > 0, 'a picture that fails does not drop itself')
+})
+
 check('the plugin leaves the chat rows alone entirely', () => {
 	// Text colour belongs to his own Role Text Color plugin again, so nothing here
 	// hooks RowManager: a row comes back exactly as the client built it.
@@ -632,38 +753,38 @@ check('the plugin leaves the chat rows alone entirely', () => {
 	assert.equal(copied.includes('role text'), false, `the log still talks about role text: ${copied}`)
 })
 
-check('every style is on the screen, above the colour picker', () => {
+check('the colour styles sit under the colour row, the drawn ones under Styles', () => {
 	const world = makeWorld()
 	const tree = render(world.exported.SettingsComponent({}))
 	const flat = hosts(tree)
-	const names = [
-		'Default',
-		'Graphite',
-		'Cyberpunk',
-		'Mango',
-		'Pulse',
-		'Energy',
-		'Aurora',
-		'Tide',
-		'Plum',
-		'Saffron',
-		'Forest',
-		'Rose',
-		'Indigo',
-	]
 	const where = label =>
 		flat.findIndex(node => texts(node).includes(label) && node.type === 'Text')
 	const colourRow = where('Bubble colour')
-	assert.ok(colourRow > 0, 'the colour picker is not on the screen')
-	for (const name of names) {
+	const stylesHeading = where('Styles')
+	assert.ok(colourRow > 0, 'the colour row is not on the screen')
+	assert.ok(stylesHeading > colourRow, 'the Styles section is not below the colour section')
+	for (const name of ['Default', 'Graphite', 'Cyberpunk', 'Aurora', 'Indigo']) {
 		const at = where(name)
-		assert.ok(at > 0, `the style "${name}" is not on the screen`)
-		assert.ok(at < colourRow, `the style "${name}" is below the colour picker`)
+		assert.ok(at > colourRow && at < stylesHeading, `"${name}" is not in the colour strip`)
 	}
-	// The drawn styles are on the same strip, so the count can grow.
-	for (const drawn of ['Panda', 'Fox', 'Snow day', 'Moonlight', 'Party']) {
-		assert.ok(where(drawn) > 0, `the drawn style "${drawn}" is not on the screen`)
+	for (const drawn of ['Panda', 'Fox', 'Snow day', 'Moonlight', 'Party', 'Egypt', 'Ramadan']) {
+		const at = where(drawn)
+		assert.ok(at > stylesHeading, `"${drawn}" is not in the Styles section`)
 	}
+
+	// Sixty styles, each reachable once: thirteen in the colour strip, forty-seven
+	// in the Styles grid.
+	const names = flat
+		.filter(node => node.type === 'Pressable')
+		.flatMap(node => texts(node))
+		.filter(text => text.length > 1)
+	const counts = new Map()
+	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
+	const presetNames = [...counts.keys()].filter(name => counts.get(name) === 1)
+	assert.ok(
+		presetNames.length >= 60,
+		`only ${presetNames.length} styles are on the screen once each, not sixty`,
+	)
 })
 
 check('picking a style sets the one colour and sends its stops', () => {
@@ -875,16 +996,19 @@ check('the preview draws a drawn style as shapes over its colour', () => {
 	assert.equal(shapesOf('mango').length, 0, 'a plain style drew shapes')
 })
 
-check('the strip carries every style, under a heading per family', () => {
+check('two sections hold all sixty styles: Colour, then Styles', () => {
 	const world = makeWorld()
 	const tree = render(world.exported.SettingsComponent({}))
 	const chips = hosts(tree).filter(
 		node => typeof node.props?.onPress === 'function' && node.props?.style?.width === 60,
 	)
-	assert.equal(chips.length, 60, `the strip has ${chips.length} styles`)
+	assert.equal(chips.length, 60, `the screen has ${chips.length} style chips`)
 	const lines = texts(tree)
-	for (const family of ['Colour', 'Animals and shapes', 'Countries', 'Seasonal']) {
-		assert.ok(lines.includes(family), `the "${family}" heading is missing`)
+	assert.ok(lines.includes('Colour'), 'the Colour heading is missing')
+	assert.ok(lines.includes('Styles'), 'the Styles heading is missing')
+	// He asked for one Styles section, so the family headings are gone from the screen.
+	for (const family of ['Animals and shapes', 'Countries', 'Seasonal']) {
+		assert.equal(lines.includes(family), false, `the "${family}" heading is still there`)
 	}
 })
 
@@ -908,11 +1032,12 @@ check('a flag style is drawn as its bands and a shape of its own', () => {
 check('the custom text colour reaches the jar and the preview', () => {
 	const world = makeWorld()
 	const tree = world.exported.SettingsComponent({})
-	const toggle = hosts(tree).find(node => node.props?.label === 'Custom text colour')
-	assert.ok(toggle, 'the custom text colour row is not on the screen')
-	const control = hosts(toggle).find(node => typeof node.props?.onValueChange === 'function')
-	assert.ok(control, 'the row has no switch')
-	control.props.onValueChange(true)
+	const row = hosts(tree).find(
+		node =>
+			typeof node.props?.onPress === 'function' && texts(node).includes('Custom text colour'),
+	)
+	assert.ok(row, 'the custom text colour row is not on the screen')
+	row.props.onPress()
 	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
 	assert.equal(style.textCustomColor, true)
 
@@ -956,10 +1081,12 @@ check('the preview folds the pill around the text, whatever storage says', () =>
 check('switching the bubble off clears it on the phone', () => {
 	const { exported, nativeCalls } = makeWorld()
 	const tree = exported.SettingsComponent({})
-	const toggle = hosts(tree).find(node => typeof node.props?.onValueChange === 'function')
-	assert.ok(toggle, 'there is no switch to turn the bubble off')
+	const toggle = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Bubble'),
+	)
+	assert.ok(toggle, 'there is no row to turn the bubble off')
 
-	toggle.props.onValueChange(false)
+	toggle.props.onPress()
 
 	const last = nativeCalls[nativeCalls.length - 1]
 	assert.equal(last.name, CLEAR, 'turning the bubble off did not clear it')

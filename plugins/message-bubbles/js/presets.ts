@@ -121,6 +121,13 @@ export function presetsIn(family: Family): Preset[] {
 	return PRESETS.filter(preset => preset.family === family)
 }
 
+/**
+ * Everything drawn: the animals and shapes, the countries and the seasonal styles in
+ * one list, which is the "Styles" section on the screen. He asked for one section
+ * rather than a heading per family.
+ */
+export const STYLE_PRESETS: Preset[] = PRESETS.filter(preset => preset.family !== 'Colour')
+
 /** The preset with this id, or nothing when storage names one that is not here. */
 export function presetById(id: string | undefined | null): Preset | undefined {
 	if (!id) return undefined
