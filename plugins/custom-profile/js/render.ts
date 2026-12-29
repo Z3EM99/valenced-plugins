@@ -285,6 +285,23 @@ function isHis(uri: string, props: Any, me: string | undefined): boolean {
 	return uri.includes(me)
 }
 
+/**
+ * Whether the element's own decoration record names his decoration. The decoration picture element carries no user id at
+ * all - only the record it is drawing - so this is the identity it has: if the record names his asset or his sku, the
+ * picture it is about to draw is his. Another account's record names a different asset, and a shop tile carries no
+ * record, so neither can qualify.
+ */
+function recordNamesHis(props: Any, ring: { asset: string; sku: string; }): boolean {
+	for (const record of [props?.avatarDecoration, props?.avatarDecorationData]) {
+		if (!record || typeof record !== 'object') continue
+		const asset = typeof (record as Any).asset === 'string' ? (record as Any).asset : undefined
+		const sku = typeof (record as Any).skuId === 'string' ? (record as Any).skuId : undefined
+		if (asset && (asset === ring.asset || asset === ring.sku)) return true
+		if (sku && (sku === ring.sku || sku === ring.asset)) return true
+	}
+	return false
+}
+
 const ringSaid = new Set<string>()
 
 /**
@@ -2090,13 +2107,18 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.avatar } }
 						} else if (uri.includes('/banners/') && uri.includes(me) && profile.banner) {
 							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: profile.banner } }
-						} else if (worn && /avatar-decoration/.test(uri) && isHis(uri, props, me)) {
-							// Said once with the element's own props, so a log settles which element this was
-							if (!ringSaid.has('rewrite')) {
-								ringSaid.add('rewrite')
-								log(`decoration picture: replaced ${uri.slice(0, 60)} at ${Object.keys(props).slice(0, 14).join(',')}`)
+						} else if (worn && /avatar-decoration|collectibles-shop/.test(uri)) {
+							// Two ways to qualify: the element names him, or the decoration record it carries is his.
+							// A shop tile carries no decoration record and another account's record names another asset.
+							const byId = isHis(uri, props, me)
+							const byRecord = !byId && recordNamesHis(props, worn)
+							if (byId || byRecord) {
+								if (!ringSaid.has('rewrite')) {
+									ringSaid.add('rewrite')
+									log(`decoration picture: replaced ${uri.slice(0, 60)} at ${Object.keys(props).slice(0, 14).join(',')} by ${byId ? 'the id' : 'the record'}`)
+								}
+								next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: worn.url } }
 							}
-							next = { ...next, source: { ...(typeof source === 'object' ? source : {}), uri: worn.url } }
 						}
 					}
 					// The banner element: the record's marker, with the picture saved here
