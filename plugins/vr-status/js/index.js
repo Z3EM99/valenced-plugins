@@ -640,6 +640,24 @@
       noteError("open", error);
     }
   }
+  var picking = false;
+  async function resumeFromClipboard() {
+    if (picking) return false;
+    const saved = settings();
+    if (!saved.verifier || !saved.state) return false;
+    if (phase !== "waiting" && phase !== "error") return false;
+    if (Date.now() - saved.pendingAt > PENDING_TTL_MS) return false;
+    picking = true;
+    try {
+      const text2 = await readClipboard();
+      if (!text2.includes("code=")) return false;
+      if (!text2.includes(saved.state)) return false;
+      log("login: the copied link is the one we were waiting for");
+      return await completeLogin(text2);
+    } finally {
+      picking = false;
+    }
+  }
   async function completeLogin(pasted) {
     const saved = settings();
     try {
@@ -750,14 +768,26 @@
     },
     start({ cleanup, jsonStorage }) {
       bind(jsonStorage);
-      log(`VR Status ${"1.1.0"} started`);
+      log(`VR Status ${"1.1.1"} started`);
       const storage2 = jsonStorage;
       if (storage2 && storage2.loaded === false && typeof storage2.get === "function") {
         Promise.resolve(storage2.get()).then(() => resume()).catch((error) => log(`storage: ${String(error)}`));
       } else {
         resume();
       }
+      let subscription = null;
+      try {
+        subscription = ReactNative?.AppState?.addEventListener?.("change", (state) => {
+          if (state === "active") void resumeFromClipboard();
+        });
+      } catch (error) {
+        noteError("clipboard watch", error);
+      }
       cleanup(() => {
+        try {
+          subscription?.remove?.();
+        } catch {
+        }
         stopForGood();
         bind(null);
       });

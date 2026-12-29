@@ -5,7 +5,7 @@
 	"description": "Shows the Meta Quest headset badge on your profile while the plugin is on.",
 	"author": "Z3EM_EGY",
 	"icon": "EyeIcon",
-	"version": "1.1.0",
+	"version": "1.1.1",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

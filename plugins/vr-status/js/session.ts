@@ -23,7 +23,7 @@ import {
 	randomState,
 	refreshToken,
 } from './api'
-import { log, noteError } from './log'
+import { log, noteError, readClipboard } from './log'
 import { settings, update } from './store'
 import { Linking } from './runtime'
 
@@ -210,6 +210,36 @@ export function beginLogin(): void {
 		}
 	} catch (error) {
 		noteError('open', error)
+	}
+}
+
+let picking = false
+
+/**
+ * He is back in Discord with the redirect on the clipboard.
+ *
+ * The browser cannot hand the URL back to the app, so this is the closest the
+ * flow gets to automatic: when a login is pending and the clipboard holds the
+ * redirect that matches its state, the code is taken from there. The state check
+ * is what makes it safe: a link that is not this login's is ignored, not sent.
+ */
+export async function resumeFromClipboard(): Promise<boolean> {
+	if (picking) return false
+
+	const saved = settings()
+	if (!saved.verifier || !saved.state) return false
+	if (phase !== 'waiting' && phase !== 'error') return false
+	if (Date.now() - saved.pendingAt > PENDING_TTL_MS) return false
+
+	picking = true
+	try {
+		const text = await readClipboard()
+		if (!text.includes('code=')) return false
+		if (!text.includes(saved.state)) return false
+		log('login: the copied link is the one we were waiting for')
+		return await completeLogin(text)
+	} finally {
+		picking = false
 	}
 }
 

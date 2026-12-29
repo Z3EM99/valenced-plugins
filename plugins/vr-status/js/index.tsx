@@ -10,9 +10,10 @@
  * Every one of those is what the versions up to 1.0.8 did, and every one of
  * them ended in a reload prompt or a login loop.
  */
-import { log } from './log'
+import { log, noteError } from './log'
 import SettingsComponent from './settings'
-import { resume, stopForGood } from './session'
+import { resume, resumeFromClipboard, stopForGood } from './session'
+import { ReactNative } from './runtime'
 import { bind, DEFAULTS } from './store'
 import type { Settings } from './store'
 
@@ -37,7 +38,23 @@ export default plugin<{ jsonStorage: Settings }>({
 			resume()
 		}
 
+		// The browser cannot hand the redirect back, so when he returns to the app
+		// the clipboard is checked for it. Nothing else is ever read from it.
+		let subscription: any = null
+		try {
+			subscription = ReactNative?.AppState?.addEventListener?.('change', (state: string) => {
+				if (state === 'active') void resumeFromClipboard()
+			})
+		} catch (error) {
+			noteError('clipboard watch', error)
+		}
+
 		cleanup(() => {
+			try {
+				subscription?.remove?.()
+			} catch {
+				// Already gone.
+			}
 			stopForGood()
 			bind(null)
 		})
