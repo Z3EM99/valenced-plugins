@@ -34,11 +34,11 @@ import {
 	gradientStops,
 	isGradient,
 	mixStops,
+	patternShapes,
 	presetById,
 } from './presets'
-import { paddingYDp } from './style'
+import { bubbleColourOf, paddingYDp } from './style'
 import { copyLog, log, once } from './log'
-import { type HookState, rowHookReason, rowHookState, syncRowHook } from './hook'
 import { pushStyle } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
@@ -364,12 +364,13 @@ function localAccount(): { name: string; avatar: string | null } {
 
 function BubblePreview({ current }: { current: Settings }) {
 	const me = localAccount()
-	// The jar accepts avatarInside and ignores it: every avatar stays outside the pill.
-	// The preview draws the same thing, so the two never disagree.
-	const inside = false
+	// The avatar always stays outside the pill, which is what the jar draws.
 	const on = current.bubbleOn !== false
 	const preset = presetById(current.preset)
 	const stops = gradientStops(preset)
+	// The drawn styles: our own shapes over the colour, painted with plain views.
+	const shapes = patternShapes(preset?.pattern)
+	const accent = withTransparency(preset?.accent ?? '#FFFFFF', current.fill)
 
 	const bubble = (fill: string, border: string, children: any) =>
 		React.createElement(
@@ -399,26 +400,51 @@ function BubblePreview({ current }: { current: Settings }) {
 					gap: 6,
 				},
 			},
-			stops.length > 0
+			stops.length > 0 || shapes.length > 0
 				? [
-						React.createElement(
-							View,
-							{ key: 'gradient', style: st.gradient },
-							Array.from({ length: GRADIENT_STEPS }, (_, index) =>
-								React.createElement(View, {
-									key: `stop-${index}`,
-									style: {
-										flex: 1,
-										backgroundColor: withTransparency(
-											mixStops(stops, index / Math.max(1, GRADIENT_STEPS - 1)),
-											current.fill,
-										),
-									},
-								}),
-							),
-						),
+						stops.length > 0
+							? React.createElement(
+									View,
+									{ key: 'gradient', style: st.gradient },
+									Array.from({ length: GRADIENT_STEPS }, (_, index) =>
+										React.createElement(View, {
+											key: `stop-${index}`,
+											style: {
+												flex: 1,
+												backgroundColor: withTransparency(
+													mixStops(stops, index / Math.max(1, GRADIENT_STEPS - 1)),
+													current.fill,
+												),
+											},
+										}),
+									),
+								)
+							: null,
+						shapes.length > 0
+							? React.createElement(
+									View,
+									{ key: 'pattern', style: st.pattern },
+									shapes.map((shape, index) =>
+										React.createElement(View, {
+											key: `shape-${index}`,
+											style: {
+												position: 'absolute',
+												left: `${Math.round(shape.x * 100)}%`,
+												top: `${Math.round(shape.y * 100)}%`,
+												width: shape.w,
+												height: shape.h,
+												borderRadius: shape.ring ? shape.w / 2 : 3,
+												borderWidth: shape.ring ? 2 : 0,
+												borderColor: accent,
+												backgroundColor: shape.ring ? 'transparent' : accent,
+												transform: [{ rotate: `${shape.rotate}deg` }],
+											},
+										}),
+									),
+								)
+							: null,
 						...(Array.isArray(children) ? children : [children]),
-					]
+					].filter(Boolean)
 				: children,
 		)
 
@@ -435,28 +461,7 @@ function BubblePreview({ current }: { current: Settings }) {
 			React.createElement(Text, { style: st.previewName }, name),
 			React.createElement(Text, { style: st.previewTime }, 'Today at 9:12 PM'),
 		)
-		const textEl = React.createElement(
-			Text,
-			{
-				style: current.textCustomColor
-					? [st.previewText, { color: current.textColor }]
-					: st.previewText,
-			},
-			text,
-		)
-
-		if (inside) {
-			return React.createElement(
-				View,
-				{ style: st.previewRow },
-				React.createElement(
-					View,
-					{ style: { flex: 1 } },
-					head,
-					bubble(fill, border, [avatar, textEl]),
-				),
-			)
-		}
+		const textEl = React.createElement(Text, { style: st.previewText }, text)
 
 		return React.createElement(
 			View,
@@ -466,10 +471,9 @@ function BubblePreview({ current }: { current: Settings }) {
 		)
 	}
 
-	// The first line is the user's own message, so it takes the user's colour; the
-	// second is someone else's and takes everyone else's colour.
-	const myFill = current.mine
-	const otherFill = current.others
+	// One colour for every bubble: his own message and the other person's take the
+	// same fill, which is what he asked for.
+	const fill = bubbleColourOf(current)
 
 	return React.createElement(
 		View,
@@ -488,14 +492,14 @@ function BubblePreview({ current }: { current: Settings }) {
 								width: 24,
 								height: 24,
 								borderRadius: 12,
-								backgroundColor: myFill,
+								backgroundColor: fill,
 							},
 						],
 					}),
-			myFill,
+			fill,
 			'Are we still on for tonight?',
 		),
-		line('user', stockAvatar(24), otherFill, 'Yes, nine works for me.'),
+		line('user', stockAvatar(24), fill, 'Yes, nine works for me.'),
 	)
 }
 
@@ -641,6 +645,9 @@ const LOOP_AFTER = 30
 export default function SettingsScreen() {
 	const [current, setCurrent] = React.useState<Settings>(() => settings())
 	const draws = React.useRef(0)
+	// Our own writes, counted so a draw count can be read: draws without writes are
+	// the client redrawing, and draws with writes are ours.
+	const writes = React.useRef(0)
 	const said = React.useRef(false)
 	const openedAt = React.useRef(0)
 	if (draws.current === 0) openedAt.current = Date.now()
@@ -659,9 +666,7 @@ export default function SettingsScreen() {
 		}
 	}
 	const [page, setPage] = React.useState<'main' | 'blacklist'>('main')
-	const [picking, setPicking] = React.useState<
-		null | 'mine' | 'others' | 'border' | 'text'
-	>(null)
+	const [picking, setPicking] = React.useState<null | 'colour' | 'border'>(null)
 
 	// Every change goes to the jar as well as into storage: the bubble is drawn on
 	// the Android side, so the settings are only real once they have been sent.
@@ -674,18 +679,15 @@ export default function SettingsScreen() {
 		if (keys.every(key => before[key] === patch[key])) return
 
 		const next = update(patch)
+		writes.current += 1
 		setCurrent(next)
 		pushStyle(next)
-		// The row hook follows the saved switch, and only moves when the saved answer
-		// changes, so no amount of redrawing can flap it on and off.
-		syncRowHook()
-		setHook(rowHookState())
 	}, [])
 
 	const colourRow = (
 		label: string,
 		value: string,
-		which: 'mine' | 'others' | 'border' | 'text',
+		which: 'colour' | 'border',
 		first?: boolean,
 	) =>
 		React.createElement(
@@ -702,12 +704,11 @@ export default function SettingsScreen() {
 			}),
 		)
 
-	// A style sets both colours at once: his own messages and everyone else's, with the
-	// gradient stops when the style has them. Picking a colour by hand afterwards clears
-	// the selection, so the screen never claims a style it is not showing.
+	// A style sets the one colour, with the gradient stops when the style has them.
+	// Picking a colour by hand afterwards clears the selection, so the screen never
+	// claims a style it is not showing.
 	const pickPreset = React.useCallback((preset: Preset) => {
-		const colour = firstStop(preset)
-		apply({ preset: preset.id, mine: colour, others: colour })
+		apply({ preset: preset.id, colour: firstStop(preset) })
 	}, [])
 
 	// One line per open, not one per draw: the client redraws this screen whenever
@@ -720,9 +721,11 @@ export default function SettingsScreen() {
 	if (!said.current && draws.current > LOOP_AFTER) {
 		said.current = true
 		// The window matters: thirty draws in two seconds is a loop, thirty spread
-		// over a sheet animation is the host redrawing and is not.
+		// over a sheet animation is the host redrawing and is not. The write count
+		// says which of the two it is: our own writes are counted, so a draw count
+		// with almost no writes behind it is the client redrawing on its own.
 		log(
-			`settings: drew ${draws.current} times in ${Date.now() - openedAt.current}ms of one open`,
+			`settings: drew ${draws.current} times in ${Date.now() - openedAt.current}ms of one open, ${writes.current} from us`,
 		)
 	}
 
@@ -730,16 +733,6 @@ export default function SettingsScreen() {
 	// open, a store changing elsewhere - and every one of those draws rebuilt this
 	// whole tree. Built once per change now: a host redraw gets the same elements
 	// back, and React does nothing with them.
-	// The row builder is found asynchronously, so the row that says whether the hook
-	// is attached has to be told when that changes rather than read once.
-	const [hook, setHook] = React.useState<HookState>(() => rowHookState())
-	React.useEffect(() => {
-		if (hook === 'attached' || hook === 'failed' || hook === 'off') return
-		const timer = setTimeout(() => setHook(rowHookState()), 1500)
-		return () => clearTimeout(timer)
-	}, [hook])
-	const hookReason = rowHookReason()
-	const hookOn = hook === 'attached'
 
 	const screen = React.useMemo(() => {
 	try {
@@ -817,18 +810,8 @@ export default function SettingsScreen() {
 						),
 					),
 				),
-				colourRow('My messages', current.mine, 'mine'),
-				// If the two colours are the same, no bubble can look different, and that
-				// is worth saying rather than leaving him to work it out from the chat.
-				!current.preset &&
-				String(current.mine).toUpperCase() === String(current.others).toUpperCase()
-					? React.createElement(
-							Text,
-							{ style: st.hint },
-							'Both colours are the same, so your messages look like everyone else’s.',
-						)
-					: null,
-				colourRow("Other people's", current.others, 'others'),
+				// One colour for every bubble, his own messages included.
+				colourRow('Bubble colour', bubbleColourOf(current), 'colour'),
 				// The jar paints the fill and the border at these two percentages now,
 				// so both sliders change the pill on the phone, not only the preview.
 				React.createElement(Slider, {
@@ -866,78 +849,6 @@ export default function SettingsScreen() {
 				// does not accept a control that does nothing.
 			),
 
-			React.createElement(Section, { label: 'Text' }),
-			React.createElement(
-				Card,
-				null,
-				// The role switch is only offered when the row hook is really on: it is
-				// the same RowManager route his Role Text Color plugin uses, and a
-				// switch for a hook that never attached would do nothing.
-				// The row always shows, and it says what is true: the hook is attached,
-				// or it is on its way, or it could not attach and why.
-				// A press row, not a switch: a switch on this client reports its state
-				// back on redraw, and this row both writes a setting and changes what it
-				// says about the hook, which is what had it flipping once a second.
-				React.createElement(
-					Pressable,
-					{
-						style: st.pressRow,
-						// Read the saved value, not the one captured when this screen was
-						// drawn, so a second tap always means the opposite of what is saved.
-						onPress: () => apply({ textRoleColor: settings().textRoleColor !== true }),
-					},
-					React.createElement(Text, { style: st.label }, 'Role text colour'),
-					React.createElement(
-						Text,
-						{ style: st.value },
-						current.textRoleColor ? 'On' : 'Off',
-					),
-				),
-				current.textRoleColor
-					? React.createElement(
-							Text,
-							{ style: st.hint },
-							hookOn
-								? 'On, and message rows are hooked.'
-								: hook === 'failed'
-									? `On, but the row hook is not attached: ${hookReason}.`
-									: 'On, attaching to message rows...',
-						)
-					: null,
-				React.createElement(
-					Row,
-					{ label: 'Custom text colour', first: false },
-					Switch
-						? React.createElement(Switch, {
-								value: current.textCustomColor,
-								onValueChange: (textCustomColor: boolean) =>
-									apply({ textCustomColor }),
-							})
-						: React.createElement(
-								Text,
-								{ style: st.hint },
-								current.textCustomColor ? 'On' : 'Off',
-							),
-				),
-				current.textCustomColor
-					? colourRow('Text colour', current.textColor, 'text')
-					: null,
-				hookOn && current.textCustomColor && current.textRoleColor
-					? React.createElement(
-							Text,
-							{ style: st.hint },
-							'Both are on, so the custom colour wins.',
-						)
-					: null,
-				current.bubbleOn && (current.textRoleColor || current.textCustomColor)
-					? React.createElement(
-							Text,
-							{ style: st.hint },
-							'While the bubble is on, the bubble paints the text colour, so it stays readable on the pill.',
-						)
-					: null,
-			),
-
 			current.bubbleOn
 				? null
 				: React.createElement(
@@ -954,23 +865,14 @@ export default function SettingsScreen() {
 		),
 		React.createElement(ColourWheel, {
 			visible: picking !== null,
-			colour:
-				picking === 'mine'
-					? current.mine
-					: picking === 'border'
-						? current.borderColour
-						: picking === 'text'
-							? current.textColor
-							: current.others,
+			colour: picking === 'border' ? current.borderColour : bubbleColourOf(current),
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
 				// A colour of his own means the style is his own: the preset comes off, so
 				// the strip cannot claim a style the bubbles are not showing.
-				if (picking === 'mine') apply({ mine: clean, preset: '' })
-				else if (picking === 'border') apply({ borderColour: clean })
-				else if (picking === 'text') apply({ textColor: clean })
-				else apply({ others: clean, preset: '' })
+				if (picking === 'border') apply({ borderColour: clean })
+				else apply({ colour: clean, preset: '' })
 			},
 			onClose: () => setPicking(null),
 		}),
@@ -989,7 +891,7 @@ export default function SettingsScreen() {
 			),
 		)
 	}
-	}, [current, picking, hook, hookReason])
+	}, [current, picking])
 
 	return screen
 }
@@ -1074,6 +976,7 @@ const st = styles({
 	presetSplit: { flex: 1, flexDirection: 'row' },
 	presetName: { color: C.muted, fontSize: 9.5 },
 	gradient: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row' },
+	pattern: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
 	previewCard: { backgroundColor: C.card, borderRadius: 14, padding: 10, gap: 8 },
 	previewRow: { flexDirection: 'row', gap: 8 },
 	previewHead: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },

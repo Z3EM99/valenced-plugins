@@ -28,6 +28,7 @@ import {
 	gradientStops,
 	isGradient,
 	mixStops,
+	patternShapes,
 	presetById,
 } from '../js/presets.ts'
 
@@ -107,46 +108,32 @@ check('a blacklisted server and a blacklisted DM are both left alone', () => {
 
 /* -------------------------------------------------------------- colour --- */
 
-check('Custom mode: mine and everyone else, separately', () => {
-	const current = { ...base, mode: 'custom', mine: '#7C5CFF', others: '#2B7FFF' }
-	assert.equal(bubbleColour(current, {}, true), '#7C5CFF')
-	assert.equal(bubbleColour(current, {}, false), '#2B7FFF')
+check('one colour for every bubble, his own included', () => {
+	const current = { ...base, mode: 'custom', colour: '#FF3382' }
+	assert.equal(bubbleColour(current, {}, true), '#FF3382')
+	assert.equal(bubbleColour(current, {}, false), '#FF3382', 'the other person took another colour')
 	assert.equal(
 		bubbleColour(current, { roleColour: '#23A55A' }, false),
-		'#2B7FFF',
+		'#FF3382',
 		'a role colour is not used in Custom mode',
 	)
 })
 
-check('Role mode: everyone else takes their top role colour', () => {
-	const current = { ...base, mode: 'role', mine: '#7C5CFF', others: '#2B7FFF' }
+check('Role mode takes the sender role colour, and falls back to the one colour', () => {
+	const current = { ...base, mode: 'role', colour: '#FF3382' }
 	assert.equal(bubbleColour(current, { roleColour: '#23A55A' }, false), '#23A55A')
-	assert.equal(
-		bubbleColour(current, { roleColour: null }, false),
-		'#2B7FFF',
-		'no role falls back to the everyone-else colour',
-	)
-	assert.equal(
-		bubbleColour(current, {}, false),
-		'#2B7FFF',
-		'a DM has no roles, so it falls back too',
-	)
-	assert.equal(
-		bubbleColour(current, { roleColour: '#23A55A' }, true),
-		'#23A55A',
-		'the user\u2019s own bubbles take their own top role colour too',
-	)
-	assert.equal(
-		bubbleColour(current, { roleColour: null }, true),
-		'#7C5CFF',
-		'with no coloured role the user falls back to My bubbles',
-	)
+	assert.equal(bubbleColour(current, { roleColour: null }, false), '#FF3382', 'no role falls back')
+	assert.equal(bubbleColour(current, {}, false), '#FF3382', 'a DM falls back too')
+	assert.equal(bubbleColour(current, { roleColour: '#23A55A' }, true), '#23A55A')
+	assert.equal(bubbleColour(current, { roleColour: null }, true), '#FF3382')
 })
 
 check('a broken colour in storage cannot paint an invisible bubble', () => {
-	const current = { ...base, mine: 'red', others: '' }
-	assert.equal(bubbleColour(current, {}, true), '#7C5CFF')
-	assert.equal(bubbleColour(current, {}, false), '#2B7FFF')
+	for (const colour of ['red', '', undefined]) {
+		const current = { ...base, colour }
+		assert.equal(bubbleColour(current, {}, true), '#2B7FFF')
+		assert.equal(bubbleColour(current, {}, false), '#2B7FFF')
+	}
 })
 
 /* ------------------------------------------------------------- decision --- */
@@ -259,28 +246,26 @@ const styled = over => ({ ...DEFAULTS, ...over })
 check('the style is the JSON the jar parses', () => {
 	const style = JSON.parse(nativeStyle(styled({})))
 	assert.deepEqual(Object.keys(style).sort(), [
-		'avatarInside',
 		'border',
 		'color',
 		'enabled',
 		'fill',
-		'meId',
 		'mineColor',
 		'mineGradient',
 		'othersGradient',
 		'padding',
 		'paddingY',
+		'pattern',
+		'patternColor',
 		'radius',
-		'roleColor',
 		'strokeColor',
 		'strokeWidth',
-		'textColor',
-		'textCustomColor',
-		'textRoleColor',
 	])
 	assert.equal(style.enabled, true)
-	assert.equal(style.color, '#2B7FFF', "everyone else's bubble")
-	assert.equal(style.mineColor, '#7C5CFF', 'his own bubble')
+	// One colour for every bubble: both keys carry the same value, so nothing
+	// downstream has to work out which message is his.
+	assert.equal(style.color, '#2B7FFF')
+	assert.equal(style.mineColor, '#2B7FFF')
 	assert.equal(style.radius, 16)
 	assert.equal(style.strokeWidth, 0)
 	assert.equal(style.padding, 8, 'the jar hugs the text, so it needs room inside')
@@ -315,8 +300,9 @@ check('the vertical padding is the jar rule, in the style and in the preview', (
 })
 
 check('the thirteen styles are the ones he asked for, named as TikTok names them', () => {
+	// The thirteen he named come first, in his order, and the drawn styles follow.
 	const names = PRESETS.map(preset => preset.name)
-	assert.deepEqual(names, [
+	assert.deepEqual(names.slice(0, 13), [
 		'Default',
 		'Graphite',
 		'Cyberpunk',
@@ -331,6 +317,14 @@ check('the thirteen styles are the ones he asked for, named as TikTok names them
 		'Rose',
 		'Indigo',
 	])
+	assert.ok(PRESETS.length >= 25, `only ${PRESETS.length} styles`)
+	const drawn = PRESETS.filter(preset => preset.pattern)
+	assert.ok(drawn.length >= 12, `only ${drawn.length} drawn styles`)
+	for (const preset of drawn) {
+		assert.ok(preset.name.length > 0, 'a drawn style has no name')
+		assert.ok(preset.stops.length >= 1, `${preset.name} has no colour`)
+		assert.match(preset.accent ?? '', /^#[0-9A-F]{6}$/, `${preset.name} has no accent colour`)
+	}
 	assert.equal(new Set(PRESETS.map(preset => preset.id)).size, PRESETS.length, 'two ids are the same')
 	for (const preset of PRESETS) {
 		assert.ok(preset.stops.length >= 1, `${preset.name} has no colour`)
@@ -338,30 +332,141 @@ check('the thirteen styles are the ones he asked for, named as TikTok names them
 			assert.match(stop, /^#[0-9A-F]{6}$/, `${preset.name} has a stop that is not a colour`)
 		}
 	}
-	assert.deepEqual(PRESETS.filter(preset => isGradient(preset)).map(preset => preset.name), [
-		'Cyberpunk',
-		'Aurora',
-		'Tide',
-	])
+	assert.deepEqual(
+		PRESETS.slice(0, 13)
+			.filter(preset => isGradient(preset))
+			.map(preset => preset.name),
+		['Cyberpunk', 'Aurora', 'Tide'],
+	)
 })
 
 check('a style sends its colours and its stops, and a solid one sends no stops', () => {
 	const aurora = JSON.parse(nativeStyle(styled({ preset: 'aurora' })))
-	assert.equal(aurora.mineColor, '#3B82F6', 'the first stop is not the colour')
-	assert.equal(aurora.color, '#3B82F6', 'the other people colour is not the first stop')
-	assert.deepEqual(aurora.mineGradient, ['#3B82F6', '#8B5CF6'])
-	assert.deepEqual(aurora.othersGradient, ['#3B82F6', '#8B5CF6'])
+	assert.equal(aurora.mineColor, '#60A5FA', 'the first stop is not the colour')
+	assert.equal(aurora.color, '#60A5FA', 'the one colour is not the first stop')
+	assert.deepEqual(aurora.mineGradient, ['#60A5FA', '#A78BFA'])
+	assert.deepEqual(aurora.othersGradient, ['#60A5FA', '#A78BFA'])
 
 	const mango = JSON.parse(nativeStyle(styled({ preset: 'mango' })))
 	assert.equal(mango.mineColor, '#F59E0B')
 	assert.deepEqual(mango.mineGradient, [], 'a solid style sent gradient stops')
 
-	// No style picked, and a stored id that is not one of ours: the colours he set stand.
+	// No style picked, and a stored id that is not one of ours: the colour he set stands.
 	for (const preset of ['', 'gone']) {
-		const style = JSON.parse(nativeStyle(styled({ preset, mine: '#123456', others: '#654321' })))
+		const style = JSON.parse(nativeStyle(styled({ preset, colour: '#123456' })))
 		assert.equal(style.mineColor, '#123456', `preset "${preset}" overrode his own colour`)
+		assert.equal(style.color, '#123456', `preset "${preset}" split the two colours`)
 		assert.deepEqual(style.mineGradient, [])
 	}
+})
+
+/* ------------------------------------------------------- readability --- */
+
+/** The WCAG relative luminance of a #RRGGBB colour. */
+function luminance(hex) {
+	const channel = value => {
+		const part = value / 255
+		return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
+	}
+	const clean = hex.replace('#', '')
+	return (
+		0.2126 * channel(Number.parseInt(clean.slice(0, 2), 16)) +
+		0.7152 * channel(Number.parseInt(clean.slice(2, 4), 16)) +
+		0.0722 * channel(Number.parseInt(clean.slice(4, 6), 16))
+	)
+}
+
+/** The contrast ratio between two colours, 1 to 21. */
+function contrast(a, b) {
+	const one = luminance(a)
+	const two = luminance(b)
+	const high = Math.max(one, two)
+	const low = Math.min(one, two)
+	return (high + 0.05) / (low + 0.05)
+}
+
+check('every drawn style leaves a readable text colour, pattern colour included', () => {
+	// The jar picks one text colour for the whole pill from the worst stop, and it does
+	// not know the pattern is there. So for each drawn style one text colour has to read
+	// on every stop AND on the pattern, and the pattern has to be far enough from the
+	// stops to be seen at all. Where a pair failed, the style's colours were changed,
+	// not this rule.
+	const WHITE = '#FFFFFF'
+	const INK = '#111214'
+	for (const preset of PRESETS.filter(one => one.pattern)) {
+		const white = Math.min(...preset.stops.map(stop => contrast(WHITE, stop)))
+		const ink = Math.min(...preset.stops.map(stop => contrast(INK, stop)))
+		const text = white >= ink ? WHITE : INK
+		const onText = Math.min(
+			...[...preset.stops, preset.accent].map(colour => contrast(text, colour)),
+		)
+		const shape = Math.min(...preset.stops.map(stop => contrast(preset.accent, stop)))
+		assert.ok(
+			onText >= 4.5,
+			`${preset.name}: the best text colour only reaches ${onText.toFixed(2)}:1`,
+		)
+		assert.ok(
+			shape >= 1.35,
+			`${preset.name}: the pattern is only ${shape.toFixed(2)}:1 from a stop, so it cannot be seen`,
+		)
+	}
+})
+
+check('all thirteen colour styles leave a readable text colour', () => {
+	// These are his names and his colours. Two of them needed a hand to reach the same
+	// bar the drawn styles meet, and the two are recorded here by name and by colour so a
+	// later edit cannot quietly undo them.
+	const WHITE = '#FFFFFF'
+	const INK = '#111214'
+	for (const preset of PRESETS.slice(0, 13)) {
+		const white = Math.min(...preset.stops.map(stop => contrast(WHITE, stop)))
+		const ink = Math.min(...preset.stops.map(stop => contrast(INK, stop)))
+		assert.ok(
+			Math.max(white, ink) >= 4.5,
+			`${preset.name} only reaches ${Math.max(white, ink).toFixed(2)}:1`,
+		)
+	}
+	assert.deepEqual(PRESETS.find(one => one.id === 'cyberpunk').stops, ['#7C3AED', '#BE185D'])
+	assert.deepEqual(PRESETS.find(one => one.id === 'aurora').stops, ['#60A5FA', '#A78BFA'])
+})
+
+check('every drawn style has shapes to draw, and a plain one has none', () => {
+	for (const preset of PRESETS.filter(one => one.pattern)) {
+		const shapes = patternShapes(preset.pattern)
+		assert.ok(shapes.length >= 3, `${preset.name} draws ${shapes.length} shapes`)
+		for (const shape of shapes) {
+			assert.ok(shape.x >= 0 && shape.x <= 1, `${preset.name} has a shape off the pill`)
+			assert.ok(shape.y >= 0 && shape.y <= 1, `${preset.name} has a shape off the pill`)
+			assert.ok(shape.w > 0 && shape.h > 0, `${preset.name} has a shape with no size`)
+		}
+	}
+	for (const preset of PRESETS.filter(one => !one.pattern)) {
+		assert.deepEqual(patternShapes(undefined), [])
+	}
+})
+
+check('every drawn style sends its id and its shape colour, and a plain one sends none', () => {
+	// The jar draws by style id, so the id it receives has to be the one it knows, and the
+	// colour of the shape has to be the one the style was checked for.
+	for (const preset of PRESETS.filter(one => one.pattern)) {
+		const style = JSON.parse(nativeStyle(styled({ preset: preset.id })))
+		assert.equal(style.pattern, preset.id, `${preset.name} sent the pattern ${style.pattern}`)
+		assert.equal(style.patternColor, preset.accent, `${preset.name} sent another shape colour`)
+	}
+	for (const preset of PRESETS.filter(one => !one.pattern)) {
+		const style = JSON.parse(nativeStyle(styled({ preset: preset.id })))
+		assert.equal(style.pattern, '', `${preset.name} sent a pattern`)
+	}
+})
+
+check('a drawn style sends its shape and the colour of the shape', () => {
+	const panda = JSON.parse(nativeStyle(styled({ preset: 'panda' })))
+	assert.equal(panda.pattern, 'panda', 'the jar is sent a shape kind, not the style id')
+	assert.equal(panda.patternColor, '#9AA0A8')
+
+	const plain = JSON.parse(nativeStyle(styled({ preset: 'mango' })))
+	assert.equal(plain.pattern, '')
+	assert.equal(plain.patternColor, '#FFFFFF', 'a plain style sent a shape colour')
 })
 
 check('a gradient mixes between its stops and lands on both ends', () => {
@@ -398,8 +503,7 @@ check('the jar is never sent a value it cannot read', () => {
 			styled({
 				radius: 900,
 				borderWidth: -4,
-				others: 'not a colour',
-				mine: '#GGGGGG',
+				colour: 'not a colour',
 				borderColour: '#GGGGGG',
 			}),
 		),
@@ -407,7 +511,7 @@ check('the jar is never sent a value it cannot read', () => {
 	assert.equal(wild.radius, 34, 'radius is clamped to the slider range')
 	assert.equal(wild.strokeWidth, 0, 'a negative border is no border')
 	assert.equal(wild.color, '#2B7FFF', 'an unreadable colour falls back to the approved one')
-	assert.equal(wild.mineColor, '#7C5CFF', 'and so does his own')
+	assert.equal(wild.mineColor, '#2B7FFF', 'and the two colours stay the same')
 	assert.equal(wild.strokeColor, '#00000000')
 	assert.equal(wild.padding, 8, 'a padding of nothing falls back to the jar default')
 })
@@ -418,58 +522,13 @@ check('a padding he sets is what is sent', () => {
 	assert.equal(JSON.parse(nativeStyle(styled({ padding: 400 }))).padding, 24)
 })
 
-check('the avatar switch is a boolean in the payload', () => {
-	assert.equal(JSON.parse(nativeStyle(DEFAULTS)).avatarInside, false)
-	assert.equal(JSON.parse(nativeStyle(styled({ avatarInside: true }))).avatarInside, true)
-	assert.equal(JSON.parse(nativeStyle(styled({ avatarInside: 'yes' }))).avatarInside, false)
-})
-
-check('the signed-in id is carried, or an empty string', () => {
-	// The jar sees the message's author but not who is signed in, so "my messages"
-	// is a comparison only JS can supply. Nothing to supply means an empty string,
-	// never a guess and never a missing key.
-	assert.equal(JSON.parse(nativeStyle(DEFAULTS)).meId, '')
-	assert.equal(
-		JSON.parse(nativeStyle(DEFAULTS, '123456789012345678')).meId,
-		'123456789012345678',
-	)
-	assert.equal(JSON.parse(nativeStyle(DEFAULTS, 42)).meId, '')
-	assert.equal(JSON.parse(nativeStyle(DEFAULTS, null)).meId, '')
-})
-
-check('the switches are sent as booleans, never as words', () => {
-	const off = JSON.parse(nativeStyle(styled({})))
-	assert.equal(off.textCustomColor, false)
-
-	const on = JSON.parse(nativeStyle(styled({ textCustomColor: true })))
-	assert.equal(on.textCustomColor, true)
-
-	// Storage that has been hand-edited, or written by an older build, still sends a
-	// boolean: the jar decides by true, and "yes" is not true.
-	const odd = JSON.parse(nativeStyle(styled({ textCustomColor: 'true' })))
-	assert.equal(odd.textCustomColor, false)
-
-	assert.equal(
-		JSON.parse(nativeStyle(styled({ textColor: 'not a colour' }))).textColor,
-		'#DBDEE1',
-	)
-})
-
-check('the bubble role colour is never asked for, whatever storage says', () => {
-	// A bubble that takes a role colour is not something this client offers, so the
-	// key is sent false and there is no control for it. A cache written by an older
-	// build that says true must not bring it back.
-	assert.equal(JSON.parse(nativeStyle(styled({ roleColor: true }))).roleColor, false)
-})
-
-check('the role text switch is carried to the jar as a boolean', () => {
-	// The colour itself is drawn by the row hook in JS; the jar is told the switch so
-	// both halves agree on what is on.
-	assert.equal(JSON.parse(nativeStyle(DEFAULTS)).textRoleColor, false)
-	assert.equal(
-		JSON.parse(nativeStyle(styled({ textRoleColor: true }))).textRoleColor,
-		true,
-	)
+check('no text colour and no signed-in id are sent any more', () => {
+	// The bubble never paints a message's text, so his own Role Text Color plugin keeps
+	// that field, and one colour for every bubble means the jar needs no id to compare.
+	const style = JSON.parse(nativeStyle(DEFAULTS))
+	for (const key of ['textRoleColor', 'textCustomColor', 'textColor', 'meId', 'roleColor', 'avatarInside']) {
+		assert.equal(key in style, false, `${key} is still in the payload`)
+	}
 })
 
 check('a bubble that is off still describes itself as off', () => {
@@ -483,17 +542,12 @@ check('the defaults are what the approved design shows', () => {
 		preset: '',
 		borderWidth: 0,
 		padding: 8,
-		textRoleColor: false,
-		textCustomColor: false,
-		textColor: '#DBDEE1',
 		mode: 'custom',
-		mine: '#7C5CFF',
-		others: '#2B7FFF',
+		colour: '#2B7FFF',
 		radius: 16,
 		fill: 20,
 		border: 45,
 		borderOn: true,
-		avatarInside: false,
 		borderMode: 'role',
 		borderColour: '#FFFFFF',
 		width: 'fit',

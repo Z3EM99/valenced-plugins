@@ -102,27 +102,19 @@ export function isBlocked(
 /**
  * The colour one bubble takes.
  *
- * In Custom mode the user's own bubbles take `mine` and everyone else's take
- * `others`. In Role mode every bubble takes its sender's top role colour, the
- * user's included, and falls back to the custom colour for that side when the
- * person has no role carrying a colour.
+ * One colour for every bubble, his own included: he asked for it that way, and it
+ * takes the question of which message is his off the table entirely. Role mode
+ * still exists in the shape of the settings, and takes the sender's top role colour
+ * with the same single colour as the fallback.
  */
 export function bubbleColour(
 	settings: Settings,
 	author: AuthorFacts,
-	isMine: boolean,
+	_isMine?: boolean,
 ): string {
-	const mine = normaliseHex(settings.mine) ?? '#7C5CFF'
-	const others = normaliseHex(settings.others) ?? '#2B7FFF'
-
-	// Role mode is the person's top role colour for everyone, the user included,
-	// so the two custom colours are not used there except as the fallback for a
-	// person whose roles carry no colour.
-	if (settings.mode === 'role') {
-		return normaliseHex(author.roleColour) ?? (isMine ? mine : others)
-	}
-
-	return isMine ? mine : others
+	const colour = normaliseHex(settings.colour) ?? '#2B7FFF'
+	if (settings.mode === 'role') return normaliseHex(author.roleColour) ?? colour
+	return colour
 }
 
 /**

@@ -24,18 +24,13 @@ export interface Settings {
 	borderWidth: number
 	/** Space between the text and the bubble's edge, in dp. */
 	padding: number
-	/** Whether a message's text takes the colour of the author's top role. */
-	textRoleColor: boolean
-	/** Whether a message's text takes the custom colour below. */
-	textCustomColor: boolean
-	/** The text colour used when the custom text colour is on. */
-	textColor: string
 	/** Where a bubble's colour comes from. */
 	mode: Mode
-	/** The colour of the user's own bubbles, in both modes. */
-	mine: string
-	/** The colour of everyone else's bubbles in Custom mode. */
-	others: string
+	/**
+	 * The one bubble colour. His own messages and everyone else's take the same
+	 * colour, which is why the jar no longer has to work out which message is his.
+	 */
+	colour: string
 	/** Corner radius, in dp. */
 	radius: number
 	/** How see-through the bubble's fill is, 0 solid to 100 invisible. */
@@ -44,8 +39,6 @@ export interface Settings {
 	border: number
 	/** Whether the border is drawn at all. */
 	borderOn: boolean
-	/** Whether the avatar sits inside the bubble instead of beside it. */
-	avatarInside: boolean
 	/** Where the border's colour comes from: its own colour, or the bubble's. */
 	borderMode: 'custom' | 'role'
 	/** The border's own colour, when borderMode is custom. */
@@ -67,17 +60,12 @@ export const DEFAULTS: Settings = {
 	preset: '',
 	borderWidth: 0,
 	padding: 8,
-	textRoleColor: false,
-	textCustomColor: false,
-	textColor: '#DBDEE1',
 	mode: 'custom',
-	mine: '#7C5CFF',
-	others: '#2B7FFF',
+	colour: '#2B7FFF',
 	radius: 16,
 	fill: 20,
 	border: 45,
 	borderOn: true,
-	avatarInside: false,
 	borderMode: 'role',
 	borderColour: '#FFFFFF',
 	width: 'fit',

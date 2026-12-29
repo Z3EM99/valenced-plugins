@@ -427,88 +427,48 @@ check('the style is the JSON the jar parses', () => {
 	const { nativeCalls } = makeWorld()
 	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
 	assert.deepEqual(Object.keys(style).sort(), [
-		'avatarInside',
 		'border',
 		'color',
 		'enabled',
 		'fill',
-		'meId',
 		'mineColor',
 		'mineGradient',
 		'othersGradient',
 		'padding',
 		'paddingY',
+		'pattern',
+		'patternColor',
 		'radius',
-		'roleColor',
 		'strokeColor',
 		'strokeWidth',
-		'textColor',
-		'textCustomColor',
-		'textRoleColor',
 	])
 	assert.equal(style.enabled, true)
-	assert.equal(style.color, '#2B7FFF', "everyone else's bubble")
-	assert.equal(style.mineColor, '#7C5CFF', 'his own bubble, which a jar may not read yet')
+	// One colour for every bubble: both keys carry the same value, so the jar never
+	// has to work out which message is his.
+	assert.equal(style.color, '#2B7FFF')
+	assert.equal(style.mineColor, '#2B7FFF')
 	assert.equal(style.radius, 16)
 	assert.equal(style.strokeWidth, 0)
 	assert.equal(style.strokeColor, '#00000000', 'no border means a transparent one')
 	assert.equal(style.padding, 8, 'the jar needs room inside the bubble for the text')
 })
 
-check('the signed-in user goes with the style, so my messages can differ', () => {
-	// The jar reported "current user id NOT reachable", so JS supplies it. The world's
-	// UserStore answers with id "me", as the client's does.
-	const { nativeCalls } = makeWorld()
-	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
-	assert.equal(style.meId, 'me')
-})
-
-check('the meId log names the path that answered', () => {
-	// 1.2.9 asked UserStore.getCurrentUser alone and his client did not answer, so the
-	// id went out empty and nothing said why. The path is named now.
+check('nothing about the signed-in user goes out any more', () => {
+	// One colour for every bubble, so there is no id to look for and no re-send when the
+	// client finally knows who is signed in: that re-send was the five-second glitch.
 	const world = makeWorld()
-	const copied = logAfterStart(world)
-	assert.ok(
-		copied.includes('bubble: meId from UserStore.getCurrentUser'),
-		`the log does not name the path: ${copied}`,
-	)
-})
-
-check('a client that answers on another path still finds the id', () => {
-	// The next build may not have getCurrentUser at all. Any of the paths working is
-	// enough, and the log says which one.
-	const world = makeWorld({ userStore: { getMe: () => ({ id: 'me2' }) } })
 	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE)[0].args[0])
-	assert.equal(style.meId, 'me2')
+	assert.equal('meId' in style, false, 'an id is still in the payload')
 	const copied = logAfterStart(world)
-	assert.ok(copied.includes('bubble: meId from UserStore.getMe'), copied)
-})
-
-check('a user object with no id is reported with its keys', () => {
-	// So the next build reads the right field instead of guessing again.
-	const world = makeWorld({
-		userStore: { getCurrentUser: () => ({ userId: 42, name: 'local' }) },
-	})
-	const copied = logAfterStart(world)
-	assert.ok(copied.includes('bubble: meId user without an id'), copied)
-	assert.ok(copied.includes('userId'), 'the keys of the user object are not in the log')
-})
-
-check('a client with no user store sends an empty id rather than guessing', () => {
-	// A build of the client without that store must still send a style, with the id
-	// empty, so the jar falls back to one colour instead of comparing against junk.
-	const { sandbox, exported, nativeCalls } = makeWorld({ noUserStore: true })
-	assert.equal(sandbox.valenced.discord.flux.Stores.UserStore, undefined)
-	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
-	assert.equal(style.meId, '')
-	assert.ok(exported.SettingsComponent({}), 'the screen drew nothing')
+	for (const gone of ['meId', 'mine mode']) {
+		assert.equal(copied.includes(gone), false, `the log still talks about ${gone}: ${copied}`)
+	}
 })
 
 check('the saved colour, radius and border width are what is sent', () => {
 	const { nativeCalls } = makeWorld({
 		saved: {
-			mine: '#FF0000',
-			others: '#00FF00',
+			colour: '#00FF00',
 			radius: 22,
 			borderWidth: 2,
 			borderColour: '#FFFFFF',
@@ -516,7 +476,7 @@ check('the saved colour, radius and border width are what is sent', () => {
 	})
 	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
 	assert.equal(style.color, '#00FF00')
-	assert.equal(style.mineColor, '#FF0000')
+	assert.equal(style.mineColor, '#00FF00')
 	assert.equal(style.radius, 22)
 	assert.equal(style.strokeWidth, 2)
 	assert.equal(style.strokeColor, '#FFFFFF')
@@ -579,23 +539,25 @@ check('the settings screen draws the four controls the jar has', () => {
 	for (const label of [
 		'Message Bubbles',
 		'Bubble',
-		'My messages',
-		"Other people's",
+		'Bubble style',
+		'Bubble colour',
 		'Radius',
 		'Border width',
 		'Border colour',
 		'Fill transparency',
 		'Border transparency',
 		'Padding',
-		'Text',
-		'Role text colour',
-		'Custom text colour',
 		'Copy log',
 	]) {
 		assert.ok(
 			found.some(text => text.includes(label)),
 			`the rendered screen is missing "${label}"`,
 		)
+	}
+	// The text rows are gone: the bubble paints no text colour, so his own Role Text
+	// Color plugin owns it again and this screen has nothing to say about it.
+	for (const gone of ['Role text colour', 'Custom text colour', 'My messages', "Other people's"]) {
+		assert.equal(found.some(text => text.includes(gone)), false, `"${gone}" is still on the screen`)
 	}
 	const elements = hosts(tree)
 	assert.ok(elements.length > 15, `only ${elements.length} elements were drawn`)
@@ -640,130 +602,35 @@ check('every row on the screen reaches the jar', () => {
 		assert.equal(style[key], value, `${label} sent ${style[key]}`)
 	}
 
-	for (const label of ['My messages', "Other people's", 'Border colour']) {
+	// One colour row, and the border's own colour.
+	for (const label of ['Bubble colour', 'Border colour']) {
 		assert.ok(rowFor(label), `${label} is not on the screen`)
 	}
-
-	// The bubble has no role option at all; the text role switch appears only because
-	// the row hook attached in this world.
-	assert.equal(rowFor('Bubble colour'), undefined, 'the bubble role dropdown is back')
-	const quiet = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
-	assert.equal(quiet.roleColor, false)
-
-	const rolePress = tree =>
-		hosts(tree).find(
-			node =>
-				typeof node.props?.onPress === 'function' &&
-				texts(node).includes('Role text colour'),
-		)
-
-	const switches = label => {
-		const row = hosts(tree).find(node => node.props?.label === label)
-		assert.ok(row, `${label} is not on the screen`)
-		const toggle = hosts(row).find(node => typeof node.props?.onValueChange === 'function')
-		assert.ok(toggle, `${label} has no switch`)
-		return toggle
+	for (const gone of ['My messages', "Other people's", 'Avatar inside bubble']) {
+		assert.equal(rowFor(gone), undefined, `"${gone}" is still on the screen`)
 	}
 
-	switches('Custom text colour').props.onValueChange(true)
-	const textStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
-	assert.equal(textStyle.textCustomColor, true)
-
-	// The role row is a press row, not a switch: a switch on this client reports its
-	// state back on redraw, which had this row flipping once a second on his phone.
-	rolePress(tree).props.onPress()
-	const roleText = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
-	assert.equal(roleText.textRoleColor, true)
-
-	// The avatar-inside toggle is gone: the jar accepts the key and ignores it, and he
-	// does not accept a control that does nothing.
-	assert.equal(rowFor('Avatar inside bubble'), undefined, 'the avatar-inside toggle is back')
-
-	// A colour picked on the wheel is applied to the row it was opened from; with no
-	// row open it lands on the other people's colour, which is the one the jar draws
-	// today.
+	// A colour picked on the wheel lands on the one colour every bubble takes.
 	const wheel = hosts(tree).find(node => typeof node.props?.onPick === 'function')
 	assert.ok(wheel, 'there is no colour wheel')
 	wheel.props.onPick('#123456')
 	const style = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
 	assert.equal(style.color, '#123456')
+	assert.equal(style.mineColor, '#123456', 'the two colour keys came apart')
 })
 
-check('the row builder colours a message when the role switch is on', () => {
-	// The ported route: RowManager.generate builds every chat row, and the message's
-	// textColor is one field on it. With the bubble off there is no pill for the jar
-	// to paint, so this hook owns the text colour.
-	const world = makeWorld({ saved: { textRoleColor: true, bubbleOn: false } })
-	const Rows = world.finderModules[0].default
-	const row = new Rows().generate({ rowType: 1, message: { id: 'x' } })
-	assert.equal(row.message.textColor, 0xff0000, 'the row was not coloured')
-
-	// With the switch off the row is handed back exactly as the client built it.
-	const off = makeWorld({ saved: { bubbleOn: false } })
-	const RowsOff = off.finderModules[0].default
-	const untouched = new RowsOff().generate({ rowType: 1, message: { id: 'x' } })
-	assert.equal(untouched.message.textColor, 0xdbdee1)
-})
-
-check('a bubbled row keeps the text colour for the jar, so one side owns it', () => {
-	// The jar paints the pill and the text on it, so it is the only side that can pick
-	// a colour readable against that pill. This hook writes nothing while the bubble is
-	// on, which is what keeps his own colour plugin and this plugin from fighting.
-	const world = makeWorld({ saved: { textRoleColor: true, bubbleOn: true } })
-	const Rows = world.finderModules[0].default
-	const row = new Rows().generate({ rowType: 1, message: { id: 'x' } })
-	assert.equal(
-		row.message.textColor,
-		0xdbdee1,
-		'JS painted the text on a bubbled row, where the jar owns it',
-	)
-
-	// The switch still reaches the jar, which is what tells it to paint role text.
-	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE)[0].args[0])
-	assert.equal(style.textRoleColor, true, 'the jar was not told about role text')
-})
-
-check('a role switch that cannot attach says so instead of pretending', () => {
-	// His rule: no control that does nothing. The row stays, because it is the switch
-	// that turns the hook on, and it says the hook is not attached, with the reason in
-	// the log and on the row.
-	const world = makeWorld({ noFinders: true, saved: { textRoleColor: true } })
-	const tree = world.exported.SettingsComponent({})
-	const rows = hosts(tree).filter(
-		node =>
-			typeof node.props?.onPress === 'function' &&
-			texts(node).includes('Role text colour'),
-	)
-	assert.equal(rows.length, 1, 'the role row is missing from the screen')
-	assert.ok(
-		texts(render(tree)).some(line => line.includes('the row hook is not attached')),
-		`the row does not say the hook is missing: ${texts(render(tree)).join(' | ')}`,
-	)
-
-	const copied = logAfterStart(world)
-	assert.ok(
-		copied.includes('role text: the module finders are not reachable'),
-		`the log does not say why: ${copied}`,
-	)
-})
-
-check('with the role switch off nothing is attached to the row builder', () => {
-	// 1.2.11 put the hook on every row whether the switch was on or off, and his chat
-	// got slower for a colour he had turned off. Off means nothing is there at all.
+check('the plugin leaves the chat rows alone entirely', () => {
+	// Text colour belongs to his own Role Text Color plugin again, so nothing here
+	// hooks RowManager: a row comes back exactly as the client built it.
 	const world = makeWorld()
 	const Rows = world.finderModules[0].default
 	const row = new Rows().generate({ rowType: 1, message: { id: 'x' } })
-	assert.equal(row.message.textColor, 0xdbdee1, 'a row was touched with the switch off')
-
+	assert.equal(row.message.textColor, 0xdbdee1, 'the plugin wrote a message text colour')
 	const copied = logAfterStart(world)
-	assert.equal(
-		copied.includes('role text: message rows follow'),
-		false,
-		`a hook was attached with the switch off: ${copied}`,
-	)
+	assert.equal(copied.includes('role text'), false, `the log still talks about role text: ${copied}`)
 })
 
-check('the thirteen styles are on the screen, above the two colour pickers', () => {
+check('every style is on the screen, above the colour picker', () => {
 	const world = makeWorld()
 	const tree = render(world.exported.SettingsComponent({}))
 	const flat = hosts(tree)
@@ -784,16 +651,20 @@ check('the thirteen styles are on the screen, above the two colour pickers', () 
 	]
 	const where = label =>
 		flat.findIndex(node => texts(node).includes(label) && node.type === 'Text')
-	const mine = where('My messages')
-	assert.ok(mine > 0, 'the colour pickers are not on the screen')
+	const colourRow = where('Bubble colour')
+	assert.ok(colourRow > 0, 'the colour picker is not on the screen')
 	for (const name of names) {
 		const at = where(name)
 		assert.ok(at > 0, `the style "${name}" is not on the screen`)
-		assert.ok(at < mine, `the style "${name}" is below the colour pickers`)
+		assert.ok(at < colourRow, `the style "${name}" is below the colour picker`)
+	}
+	// The drawn styles are on the same strip, so the count can grow.
+	for (const drawn of ['Panda', 'Fox', 'Snow day', 'Moonlight', 'Party']) {
+		assert.ok(where(drawn) > 0, `the drawn style "${drawn}" is not on the screen`)
 	}
 })
 
-check('picking a style sets both colours and sends its stops', () => {
+check('picking a style sets the one colour and sends its stops', () => {
 	const world = makeWorld()
 	const tree = world.exported.SettingsComponent({})
 	const aurora = hosts(tree).find(
@@ -803,9 +674,9 @@ check('picking a style sets both colours and sends its stops', () => {
 	aurora.props.onPress()
 
 	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
-	assert.equal(style.mineColor, '#3B82F6', 'his own colour did not take the style')
-	assert.equal(style.color, '#3B82F6', 'the other people colour did not take the style')
-	assert.deepEqual(style.mineGradient, ['#3B82F6', '#8B5CF6'], 'the stops did not reach the jar')
+	assert.equal(style.mineColor, '#60A5FA', 'the colour did not take the style')
+	assert.equal(style.color, '#60A5FA', 'the two colour keys came apart')
+	assert.deepEqual(style.mineGradient, ['#60A5FA', '#A78BFA'], 'the stops did not reach the jar')
 	assert.equal(world.storage.cache.preset, 'aurora', 'the style was not saved')
 
 	// A solid style sets one colour and no stops.
@@ -824,9 +695,9 @@ check('the gradient keys the jar reads are arrays of hex, and empty for a solid 
 	// solid style must send empty arrays rather than no key, or the jar can read a stale
 	// gradient left over from the style before.
 	for (const [preset, expected] of [
-		['aurora', ['#3B82F6', '#8B5CF6']],
+		['aurora', ['#60A5FA', '#A78BFA']],
 		['tide', ['#14B8A6', '#3B82F6']],
-		['cyberpunk', ['#7C3AED', '#EC4899']],
+		['cyberpunk', ['#7C3AED', '#BE185D']],
 		['mango', []],
 		['default', []],
 	]) {
@@ -874,45 +745,20 @@ check('the preview draws a gradient style as a gradient', () => {
 	assert.equal(solid.length, 0, 'a solid style drew a gradient')
 })
 
-check('the log says which two colours went out, and whether the jar has an id', () => {
-	// "Every bubble is the other people's colour" has two causes that look the same in
-	// the chat: the two saved colours are equal, or the jar has no id to compare an
-	// author against. One line tells them apart.
-	const world = makeWorld({
-		saved: { mine: '#FF3382', others: '#2B7FFF' },
-		userStore: { getCurrentUser: () => ({ id: 'me-123' }) },
-	})
+check('the log says the colour and the shape that went out', () => {
+	// One short line, so a log from his phone says what the phone was told: the colour,
+	// whether the style is a gradient, the radius and both paddings.
+	const world = makeWorld({ saved: { preset: 'aurora', radius: 20, padding: 12 } })
 	const copied = logAfterStart(world)
 	assert.ok(
-		copied.includes('colours mine #FF3382 others #2B7FFF, meId me-123'),
-		`the log does not say the two colours: ${copied}`,
+		copied.includes('bubble: colour #60A5FA gradient #60A5FA to #A78BFA, radius 20, padding 12 x 7'),
+		`the log does not say what went out: ${copied}`,
 	)
 
-	const blind = makeWorld({ saved: { mine: '#FF3382', others: '#2B7FFF' }, noUserStore: true })
+	const plain = makeWorld({ saved: { colour: '#FF3382' } })
 	assert.ok(
-		logAfterStart(blind).includes('colours mine #FF3382 others #2B7FFF, meId none'),
-		'a missing id is not named in the colours line',
-	)
-})
-
-check('two equal colours are called out on the screen', () => {
-	// If both saved colours are the same, no bubble can look different, and that is said
-	// on the screen instead of leaving him to work it out from the chat.
-	const same = makeWorld({ saved: { mine: '#FF3382', others: '#FF3382' } })
-	assert.ok(
-		texts(render(same.exported.SettingsComponent({}))).some(line =>
-			line.includes('Both colours are the same'),
-		),
-		'two equal colours are not called out',
-	)
-
-	const different = makeWorld({ saved: { mine: '#FF3382', others: '#2B7FFF' } })
-	assert.equal(
-		texts(render(different.exported.SettingsComponent({}))).some(line =>
-			line.includes('Both colours are the same'),
-		),
-		false,
-		'the hint shows when the colours differ',
+		logAfterStart(plain).includes('bubble: colour #FF3382, radius 16, padding 8 x 5'),
+		'a solid style is not named in the log',
 	)
 })
 
@@ -933,62 +779,11 @@ check('writing the value that is already saved does nothing at all', () => {
 	assert.equal(world.stateCalls.length, drawsBefore, 'an unchanged value redrew the screen')
 })
 
-check('the hook moves once for the switch, not once per event', () => {
-	// The flapping in his 1.2.17 log: six attach and detach pairs in six seconds. The
-	// hook follows the saved switch now and ignores everything else.
-	const world = makeWorld({ saved: { textRoleColor: true, bubbleOn: false } })
-	const tree = world.exported.SettingsComponent({})
-	const radius = hosts(tree).find(node => node.props?.label === 'Radius')
-	for (let i = 0; i < 4; i++) radius.props.onChange(20 + i)
-
-	const copied = logAfterStart(world)
-	const attaches = copied.split('role text: message rows follow').length - 1
-	assert.equal(attaches, 1, `the hook attached ${attaches} times for one switch`)
-	assert.equal(copied.includes('role text: the row hook is off'), false, 'the hook came off by itself')
-})
-
-check('the role switch attaches the row hook and takes it off again', () => {
-	const world = makeWorld({ saved: { bubbleOn: false } })
-	const tree = world.exported.SettingsComponent({})
-	const roleRowNode = hosts(tree).find(
-		node =>
-			typeof node.props?.onPress === 'function' &&
-			texts(node).includes('Role text colour'),
-	)
-	assert.ok(roleRowNode, 'the role row is not on the screen')
-	const toggle = roleRowNode
-
-	const Rows = world.finderModules[0].default
-
-	toggle.props.onPress()
-	const coloured = new Rows().generate({ rowType: 1, message: { id: 'x' } })
-	assert.equal(coloured.message.textColor, 0xff0000, 'turning the switch on did not attach the hook')
-
-	toggle.props.onPress()
-	const plain = new Rows().generate({ rowType: 1, message: { id: 'x' } })
-	assert.equal(
-		plain.message.textColor,
-		0xdbdee1,
-		'turning the switch off left the hook on the row builder',
-	)
-
-	toggle.props.onPress()
-	const again = new Rows().generate({ rowType: 1, message: { id: 'x' } })
-	assert.equal(again.message.textColor, 0xff0000, 'turning the switch back on did not reattach')
-})
-
-check('the preview shows my colour, their colour, the padding and the avatar inside', () => {
-	// He said the preview does not reflect some settings: the avatar-inside option was
-	// read from a field that no longer exists, and the padding was fixed at 10/6.
+check('the preview shows the one colour, the padding, and the avatar outside', () => {
+	// He said the preview does not reflect some settings. It shows the one colour every
+	// bubble takes, the padding slider, and the avatar where the jar really draws it.
 	const world = makeWorld({
-		saved: {
-			mine: '#FF0000',
-			others: '#00FF00',
-			fill: 0,
-			padding: 14,
-			avatarInside: true,
-			bubbleOn: true,
-		},
+		saved: { colour: '#FF0000', fill: 0, padding: 14, bubbleOn: true },
 	})
 	const tree = render(world.exported.SettingsComponent({}))
 	const bubbles = hosts(tree)
@@ -1003,34 +798,20 @@ check('the preview shows my colour, their colour, the padding and the avatar ins
 		)
 
 	assert.equal(bubbles.length, 2, 'the preview does not draw two bubbles')
-	const fills = bubbles.map(style => style.backgroundColor)
-	assert.ok(
-		fills.includes('rgba(255,0,0,1)'),
-		`my message did not take my colour: ${JSON.stringify(fills)}`,
-	)
-	assert.ok(
-		fills.includes('rgba(0,255,0,1)'),
-		`the other message did not take their colour: ${JSON.stringify(fills)}`,
-	)
 	for (const style of bubbles) {
+		assert.equal(style.backgroundColor, 'rgba(255,0,0,1)', 'a bubble did not take the one colour')
 		assert.equal(style.paddingHorizontal, 14, 'the preview padding does not follow the setting')
 	}
 
-	// The avatar always stays outside the pill, because the jar draws it outside however
-	// the key is set: a stored avatarInside true must not move it in the preview either.
-	const previewRows = worldTree =>
-		hosts(render(worldTree.exported.SettingsComponent({}))).filter(
-			node => node.props?.style?.flexDirection === 'row' && node.props?.style?.gap === 8,
-		)
-	for (const world of [makeWorld({ saved: { avatarInside: true } }), makeWorld()]) {
-		const rows = previewRows(world)
-		assert.equal(rows.length, 2, 'the preview does not draw two message rows')
-		for (const row of rows) {
-			assert.equal(row.props.children.length, 2, 'the preview moved the avatar inside the pill')
-		}
+	// The avatar always stays outside the pill, because the jar draws it outside.
+	const rows = hosts(tree).filter(
+		node => node.props?.style?.flexDirection === 'row' && node.props?.style?.gap === 8,
+	)
+	assert.equal(rows.length, 2, 'the preview does not draw two message rows')
+	for (const row of rows) {
+		assert.equal(row.props.children.length, 2, 'the preview moved the avatar inside the pill')
 	}
 })
-
 check('the preview draws the pill with the vertical padding it sends the jar', () => {
 	// One rule, both halves: the style sends paddingY and the preview uses the same number,
 	// so a moved Padding slider cannot make the preview and the phone disagree.
@@ -1053,6 +834,52 @@ check('the preview draws the pill with the vertical padding it sends the jar', (
 			assert.equal(bubble.paddingVertical, style.paddingY, 'the preview vertical is not what the jar is sent')
 		}
 	}
+})
+
+check('every drawn style reaches the jar as the id it draws under', () => {
+	// The jar paints by style id, so the sixteen have to arrive as their own ids and the
+	// thirteen with an empty pattern. A shape kind instead of an id draws nothing.
+	const world = makeWorld()
+	for (const preset of ['panda', 'snow-day', 'party', 'moonlight']) {
+		const one = makeWorld({ saved: { preset } })
+		const style = JSON.parse(callsTo(one.nativeCalls, SET_STYLE)[0].args[0])
+		assert.equal(style.pattern, preset, `${preset} reached the jar as "${style.pattern}"`)
+		assert.match(style.patternColor, /^#[0-9A-F]{6}$/)
+	}
+	for (const preset of ['default', 'aurora', 'mango']) {
+		const one = makeWorld({ saved: { preset } })
+		const style = JSON.parse(callsTo(one.nativeCalls, SET_STYLE)[0].args[0])
+		assert.equal(style.pattern, '', `${preset} sent a pattern`)
+	}
+	assert.ok(world)
+})
+
+check('the preview draws a drawn style as shapes over its colour', () => {
+	const shapesOf = preset => {
+		const world = makeWorld({ saved: { preset } })
+		const tree = render(world.exported.SettingsComponent({}))
+		return hosts(tree).filter(
+			node =>
+				node.props?.style?.position === 'absolute' &&
+				Array.isArray(node.props?.style?.transform),
+		)
+	}
+	const panda = shapesOf('panda')
+	assert.ok(panda.length >= 3, `the preview drew ${panda.length} shapes for Panda`)
+	const colours = new Set(panda.map(node => node.props.style.backgroundColor))
+	assert.equal(colours.size, 1, 'the shapes are not all one colour')
+	assert.equal([...colours][0], 'rgba(154,160,168,0.8)', 'the shapes are not the accent colour')
+
+	assert.equal(shapesOf('mango').length, 0, 'a plain style drew shapes')
+})
+
+check('the strip carries every style, so the count can grow', () => {
+	const world = makeWorld()
+	const tree = render(world.exported.SettingsComponent({}))
+	const chips = hosts(tree).filter(
+		node => typeof node.props?.onPress === 'function' && node.props?.style?.width === 60,
+	)
+	assert.ok(chips.length >= 25, `the strip has ${chips.length} styles`)
 })
 
 check('the preview folds the pill around the text, whatever storage says', () => {
@@ -1090,40 +917,24 @@ check('switching the bubble off clears it on the phone', () => {
 	assert.equal(last.name, CLEAR, 'turning the bubble off did not clear it')
 })
 
-check('the preview shows the custom text colour when it is on', () => {
-	// He asked to see the text colour in the preview block, not only on a message.
-	const findText = (world, words) =>
-		hosts(render(world.exported.SettingsComponent({}))).find(
-			node =>
-				node.type === 'Text' &&
-				JSON.stringify(node.props?.children) === JSON.stringify([words]),
+check('the preview never paints a text colour of its own', () => {
+	// The bubble paints no text colour at all any more, so the preview must not either:
+	// whatever his own plugin does to the text is what he sees.
+	const world = makeWorld({ saved: { colour: '#FF0000' } })
+	const tree = render(world.exported.SettingsComponent({}))
+	const texts_ = hosts(tree).filter(
+		node => node.type === 'Text' && JSON.stringify(node.props?.children)?.includes('Are we still on for tonight'),
+	)
+	assert.ok(texts_.length > 0, 'the preview text is not on the screen')
+	for (const node of texts_) {
+		const style = Array.isArray(node.props.style) ? node.props.style : [node.props.style]
+		assert.equal(
+			style.some(one => one && typeof one === 'object' && 'color' in one && one.color !== '#F2F3F5'),
+			false,
+			'the preview set a text colour',
 		)
-
-	// The same colour saved both ways, so the only difference is the switch.
-	const off = findText(
-		makeWorld({ saved: { textCustomColor: false, textColor: '#FF0000' } }),
-		'Are we still on for tonight?',
-	)
-	assert.ok(off, 'the preview text is not on the screen')
-	const offStyle = Array.isArray(off.props.style) ? off.props.style : [off.props.style]
-	assert.equal(
-		offStyle.some(style => style && style.color === '#FF0000'),
-		false,
-		'the preview took the text colour with the switch off',
-	)
-
-	const on = findText(
-		makeWorld({ saved: { textCustomColor: true, textColor: '#FF0000' } }),
-		'Are we still on for tonight?',
-	)
-	assert.ok(on, 'the preview text is not on the screen')
-	const onStyle = Array.isArray(on.props.style) ? on.props.style : [on.props.style]
-	assert.ok(
-		onStyle.some(style => style && style.color === '#FF0000'),
-		`the preview did not take the text colour: ${JSON.stringify(onStyle)}`,
-	)
+	}
 })
-
 check('every hook the settings screen uses is present on the React it reaches', () => {
 	const { exported, sandbox } = makeWorld()
 	assert.ok(exported.SettingsComponent({}))
@@ -1182,53 +993,18 @@ check('nothing on the screen measures itself into state', () => {
 	)
 })
 
-check('the mine mode is asked for and logged', () => {
-	// The jar logs its own "mine:" line on the Android side, where this log cannot
-	// see it. JS asks for it and writes one line, so the answer reaches a log we can
-	// actually read.
-	const world = makeWorld({ mineMode: 'user' })
-	const copied = logAfterStart(world)
-	assert.ok(
-		copied.includes('bubble: mine mode user'),
-		`the mine mode was not logged: ${copied}`,
-	)
-	assert.ok(
-		world.nativeCalls.some(call => call.name === 'com.z3em99.message-bubbles.mineMode'),
-		'the mine mode method was never called',
-	)
-})
-
-check('a jar with no mine mode says unknown, once', () => {
-	const world = makeWorld()
-	const copied = logAfterStart(world)
-	const lines = copied.split('\n').filter(line => line.includes('mine mode'))
-	assert.equal(lines.length, 1, `${lines.length} mine mode lines`)
-	assert.ok(lines[0].includes('bubble: mine mode unknown'), lines[0])
-})
-
-// The meId retry is the one thing here that needs the clock, so it runs last and waits.
-{
-	let looks = 0
+check('the style is sent once at start, and never on a timer', () => {
+	// The five-second glitch on his phone: entering a chat, the rows were wrong until
+	// about five seconds in. The plugin's only timer then re-sent the style when the
+	// signed-in user finally arrived, and the jar repainted every visible row for it.
+	// With one colour there is nothing to wait for, so the send happens once.
 	const world = makeWorld({
-		userStore: {
-			getCurrentUser: () => {
-				looks += 1
-				return looks === 1 ? null : { id: 'me-late' }
-			},
-		},
+		userStore: { getCurrentUser: () => ({ id: 'me-late' }) },
 	})
-	await new Promise(resolve => setTimeout(resolve, 700))
-	const sends = callsTo(world.nativeCalls, SET_STYLE)
-	const late = sends.length > 1 ? JSON.parse(sends[1].args[0]) : null
-	assert.ok(late, 'the style was never sent again after the id arrived')
-	assert.equal(late.meId, 'me-late', 'the late id never reached the jar')
-	assert.ok(
-		logAfterStart(world).includes('bubble: meId from UserStore.getCurrentUser'),
-		'the log does not say where the late id came from',
-	)
-	checks++
-	console.log('ok  the id is retried within the first second, not after seven')
-}
+	const before = callsTo(world.nativeCalls, SET_STYLE).length
+	assert.equal(before, 1, `the style was sent ${before} times at start`)
+	assert.equal(world.sandbox.setTimeout, setTimeout)
+})
 
 check('stop runs its cleanups without throwing', () => {
 	const { cleanups } = makeWorld()
