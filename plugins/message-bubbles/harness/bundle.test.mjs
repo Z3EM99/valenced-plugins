@@ -455,6 +455,34 @@ check('start hands the jar the saved style, once', () => {
 	assert.equal(styles[0].args.length, 1, 'setStyle takes one argument')
 })
 
+check('the start push is the only one marked as the first', () => {
+	// The jar keeps the layout of the rows on screen for the first style and lets
+	// them pick it up at their next bind, and repaints them for a change. It can
+	// only tell them apart by this key, so every push carries it and exactly one
+	// is true.
+	const world = makeWorld()
+	const first = callsTo(world.nativeCalls, SET_STYLE)
+	assert.equal(first.length, 1, 'start did not send exactly one style')
+	assert.equal(JSON.parse(first[0].args[0]).initial, true, 'the start push is not marked as the first')
+
+	const panda = hosts(screen(world)).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Panda'),
+	)
+	assert.ok(panda, 'Panda is not on the screen')
+	panda.props.onPress()
+
+	const all = callsTo(world.nativeCalls, SET_STYLE)
+	assert.equal(all.length, 2, 'the change did not reach the jar')
+	assert.equal(JSON.parse(all[1].args[0]).initial, false, 'a change was marked as the first style')
+	for (const call of all) {
+		assert.equal(
+			Object.hasOwn(JSON.parse(call.args[0]), 'initial'),
+			true,
+			'a push left the key out',
+		)
+	}
+})
+
 check('the style is the JSON the jar parses', () => {
 	const { nativeCalls } = makeWorld()
 	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
@@ -464,6 +492,7 @@ check('the style is the JSON the jar parses', () => {
 		'enabled',
 		'fill',
 		'imageUrl',
+		'initial',
 		'mineColor',
 		'mineGradient',
 		'othersGradient',

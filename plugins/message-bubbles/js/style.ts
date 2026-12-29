@@ -57,7 +57,7 @@ export function bubbleColourOf(current: Settings): string {
  * two colour keys carry the same value on purpose - one colour for every bubble -
  * so nothing downstream has to decide which message is his.
  */
-export function nativeStyle(current: Settings): string {
+export function nativeStyle(current: Settings, initial = false): string {
 	const width = dp(current.borderWidth, 8)
 	const radius = dp(current.radius, 34)
 	const padding = dp(current.padding, 24) || DEFAULT_PADDING
@@ -67,6 +67,11 @@ export function nativeStyle(current: Settings): string {
 
 	return JSON.stringify({
 		enabled: current.bubbleOn !== false,
+		// True only on the push that comes from start. The jar lets the rows on
+		// screen pick the style up at their next bind instead of repainting them,
+		// so a row is never re-laid out under the text he is reading. A push from
+		// a setting he changed carries false, because then the rows must change.
+		initial,
 		color: colour,
 		mineColor: colour,
 		// The gradient stops of the style he picked, in order, or empty arrays for a

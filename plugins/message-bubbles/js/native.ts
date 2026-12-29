@@ -51,8 +51,15 @@ export function logStyle(current: Settings): void {
 	}
 }
 
-/** Sends the current settings to the jar, or clears the bubble when it is off. */
-export function pushStyle(current: Settings): void {
+/**
+ * Sends the current settings to the jar, or clears the bubble when it is off.
+ *
+ * `initial` is true for the one push at start and false for every push from a
+ * setting he changed, and it is always in the JSON: the jar reads it to decide
+ * whether rows on screen may keep their layout and pick the style up at their
+ * next bind.
+ */
+export function pushStyle(current: Settings, initial = false): void {
 	const call = bridge()
 	if (!call) {
 		once('no bridge', 'no native bridge in this client, so no bubble was sent')
@@ -61,7 +68,7 @@ export function pushStyle(current: Settings): void {
 
 	try {
 		if (current.bubbleOn === false) call(CLEAR, [])
-		else call(SET_STYLE, [nativeStyle(current)])
+		else call(SET_STYLE, [nativeStyle(current, initial)])
 	} catch (error) {
 		noteError('native style', error)
 	}

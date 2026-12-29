@@ -121,7 +121,7 @@ export default plugin({
 
 		const current = settings()
 		log(current.bubbleOn === false ? 'bubble: off' : 'bubble: on, sent to the jar')
-		pushStyle(current)
+		pushStyle(current, true)
 		logStyle(current)
 
 		cleanup(() => {

@@ -245,6 +245,26 @@ check('the bubble never sets a text colour', () => {
 
 const styled = over => ({ ...DEFAULTS, ...over })
 
+check('every style says whether it is the first one or a change', () => {
+	// The jar lets rows on screen keep their layout for the first style and pick it
+	// up at their next bind, and repaints them for a change. It can only tell the
+	// two apart by this key, so it is in every style, never missing.
+	const first = JSON.parse(nativeStyle(styled({})))
+	const change = JSON.parse(nativeStyle(styled({})))
+	assert.equal(Object.hasOwn(first, 'initial'), true, 'the style can leave the key out')
+	assert.equal(first.initial, false, 'a style is not a change by default')
+	assert.equal(JSON.parse(nativeStyle(styled({}), true)).initial, true, 'the start push is not marked')
+	assert.equal(JSON.parse(nativeStyle(styled({}), false)).initial, false, 'a change is marked as a start')
+	for (const preset of ['panda', 'aurora', 'default']) {
+		for (const initial of [true, false]) {
+			const style = JSON.parse(nativeStyle(styled({ preset }), initial))
+			assert.equal(style.initial, initial, `the ${preset} style lost the key`)
+		}
+	}
+	// And the log line that goes with it does not change what is sent.
+	assert.equal(change.initial, false)
+})
+
 check('the style is the JSON the jar parses', () => {
 	const style = JSON.parse(nativeStyle(styled({})))
 	assert.deepEqual(Object.keys(style).sort(), [
@@ -253,6 +273,7 @@ check('the style is the JSON the jar parses', () => {
 		'enabled',
 		'fill',
 		'imageUrl',
+		'initial',
 		'mineColor',
 		'mineGradient',
 		'othersGradient',
