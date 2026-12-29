@@ -27,7 +27,7 @@ import {
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
 import { copyLog, log, once } from './log'
-import { rowHookState } from './hook'
+import { type HookState, rowHookReason, rowHookState, setRowHook } from './hook'
 import { pushStyle } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Width } from './store'
@@ -353,22 +353,23 @@ function localAccount(): { name: string; avatar: string | null } {
 
 function BubblePreview({ current }: { current: Settings }) {
 	const me = localAccount()
-	const inside = current.avatar === 'inside'
+	const inside = current.avatarInside === true
+	const on = current.bubbleOn !== false
 
 	const bubble = (fill: string, border: string, children: any) =>
 		React.createElement(
 			View,
 			{
 				style: {
-					backgroundColor: withTransparency(fill, current.fill),
+					backgroundColor: on ? withTransparency(fill, current.fill) : 'transparent',
 					borderColor:
-						current.borderWidth > 0
+						on && current.borderWidth > 0
 							? withTransparency(current.borderColour, current.border)
 							: 'transparent',
-					borderWidth: current.borderWidth,
+					borderWidth: on ? current.borderWidth : 0,
 					borderRadius: radiusPx(current.radius),
-					paddingHorizontal: 10,
-					paddingVertical: 6,
+					paddingHorizontal: on ? current.padding : 0,
+					paddingVertical: on ? Math.max(0, Math.round(current.padding * 0.6)) : 0,
 					alignSelf: current.width === 'full' ? 'stretch' : 'flex-start',
 					marginTop: 2,
 					flexDirection: 'row',
@@ -423,8 +424,10 @@ function BubblePreview({ current }: { current: Settings }) {
 		)
 	}
 
-	const otherFill = current.mode === 'role' ? '#5865F2' : current.others
-	const myFill = current.mode === 'role' ? '#B18CFF' : current.mine
+	// The first line is the user's own message, so it takes the user's colour; the
+	// second is someone else's and takes everyone else's colour.
+	const myFill = current.mine
+	const otherFill = current.others
 
 	return React.createElement(
 		View,
@@ -624,6 +627,11 @@ export default function SettingsScreen() {
 		const next = update(patch)
 		setCurrent(next)
 		pushStyle(next)
+		// The row hook follows its switch: on while the switch is on, taken off the
+		// row builder the moment it goes off, so nothing runs per row for a colour
+		// that is not wanted.
+		setRowHook(next.textRoleColor === true)
+		setHook(rowHookState())
 	}, [])
 
 	const colourRow = (
@@ -666,7 +674,16 @@ export default function SettingsScreen() {
 	// open, a store changing elsewhere - and every one of those draws rebuilt this
 	// whole tree. Built once per change now: a host redraw gets the same elements
 	// back, and React does nothing with them.
-	const canRoleText = rowHookState() !== 'failed'
+	// The row builder is found asynchronously, so the row that says whether the hook
+	// is attached has to be told when that changes rather than read once.
+	const [hook, setHook] = React.useState<HookState>(() => rowHookState())
+	React.useEffect(() => {
+		if (hook === 'attached' || hook === 'failed' || hook === 'off') return
+		const timer = setTimeout(() => setHook(rowHookState()), 1500)
+		return () => clearTimeout(timer)
+	}, [hook])
+	const hookReason = rowHookReason()
+	const hookOn = hook === 'attached'
 
 	const screen = React.useMemo(() => {
 	try {
@@ -745,26 +762,37 @@ export default function SettingsScreen() {
 				// The role switch is only offered when the row hook is really on: it is
 				// the same RowManager route his Role Text Color plugin uses, and a
 				// switch for a hook that never attached would do nothing.
-				canRoleText
+				// The row always shows, and it says what is true: the hook is attached,
+				// or it is on its way, or it could not attach and why.
+				React.createElement(
+					Row,
+					{ label: 'Role text colour', first: true },
+					Switch
+						? React.createElement(Switch, {
+								value: current.textRoleColor,
+								onValueChange: (textRoleColor: boolean) =>
+									apply({ textRoleColor }),
+							})
+						: React.createElement(
+								Text,
+								{ style: st.hint },
+								current.textRoleColor ? 'On' : 'Off',
+							),
+				),
+				current.textRoleColor
 					? React.createElement(
-							Row,
-							{ label: 'Role text colour', first: true },
-							Switch
-								? React.createElement(Switch, {
-										value: current.textRoleColor,
-										onValueChange: (textRoleColor: boolean) =>
-											apply({ textRoleColor }),
-									})
-								: React.createElement(
-										Text,
-										{ style: st.hint },
-										current.textRoleColor ? 'On' : 'Off',
-									),
+							Text,
+							{ style: st.hint },
+							hookOn
+								? 'On, and message rows are hooked.'
+								: hook === 'failed'
+									? `On, but the row hook is not attached: ${hookReason}.`
+									: 'On, attaching to message rows...',
 						)
 					: null,
 				React.createElement(
 					Row,
-					{ label: 'Custom text colour', first: !canRoleText },
+					{ label: 'Custom text colour', first: false },
 					Switch
 						? React.createElement(Switch, {
 								value: current.textCustomColor,
@@ -780,7 +808,7 @@ export default function SettingsScreen() {
 				current.textCustomColor
 					? colourRow('Text colour', current.textColor, 'text')
 					: null,
-				canRoleText && current.textCustomColor && current.textRoleColor
+				hookOn && current.textCustomColor && current.textRoleColor
 					? React.createElement(
 							Text,
 							{ style: st.hint },
@@ -838,7 +866,7 @@ export default function SettingsScreen() {
 			),
 		)
 	}
-	}, [current, picking, canRoleText])
+	}, [current, picking, hook, hookReason])
 
 	return screen
 }

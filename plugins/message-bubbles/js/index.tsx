@@ -36,7 +36,7 @@ import {
 	instead,
 	isValidElement,
 } from './runtime'
-import { attachRowHook } from './hook'
+import { setRowHook, stopRowHook } from './hook'
 import { clearStyle, logMeId, logMineMode, pushStyle, retryMeId } from './native'
 import { bind, DEFAULTS, settings } from './store'
 
@@ -925,9 +925,13 @@ export default plugin({
 		logMeId()
 		logMineMode()
 		retryMeId(current)
-		attachRowHook(cleanup)
+
+		// The row hook costs work on every message row, so it is only on while its
+		// switch is on. With the switch off nothing is attached to the row builder.
+		setRowHook(current.textRoleColor === true)
 
 		cleanup(() => {
+			stopRowHook()
 			bind(null)
 			clearStyle()
 		})

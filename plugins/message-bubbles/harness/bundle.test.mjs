@@ -684,19 +684,124 @@ check('the row builder colours a message when the role switch is on', () => {
 	assert.equal(untouched.message.textColor, 0xdbdee1)
 })
 
-check('the role switch is not offered when the row hook cannot attach', () => {
-	// His rule: no control that does nothing. No finders, no switch, and the log says
-	// why in one line.
-	const world = makeWorld({ noFinders: true })
-	const tree = render(world.exported.SettingsComponent({}))
+check('a role switch that cannot attach says so instead of pretending', () => {
+	// His rule: no control that does nothing. The row stays, because it is the switch
+	// that turns the hook on, and it says the hook is not attached, with the reason in
+	// the log and on the row.
+	const world = makeWorld({ noFinders: true, saved: { textRoleColor: true } })
+	const tree = world.exported.SettingsComponent({})
 	const rows = hosts(tree).filter(node => node.props?.label === 'Role text colour')
-	assert.equal(rows.length, 0, 'the role switch is on the screen without a hook')
+	assert.equal(rows.length, 1, 'the role row is missing from the screen')
+	assert.ok(
+		texts(render(tree)).some(line => line.includes('the row hook is not attached')),
+		`the row does not say the hook is missing: ${texts(render(tree)).join(' | ')}`,
+	)
 
 	const copied = logAfterStart(world)
 	assert.ok(
 		copied.includes('role text: the module finders are not reachable'),
 		`the log does not say why: ${copied}`,
 	)
+})
+
+check('with the role switch off nothing is attached to the row builder', () => {
+	// 1.2.11 put the hook on every row whether the switch was on or off, and his chat
+	// got slower for a colour he had turned off. Off means nothing is there at all.
+	const world = makeWorld()
+	const Rows = world.finderModules[0].default
+	const row = new Rows().generate({ rowType: 1, message: { id: 'x' } })
+	assert.equal(row.message.textColor, 0xdbdee1, 'a row was touched with the switch off')
+
+	const copied = logAfterStart(world)
+	assert.equal(
+		copied.includes('role text: message rows follow'),
+		false,
+		`a hook was attached with the switch off: ${copied}`,
+	)
+})
+
+check('the role switch attaches the row hook and takes it off again', () => {
+	const world = makeWorld()
+	const tree = world.exported.SettingsComponent({})
+	const roleRowNode = hosts(tree).find(node => node.props?.label === 'Role text colour')
+	assert.ok(roleRowNode, 'the role row is not on the screen')
+	const toggle = hosts(roleRowNode).find(node => typeof node.props?.onValueChange === 'function')
+	assert.ok(toggle, 'the role row has no switch')
+
+	const Rows = world.finderModules[0].default
+
+	toggle.props.onValueChange(true)
+	const coloured = new Rows().generate({ rowType: 1, message: { id: 'x' } })
+	assert.equal(coloured.message.textColor, 0xff0000, 'turning the switch on did not attach the hook')
+
+	toggle.props.onValueChange(false)
+	const plain = new Rows().generate({ rowType: 1, message: { id: 'x' } })
+	assert.equal(
+		plain.message.textColor,
+		0xdbdee1,
+		'turning the switch off left the hook on the row builder',
+	)
+
+	toggle.props.onValueChange(true)
+	const again = new Rows().generate({ rowType: 1, message: { id: 'x' } })
+	assert.equal(again.message.textColor, 0xff0000, 'turning the switch back on did not reattach')
+})
+
+check('the preview shows my colour, their colour, the padding and the avatar inside', () => {
+	// He said the preview does not reflect some settings: the avatar-inside option was
+	// read from a field that no longer exists, and the padding was fixed at 10/6.
+	const world = makeWorld({
+		saved: {
+			mine: '#FF0000',
+			others: '#00FF00',
+			fill: 0,
+			padding: 14,
+			avatarInside: true,
+			bubbleOn: true,
+		},
+	})
+	const tree = render(world.exported.SettingsComponent({}))
+	const bubbles = hosts(tree)
+		.map(node => node.props?.style)
+		.filter(
+			style =>
+				style &&
+				typeof style === 'object' &&
+				'paddingHorizontal' in style &&
+				typeof style.backgroundColor === 'string' &&
+				style.backgroundColor.startsWith('rgba('),
+		)
+
+	assert.equal(bubbles.length, 2, 'the preview does not draw two bubbles')
+	const fills = bubbles.map(style => style.backgroundColor)
+	assert.ok(
+		fills.includes('rgba(255,0,0,1)'),
+		`my message did not take my colour: ${JSON.stringify(fills)}`,
+	)
+	assert.ok(
+		fills.includes('rgba(0,255,0,1)'),
+		`the other message did not take their colour: ${JSON.stringify(fills)}`,
+	)
+	for (const style of bubbles) {
+		assert.equal(style.paddingHorizontal, 14, 'the preview padding does not follow the setting')
+	}
+
+	// Avatar inside: the avatar is a child of the bubble, so the row that holds the
+	// head and the bubble has nothing beside it. Outside, the avatar comes first.
+	const previewRows = worldTree =>
+		hosts(render(worldTree.exported.SettingsComponent({}))).filter(
+			node => node.props?.style?.flexDirection === 'row' && node.props?.style?.gap === 8,
+		)
+	const insideRows = previewRows(world)
+	assert.equal(insideRows.length, 2, 'the preview does not draw two message rows')
+	for (const row of insideRows) {
+		assert.equal(row.props.children.length, 1, 'the avatar is outside the bubble')
+	}
+
+	const outside = makeWorld({ saved: { avatarInside: false } })
+	for (const row of previewRows(outside)) {
+		assert.equal(row.props.children.length, 2, 'the avatar-inside setting does not reach the preview')
+	}
 })
 
 check('switching the bubble off clears it on the phone', () => {

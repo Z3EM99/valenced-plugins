@@ -5,8 +5,12 @@
  * The one hook in JavaScript: the chat list builds every message row through
  * RowManager.generate, and that is where a message's text colour is decided. It is
  * the route his Role Text Color plugin uses, so it is the route this plugin uses for
- * the same feature, and the settings screen only offers the switch once the hook is
- * really on. A hook that cannot attach is reported, not papered over.
+ * the same feature.
+ *
+ * That hook runs on every message row, so it is only on while the switch is on: it
+ * is attached when the switch goes on and taken off when the switch goes off. With
+ * the switch off there is nothing on the row builder at all, and rows cost what they
+ * cost without the plugin.
  */
 
 import { log, noteError } from './log'
@@ -14,29 +18,51 @@ import { roleRow } from './role'
 import { Stores, filters, getModules, instead } from './runtime'
 import { settings } from './store'
 
-export type HookState = 'pending' | 'attached' | 'failed'
+export type HookState = 'off' | 'pending' | 'attached' | 'failed'
 
-let state: HookState = 'pending'
+let state: HookState = 'off'
 let why = ''
+let undo: (() => void) | null = null
+/** Bumped on every change, so a lookup that finishes late cannot act on an old wish. */
+let generation = 0
 
-/** Whether the row hook is on, still being looked for, or could not be attached. */
+/** Whether the row hook is off, still being looked for, on, or could not be attached. */
 export function rowHookState(): HookState {
 	return state
 }
 
-/** The reason it failed, for the log. */
+/** The reason it failed, for the log and the settings row. */
 export function rowHookReason(): string {
 	return why
 }
 
 function failed(reason: string): void {
-	if (state === 'attached') return
 	state = 'failed'
 	why = reason
 	log(`role text: ${reason}`)
 }
 
-export function attachRowHook(cleanup: (fn: () => void) => void): void {
+/** Takes the hook off the row builder, if it is on it. */
+function detach(): void {
+	generation++
+	if (undo) {
+		try {
+			undo()
+		} catch (error) {
+			noteError('role unhook', error)
+		}
+		undo = null
+	}
+	if (state === 'attached') log('role text: the row hook is off')
+	state = 'off'
+	why = ''
+}
+
+function attach(): void {
+	const mine = ++generation
+	state = 'pending'
+	why = ''
+
 	let withName: any
 	try {
 		withName = (filters as any)?.withName
@@ -50,9 +76,11 @@ export function attachRowHook(cleanup: (fn: () => void) => void): void {
 		return
 	}
 
-	let unsubscribe: any
 	try {
-		unsubscribe = getModules(withName('RowManager'), (module: any) => {
+		getModules(withName('RowManager'), (module: any) => {
+			// The switch may have gone off while this was being looked for.
+			if (mine !== generation) return
+
 			try {
 				const Rows = typeof module === 'function' ? module : module?.default
 				const prototype = Rows?.prototype
@@ -61,7 +89,7 @@ export function attachRowHook(cleanup: (fn: () => void) => void): void {
 					return
 				}
 
-				const undo = instead(
+				const undoHook = instead(
 					prototype,
 					'generate',
 					function (this: unknown, args: any[], original: any) {
@@ -74,16 +102,16 @@ export function attachRowHook(cleanup: (fn: () => void) => void): void {
 						}
 					},
 				)
-				if (typeof undo === 'function') cleanup(undo)
+				undo = typeof undoHook === 'function' ? undoHook : null
 
 				state = 'attached'
+				why = ''
 				log('role text: message rows follow the author top role')
 			} catch (error) {
 				noteError('role hook', error)
 				failed('the row hook could not be attached')
 			}
 		})
-		if (typeof unsubscribe === 'function') cleanup(unsubscribe)
 	} catch (error) {
 		noteError('role find', error)
 		failed('looking for the row builder failed')
@@ -95,10 +123,25 @@ export function attachRowHook(cleanup: (fn: () => void) => void): void {
 	// hook that is not there.
 	try {
 		const timer = setTimeout(() => {
-			if (state === 'pending') failed('the row builder never appeared')
+			if (mine === generation && state === 'pending') failed('the row builder never appeared')
 		}, 8000)
 		if (timer && typeof (timer as any).unref === 'function') (timer as any).unref()
 	} catch {
 		// No timers: the state stays as it is.
 	}
+}
+
+/** Turns the row hook on or off to match the switch. */
+export function setRowHook(on: boolean): void {
+	if (on) {
+		if (state === 'attached' || state === 'pending') return
+		attach()
+		return
+	}
+	if (state !== 'off') detach()
+}
+
+/** Takes the hook off for good, when the plugin stops. */
+export function stopRowHook(): void {
+	detach()
 }
