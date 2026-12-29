@@ -18,6 +18,7 @@ import { syncFromStorage } from './ported/store'
 import { log, noteError } from './log'
 import { installRenderPatches, redraw } from './render'
 import { unlockNameStyles } from './entitlements'
+import { installBadgeRows } from './badgeRows'
 import SettingsScreen from './settings'
 import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
 
@@ -83,6 +84,12 @@ export default plugin<{ jsonStorage: Settings }>({
 				noteError('start: name styles', error)
 			}
 			try {
+				// The badge row's own component, wrapped so the badges can be laid out in rows
+				installBadgeRows(cleanup)
+			} catch (error) {
+				noteError('start: badge rows', error)
+			}
+			try {
 				// Whatever the editor saved before this start, drawn again now
 				projectToProfile()
 			} catch (error) {
@@ -90,7 +97,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			}
 		}, 1000)
 
-		log('Custom Profile 1.0.71 started')
+		log('Custom Profile 1.0.72 started')
 	},
 	SettingsComponent: SettingsScreen,
 })
