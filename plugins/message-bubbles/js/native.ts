@@ -22,22 +22,103 @@ export const SET_STYLE = 'com.z3em99.message-bubbles.setStyle'
 export const CLEAR = 'com.z3em99.message-bubbles.clear'
 export const MINE_MODE = 'com.z3em99.message-bubbles.mineMode'
 
-/**
- * Who is signed in, from the client's own store. The jar cannot see this: it has
- * the message's author, and nothing that says which of them is him. An empty string
- * is the honest answer when the store is not there, and the jar falls back to one
- * colour for everyone.
+/*
+ * Who is signed in. The jar cannot see this: it has the message's author, and
+ * nothing that says which of them is him. 1.2.9 asked UserStore.getCurrentUser
+ * alone and his client did not answer, so every path a Valenced plugin uses is
+ * tried here, and the one that answered is named in the log rather than leaving an
+ * empty string to be discovered later.
  */
-function currentUserId(): string {
-	try {
-		const store = (Stores as any)?.UserStore
-		const user =
-			typeof store?.getCurrentUser === 'function' ? store.getCurrentUser() : null
-		const id = user?.id ?? user?.userId
-		return typeof id === 'string' ? id : ''
-	} catch {
-		return ''
+const USER_PATHS: [string, () => any][] = [
+	['UserStore.getCurrentUser', () => (Stores as any)?.UserStore?.getCurrentUser?.()],
+	['UserStore.getMe', () => (Stores as any)?.UserStore?.getMe?.()],
+	[
+		'UserStore.getCurrentUserRecord',
+		() => (Stores as any)?.UserStore?.getCurrentUserRecord?.(),
+	],
+	['UserStore.currentUser', () => (Stores as any)?.UserStore?.currentUser],
+	[
+		'AuthenticationStore.getCurrentUser',
+		() => (Stores as any)?.AuthenticationStore?.getCurrentUser?.(),
+	],
+]
+
+/** The id the last look found, and the path it came from. */
+let meId = ''
+let meIdFrom = ''
+let saidEmptyUser = false
+
+function idOf(value: any): string {
+	if (typeof value === 'string') return value
+	if (value == null || typeof value !== 'object') return ''
+	const id = value.id ?? value.userId ?? value.user_id
+	return typeof id === 'string' ? id : ''
+}
+
+/** Looks for the signed-in user id down every path, and remembers which answered. */
+function resolveMeId(): string {
+	for (const [path, read] of USER_PATHS) {
+		try {
+			const value = read()
+			if (value == null) continue
+			const id = idOf(value)
+			if (id) {
+				meId = id
+				meIdFrom = path
+				return id
+			}
+			// Something was there but carried no id: say what it did carry, once, so
+			// the next build knows which field to read instead of guessing again.
+			if (!saidEmptyUser && typeof value === 'object') {
+				saidEmptyUser = true
+				let keys: string[] = []
+				try {
+					keys = Object.keys(value).slice(0, 10)
+				} catch {
+					keys = []
+				}
+				log(`bubble: meId user without an id from ${path} (keys: ${keys.join(', ') || 'none'})`)
+			}
+		} catch {
+			// This path is not on this build: try the next one.
+		}
 	}
+	meId = ''
+	meIdFrom = ''
+	return ''
+}
+
+/** One line saying where the id came from, or that nothing answered. */
+export function logMeId(): void {
+	log(meId ? `bubble: meId from ${meIdFrom}` : 'bubble: meId not found')
+}
+
+/**
+ * The client may not know who is signed in when a plugin starts. Ask again a few
+ * times; when something answers, send the style again so the jar can tell his own
+ * messages apart, and say where the id came from.
+ */
+export function retryMeId(current: Settings): void {
+	const delays = [3000, 10000, 20000]
+
+	delays.forEach((delay, index) => {
+		try {
+			const timer = setTimeout(() => {
+				if (meId) return
+				try {
+					pushStyle(current)
+				} catch (error) {
+					noteError('meId retry', error)
+				}
+				if (meId) log(`bubble: meId from ${meIdFrom}`)
+				else if (index === delays.length - 1) log('bubble: meId not found')
+			}, delay)
+			// Node's timer, in the harness, would otherwise hold the run open.
+			if (timer && typeof (timer as any).unref === 'function') (timer as any).unref()
+		} catch {
+			// No timers: the id stays whatever the first look found.
+		}
+	})
 }
 
 /** The bridge, or null when this build of the client has none. */
@@ -60,7 +141,7 @@ export function pushStyle(current: Settings): void {
 
 	try {
 		if (current.bubbleOn === false) call(CLEAR, [])
-		else call(SET_STYLE, [nativeStyle(current, currentUserId())])
+		else call(SET_STYLE, [nativeStyle(current, resolveMeId())])
 	} catch (error) {
 		noteError('native style', error)
 	}

@@ -36,7 +36,7 @@ import {
 	instead,
 	isValidElement,
 } from './runtime'
-import { clearStyle, logMineMode, pushStyle } from './native'
+import { clearStyle, logMeId, logMineMode, pushStyle, retryMeId } from './native'
 import { bind, DEFAULTS, settings } from './store'
 
 declare const plugin: any
@@ -921,7 +921,9 @@ export default plugin({
 		const current = settings()
 		log(current.bubbleOn === false ? 'bubble: off' : 'bubble: on, sent to the jar')
 		pushStyle(current)
+		logMeId()
 		logMineMode()
+		retryMeId(current)
 
 		cleanup(() => {
 			bind(null)

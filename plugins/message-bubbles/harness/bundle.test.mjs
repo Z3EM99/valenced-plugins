@@ -45,6 +45,7 @@ function makeWorld({
 	version = '9.9.9',
 	mineMode = null,
 	noUserStore = false,
+	userStore,
 } = {}) {
 	const nativeCalls = []
 	const modules = {
@@ -116,9 +117,11 @@ function makeWorld({
 		discord: {
 			flux: {
 				Stores: {
-					UserStore: noUserStore
-						? undefined
-						: { getCurrentUser: () => ({ id: 'me', username: 'local' }) },
+					UserStore:
+						userStore ??
+						(noUserStore
+							? undefined
+							: { getCurrentUser: () => ({ id: 'me', username: 'local' }) }),
 					ChannelStore: { getChannel: () => ({ guildId: undefined }) },
 					GuildMemberStore: { getMember: () => ({ roles: [] }) },
 					GuildRoleStore: { getRoles: () => ({}) },
@@ -397,6 +400,37 @@ check('the signed-in user goes with the style, so my messages can differ', () =>
 	assert.equal(style.meId, 'me')
 })
 
+check('the meId log names the path that answered', () => {
+	// 1.2.9 asked UserStore.getCurrentUser alone and his client did not answer, so the
+	// id went out empty and nothing said why. The path is named now.
+	const world = makeWorld()
+	const copied = logAfterStart(world)
+	assert.ok(
+		copied.includes('bubble: meId from UserStore.getCurrentUser'),
+		`the log does not name the path: ${copied}`,
+	)
+})
+
+check('a client that answers on another path still finds the id', () => {
+	// The next build may not have getCurrentUser at all. Any of the paths working is
+	// enough, and the log says which one.
+	const world = makeWorld({ userStore: { getMe: () => ({ id: 'me2' }) } })
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE)[0].args[0])
+	assert.equal(style.meId, 'me2')
+	const copied = logAfterStart(world)
+	assert.ok(copied.includes('bubble: meId from UserStore.getMe'), copied)
+})
+
+check('a user object with no id is reported with its keys', () => {
+	// So the next build reads the right field instead of guessing again.
+	const world = makeWorld({
+		userStore: { getCurrentUser: () => ({ userId: 42, name: 'local' }) },
+	})
+	const copied = logAfterStart(world)
+	assert.ok(copied.includes('bubble: meId user without an id'), copied)
+	assert.ok(copied.includes('userId'), 'the keys of the user object are not in the log')
+})
+
 check('a client with no user store sends an empty id rather than guessing', () => {
 	// A build of the client without that store must still send a style, with the id
 	// empty, so the jar falls back to one colour instead of comparing against junk.
@@ -586,6 +620,40 @@ check('switching the bubble off clears it on the phone', () => {
 
 	const last = nativeCalls[nativeCalls.length - 1]
 	assert.equal(last.name, CLEAR, 'turning the bubble off did not clear it')
+})
+
+check('the preview shows the custom text colour when it is on', () => {
+	// He asked to see the text colour in the preview block, not only on a message.
+	const findText = (world, words) =>
+		hosts(render(world.exported.SettingsComponent({}))).find(
+			node =>
+				node.type === 'Text' &&
+				JSON.stringify(node.props?.children) === JSON.stringify([words]),
+		)
+
+	// The same colour saved both ways, so the only difference is the switch.
+	const off = findText(
+		makeWorld({ saved: { textCustomColor: false, textColor: '#FF0000' } }),
+		'Are we still on for tonight?',
+	)
+	assert.ok(off, 'the preview text is not on the screen')
+	const offStyle = Array.isArray(off.props.style) ? off.props.style : [off.props.style]
+	assert.equal(
+		offStyle.some(style => style && style.color === '#FF0000'),
+		false,
+		'the preview took the text colour with the switch off',
+	)
+
+	const on = findText(
+		makeWorld({ saved: { textCustomColor: true, textColor: '#FF0000' } }),
+		'Are we still on for tonight?',
+	)
+	assert.ok(on, 'the preview text is not on the screen')
+	const onStyle = Array.isArray(on.props.style) ? on.props.style : [on.props.style]
+	assert.ok(
+		onStyle.some(style => style && style.color === '#FF0000'),
+		`the preview did not take the text colour: ${JSON.stringify(onStyle)}`,
+	)
 })
 
 check('every hook the settings screen uses is present on the React it reaches', () => {

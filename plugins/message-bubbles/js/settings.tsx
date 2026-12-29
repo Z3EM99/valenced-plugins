@@ -329,7 +329,10 @@ function stockAvatar(size: number) {
 	)
 }
 
+let account: { name: string; avatar: string | null } | null = null
+
 function localAccount(): { name: string; avatar: string | null } {
+	if (account) return account
 	try {
 		const user = Stores.UserStore?.getCurrentUser?.()
 		const name =
@@ -340,7 +343,8 @@ function localAccount(): { name: string; avatar: string | null } {
 			hash && id
 				? `https://cdn.discordapp.com/avatars/${id}/${hash}.png?size=64`
 				: null
-		return { name: String(name), avatar }
+		account = { name: String(name), avatar }
+		return account
 	} catch {
 		return { name: 'You', avatar: null }
 	}
@@ -387,7 +391,15 @@ function BubblePreview({ current }: { current: Settings }) {
 			React.createElement(Text, { style: st.previewName }, name),
 			React.createElement(Text, { style: st.previewTime }, 'Today at 9:12 PM'),
 		)
-		const textEl = React.createElement(Text, { style: st.previewText }, text)
+		const textEl = React.createElement(
+			Text,
+			{
+				style: current.textCustomColor
+					? [st.previewText, { color: current.textColor }]
+					: st.previewText,
+			},
+			text,
+		)
 
 		if (inside) {
 			return React.createElement(
@@ -584,6 +596,8 @@ export default function SettingsScreen() {
 	const [current, setCurrent] = React.useState<Settings>(() => settings())
 	const draws = React.useRef(0)
 	const said = React.useRef(false)
+	const openedAt = React.useRef(0)
+	if (draws.current === 0) openedAt.current = Date.now()
 	draws.current++
 
 	// Once per session: if a part of the runtime never arrived, the log says which
@@ -640,9 +654,18 @@ export default function SettingsScreen() {
 
 	if (!said.current && draws.current > LOOP_AFTER) {
 		said.current = true
-		log(`settings: drew ${draws.current} times in one open`)
+		// The window matters: thirty draws in two seconds is a loop, thirty spread
+		// over a sheet animation is the host redrawing and is not.
+		log(
+			`settings: drew ${draws.current} times in ${Date.now() - openedAt.current}ms of one open`,
+		)
 	}
 
+	// The host redraws this screen whenever it likes - the settings sheet animating
+	// open, a store changing elsewhere - and every one of those draws rebuilt this
+	// whole tree. Built once per change now: a host redraw gets the same elements
+	// back, and React does nothing with them.
+	const screen = React.useMemo(() => {
 	try {
 	return React.createElement(
 		View,
@@ -785,6 +808,9 @@ export default function SettingsScreen() {
 			),
 		)
 	}
+	}, [current, picking])
+
+	return screen
 }
 
 /* ----------------------------------------------------------------- style --- */
