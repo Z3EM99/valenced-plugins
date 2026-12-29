@@ -38,7 +38,13 @@ const el = (type, props, ...children) => ({
 })
 
 /** A fresh client stand-in, with the native bridge recording what JS sends it. */
-function makeWorld({ nativeBridge = true, saved = {}, nativeImpl, version = '9.9.9' } = {}) {
+function makeWorld({
+	nativeBridge = true,
+	saved = {},
+	nativeImpl,
+	version = '9.9.9',
+	mineMode = null,
+} = {}) {
 	const nativeCalls = []
 	const modules = {
 		native: nativeBridge
@@ -47,7 +53,7 @@ function makeWorld({ nativeBridge = true, saved = {}, nativeImpl, version = '9.9
 						nativeImpl ??
 						((name, args) => {
 							nativeCalls.push({ name, args })
-							return null
+							return name === 'com.z3em99.message-bubbles.mineMode' ? mineMode : null
 						}),
 				}
 			: {},
@@ -344,16 +350,18 @@ check('the version baked into the script is the one in the manifest', () => {
 const SET_STYLE = 'com.z3em99.message-bubbles.setStyle'
 const CLEAR = 'com.z3em99.message-bubbles.clear'
 
+const callsTo = (nativeCalls, name) => nativeCalls.filter(call => call.name === name)
+
 check('start hands the jar the saved style, once', () => {
 	const { nativeCalls } = makeWorld()
-	assert.equal(nativeCalls.length, 1, `${nativeCalls.length} native calls at start`)
-	assert.equal(nativeCalls[0].name, SET_STYLE)
-	assert.equal(nativeCalls[0].args.length, 1, 'setStyle takes one argument')
+	const styles = callsTo(nativeCalls, SET_STYLE)
+	assert.equal(styles.length, 1, `${styles.length} style calls at start`)
+	assert.equal(styles[0].args.length, 1, 'setStyle takes one argument')
 })
 
 check('the style is the JSON the jar parses', () => {
 	const { nativeCalls } = makeWorld()
-	const style = JSON.parse(nativeCalls[0].args[0])
+	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
 	assert.deepEqual(Object.keys(style).sort(), [
 		'color',
 		'enabled',
@@ -382,7 +390,7 @@ check('the saved colour, radius and border width are what is sent', () => {
 			borderColour: '#FFFFFF',
 		},
 	})
-	const style = JSON.parse(nativeCalls[0].args[0])
+	const style = JSON.parse(callsTo(nativeCalls, SET_STYLE)[0].args[0])
 	assert.equal(style.color, '#00FF00')
 	assert.equal(style.mineColor, '#FF0000')
 	assert.equal(style.radius, 22)
@@ -392,9 +400,10 @@ check('the saved colour, radius and border width are what is sent', () => {
 
 check('a bubble that is off clears instead of drawing', () => {
 	const { nativeCalls } = makeWorld({ saved: { bubbleOn: false } })
-	assert.equal(nativeCalls.length, 1)
-	assert.equal(nativeCalls[0].name, CLEAR)
-	assert.equal(nativeCalls[0].args.length, 0, 'clear takes no arguments')
+	assert.equal(callsTo(nativeCalls, SET_STYLE).length, 0, 'a style was sent while off')
+	const clears = callsTo(nativeCalls, CLEAR)
+	assert.equal(clears.length, 1)
+	assert.equal(clears[0].args.length, 0, 'clear takes no arguments')
 })
 
 check('stop takes the bubble off', () => {
@@ -563,25 +572,49 @@ check('the settings screen writes no log line while it draws', () => {
 	assert.ok(settingsLines <= 2, `${settingsLines} settings lines after six draws`)
 })
 
-check('a slider that measures the same width again does not draw again', () => {
-	// The other half of the loop: onLayout wrote the measured width into state every
-	// time it ran, and a new width lays the track out again. A width that has not
-	// moved must not reach state at all.
+check('nothing on the screen measures itself into state', () => {
+	// 1.2.5 still drew 31 times in one open: a slider wrote its measured width into
+	// state, a new width laid the track out again, and round it went. The width is a
+	// ref now and the wheel has a fixed size, so a layout pass writes nothing.
 	const { exported, stateCalls } = makeWorld()
 	const tree = render(exported.SettingsComponent({}))
 	const measured = hosts(tree).filter(host => typeof host.props?.onLayout === 'function')
-	assert.ok(measured.length >= 2, `only ${measured.length} measured views on the screen`)
 
-	const track = measured[0]
-	track.props.onLayout({ nativeEvent: { layout: { width: 240 } } })
-	assert.equal(stateCalls.length, 1, 'the first measurement was not taken')
+	for (const host of measured) {
+		for (let pass = 0; pass < 3; pass++) {
+			host.props.onLayout({ nativeEvent: { layout: { width: 240 + pass } } })
+		}
+	}
 
-	track.props.onLayout({ nativeEvent: { layout: { width: 240 } } })
-	track.props.onLayout({ nativeEvent: { layout: { width: 240.2 } } })
-	assert.equal(stateCalls.length, 1, `the same width was written back ${stateCalls.length} times`)
+	assert.equal(
+		stateCalls.length,
+		0,
+		`a layout pass wrote state ${stateCalls.length} times`,
+	)
+})
 
-	track.props.onLayout({ nativeEvent: { layout: { width: 260 } } })
-	assert.equal(stateCalls.length, 2, 'a width that moved was ignored')
+check('the mine mode is asked for and logged', () => {
+	// The jar logs its own "mine:" line on the Android side, where this log cannot
+	// see it. JS asks for it and writes one line, so the answer reaches a log we can
+	// actually read.
+	const world = makeWorld({ mineMode: 'user' })
+	const copied = logAfterStart(world)
+	assert.ok(
+		copied.includes('bubble: mine mode user'),
+		`the mine mode was not logged: ${copied}`,
+	)
+	assert.ok(
+		world.nativeCalls.some(call => call.name === 'com.z3em99.message-bubbles.mineMode'),
+		'the mine mode method was never called',
+	)
+})
+
+check('a jar with no mine mode says unknown, once', () => {
+	const world = makeWorld()
+	const copied = logAfterStart(world)
+	const lines = copied.split('\n').filter(line => line.includes('mine mode'))
+	assert.equal(lines.length, 1, `${lines.length} mine mode lines`)
+	assert.ok(lines[0].includes('bubble: mine mode unknown'), lines[0])
 })
 
 check('stop runs its cleanups without throwing', () => {

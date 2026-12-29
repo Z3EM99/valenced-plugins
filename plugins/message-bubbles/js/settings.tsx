@@ -26,7 +26,6 @@ import {
 	missingRuntime,
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
-import { widthChanged } from './layout'
 import { copyLog, log, once } from './log'
 import { pushStyle } from './native'
 import { DEFAULTS, settings, update } from './store'
@@ -122,17 +121,15 @@ function Slider({
 	onChange: (next: number) => void
 	trailing?: any
 }) {
-	const [width, setWidth] = React.useState(0)
+	// The track's width is only needed to turn a touch into a value, so it lives in a
+	// ref and never in state. A width written into state lays the track out again,
+	// which is what kept this screen drawing itself: 31 draws in one open on 1.2.5.
+	// A ref changes nothing the screen shows, so nothing redraws.
 	const widthRef = React.useRef(0)
-	widthRef.current = width
 
-	// Same handler every draw, and it writes only a width that moved: setting the
-	// same one back lays the track out again, which is the loop this screen had.
 	const measure = React.useCallback((event: any) => {
 		const next = event?.nativeEvent?.layout?.width
-		if (!widthChanged(widthRef.current, next)) return
-		widthRef.current = next
-		setWidth(next)
+		if (typeof next === 'number' && next > 0) widthRef.current = next
 	}, [])
 
 	const commit = React.useCallback(
@@ -187,6 +184,9 @@ function Slider({
 	)
 }
 
+/** The wheel's size in dp. Fixed, so it is never measured and never redrawn. */
+const WHEEL_SIZE = 260
+
 function ColourWheel({
 	visible,
 	colour,
@@ -198,16 +198,10 @@ function ColourWheel({
 	onPick: (hex: string) => void
 	onClose: () => void
 }) {
-	const [size, setSize] = React.useState(260)
-	const sizeRef = React.useRef(size)
-	sizeRef.current = size
-
-	const measure = React.useCallback((event: any) => {
-		const next = Math.round(event?.nativeEvent?.layout?.width ?? 0)
-		if (!widthChanged(sizeRef.current, next)) return
-		sizeRef.current = next
-		setSize(next)
-	}, [])
+	// A fixed size, chosen here rather than measured by layout: the wheel is a picture
+	// of a colour circle, and asking the screen how wide it ended up is another
+	// layout pass writing state for nothing.
+	const size = WHEEL_SIZE
 
 	const pick = (x: number, y: number) => {
 		const radius = size / 2
@@ -248,7 +242,6 @@ function ColourWheel({
 					View,
 					{
 						style: { width: size, height: size, alignSelf: 'center' },
-						onLayout: measure,
 						...responder.panHandlers,
 					},
 					React.createElement(Image, {

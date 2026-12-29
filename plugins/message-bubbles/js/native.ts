@@ -13,13 +13,14 @@
  * native method, named by the plugin id, with its arguments in an array.
  */
 
-import { noteError, once } from './log'
+import { log, noteError, once } from './log'
 import { native } from './runtime'
 import { nativeStyle } from './style'
 import type { Settings } from './store'
 
 export const SET_STYLE = 'com.z3em99.message-bubbles.setStyle'
 export const CLEAR = 'com.z3em99.message-bubbles.clear'
+export const MINE_MODE = 'com.z3em99.message-bubbles.mineMode'
 
 /** The bridge, or null when this build of the client has none. */
 function bridge(): any {
@@ -55,5 +56,29 @@ export function clearStyle(): void {
 		call(CLEAR, [])
 	} catch (error) {
 		noteError('native clear', error)
+	}
+}
+
+/**
+ * One line saying whether the jar can tell his own messages from everyone else's.
+ *
+ * The jar writes its own "mine:" line on the Android side, where this log cannot
+ * see it, so the only way to report it is to ask: a read-only method that returns
+ * the mode as a string. A jar without it answers nothing, and the line says
+ * unknown rather than leaving the question open.
+ */
+export function logMineMode(): void {
+	const call = bridge()
+	if (!call) {
+		log('bubble: mine mode unknown')
+		return
+	}
+
+	try {
+		const value = call(MINE_MODE, [])
+		const text = typeof value === 'string' ? value.trim() : ''
+		log(text ? `bubble: mine mode ${text}` : 'bubble: mine mode unknown')
+	} catch {
+		log('bubble: mine mode unknown')
 	}
 }

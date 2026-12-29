@@ -22,7 +22,6 @@ import {
 	withTransparency,
 } from '../js/bubble.ts'
 import { bind, DEFAULTS, settings, update } from '../js/store.ts'
-import { widthChanged } from '../js/layout.ts'
 import { nativeStyle } from '../js/style.ts'
 
 let checks = 0
@@ -245,31 +244,6 @@ check('the bubble never sets a text colour', () => {
 })
 
 /* ---------------------------------------------------------------- store --- */
-
-/* ---------------------------------------------------------- the screen --- */
-
-check('a width that has not moved is not worth a re-render', () => {
-	// The settings screen measured its sliders and set the width back into state on
-	// every layout pass, which laid it out again: a hundred draws in seconds. Only a
-	// width that actually moved may reach state.
-	assert.equal(widthChanged(240, 240), false)
-	assert.equal(widthChanged(240, 240.2), false)
-	assert.equal(widthChanged(240, 240.6), true)
-	assert.equal(widthChanged(0, 0), false)
-})
-
-check('nothing measurable is not worth a re-render either', () => {
-	assert.equal(widthChanged(240, 0), false)
-	assert.equal(widthChanged(240, -3), false)
-	assert.equal(widthChanged(240, Number.NaN), false)
-	assert.equal(widthChanged(240, Number.POSITIVE_INFINITY), false)
-	assert.equal(widthChanged(240, undefined), false)
-})
-
-check('a first measurement is taken', () => {
-	assert.equal(widthChanged(0, 300), true)
-	assert.equal(widthChanged(Number.NaN, 300), true)
-})
 
 /* ------------------------------------------------------------ the jar --- */
 
