@@ -236,7 +236,16 @@ function makeWorld({
 				},
 			},
 			actions: { ToastActionCreators: { open: () => {} } },
-			design: { Design: {} },
+			// The client's design system. Transparent Chat draws its sliders with this one
+			// and so does this plugin now; the stub records what it is handed.
+			design: {
+				Design: {
+					Slider: function ClientSlider(props) {
+						clientSliders.push(props)
+						return { type: 'ClientSlider', props }
+					},
+				},
+			},
 		},
 		externals: {
 			ReactNativeClipboard: { Clipboard: { setString: text => clipboard.push(text) } },
@@ -244,6 +253,8 @@ function makeWorld({
 	}
 
 	const cleanups = []
+	/** Every props object the client's own slider was drawn with. */
+	const clientSliders = []
 	const clipboard = []
 	const stateCalls = []
 	const echoes = { n: 0 }
@@ -349,6 +360,7 @@ function makeWorld({
 		nativeCalls,
 		clipboard,
 		stateCalls,
+		clientSliders,
 		echoes,
 		timers,
 		config,
@@ -927,11 +939,22 @@ check('the screen has two sections and the picture field the jar now draws', asy
 			Array.isArray(node.props?.style),
 	)
 	assert.equal(drawn.length, 2, 'the preview does not draw the picture in both bubbles')
-	const coloured = hosts(render(withPicture.exported.SettingsComponent({}))).filter(node => {
+	// A picture is the fill, not a layer over the colour: with the picture showing there
+	// is no colour painted under it, so the transparency fades the picture onto the card
+	// instead of onto a blue pill. That was the defect he called the biggest problem.
+	const underPicture = hosts(render(withPicture.exported.SettingsComponent({}))).filter(node => {
 		const background = node.props?.style?.backgroundColor
 		return typeof background === 'string' && background.startsWith('rgba(43,127,255')
 	})
-	assert.equal(coloured.length, 2, 'the colour is not under the picture')
+	assert.equal(underPicture.length, 0, 'the colour is still painted under the picture')
+
+	// Without a picture the colour is the fill, exactly as before.
+	const plain = hosts(render(makeWorld().exported.SettingsComponent({}))).filter(node => {
+		const background = node.props?.style?.backgroundColor
+		return typeof background === 'string' && background.startsWith('rgba(43,127,255')
+	})
+	assert.equal(plain.length, 2, 'the colour stopped being the fill when there is no picture')
+
 	for (const picture of drawn) {
 		assert.equal(typeof picture.props.onError, 'function', 'a picture that fails has no fallback')
 		picture.props.onError()
@@ -1156,6 +1179,65 @@ check('picking a colour by hand takes the style off', () => {
 	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
 	assert.equal(style.color, '#123456')
 	assert.deepEqual(style.mineGradient, [], 'the gradient stayed after the style came off')
+})
+
+check('a gradient pill fades once, not band by band', () => {
+	// The bands overlap so no card background can show between them, and overlapping
+	// translucent bands composite: twenty-four at 17% come out at 99%, which is why his
+	// gradient pill looked solid at a transparency of 83. The bands are opaque now and
+	// one layer carries the transparency.
+	const world = makeWorld({ saved: { preset: 'cyberpunk', fill: 83 } })
+	const nodes = previewNodes(world)
+	const bands = bandsIn(nodes)
+	assert.ok(bands.length >= 12, `the gradient drew ${bands.length} bands`)
+	for (const band of bands) {
+		assert.match(
+			String(band.props.style.backgroundColor),
+			/^#[0-9a-f]{6}$/i,
+			`a band carries its own alpha: ${band.props.style.backgroundColor}`,
+		)
+	}
+
+	const faded = nodes.filter(node => {
+		const style = styleOf(node)
+		return typeof style.opacity === 'number' && style.position === 'absolute'
+	})
+	assert.ok(faded.length >= 2, 'the fill layers are not faded as one layer')
+	for (const layer of faded) {
+		assert.ok(
+			Math.abs(styleOf(layer).opacity - 0.17) < 0.001,
+			`the layer opacity is ${styleOf(layer).opacity}, not 0.17`,
+		)
+	}
+})
+
+check('a style and a picture cannot both be the fill', () => {
+	// The style's pattern and stops are painted over the fill, and the picture is the
+	// fill, so the two cannot both be what the bubble looks like: whichever he picks
+	// last wins, and the picture line says what happened.
+	const world = makeWorld({ saved: { imageUrl: 'https://example.test/cat.jpg', preset: 'default' } })
+	const tree = world.exported.SettingsComponent({})
+	const chip = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Panda'),
+	)
+	assert.ok(chip, 'the Panda style is not on the screen')
+	chip.props.onPress()
+	assert.equal(world.storage.cache.imageUrl, '', 'the picture survived a style')
+	assert.equal(world.storage.cache.preset, 'panda', 'the style was not applied')
+
+	// And a picture still showing is not covered by a style that is already in storage:
+	// the preview draws the picture and no pattern over it.
+	const both = makeWorld({ saved: { imageUrl: 'https://example.test/cat.jpg', preset: 'panda' } })
+	const nodes = previewNodes(both)
+	const drawn = nodes.filter(
+		node => node.type === 'Image' && node.props?.source?.uri === 'https://example.test/cat.jpg',
+	)
+	assert.ok(drawn.length > 0, 'the picture is not drawn')
+	const pattern = nodes.filter(node => {
+		const style = styleOf(node)
+		return style.position === 'absolute' && style.overflow === 'hidden'
+	})
+	assert.equal(pattern.length, 0, 'a pattern is drawn over the picture')
 })
 
 check('a second colour is the one row: plus adds it, the bar and the pill blend it', () => {
@@ -1957,6 +2039,86 @@ check('a drag is quiet, and the jar hears one value when the finger comes up', (
 		/settings: drag took \d+ms, 10 changes, tree \d+ms in \d+ builds?, units \d+ new of \d+, handlers \d+ms, pushes 1 \(\d+ms, last \d+ms\), gaps \d+ms avg \/ \d+ms max, js lag \d+ms max, picture \d+x$/,
 		`the timing line does not carry the numbers: ${line}`,
 	)
+})
+
+check('the slider is the client\'s own, the way Transparent Chat draws one', () => {
+	// His own plugin is smooth because its sliders are design.Design.Slider: the track is
+	// native, the finger never leaves the UI thread, and only values come back. This one
+	// was a PanResponder on a plain view, so every step of a drag was a JS callback.
+	const world = makeWorld()
+	// Rendered, not just built: the slider is a component, and the client's slider is
+	// drawn inside it.
+	const tree = render(world.exported.SettingsComponent({}))
+	const drawn = world.clientSliders.find(props => props.accessibilityLabel === 'Radius')
+	assert.ok(drawn, 'the radius slider was never drawn by the client')
+
+	for (const [key, want] of [
+		['minimumValue', 0],
+		['minValue', 0],
+		['maximumValue', 34],
+		['maxValue', 34],
+		['step', 1],
+		['value', 16],
+		['accessibilityLabel', 'Radius'],
+	]) {
+		assert.equal(drawn[key], want, `${key} is ${drawn[key]}, not ${want}`)
+	}
+	// Both spellings the client has shipped under, as Transparent Chat passes them.
+	assert.equal(typeof drawn.onValueChange, 'function', 'no onValueChange')
+	assert.equal(typeof drawn.onChange, 'function', 'no onChange')
+	assert.equal(typeof drawn.onSlidingComplete, 'function', 'no onSlidingComplete')
+
+	// The old track is not on the screen when the client has a slider of its own.
+	const tracks = hosts(tree).filter(node => typeof node.props?.onLayout === 'function')
+	assert.equal(tracks.length, 0, 'the hand-drawn track is still there')
+})
+
+check('a drag on the client slider pushes once, and the preview follows every step', () => {
+	const world = makeWorld()
+	render(world.exported.SettingsComponent({}))
+	const slider = () => world.clientSliders.find(props => props.accessibilityLabel === 'Radius')
+	assert.ok(slider(), 'the radius slider was never drawn')
+
+	const before = callsTo(world.nativeCalls, SET_STYLE).length
+	const draws = world.stateCalls.length
+
+	// Every value the client reports moves the preview, and none of them pushes.
+	for (const value of [17, 18, 19, 20]) {
+		slider().onValueChange(value)
+	}
+	assert.ok(world.stateCalls.length >= draws + 4, 'the preview did not follow the drag')
+	assert.equal(
+		callsTo(world.nativeCalls, SET_STYLE).length,
+		before,
+		'a push went out in the middle of the drag',
+	)
+
+	// The client says the gesture is over: one push, on the value he stopped at.
+	slider().onSlidingComplete(20)
+	const pushes = callsTo(world.nativeCalls, SET_STYLE)
+	assert.equal(pushes.length, before + 1, `${pushes.length - before} pushes for one drag`)
+	assert.equal(JSON.parse(pushes.at(-1).args[0]).radius, 20, 'the last value did not go out')
+
+	// And the delay that ends a gesture the client never ends still fires once.
+	runTimers(world, 400)
+	assert.equal(
+		callsTo(world.nativeCalls, SET_STYLE).length,
+		before + 1,
+		'the gesture ended twice',
+	)
+})
+
+check('a client slider that never says it is finished still ends the gesture', () => {
+	const world = makeWorld()
+	render(world.exported.SettingsComponent({}))
+	const before = callsTo(world.nativeCalls, SET_STYLE).length
+	world.clientSliders.find(props => props.accessibilityLabel === 'Radius').onValueChange(22)
+
+	assert.equal(callsTo(world.nativeCalls, SET_STYLE).length, before, 'a push went out at once')
+	runTimers(world, 400)
+	const pushes = callsTo(world.nativeCalls, SET_STYLE)
+	assert.equal(pushes.length, before + 1, `${pushes.length - before} pushes for one value`)
+	assert.equal(JSON.parse(pushes.at(-1).args[0]).radius, 22, 'the value did not go out')
 })
 
 check('a slider step rebuilds the preview and its own row, and nothing else', () => {

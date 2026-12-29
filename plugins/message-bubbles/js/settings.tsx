@@ -22,6 +22,7 @@ import {
 	Text,
 	TextInput,
 	View,
+	Design,
 	missingRuntime,
 } from './runtime'
 import { borderColourFor, normaliseHex, radiusPx, withTransparency } from './bubble'
@@ -145,6 +146,29 @@ function Segmented<T extends string>({
 	)
 }
 
+/**
+ * How long after the last value the slider is treated as finished.
+ *
+ * A client slider that reports `onSlidingComplete` ends the gesture itself; one that
+ * only reports values would otherwise never end it, and the jar would not hear the new
+ * value until he touched something else.
+ */
+const RELEASE_MS = 220
+
+/**
+ * One slider, drawn by the client's own component.
+ *
+ * Transparent Chat - his own plugin - is smooth on his phone because its sliders are
+ * `design.Design.Slider`: the track is a native view, the finger never leaves the UI
+ * thread, and only the values come back across the bridge. This one was a PanResponder
+ * on a plain view, so every step of a drag was a JS callback, a state write and a
+ * re-render, and on his phone a drag measured 355 ms a step with the tree taking 81 ms
+ * of it. So the client's slider does the dragging now, and this component only keeps
+ * the label, the number and the two ends of the gesture.
+ *
+ * A client without that component still gets the old slider: it is kept whole below,
+ * because a settings screen with a dead row is worse than a slow one.
+ */
 function Slider({
 	label,
 	value,
@@ -157,73 +181,113 @@ function Slider({
 	value: number
 	max: number
 	onChange: (next: number) => void
-	/** The finger came up: the moment to hand the value to the jar, once. */
+	/** The gesture ended: the moment to hand the value to the jar, once. */
 	onRelease?: () => void
 	trailing?: any
 }) {
-	// The track's width is only needed to turn a touch into a value, so it lives in a
-	// ref and never in state. A width written into state lays the track out again,
-	// which is what kept this screen drawing itself: 31 draws in one open on 1.2.5.
-	// A ref changes nothing the screen shows, so nothing redraws.
-	const widthRef = React.useRef(0)
+	const real = (Design as any)?.Slider
+	const waiting = React.useRef<any>(null)
 
+	const clear = React.useCallback(() => {
+		if (waiting.current) {
+			clearTimeout(waiting.current)
+			waiting.current = null
+		}
+	}, [])
+
+	// Every value the client reports: the preview follows at once, and the jar hears
+	// the value once, when the gesture is over.
+	const move = React.useCallback(
+		(next: number) => {
+			const number = Math.round(Number(next))
+			if (!Number.isFinite(number)) return
+			onChange(Math.max(0, Math.min(max, number)))
+			clear()
+			waiting.current = setTimeout(() => {
+				waiting.current = null
+				onRelease?.()
+			}, RELEASE_MS)
+		},
+		[max, onChange, onRelease, clear],
+	)
+
+	const done = React.useCallback(() => {
+		clear()
+		onRelease?.()
+	}, [clear, onRelease])
+
+	React.useEffect(() => clear, [clear])
+
+	const head = React.createElement(
+		View,
+		{ style: st.miniHead },
+		React.createElement(Text, { style: st.label }, label),
+		React.createElement(
+			View,
+			{ style: st.miniRight },
+			React.createElement(Text, { style: st.value }, String(value)),
+			trailing ?? null,
+		),
+	)
+
+	if (typeof real === 'function' || (real && typeof real === 'object')) {
+		// Both prop spellings the client has shipped under, the way Transparent Chat
+		// passes them: whichever one this build reads, it gets the value.
+		return React.createElement(
+			View,
+			{ style: st.mini },
+			head,
+			React.createElement(real, {
+				value,
+				step: 1,
+				minimumValue: 0,
+				maximumValue: max,
+				minValue: 0,
+				maxValue: max,
+				onValueChange: move,
+				onChange: move,
+				onSlidingComplete: done,
+				accessibilityLabel: label,
+			}),
+		)
+	}
+
+	// The old slider, for a client with no design system slider in it.
+	const widthRef = React.useRef(0)
 	const measure = React.useCallback((event: any) => {
 		const next = event?.nativeEvent?.layout?.width
 		if (typeof next === 'number' && next > 0) widthRef.current = next
 	}, [])
-
 	const commit = React.useCallback(
 		(x: number) => {
 			const usable = widthRef.current
 			if (usable <= 0) return
 			const ratio = Math.min(1, Math.max(0, x / usable))
-			onChange(Math.round(ratio * max))
+			move(Math.round(ratio * max))
 		},
-		[max, onChange],
+		[max, move],
 	)
-
 	const responder = React.useMemo(
 		() =>
 			PanResponder.create({
 				onStartShouldSetPanResponder: () => true,
 				onMoveShouldSetPanResponder: () => true,
-				onPanResponderGrant: (event: any) =>
-					commit(event.nativeEvent.locationX),
-				onPanResponderMove: (event: any) =>
-					commit(event.nativeEvent.locationX),
-				// One push per gesture, here rather than on every step. The jar repaints
-				// its rows inside the call, so a step-by-step push is a synchronous native
-				// call in the middle of the drag: that is the hang.
-				onPanResponderRelease: () => onRelease?.(),
-				// A gesture taken away from us still ends on a value, so it still lands.
-				onPanResponderTerminate: () => onRelease?.(),
+				onPanResponderGrant: (event: any) => commit(event.nativeEvent.locationX),
+				onPanResponderMove: (event: any) => commit(event.nativeEvent.locationX),
+				onPanResponderRelease: done,
+				onPanResponderTerminate: done,
 			}),
-		[commit, onRelease],
+		[commit, done],
 	)
-
 	const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
 
 	return React.createElement(
 		View,
 		{ style: st.mini },
+		head,
 		React.createElement(
 			View,
-			{ style: st.miniHead },
-			React.createElement(Text, { style: st.label }, label),
-			React.createElement(
-				View,
-				{ style: st.miniRight },
-				React.createElement(Text, { style: st.value }, String(value)),
-				trailing ?? null,
-			),
-		),
-		React.createElement(
-			View,
-			{
-				style: st.track,
-				onLayout: measure,
-				...responder.panHandlers,
-			},
+			{ style: st.track, onLayout: measure, ...responder.panHandlers },
 			React.createElement(View, { style: [st.fill, { width: `${pct}%` }] }),
 			React.createElement(View, { style: [st.thumb, { left: `${pct}%` }] }),
 		),
@@ -609,7 +673,12 @@ function BubblePreview({ current }: { current: Settings }) {
 			{
 				style: {
 					overflow: 'hidden',
-					backgroundColor: on ? withTransparency(fill, current.fill) : 'transparent',
+					// A picture is the fill, not a layer over the colour: with a picture
+					// showing, the colour is not painted at all, so the transparency fades
+					// the picture onto the chat behind it instead of onto a blue pill.
+					// The colour is still the fallback for a link that will not load.
+					backgroundColor:
+						on && !showPicture ? withTransparency(fill, current.fill) : 'transparent',
 					borderColor:
 						on && current.borderWidth > 0
 							? withTransparency(current.borderColour, current.border)
@@ -665,41 +734,70 @@ function BubblePreview({ current }: { current: Settings }) {
 						),
 					)
 				: null,
-			stops.length > 0 || shapes.length > 0
+			// The fill layers: the gradient and the drawn style, faded as one.
+			//
+			// The bands overlap on purpose, so that no card background can show between
+			// two of them at a fractional edge. Overlapping translucent bands composite:
+			// twenty-four at 17% opacity come out at 99%, which is why a gradient pill
+			// looked solid at a transparency of 83. The bands are opaque now and the
+			// whole layer carries the transparency once.
+			//
+			// A picture is the fill, so the style's layers are not drawn over it: they
+			// are what hid the picture before Set took the style off.
+			// The fill layers: the gradient and the drawn style, faded as one.
+			//
+			// The bands overlap on purpose, so that no card background can show between
+			// two of them at a fractional edge. Overlapping translucent bands composite:
+			// twenty-four of them at 17% opacity come out at 99%, which is why a gradient
+			// pill looked solid at a transparency of 83. The bands are opaque now and the
+			// whole layer carries the transparency once.
+			//
+			// A picture is the fill, so the style's layers are not drawn over it: they
+			// are what hid the picture before Set took the style off.
+			(stops.length > 0 || shapes.length > 0) && !showPicture
 				? [
-						stops.length > 0
-							? React.createElement(GradientFill, {
-									key: 'gradient',
-									stops,
-									steps: GRADIENT_STEPS,
-									transparency: current.fill,
-								})
-							: null,
-						shapes.length > 0
-							? React.createElement(
-									View,
-									{ key: 'pattern', style: st.pattern },
-									shapes.map((shape, index) =>
-										React.createElement(View, {
-											key: `shape-${index}`,
-											style: {
-												position: 'absolute',
-												left: `${Math.round(shape.x * 100)}%`,
-												top: `${Math.round(shape.y * 100)}%`,
-												width: Math.max(2, Math.round(shape.w * shapeScale)),
-												height: Math.max(2, Math.round(shape.h * shapeScale)),
-												borderRadius: shape.ring
-													? Math.max(2, Math.round(shape.w * shapeScale)) / 2
-													: 2,
-												borderWidth: shape.ring ? 1 : 0,
-												borderColor: accent,
-												backgroundColor: shape.ring ? 'transparent' : accent,
-												transform: [{ rotate: `${shape.rotate}deg` }],
-											},
-										}),
-									),
-								)
-							: null,
+						React.createElement(
+							View,
+							{
+								key: 'fill-layers',
+								style: [
+									st.fillLayers,
+									{ opacity: 1 - Math.min(100, Math.max(0, current.fill)) / 100 },
+								],
+							},
+							stops.length > 0
+								? React.createElement(GradientFill, {
+										key: 'gradient',
+										stops,
+										steps: GRADIENT_STEPS,
+									})
+								: null,
+							shapes.length > 0
+								? React.createElement(
+										View,
+										{ key: 'pattern', style: st.pattern },
+										shapes.map((shape, index) =>
+											React.createElement(View, {
+												key: `shape-${index}`,
+												style: {
+													position: 'absolute',
+													left: `${Math.round(shape.x * 100)}%`,
+													top: `${Math.round(shape.y * 100)}%`,
+													width: Math.max(2, Math.round(shape.w * shapeScale)),
+													height: Math.max(2, Math.round(shape.h * shapeScale)),
+													borderRadius: shape.ring
+														? Math.max(2, Math.round(shape.w * shapeScale)) / 2
+														: 2,
+													borderWidth: shape.ring ? 1 : 0,
+													borderColor: accent,
+													backgroundColor: shape.ring ? 'transparent' : accent,
+													transform: [{ rotate: `${shape.rotate}deg` }],
+												},
+											}),
+										),
+									)
+								: null,
+						),
 						...(Array.isArray(children) ? children : [children]),
 					].filter(Boolean)
 				: children,
@@ -1236,7 +1334,19 @@ export default function SettingsScreen() {
 		// A style brings its own stops, so a second colour of his own goes with the
 		// style he had: keeping it would blend his colour into a style that says
 		// something else, and the strip would claim a look the bubbles are not showing.
-		applyNow({ preset: preset.id, colour: firstStop(preset), colourB: '' })
+		//
+		// A picture goes too, for the same reason: the style's pattern and stops are
+		// painted over the fill, and the picture is the fill, so the two cannot both be
+		// what the bubble looks like. Whichever he picked last is the one he gets, and
+		// the picture line says so rather than leaving him wondering where it went.
+		const hadPicture = typeof current.imageUrl === 'string' && current.imageUrl.trim() !== ''
+		if (hadPicture) setPictureNote('The picture was removed: a style is its own fill')
+		applyNow({
+			preset: preset.id,
+			colour: firstStop(preset),
+			colourB: '',
+			...(hadPicture ? { imageUrl: '' } : {}),
+		})
 	}, [])
 
 	// One line per open, not one per draw: the client redraws this screen whenever
@@ -1811,6 +1921,9 @@ const st = styles({
 		borderColor: 'transparent',
 	},
 	gradientFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+	// The gradient and the drawn style together, faded as one layer: a band that is
+	// itself translucent composites with its neighbours and comes out opaque.
+	fillLayers: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
 	swatchBox: { width: 40, height: 40 },
 	presetRing: {
 		position: 'absolute',
@@ -1834,7 +1947,15 @@ const st = styles({
 		flexDirection: 'row',
 	},
 	pattern: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
-	previewCard: { backgroundColor: C.card, borderRadius: 14, padding: 10, gap: 8 },
+	// Clipped, like every other card here: a card that can be drawn outside itself is a
+	// card whose decoration lands on the rows below it.
+	previewCard: {
+		backgroundColor: C.card,
+		borderRadius: 14,
+		padding: 10,
+		gap: 8,
+		overflow: 'hidden',
+	},
 	previewRow: { flexDirection: 'row', gap: 8 },
 	previewHead: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
 	previewName: { color: C.text, fontSize: 11.5, fontWeight: '600' },
