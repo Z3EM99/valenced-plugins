@@ -20,6 +20,11 @@ export function colourOf(value: string, fallback: string): string {
 	return /^#[0-9A-F]{6}$/.test(hex) ? hex : fallback
 }
 
+/** A switch, as the jar reads it: a real boolean, whatever is in storage. */
+function flag(value: any): boolean {
+	return value === true
+}
+
 /** A whole number of dp, kept inside the range the settings screen offers. */
 function dp(value: any, max: number): number {
 	const number = Math.round(Number(value) || 0)
@@ -34,15 +39,18 @@ export function nativeStyle(current: Settings): string {
 	const radius = dp(current.radius, 34)
 	const padding = dp(current.padding, 24) || DEFAULT_PADDING
 
+	// Every field, every time: a key left out is a key the jar can read as stale.
 	return JSON.stringify({
 		enabled: current.bubbleOn !== false,
-		// `color` is everyone else's bubble, `mineColor` is his own. A jar that does
-		// not read mineColor yet ignores it and draws every bubble in `color`.
 		color: colourOf(current.others, '#2B7FFF'),
 		mineColor: colourOf(current.mine, '#7C5CFF'),
+		roleColor: flag(current.roleColor),
 		radius,
 		strokeColor: width > 0 ? colourOf(current.borderColour, '#FFFFFF') : '#00000000',
 		strokeWidth: width,
 		padding,
+		textRoleColor: flag(current.textRoleColor),
+		textCustomColor: flag(current.textCustomColor),
+		textColor: colourOf(current.textColor, '#DBDEE1'),
 	})
 }

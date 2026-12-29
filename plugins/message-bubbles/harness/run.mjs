@@ -257,8 +257,12 @@ check('the style is the JSON the jar parses', () => {
 		'mineColor',
 		'padding',
 		'radius',
+		'roleColor',
 		'strokeColor',
 		'strokeWidth',
+		'textColor',
+		'textCustomColor',
+		'textRoleColor',
 	])
 	assert.equal(style.enabled, true)
 	assert.equal(style.color, '#2B7FFF', "everyone else's bubble")
@@ -306,6 +310,34 @@ check('a padding he sets is what is sent', () => {
 	assert.equal(JSON.parse(nativeStyle(styled({ padding: 400 }))).padding, 24)
 })
 
+check('the switches are sent as booleans, never as words', () => {
+	const off = JSON.parse(nativeStyle(styled({})))
+	assert.equal(off.roleColor, false)
+	assert.equal(off.textRoleColor, false)
+	assert.equal(off.textCustomColor, false)
+
+	const on = JSON.parse(
+		nativeStyle(styled({ roleColor: true, textRoleColor: true, textCustomColor: true })),
+	)
+	assert.equal(on.roleColor, true)
+	assert.equal(on.textRoleColor, true)
+	assert.equal(on.textCustomColor, true)
+
+	// Storage that has been hand-edited, or written by an older build, still sends a
+	// boolean: the jar decides by true, and "yes" is not true.
+	const odd = JSON.parse(
+		nativeStyle(styled({ roleColor: 'yes', textRoleColor: 1, textCustomColor: 'true' })),
+	)
+	assert.equal(odd.roleColor, false)
+	assert.equal(odd.textRoleColor, false)
+	assert.equal(odd.textCustomColor, false)
+
+	assert.equal(
+		JSON.parse(nativeStyle(styled({ textColor: 'not a colour' }))).textColor,
+		'#DBDEE1',
+	)
+})
+
 check('a bubble that is off still describes itself as off', () => {
 	const style = JSON.parse(nativeStyle(styled({ bubbleOn: false })))
 	assert.equal(style.enabled, false)
@@ -316,6 +348,10 @@ check('the defaults are what the approved design shows', () => {
 		bubbleOn: true,
 		borderWidth: 0,
 		padding: 8,
+		roleColor: false,
+		textRoleColor: false,
+		textCustomColor: false,
+		textColor: '#DBDEE1',
 		mode: 'custom',
 		mine: '#7C5CFF',
 		others: '#2B7FFF',

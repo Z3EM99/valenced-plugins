@@ -599,9 +599,9 @@ export default function SettingsScreen() {
 		}
 	}
 	const [page, setPage] = React.useState<'main' | 'blacklist'>('main')
-	const [picking, setPicking] = React.useState<null | 'mine' | 'others' | 'border'>(
-		null,
-	)
+	const [picking, setPicking] = React.useState<
+		null | 'mine' | 'others' | 'border' | 'text'
+	>(null)
 
 	// Every change goes to the jar as well as into storage: the bubble is drawn on
 	// the Android side, so the settings are only real once they have been sent.
@@ -614,7 +614,7 @@ export default function SettingsScreen() {
 	const colourRow = (
 		label: string,
 		value: string,
-		which: 'mine' | 'others' | 'border',
+		which: 'mine' | 'others' | 'border' | 'text',
 		first?: boolean,
 	) =>
 		React.createElement(
@@ -674,8 +674,25 @@ export default function SettingsScreen() {
 								current.bubbleOn ? 'On' : 'Off',
 							),
 				),
-				colourRow('My messages', current.mine, 'mine'),
-				colourRow("Other people's", current.others, 'others'),
+				React.createElement(
+					Row,
+					{ label: 'Bubble colour' },
+					React.createElement(Segmented<'custom' | 'role'>, {
+						options: [
+							{ key: 'custom', label: 'Custom' },
+							{ key: 'role', label: 'Role' },
+						],
+						value: current.roleColor ? 'role' : 'custom',
+						onChange: (choice: 'custom' | 'role') =>
+							apply({ roleColor: choice === 'role' }),
+					}),
+				),
+				current.roleColor
+					? null
+					: colourRow('My messages', current.mine, 'mine'),
+				current.roleColor
+					? null
+					: colourRow("Other people's", current.others, 'others'),
 				React.createElement(Slider, {
 					label: 'Radius',
 					value: current.radius,
@@ -695,6 +712,52 @@ export default function SettingsScreen() {
 					max: 24,
 					onChange: padding => apply({ padding }),
 				}),
+			),
+
+			React.createElement(Section, { label: 'Text' }),
+			React.createElement(
+				Card,
+				null,
+				React.createElement(
+					Row,
+					{ label: 'Role text colour', first: true },
+					Switch
+						? React.createElement(Switch, {
+								value: current.textRoleColor,
+								onValueChange: (textRoleColor: boolean) =>
+									apply({ textRoleColor }),
+							})
+						: React.createElement(
+								Text,
+								{ style: st.hint },
+								current.textRoleColor ? 'On' : 'Off',
+							),
+				),
+				React.createElement(
+					Row,
+					{ label: 'Custom text colour' },
+					Switch
+						? React.createElement(Switch, {
+								value: current.textCustomColor,
+								onValueChange: (textCustomColor: boolean) =>
+									apply({ textCustomColor }),
+							})
+						: React.createElement(
+								Text,
+								{ style: st.hint },
+								current.textCustomColor ? 'On' : 'Off',
+							),
+				),
+				current.textCustomColor
+					? colourRow('Text colour', current.textColor, 'text')
+					: null,
+				current.textCustomColor && current.textRoleColor
+					? React.createElement(
+							Text,
+							{ style: st.hint },
+							'Both are on, so the custom colour wins. Turn it off to see role colours.',
+						)
+					: null,
 			),
 
 			current.bubbleOn
@@ -718,12 +781,15 @@ export default function SettingsScreen() {
 					? current.mine
 					: picking === 'border'
 						? current.borderColour
-						: current.others,
+						: picking === 'text'
+							? current.textColor
+							: current.others,
 			onPick: hex => {
 				const clean = normaliseHex(hex)
 				if (!clean) return
 				if (picking === 'mine') apply({ mine: clean })
 				else if (picking === 'border') apply({ borderColour: clean })
+				else if (picking === 'text') apply({ textColor: clean })
 				else apply({ others: clean })
 			},
 			onClose: () => setPicking(null),

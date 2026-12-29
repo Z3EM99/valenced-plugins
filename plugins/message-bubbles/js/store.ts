@@ -11,6 +11,7 @@ export type Chats = 'dms' | 'servers' | 'both'
 export type Width = 'fit' | 'full'
 export type Avatar = 'outside' | 'inside'
 
+
 export interface Settings {
 	/** Whether a bubble is drawn at all. Off clears what the jar painted. */
 	bubbleOn: boolean
@@ -18,6 +19,14 @@ export interface Settings {
 	borderWidth: number
 	/** Space between the text and the bubble's edge, in dp. */
 	padding: number
+	/** Whether a bubble takes the colour of the person's top role. */
+	roleColor: boolean
+	/** Whether a message's text takes the colour of the author's top role. */
+	textRoleColor: boolean
+	/** Whether a message's text takes the custom colour below. */
+	textCustomColor: boolean
+	/** The text colour used when the custom text colour is on. */
+	textColor: string
 	/** Where a bubble's colour comes from. */
 	mode: Mode
 	/** The colour of the user's own bubbles, in both modes. */
@@ -52,6 +61,10 @@ export const DEFAULTS: Settings = {
 	bubbleOn: true,
 	borderWidth: 0,
 	padding: 8,
+	roleColor: false,
+	textRoleColor: false,
+	textCustomColor: false,
+	textColor: '#DBDEE1',
 	mode: 'custom',
 	mine: '#7C5CFF',
 	others: '#2B7FFF',

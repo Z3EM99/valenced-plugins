@@ -368,8 +368,12 @@ check('the style is the JSON the jar parses', () => {
 		'mineColor',
 		'padding',
 		'radius',
+		'roleColor',
 		'strokeColor',
 		'strokeWidth',
+		'textColor',
+		'textCustomColor',
+		'textRoleColor',
 	])
 	assert.equal(style.enabled, true)
 	assert.equal(style.color, '#2B7FFF', "everyone else's bubble")
@@ -455,12 +459,18 @@ check('the settings screen draws the four controls the jar has', () => {
 	for (const label of [
 		'Message Bubbles',
 		'Bubble',
+		'Bubble colour',
 		'My messages',
 		"Other people's",
 		'Radius',
 		'Border width',
 		'Border colour',
 		'Padding',
+		'Text',
+		'Role text colour',
+		'Custom text colour',
+		'Custom',
+		'Role',
 		'Copy log',
 	]) {
 		assert.ok(
@@ -512,6 +522,32 @@ check('every row on the screen reaches the jar', () => {
 	for (const label of ['My messages', "Other people's", 'Border colour']) {
 		assert.ok(rowFor(label), `${label} is not on the screen`)
 	}
+
+	// The two sources reach the jar when they are switched.
+	const bubbleColour = rowFor('Bubble colour')
+	assert.ok(bubbleColour, 'the bubble colour source is not on the screen')
+	const segments = hosts(bubbleColour).filter(node => typeof node.props?.onChange === 'function')
+	assert.ok(segments.length > 0, 'the bubble colour source has no options')
+	segments[0].props.onChange('role')
+	const roleStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
+	assert.equal(roleStyle.roleColor, true)
+
+	// The text switches: role first, then custom, each its own row.
+	const switches = label => {
+		const row = hosts(tree).find(node => node.props?.label === label)
+		assert.ok(row, `${label} is not on the screen`)
+		const toggle = hosts(row).find(node => typeof node.props?.onValueChange === 'function')
+		assert.ok(toggle, `${label} has no switch`)
+		return toggle
+	}
+
+	switches('Role text colour').props.onValueChange(true)
+	let textStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
+	assert.equal(textStyle.textRoleColor, true)
+
+	switches('Custom text colour').props.onValueChange(true)
+	textStyle = JSON.parse(nativeCalls[nativeCalls.length - 1].args[0])
+	assert.equal(textStyle.textCustomColor, true)
 
 	// A colour picked on the wheel is applied to the row it was opened from; with no
 	// row open it lands on the other people's colour, which is the one the jar draws
