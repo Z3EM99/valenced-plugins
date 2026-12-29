@@ -231,7 +231,8 @@ let catalogSaid = false
 let rowPropsSaid = false
 let scrollerFoundSaid = false
 let scrollerMissSaid = false
-let rowChildrenSaid = false
+let rowShapeSaid = false
+let rowPropSaid = false
 /** The list the row is answered with, and the data it was worked out from */
 let rowCache: { version: number; list: Any[] | undefined } | undefined
 let sawAttach = false
@@ -549,25 +550,33 @@ function sayNameRenderer(): void {
 	log(found.length ? `name style renderer: found ${found.join(', ')}` : 'name style renderer: none found, the effects are drawn by us')
 }
 
-/** Whether a child of the row is one badge of ours, drawn as an element */
-function badgeChild(value: Any): boolean {
-	if (!value || typeof value !== 'object' || !value.props || typeof value.props !== 'object') return false
-	const props = value.props
-	const id = props.id ?? props.badge_id ?? props.badge?.id
-	return typeof id === 'string' && id.startsWith(PROFILE_BADGE_PREFIX)
+/**
+ * What one child of an element is, short: its type name, a few of its prop names, and any badge id it carries.
+ * This is a measurement, not a change: it is what tells us whether the badges live in children, in a prop, or
+ * somewhere else.
+ */
+function childShape(value: Any): string {
+	try {
+		if (value === null || value === undefined) return 'empty'
+		if (typeof value === 'string') return `text(${value.slice(0, 12)})`
+		if (typeof value === 'number') return `number(${value})`
+		if (Array.isArray(value)) return `list(${value.length})`
+		if (typeof value !== 'object') return typeof value
+		const type = typeof value.type === 'string' ? value.type : (value.type?.displayName || value.type?.name || 'anon')
+		const props = value.props && typeof value.props === 'object' ? Object.keys(value.props) : []
+		const idKey = props.find(key => /^(id|badge_id|badgeId|badgeID)$/.test(key))
+		const idValue = idKey ? String((value.props as Any)[idKey]).slice(0, 24) : ''
+		return `${type}(${props.slice(0, 6).join('|')}${idKey ? ` id=${idValue}` : ''})`
+	} catch {
+		return 'unreadable'
+	}
 }
 
-/** A container of our own that wraps: the width is bounded so a row inside a scroller still has something to wrap to */
-function wrappingContainer(children: Any[]): Any {
-	let width = 0
-	try {
-		width = Math.max(120, Dimensions.get('window').width - 32)
-	} catch {
-		width = 0
-	}
-	const style: Any = { flexDirection: 'row', flexWrap: 'wrap', rowGap: 4, columnGap: 4 }
-	if (width) style.width = width
-	return createElement(View, { style }, ...children)
+/** A short account of what a row element holds, for the one line the log gets */
+function describeChildren(children: Any): string {
+	const list = Array.isArray(children) ? children : [children]
+	const shown = list.slice(0, 6).map(childShape)
+	return `${list.length} ${Array.isArray(children) ? 'in a list' : 'single'}: ${shown.join(' ; ')}`
 }
 
 /** Whether a value holds one of our badges, looking through element props and one level of lists */
@@ -1568,24 +1577,6 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 							}
 						}
 					}
-					// The row's children are the badge elements. Its parent is a horizontal scroller we cannot see or reach,
-					// so the wrapping is done here: the same element keeps its type and is given one child of ours, a
-					// container that wraps, holding the badges in the order they came. Only when every child is one of our
-					// badges, only with Show all on, and on any error the children are left exactly as they were.
-					if (settings().showAllBadges === true && props.children !== undefined && props.horizontal === undefined) {
-						try {
-							const kids = Array.isArray(props.children) ? props.children.filter(Boolean) : [props.children]
-							if (kids.length && kids.every(badgeChild)) {
-								next = { ...next, children: wrappingContainer(kids) }
-								if (!rowChildrenSaid) {
-									rowChildrenSaid = true
-									log(`badges: show all wrapped ${kids.length} badge children in a container of our own`)
-								}
-							}
-						} catch (error) {
-							noteError('badges: show all children', error)
-						}
-					}
 					// A scroller, when one is reachable, is turned upright instead: same element, layout props only
 					if (settings().showAllBadges === true) {
 						const holds = holdsOurs(props.children) || holdsOurs(props.data) || holdsOurs(props.badges)
@@ -1599,6 +1590,16 @@ function attachModulePatches(undos: Array<(() => void) | null>): number {
 						if (holds && !scrollerish && !scrollerMissSaid) {
 							scrollerMissSaid = true
 							log(`scroller: not found, the row is ${Object.keys(props).slice(0, 16).join(',')}`)
+						}
+						// The measurement: what this element actually holds, so the next change is made on facts. One line for
+						// the element that carries children, one for the element that carries the badge list
+						if (holds && props.children !== undefined && !rowShapeSaid) {
+							rowShapeSaid = true
+							log(`badge row children: ${describeChildren(props.children)}`)
+						}
+						if (holds && Array.isArray(props.badges) && !rowPropSaid) {
+							rowPropSaid = true
+							log(`badge row prop list: ${props.badges.length} entries, first ${childShape(props.badges[0])}`)
 						}
 						if (holds && scrollerish) {
 							next = {
@@ -2110,7 +2111,8 @@ export function redraw(): void {
 	rowPropsSaid = false
 	scrollerFoundSaid = false
 	scrollerMissSaid = false
-	rowChildrenSaid = false
+	rowShapeSaid = false
+	rowPropSaid = false
 	refreshManagedBadges()
 	for (const name of ['UserStore', 'UserProfileStore']) {
 		try {
