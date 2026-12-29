@@ -49,13 +49,33 @@ function readVersion(): string | undefined {
 
 let versionSaid = ''
 
-export function pluginVersion(): string {
-	return readVersion() ?? 'unknown'
+/**
+ * The version the loader reports to the lifecycle, kept once so every line can name the build. This is the only place
+ * the manifest is readable on this client: the `plugin` global is the registration function, not the plugin itself.
+ */
+let apiVersion: string | undefined
+
+export function keepVersion(api: unknown): void {
+	try {
+		const scope = api as { plugin?: { manifest?: { version?: unknown } }; manifest?: { version?: unknown } } | undefined
+		const found = versionText(scope?.plugin?.manifest?.version) ?? versionText(scope?.manifest?.version)
+		if (found) apiVersion = found
+	} catch {
+		// Nothing readable; the other paths still try.
+	}
 }
 
-/** Said once, the moment the loader can be read: the start line may have run before the manifest was there */
+export function pluginVersion(): string {
+	const found = apiVersion ?? readVersion()
+	if (!found) return 'unknown'
+	// The first real read is what the start line says, so it is not said a second time as "running"
+	if (!versionSaid) versionSaid = found
+	return found
+}
+
+/** Said once, the moment the version can be read: the start line may have run before it was there */
 export function sayVersionWhenKnown(): void {
-	const found = readVersion()
+	const found = apiVersion ?? readVersion()
 	if (!found || found === versionSaid) return
 	versionSaid = found
 	log(`Custom Profile ${found} running`)

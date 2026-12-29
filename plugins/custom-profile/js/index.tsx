@@ -15,7 +15,7 @@
  */
 import { bindPorted, projectToProfile } from './bridge'
 import { syncFromStorage } from './ported/store'
-import { log, noteError, pluginVersion, sayVersionWhenKnown, watchVersion } from './log'
+import { keepVersion, log, noteError, pluginVersion, sayVersionWhenKnown, watchVersion } from './log'
 import { installRenderPatches, redraw } from './render'
 import SettingsScreen from './settings'
 import { DEFAULTS, ensureBound, keepStorage, type Settings } from './store'
@@ -25,7 +25,10 @@ export default plugin<{ jsonStorage: Settings }>({
 		load: true,
 		default: DEFAULTS,
 	},
-	start({ cleanup, jsonStorage }) {
+	start(api) {
+		// The loader reports this plugin's own manifest on the lifecycle's api, which is where the version lives
+		keepVersion(api)
+		const { cleanup, jsonStorage } = api
 		try {
 			keepStorage(jsonStorage)
 			// A reference, not a read: the drawing side was only ever bound when the settings screen was opened, so
