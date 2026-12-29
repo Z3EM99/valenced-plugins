@@ -829,22 +829,76 @@ function research(cleanup: (fn: () => void) => void): void {
  * hand it the settings and take them back off on stop.
  */
 /**
- * The version this build is running as, read from the manifest the client loaded.
+ * The version this build is running as.
  *
- * Never a literal: 1.2.0 shipped with "1.1.0" baked into the log, so an updated
- * install looked stale and a stale one looked current. The manifest the client
- * hands the plugin is the only thing that knows which build is actually running.
+ * Two sources, in order. First the manifest the client loaded: the only thing that
+ * knows which build is actually installed. It hands it over as an object - the
+ * client's PluginVersion is `{ nums: [1, 2, 3] }`, not a string - which is why 1.2.2
+ * logged "version unknown" even though the manifest was right there. Second, the
+ * version this script was built from, baked in from the same manifest.json by
+ * build.mjs, so a real install can never fail to name its build.
  */
+declare const __MESSAGE_BUBBLES_VERSION__: string
+
+/** The client's own version formatter, when it is there. */
+function clientVersionText(value: any): string | null {
+	try {
+		const utils = (globalThis as any).valenced?.plugins?.utils
+		const format = utils?.formatVersion
+		if (typeof format === 'function') {
+			const text = format(value)
+			if (typeof text === 'string' && text.trim()) return text.trim()
+		}
+	} catch {
+		// No formatter, or it did not like the value: fall through to our own.
+	}
+	return null
+}
+
+/** A version in any of the shapes the client uses, as text. */
+function versionText(value: any): string | null {
+	if (value == null) return null
+	if (typeof value === 'string') return value.trim() || null
+	if (typeof value === 'number') return String(value)
+	if (Array.isArray(value)) return value.length > 0 ? value.join('.') : null
+	if (typeof value !== 'object') return null
+
+	const formatted = clientVersionText(value)
+	if (formatted) return formatted
+
+	if (Array.isArray(value.nums)) {
+		const numbers = value.nums.join('.')
+		if (!numbers) return null
+		return value.label ? `${numbers}-${value.label}` : numbers
+	}
+	if (typeof value.version === 'string') return value.version.trim() || null
+	if (typeof value.major === 'number') {
+		return [value.major, value.minor ?? 0, value.patch ?? 0].join('.')
+	}
+	return null
+}
+
 function runningVersion(api: any, self: any): string {
+	const manifest = api?.plugin?.manifest
 	const candidates = [
-		api?.plugin?.manifest?.version,
+		manifest?.version,
+		api?.unscoped?.plugin?.manifest?.version,
 		api?.manifest?.version,
 		self?.manifest?.version,
+		api?.plugin?.version,
+		api?.version,
 	]
-	for (const value of candidates) {
-		if (typeof value === 'string' && value.trim()) return value.trim()
+
+	for (const candidate of candidates) {
+		try {
+			const text = versionText(candidate)
+			if (text) return text
+		} catch {
+			// A manifest that refuses to be read is not a reason to stop starting.
+		}
 	}
-	return 'version unknown'
+
+	return __MESSAGE_BUBBLES_VERSION__ || 'version unknown'
 }
 
 export default plugin({

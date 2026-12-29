@@ -9,6 +9,12 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const OUT = 'js/index.js'
 
+// The version is baked in from the manifest that ships beside this script, so the
+// log can always name the build it is running even if the client hands the plugin
+// no manifest at all. The harness checks the two agree.
+const manifest = JSON.parse(readFileSync('manifest.json', 'utf8'))
+const version = String(manifest.version ?? '')
+
 await build({
 	entryPoints: ['js/index.tsx'],
 	bundle: true,
@@ -19,6 +25,7 @@ await build({
 	jsxFactory: 'React.createElement',
 	jsxFragment: 'React.Fragment',
 	target: 'es2020',
+	define: { __MESSAGE_BUBBLES_VERSION__: JSON.stringify(version) },
 	minify: true,
 	legalComments: 'none',
 	logLevel: 'warning',
@@ -26,4 +33,4 @@ await build({
 
 const body = readFileSync(OUT, 'utf8')
 writeFileSync(OUT, `(function(){${body}\nreturn MessageBubblesModule})()`)
-console.log('built', OUT)
+console.log('built', OUT, `(version ${version})`)

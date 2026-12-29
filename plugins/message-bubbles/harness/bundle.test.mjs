@@ -21,6 +21,9 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
 const code = readFileSync(new URL('../js/index.js', import.meta.url), 'utf8')
+const manifest = JSON.parse(
+	readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'),
+)
 
 let checks = 0
 function check(name, fn) {
@@ -170,7 +173,10 @@ function makeWorld({ nativeBridge = true, saved = {}, nativeImpl, version = '9.9
 	exported?.start?.({
 		cleanup: fn => cleanups.push(fn),
 		jsonStorage: storage,
-		plugin: version === null ? undefined : { manifest: { version } },
+		plugin:
+			version === null
+				? undefined
+				: { manifest: { version: { nums: version.split('.').map(Number) } } },
 	})
 
 	return {
@@ -295,22 +301,42 @@ check('the start line names the version the client loaded', () => {
 	)
 })
 
-check('a client that hands no manifest still starts, and says so', () => {
-	// No manifest means no version to name. The plugin still runs; the log says it
-	// does not know rather than naming a build it cannot vouch for.
+check('a client that hands no manifest still names the build', () => {
+	// 1.2.2 said "version unknown" on his phone because the client hands the version
+	// over as { nums: [...] }, not a string. Whatever the client does, the script was
+	// built from a manifest, and that is the version it names.
 	const world = makeWorld({ version: null })
 	const copied = logAfterStart(world)
 	assert.ok(
-		copied.includes('Message Bubbles version unknown started'),
-		`the log does not admit it does not know: ${copied.split('\n')[0]}`,
+		copied.includes(`Message Bubbles ${manifest.version} started`),
+		`the log does not name ${manifest.version}: ${copied.split('\n')[0]}`,
 	)
 })
 
-check('the built script carries no version of its own', () => {
-	// The guard against this ever coming back: a version in the script is a version
-	// that can lie about which build is running.
+check('the version object the client really hands over is read', () => {
+	// The shape from the client's own types: PluginVersion is { nums: number[] }.
+	const world = makeWorld({ version: '3.4.5' })
+	const copied = logAfterStart(world)
+	assert.ok(
+		copied.includes('Message Bubbles 3.4.5 started'),
+		`a { nums } version was not read: ${copied.split('\n')[0]}`,
+	)
+})
+
+check('the version baked into the script is the one in the manifest', () => {
+	// The script carries its own version on purpose, so it can never fail to name a
+	// build. It is generated from manifest.json by build.mjs, and this check is what
+	// keeps the two from drifting apart: a manifest bumped without a rebuild fails.
+	assert.ok(
+		code.includes(manifest.version),
+		`the built script does not carry ${manifest.version}; rebuild it`,
+	)
 	const found = code.match(/\b\d+\.\d+\.\d+\b/g) ?? []
-	assert.deepEqual(found, [], `the bundle has version literals in it: ${found.join(', ')}`)
+	assert.deepEqual(
+		[...new Set(found)],
+		[manifest.version],
+		`the script names a version that is not the manifest's: ${found.join(', ')}`,
+	)
 })
 
 /* -------------------------------------------------------- the jar's API --- */
