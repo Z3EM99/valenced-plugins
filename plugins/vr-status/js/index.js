@@ -482,6 +482,10 @@
     }
     return next;
   }
+  function sameState(a, b) {
+    for (const key of KEYS) if (a[key] !== b[key]) return false;
+    return true;
+  }
   function notify() {
     for (const listener of listeners) {
       try {
@@ -490,26 +494,28 @@
       }
     }
   }
+  function adopt(value) {
+    const next = merge(value);
+    if (sameState(state, next)) return;
+    state = next;
+    notify();
+  }
   function bind(next) {
+    if (next === storage) return;
     storage = next;
     if (!storage) return;
-    if (storage.cache) {
-      state = merge(storage.cache);
-      notify();
-    }
+    if (storage.cache) adopt(storage.cache);
     try {
       storage.subscribe?.((value) => {
         if (!value) return;
-        state = merge(value);
-        notify();
+        adopt(value);
       });
     } catch {
     }
     if (!storage.cache && typeof storage.get === "function") {
       Promise.resolve(storage.get()).then((value) => {
         if (written) return;
-        state = merge(value);
-        notify();
+        adopt(value);
       }).catch(() => {
       });
     }
@@ -802,7 +808,9 @@
   // js/settings.tsx
   var { Button, Stack, TableRow, TableRowGroup, TextField } = Design;
   function SettingsComponent({ api }) {
-    if (api?.jsonStorage) bind(api.jsonStorage);
+    React.useEffect(() => {
+      if (api?.jsonStorage) bind(api.jsonStorage);
+    }, [api]);
     const saved = useSettings();
     const runtime = useRuntime();
     const [link, setLink] = React.useState("");
@@ -867,7 +875,7 @@
     },
     start({ cleanup, jsonStorage }) {
       bind(jsonStorage);
-      log(`VR Status ${"1.1.2"} started`);
+      log(`VR Status ${"1.1.3"} started`);
       const storage2 = jsonStorage;
       const start = () => {
         const saved = settings();

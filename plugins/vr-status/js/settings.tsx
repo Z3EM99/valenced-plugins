@@ -13,7 +13,11 @@ import { bind, useSettings } from './store'
 const { Button, Stack, TableRow, TableRowGroup, TextField } = Design
 
 export default function SettingsComponent({ api }: any) {
-	if (api?.jsonStorage) bind(api.jsonStorage)
+	// Binding is a side effect, never part of a render: it can notify, and a
+	// notify during render is a render loop.
+	React.useEffect(() => {
+		if (api?.jsonStorage) bind(api.jsonStorage)
+	}, [api])
 
 	const saved = useSettings()
 	const runtime = useRuntime()

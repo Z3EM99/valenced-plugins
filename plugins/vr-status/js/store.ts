@@ -65,6 +65,11 @@ function merge(source: any): Settings {
 	return next as Settings
 }
 
+function sameState(a: Settings, b: Settings): boolean {
+	for (const key of KEYS) if (a[key] !== b[key]) return false
+	return true
+}
+
 function notify(): void {
 	for (const listener of listeners) {
 		try {
@@ -75,20 +80,30 @@ function notify(): void {
 	}
 }
 
+function adopt(value: any): void {
+	const next = merge(value)
+	if (sameState(state, next)) return
+	state = next
+	notify()
+}
+
+/**
+ * Points the plugin at its storage. Safe to call on every render: binding the
+ * same storage twice does nothing, and it only notifies when a value actually
+ * changed. 1.1.2 bound and notified from the settings component's render, which
+ * is what looped React on his phone.
+ */
 export function bind(next: unknown): void {
+	if (next === storage) return
 	storage = next
 	if (!storage) return
 
-	if (storage.cache) {
-		state = merge(storage.cache)
-		notify()
-	}
+	if (storage.cache) adopt(storage.cache)
 
 	try {
 		storage.subscribe?.((value: any) => {
 			if (!value) return
-			state = merge(value)
-			notify()
+			adopt(value)
 		})
 	} catch {
 		// A storage without subscriptions still works through the copy in memory.
@@ -99,8 +114,7 @@ export function bind(next: unknown): void {
 		Promise.resolve(storage.get())
 			.then((value: any) => {
 				if (written) return
-				state = merge(value)
-				notify()
+				adopt(value)
 			})
 			.catch(() => {
 				// Nothing saved yet.
