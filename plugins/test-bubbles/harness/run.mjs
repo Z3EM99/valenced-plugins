@@ -20,9 +20,10 @@ const toasts = []
 const pushes = []
 // The native half's state, as the harness moves it: bumping pickerRequest is how the panel asks
 // the script for the picker's lists.
-const nativeState = { pickerRequest: 0 }
+const nativeState = { pickerRequest: 0, pickerTab: 'emojis' }
 let emojiStoreReads = 0
 let guildStoreReads = 0
+let stickerStoreReads = 0
 
 const EMOJI_LINK = 'https://cdn.discordapp.com/emojis/123456789012345678.webp?size=48&name=pepe'
 const STICKER_LINK = 'https://media.discordapp.net/stickers/987654321098765432.png?size=160&name=cat'
@@ -124,16 +125,19 @@ const Stores = {
 	// His build answered the sticker store with a map of guilds to maps of stickers, so that is the
 	// shape the fake gives: the flattener has to find the stickers inside it.
 	StickersStore: {
-		getAllGuildStickers: () => ({
+		getAllGuildStickers: () => {
+			stickerStoreReads += 1
+			return {
 			g1: {
 				'444444444444444444': { id: '444444444444444444', name: 'cat', format_type: 1, available: true, guild_id: 'g1' },
 				'555555555555555555': { id: '555555555555555555', name: 'party', format_type: 4, available: true, guild_id: 'g1' },
 			},
-			g2: {
-				'666666666666666666': { id: '666666666666666666', name: 'lottie', format_type: 3, available: true, guild_id: 'g2' },
-				'777777777777777777': { id: '777777777777777777', name: 'gone', format_type: 1, available: false, guild_id: 'g2' },
-			},
-		}),
+				g2: {
+					'666666666666666666': { id: '666666666666666666', name: 'lottie', format_type: 3, available: true, guild_id: 'g2' },
+					'777777777777777777': { id: '777777777777777777', name: 'gone', format_type: 1, available: false, guild_id: 'g2' },
+				},
+			}
+		},
 	},
 	// Three servers. Beta's emoji are on the guild itself and NOT in the emoji store, which is the
 	// case that used to come back empty; Empty Server has no emoji but one sticker of its own.
@@ -141,7 +145,7 @@ const Stores = {
 		getGuilds: () => {
 			guildStoreReads += 1
 			return {
-				g1: { id: 'g1', name: 'Alpha', emojis: [] },
+				g1: { id: 'g1', name: 'Alpha', icon: 'abc123', emojis: [] },
 				g2: {
 					id: 'g2',
 					name: 'Beta',
@@ -160,7 +164,7 @@ const Stores = {
 
 function nativeAnswer(method) {
 	if (method.endsWith('.state')) {
-		return { result: { enabled: true, window: true, panel: false, permission: true, package: '', type: 0, unread: 0, channel: '', channelId: '', sizeDp: 56, badge: true, error: null, pickerRequest: nativeState.pickerRequest } }
+		return { result: { enabled: true, window: true, panel: false, permission: true, package: '', type: 0, unread: 0, channel: '', channelId: '', sizeDp: 56, badge: true, error: null, pickerRequest: nativeState.pickerRequest, pickerTab: nativeState.pickerTab } }
 	}
 	if (method.endsWith('.pushChat')) return { result: { enabled: true, window: true, panel: false, permission: true, package: '', type: 0, unread: 0, channel: '', channelId: '', sizeDp: 56, badge: true, error: null } }
 	if (method.endsWith('.takePickedChannel')) return { result: null }
@@ -278,59 +282,71 @@ const wrapped = push.messages.find((m) => m.images.includes('https://cdn.discord
 if (!wrapped) throw new Error('a markdown sticker link was not drawn')
 
 // 7. the chat push no longer carries the picker, and nothing builds the lists on the poll
-if (push.emojis || push.stickers || push.guilds) throw new Error('the chat push still carries the picker')
+if (push.emojis || push.stickers || push.guilds || push.items) throw new Error('the chat push still carries the picker')
 if (emojiStoreReads !== 0) throw new Error(`the emoji store was read ${emojiStoreReads} times before the picker asked`)
 if (guildStoreReads !== 0) throw new Error(`the guild store was read ${guildStoreReads} times before the picker asked`)
+if (stickerStoreReads !== 0) throw new Error('the sticker store was read before any tab asked for it')
 
-// 8. the picker asks: one build, one push, and a guild whose emoji were never cached still has them
-const waitTick = () => new Promise((resolve) => setTimeout(resolve, 3400))
+// 8. the ask is answered from the send tick, within a second, in batches
 const pickerPushes = () => pushes.filter((entry) => entry.pickerOnly === true)
+const waitFor = async (predicate, budget) => {
+	const until = Date.now() + budget
+	while (Date.now() < until) {
+		if (predicate()) return true
+		await new Promise((resolve) => setTimeout(resolve, 25))
+	}
+	return predicate()
+}
 
+const askedAt = Date.now()
 nativeState.pickerRequest = 1
-await waitTick()
-if (pickerPushes().length !== 1) throw new Error(`the picker was built ${pickerPushes().length} times, wanted 1`)
-const picker = pickerPushes()[0]
-const tiles = picker.emojis ?? []
-const stickerTiles = picker.stickers ?? []
-const guilds = picker.guilds ?? []
-if (tiles.length !== 3) throw new Error(`the picker offers ${tiles.length} emoji, wanted 3`)
-const catjam = tiles.find((tile) => tile.name === 'catjam')
-if (!catjam) throw new Error('the animated emoji is not in the picker')
-if (catjam.picture !== 'https://cdn.discordapp.com/emojis/222222222222222222.gif?size=48') {
-	throw new Error(`an animated emoji draws from: ${catjam.picture}`)
+nativeState.pickerTab = 'emojis'
+if (!(await waitFor(() => pickerPushes().length > 0, 2000))) throw new Error('the picker was never answered')
+const firstTiles = Date.now() - askedAt
+if (firstTiles > 2000) throw new Error(`the first tiles took ${firstTiles}ms`)
+const emojiBatches = pickerPushes().filter((entry) => entry.tab === 'emojis')
+if (emojiBatches.length === 0) throw new Error('no emoji batch arrived')
+const firstBatch = emojiBatches[0]
+if (firstBatch.replace !== true) throw new Error('the first batch does not start a new list')
+if (!Array.isArray(firstBatch.items) || firstBatch.items.length === 0) throw new Error('the first batch carries no tiles')
+if (!Array.isArray(firstBatch.guilds) || firstBatch.guilds.length !== 3) throw new Error('the servers did not come with the first batch')
+if (firstBatch.guilds.find((guild) => guild.id === 'g1')?.icon?.includes('/icons/g1/') !== true) {
+	throw new Error('a server did not come with its picture')
 }
-if (catjam.send !== '[catjam](https://cdn.discordapp.com/emojis/222222222222222222.webp?size=48&name=catjam)') {
-	throw new Error(`an emoji sends as: ${catjam.send}`)
+// a tile is a tuple: server, id, name, flag - the urls are the native half's to build
+const tuple = firstBatch.items.find((item) => item[2] === 'catjam')
+if (!tuple) throw new Error('the animated emoji is not in the batch')
+if (tuple[0] !== 'g1' || tuple[1] !== '222222222222222222' || tuple[3] !== 1) {
+	throw new Error(`an emoji tuple reads: ${JSON.stringify(tuple)}`)
 }
-const wave = tiles.find((tile) => tile.name === 'wave')
-if (!wave) throw new Error('an emoji that was only on the guild object is missing')
-if (wave.guild !== 'g2') throw new Error(`an emoji is filed under the wrong server: ${wave.guild}`)
-if (stickerTiles.length !== 3) throw new Error(`the picker offers ${stickerTiles.length} stickers, wanted 3`)
-const catSticker = stickerTiles.find((tile) => tile.name === 'cat')
-if (!catSticker) throw new Error('the sticker is not in the picker')
-if (catSticker.send !== 'https://media.discordapp.net/stickers/444444444444444444.png?size=160') {
-	throw new Error(`a sticker sends as: ${catSticker.send}`)
-}
-if (stickerTiles.find((tile) => tile.name === 'party')?.send !== 'https://media.discordapp.net/stickers/555555555555555555.gif?size=160') {
-	throw new Error('a gif sticker should send as a gif')
-}
-if (!stickerTiles.find((tile) => tile.name === 'guildcat')) throw new Error("a guild's own sticker list was not read")
-if (stickerTiles.some((tile) => tile.name === 'lottie')) throw new Error('a Lottie sticker has no still picture to draw')
-if (stickerTiles.some((tile) => tile.name === 'gone')) throw new Error('an unavailable sticker should not be offered')
-if (guilds.length !== 3) throw new Error(`the picker lists ${guilds.length} servers, wanted 3`)
-if (!guilds.find((guild) => guild.name === 'Empty Server')) throw new Error('a server with no emoji is missing')
-if (guilds.find((guild) => guild.id === 'g1')?.name !== 'Alpha') throw new Error('a server came through unnamed')
+if (emojiBatches.some((batch) => batch.tab !== 'emojis')) throw new Error('a sticker batch was sent for the emoji tab')
+if (stickerStoreReads !== 0) throw new Error('the emoji tab read the sticker store')
+if (!emojiBatches[emojiBatches.length - 1].done) throw new Error('the emoji list never said it was done')
 
-// 9. a second open reuses the lists: no new ask, no new build, no store read
+// 9. a second open of the same tab reuses what is held: no new ask, no new build
 const buildsAfterFirst = emojiStoreReads
-await waitTick()
-if (pickerPushes().length !== 1) throw new Error('the picker was rebuilt without being asked')
+await new Promise((resolve) => setTimeout(resolve, 1200))
+if (pickerPushes().filter((entry) => entry.tab === 'emojis').length !== emojiBatches.length) {
+	throw new Error('the picker was rebuilt without being asked')
+}
 if (emojiStoreReads !== buildsAfterFirst) throw new Error('the emoji store was read again with no new request')
 
-// 10. a fresh ask rebuilds it once more
+// 10. the sticker tab is only built when that tab asks for it
 nativeState.pickerRequest = 2
-await waitTick()
-if (pickerPushes().length !== 2) throw new Error(`a new request built the picker ${pickerPushes().length} times`)
+nativeState.pickerTab = 'stickers'
+if (!(await waitFor(() => pickerPushes().some((entry) => entry.tab === 'stickers'), 2000))) {
+	throw new Error('the sticker tab was never built')
+}
+const stickerBatches = pickerPushes().filter((entry) => entry.tab === 'stickers')
+const stickerItems = stickerBatches.flatMap((batch) => batch.items ?? [])
+const catSticker = stickerItems.find((item) => item[2] === 'cat')
+if (!catSticker) throw new Error('the sticker is not in the sticker tab')
+if (catSticker[0] !== 'g1' || catSticker[3] !== 'png') throw new Error(`a sticker tuple reads: ${JSON.stringify(catSticker)}`)
+if (stickerItems.find((item) => item[2] === 'party')?.[3] !== 'gif') throw new Error('a gif sticker lost its format')
+if (!stickerItems.find((item) => item[2] === 'guildcat')) throw new Error("a guild's own sticker list was not read")
+if (stickerItems.some((item) => item[2] === 'lottie')) throw new Error('a Lottie sticker has no still picture to draw')
+if (stickerItems.some((item) => item[2] === 'gone')) throw new Error('an unavailable sticker should not be offered')
+if (stickerStoreReads === 0) throw new Error('the sticker tab never read the sticker store')
 
 // 11. the settings page renders
 const outer = plugin.SettingsComponent({ api: { jsonStorage: storage } })
@@ -359,7 +375,7 @@ await new Promise((resolve) => setTimeout(resolve, 120))
 if (pushes.length !== before) throw new Error('the plugin kept pushing after it stopped')
 
 console.log('panel ok: emoji link, sticker link, raw token, sticker item, animated token, code span, picker tiles, settings page, stop')
-console.log(`picker: ${tiles.length} emoji, ${stickerTiles.length} stickers, ${guilds.length} servers`)
+console.log(`picker: ${emojiBatches.length} emoji batches in ${firstTiles}ms, ${stickerBatches.length} sticker batches`)
 console.log('rows:', labels.slice(0, 8).join(' | '))
 console.log('push payload:', JSON.stringify(push.messages.map((m) => ({ text: m.text, images: m.images })), null, 1))
 process.exit(0)

@@ -723,20 +723,23 @@ function pinnedChat(): { id: string; messages: Any[]; stamp: string } | null {
 }
 
 /**
- * The tiles the panel's picker offers, built only when the panel asks for them.
+ * The picker's lists, built when the panel asks for them and sent as they are ready.
  *
- * This is the expensive half of the plugin - forty-five servers' worth of emoji and stickers, every
- * tile a picture and a send string - so it is never built on the chat poll. The native half asks by
- * bumping `pickerRequest` in its state, which this half reads on the tick it already makes, and the
- * answer goes over on its own small push. Between asks, nothing here runs.
+ * Two rules keep the card quick, because the whole set is thousands of items:
  *
- * Both lists come from the guild objects themselves, which is where a server's emoji and stickers
- * actually are once Discord has loaded that server. EmojiStore.getGuilds() only holds the guilds
- * whose emoji are already cached, which is why servers came back empty and half-filled; it is still
- * read as a second source for a guild the client has not filled in yet.
+ * - one tab at a time. The Emojis tab asks for emoji, the Stickers tab for stickers, and a tab that
+ *   is never opened is never built.
+ * - sent in batches, per server, as each is read. The first batch goes over at once so the card has
+ *   real tiles in it, and the rest fill in behind, with the panel showing a loading row until the
+ *   last one lands.
+ *
+ * A tile is a tuple - server, id, name, and one flag - and the native half builds the picture url
+ * and the send text when it draws or taps the tile. Building those strings for every emoji in every
+ * server was most of the payload, and none of it was needed for a tile nobody had scrolled to.
  */
-const EMOJI_TILES = 800
-const STICKER_TILES = 400
+const EMOJI_PER_GUILD = 80
+const STICKER_PER_GUILD = 40
+const CHUNK_ITEMS = 400
 
 function storeNamed(name: string): Any | null {
 	try {
@@ -816,47 +819,34 @@ function allStickers(): { list: Any[]; from: string } {
 	return { list: found, from: found.length > 0 ? tried[tried.length - 1] : `nothing answered: ${tried.join(', ')}` }
 }
 
-function stickerTile(sticker: Any, guild: string): PickerItem | null {
-	const id = String(sticker?.id ?? '')
-	const name = String(sticker?.name ?? '')
-	const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
-	if (!id || !name) return null
-	// 3 is a Lottie sticker: nothing still to draw in a tile.
-	if (format === 3) return null
-	if (sticker?.available === false) return null
-	const extension = format === 4 ? 'gif' : 'png'
-	return {
-		id,
-		name,
-		guild: guild || String(sticker?.guild_id ?? sticker?.guildId ?? ''),
-		picture: stickerPicture({ id, extension }),
-		send: stickerSendLink({ id, extension }),
-	}
+/** A server's own picture, built from the icon hash Discord keeps on the guild. */
+function guildIcon(guildId: string, guild: Any): string {
+	const hash = String(guild?.icon ?? '')
+	if (!hash) return ''
+	return `https://cdn.discordapp.com/icons/${guildId}/${hash}.${hash.startsWith('a_') ? 'gif' : 'png'}?size=64`
 }
 
 /**
- * The whole picker: every guild he is in, the emoji of each, and the stickers of each.
+ * One tab's items, a batch at a time, as they are read.
  *
- * Built in one pass over the guild list, so a guild with nothing to show is a guild with nothing in
- * it - not a guild that was never asked.
+ * `replace` marks the first batch, so the panel clears what it had and starts this list; `done`
+ * marks the last, so it knows to stop showing the loading row.
  */
-export function pickerLists(): {
-	emojis: PickerItem[]
-	stickers: PickerItem[]
-	guilds: { id: string; name: string }[]
-	stickerSource: string
-	totals: { emoji: number; stickers: number }
-} {
+export async function pushPickerTab(tab: string): Promise<void> {
+	const started = Date.now()
+	const wantStickers = tab === 'stickers'
 	const guilds = guildObjects()
-	const cached = (() => {
-		try {
-			return storeNamed('EmojiStore')?.getGuilds?.() ?? {}
-		} catch (error) {
-			noteError('reading the emoji store', error)
-			return {}
-		}
-	})()
-	const stickers = allStickers()
+	const cached = wantStickers
+		? {}
+		: (() => {
+				try {
+					return storeNamed('EmojiStore')?.getGuilds?.() ?? {}
+				} catch (error) {
+					noteError('reading the emoji store', error)
+					return {}
+				}
+			})()
+	const stickers = wantStickers ? allStickers() : { list: [] as Any[], from: '' }
 	const stickersByGuild = new Map<string, Any[]>()
 	for (const sticker of stickers.list) {
 		const id = String(sticker?.guild_id ?? sticker?.guildId ?? '')
@@ -866,71 +856,62 @@ export function pickerLists(): {
 		stickersByGuild.set(id, list)
 	}
 
-	const emojiTiles: PickerItem[] = []
-	const stickerTiles: PickerItem[] = []
-	const seenEmoji = new Set<string>()
-	const seenStickers = new Set<string>()
-	const outGuilds: { id: string; name: string }[] = []
+	const guildRows = guilds
+		.map((guild) => String(guild?.id ?? ''))
+		.map((id, index) => ({ id, name: String(guilds[index]?.name ?? '') || 'Server', icon: guildIcon(id, guilds[index]) }))
+		.filter((guild) => guild.id.length > 0)
+
+	let batch: unknown[][] = []
+	let first = true
+	let sent = 0
+	const flush = async (done: boolean): Promise<void> => {
+		await call('pushChat', [
+			JSON.stringify({
+				pickerOnly: true,
+				tab,
+				replace: first,
+				done,
+				...(first ? { guilds: guildRows } : {}),
+				items: batch,
+			}),
+		])
+		sent += batch.length
+		first = false
+		batch = []
+	}
 
 	for (const guild of guilds) {
 		const guildId = String(guild?.id ?? '')
 		if (!guildId) continue
-		outGuilds.push({ id: guildId, name: String(guild?.name ?? '') || 'Server' })
-
-		for (const emoji of emojisOfGuild(guild, cached)) {
-			const id = String(emoji?.id ?? '')
-			const name = String(emoji?.name ?? '')
-			if (!id || !name || seenEmoji.has(id)) continue
-			seenEmoji.add(id)
-			emojiTiles.push({
-				id,
-				name,
-				guild: guildId,
-				picture: emojiPicture({ id, name, animated: emoji?.animated === true }),
-				send: emojiSendLink({ id, name }),
-			})
-		}
-
-		// A guild's own sticker list first, then whatever the sticker store filed under it.
-		const own = Array.isArray(guild?.stickers) ? guild.stickers : []
-		for (const sticker of [...own, ...(stickersByGuild.get(guildId) ?? [])]) {
-			const tile = stickerTile(sticker, guildId)
-			if (!tile || seenStickers.has(tile.id)) continue
-			seenStickers.add(tile.id)
-			stickerTiles.push(tile)
+		let kept = 0
+		if (!wantStickers) {
+			for (const emoji of emojisOfGuild(guild, cached)) {
+				const id = String(emoji?.id ?? '')
+				const name = String(emoji?.name ?? '')
+				if (!id || !name || kept >= EMOJI_PER_GUILD) continue
+				kept += 1
+				batch.push([guildId, id, name, emoji?.animated === true ? 1 : 0])
+				if (batch.length >= CHUNK_ITEMS) await flush(false)
+			}
+		} else {
+			const own = Array.isArray(guild?.stickers) ? guild.stickers : []
+			for (const sticker of [...own, ...(stickersByGuild.get(guildId) ?? [])]) {
+				const id = String(sticker?.id ?? '')
+				const name = String(sticker?.name ?? '')
+				const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
+				if (!id || !name || kept >= STICKER_PER_GUILD) continue
+				// 3 is a Lottie sticker: nothing still to draw in a tile.
+				if (format === 3 || sticker?.available === false) continue
+				kept += 1
+				batch.push([guildId, id, name, format === 4 ? 'gif' : 'png'])
+				if (batch.length >= CHUNK_ITEMS) await flush(false)
+			}
 		}
 	}
-
-	emojiTiles.sort((left, right) => left.name.localeCompare(right.name))
-	stickerTiles.sort((left, right) => left.name.localeCompare(right.name))
-	return {
-		emojis: emojiTiles.slice(0, EMOJI_TILES),
-		stickers: stickerTiles.slice(0, STICKER_TILES),
-		guilds: outGuilds,
-		stickerSource: stickers.from,
-		totals: { emoji: emojiTiles.length, stickers: stickerTiles.length },
-	}
-}
-
-/**
- * The picker's answer, on its own push.
- *
- * `pickerOnly` tells the native half to take the lists and leave the chat alone, so this never
- * rebuilds the panel or resets the conversation it is showing.
- */
-export async function pushPickerLists(): Promise<void> {
-	const lists = pickerLists()
-	await call('pushChat', [
-		JSON.stringify({
-			pickerOnly: true,
-			emojis: lists.emojis,
-			stickers: lists.stickers,
-			guilds: lists.guilds,
-		}),
-	])
+	await flush(true)
 	log(
-		`the picker has ${lists.totals.emoji} emoji and ${lists.totals.stickers} stickers ` +
-			`from ${lists.guilds.length} servers (stickers: ${lists.stickerSource})`,
+		`the ${tab} tab sent ${sent} tiles from ${guildRows.length} servers in ${Date.now() - started}ms` +
+			(wantStickers ? ` (stickers: ${stickers.from})` : ''),
 	)
 }
 

@@ -6,7 +6,7 @@ import {
 	pinChannel,
 	pushChatToNative,
 	pushDmsToNative,
-	pushPickerLists,
+	pushPickerTab,
 	resolveSendPath,
 	subscribeToMessages,
 } from './chat'
@@ -87,6 +87,20 @@ export default plugin({
 		// emoji is far too much work to do every three seconds for a picker nobody has opened.
 		let lastPickerRequest = 0
 		let pickerInFlight = false
+		// The ask is answered from both ticks, so the card fills within a second of opening rather
+		// than waiting up to three for the chat tick.
+		const answerPicker = (state: { pickerRequest?: number; pickerTab?: string }) => {
+			const wanted = state.pickerRequest ?? 0
+			if (wanted === lastPickerRequest || pickerInFlight) return
+			lastPickerRequest = wanted
+			pickerInFlight = true
+			const tab = state.pickerTab === 'stickers' ? 'stickers' : 'emojis'
+			void pushPickerTab(tab)
+				.catch((error) => noteError('sending the picker its lists', error))
+				.then(() => {
+					pickerInFlight = false
+				})
+		}
 		let ticks = 0
 		let pickBridgeWarned = false
 
@@ -119,16 +133,7 @@ export default plugin({
 				ticks += 1
 				if (ticks % 10 === 0) void pushDmsToNative()
 				const state = await getState()
-				const wanted = state.pickerRequest ?? 0
-				if (wanted !== lastPickerRequest && !pickerInFlight) {
-					lastPickerRequest = wanted
-					pickerInFlight = true
-					void pushPickerLists()
-						.catch((error) => noteError('sending the picker its lists', error))
-						.then(() => {
-							pickerInFlight = false
-						})
-				}
+				answerPicker(state)
 				const hide = await takeHideRequest()
 				if (hide === 'off') {
 					// The Hide setting says a hide means off, so the switch on the settings page follows.
@@ -151,10 +156,11 @@ export default plugin({
 			if (stopped) return
 			try {
 				await flushPendingSend()
-				if (!settings().stayOpen) {
-					const state = await getState()
-					if (state.panel) await closePanelAfterSend()
-				}
+				// The state is small, and asking here is what makes a picker open fill in under a
+				// second instead of waiting for the three second chat tick.
+				const state = await getState()
+				answerPicker(state)
+				if (!settings().stayOpen && state.panel) await closePanelAfterSend()
 			} catch (error) {
 				noteError('send tick', error)
 			}

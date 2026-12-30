@@ -113,6 +113,29 @@ answered yet the grid says "Loading from your servers…" instead of claiming th
 would ask the network for all of them at once. Each tile keeps the url it wants, and `loadVisibleTiles()` fetches the
 rows on screen (plus one either side) when the grid is filled and on every scroll.
 
+## 1.0.5: grouped by server, chips with pictures, and a picker that fills in fast
+
+- **Chips** list only servers that have something in the tab on screen, so the sticker row is not
+  full of servers with no stickers. All stays first, and each chip carries the server's picture, its
+  name and its count. A server with no picture draws its initial in the same circle, so the row does
+  not jump.
+- **The grid** is grouped by server in the All view: a small header per server (picture, name,
+  count) and then its six-across rows. A server he has narrowed to has no header, and the search and
+  the chip filter work across the groups.
+- **Speed.** The card fills in almost at once now, in three ways:
+  - one tab at a time: the Stickers tab is not built until it is opened, and is kept after that;
+  - sent in batches as each server is read, so the first tiles land while the rest are still being
+    collected, with a "Loading the rest…" row at the bottom until the last batch;
+  - a tile is a tuple - server, id, name, one flag - and the native half builds the picture url and
+    the send text when it draws or taps that tile. Building those strings for every emoji in every
+    server was most of the payload and none of it was needed for a tile nobody had scrolled to.
+- The ask is now answered from both poll ticks, so the card fills within a second of opening rather
+  than waiting up to three.
+- Per-server caps of 80 emoji and 40 stickers keep one huge server from filling the grid, and the
+  native side keeps at most 2000 emoji and 1000 stickers per tab.
+- The card is trimmed a little (smaller paddings, a 68dp grid window) to leave the message list room
+  above it, since the panel is a fixed height.
+
 ## Building
 
     npm install esbuild

@@ -90,6 +90,10 @@ private const val PICKER_COLUMNS = 6
  */
 private const val PICKER_TTL_MS = 5 * 60_000L
 
+/** What the grid keeps for each tab, after the script has sent everything it has. */
+private const val PICKER_EMOJI_CAP = 2000
+private const val PICKER_STICKER_CAP = 1000
+
 /** What a picture request looks like coming from a browser, which is what the file hosts expect. */
 private const val BROWSER_AGENT =
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
@@ -222,11 +226,6 @@ internal data class ChatSnapshot(
     val newest: String = "",
     val unread: Int,
     val messages: List<ChatMessage>,
-    /** The server emoji the panel's picker offers, and the stickers, both from Discord's stores. */
-    val emojis: List<Expression> = emptyList(),
-    val stickers: List<Expression> = emptyList(),
-    /** Every server he is in, so the picker's filter lists all of them. */
-    val guilds: List<Guild> = emptyList(),
 )
 
 internal object Overlay {
@@ -261,7 +260,10 @@ internal object Overlay {
     private var pickerStickers: List<Expression> = emptyList()
     private var pickerGuilds: List<Guild> = emptyList()
     private var pickerRequest = 0
-    private var pickerAt = 0L
+    private var pickerTabWanted = "emojis"
+    private var pickerEmojisAt = 0L
+    private var pickerStickersAt = 0L
+    private var pickerLoading = false
     private var sizeDp = BUBBLE_DP
     private var badge = true
     private var hideRequested = false
@@ -400,12 +402,15 @@ internal object Overlay {
      * ask costs nothing extra on the bridge, and the lists themselves are built only when a picker
      * actually opens.
      */
-    fun requestPicker() {
-        val stale = pickerAt == 0L || System.currentTimeMillis() - pickerAt > PICKER_TTL_MS
-        val empty = pickerEmojis.isEmpty() && pickerStickers.isEmpty()
-        if (!stale && !empty) return
+    fun requestPicker(tab: String) {
+        val wanted = if (tab == "stickers") "stickers" else "emojis"
+        pickerTabWanted = wanted
+        val held = if (wanted == "stickers") pickerStickers else pickerEmojis
+        val builtAt = if (wanted == "stickers") pickerStickersAt else pickerEmojisAt
+        val stale = builtAt == 0L || System.currentTimeMillis() - builtAt > PICKER_TTL_MS
+        if (held.isNotEmpty() && !stale) return
         pickerRequest += 1
-        note("the picker asked the script for its lists (request $pickerRequest)")
+        note("the picker asked the script for its $wanted (request $pickerRequest)")
     }
 
     // ------------------------------------------------------------------ chat data from the script
@@ -434,15 +439,35 @@ internal object Overlay {
                 note("could not read the picker's lists: ${t.javaClass.simpleName}")
                 return snapshot()
             }
-            pickerEmojis = expressionsOf(root.optJSONArray("emojis"))
-            pickerStickers = expressionsOf(root.optJSONArray("stickers"))
-            pickerGuilds = guildsOf(root.optJSONArray("guilds"))
-            pickerAt = System.currentTimeMillis()
-            note(
-                "the picker has ${pickerEmojis.size} emoji and ${pickerStickers.size} stickers " +
-                    "from ${pickerGuilds.size} servers",
-            )
-            main.post { panelView?.setExpressions(pickerEmojis, pickerStickers, pickerGuilds) }
+            val stickers = root.optString("tab", "emojis") == "stickers"
+            if (root.optBoolean("replace", false)) {
+                // The first batch of a list: what was held for this tab goes, and the servers come
+                // with it.
+                if (stickers) pickerStickers = emptyList() else pickerEmojis = emptyList()
+                val guilds = guildsOf(root.optJSONArray("guilds"))
+                if (guilds.isNotEmpty()) pickerGuilds = guilds
+                pickerLoading = true
+            }
+            val incoming = expressionsOf(root.optJSONArray("items"), stickers)
+            if (stickers) {
+                pickerStickers = (pickerStickers + incoming).take(PICKER_STICKER_CAP)
+                pickerStickersAt = System.currentTimeMillis()
+            } else {
+                pickerEmojis = (pickerEmojis + incoming).take(PICKER_EMOJI_CAP)
+                pickerEmojisAt = System.currentTimeMillis()
+            }
+            if (root.optBoolean("done", false)) {
+                pickerLoading = false
+                note(
+                    "the picker has ${pickerEmojis.size} emoji and ${pickerStickers.size} stickers " +
+                        "from ${pickerGuilds.size} servers",
+                )
+            }
+            val emojis = pickerEmojis
+            val stickersHeld = pickerStickers
+            val guildsHeld = pickerGuilds
+            val loading = pickerLoading
+            main.post { panelView?.setExpressions(emojis, stickersHeld, guildsHeld, loading) }
             return snapshot()
         }
 
@@ -455,11 +480,6 @@ internal object Overlay {
 
         val previous = chat
         chat = parsed
-        if (parsed.emojis.isNotEmpty() || parsed.stickers.isNotEmpty()) {
-            pickerEmojis = parsed.emojis
-            pickerStickers = parsed.stickers
-        }
-        if (parsed.guilds.isNotEmpty()) pickerGuilds = parsed.guilds
         if (previous?.channelId != parsed.channelId) {
             note("chat updated: ${parsed.messages.size} messages")
         }
@@ -493,7 +513,7 @@ internal object Overlay {
             bubbleView?.setUnread(parsed.unread)
             bubbleView?.invalidate()
             if (panelOpen && changed) panelView?.show(parsed, avatar, myAvatar)
-            panelView?.setExpressions(pickerEmojis, pickerStickers, pickerGuilds)
+            panelView?.setExpressions(pickerEmojis, pickerStickers, pickerGuilds, pickerLoading)
             updateVisibility()
         }
 
@@ -704,9 +724,6 @@ internal object Overlay {
             newest = root.optString("newest", ""),
             unread = root.optInt("unread", 0),
             messages = messages,
-            emojis = expressionsOf(root.optJSONArray("emojis")),
-            stickers = expressionsOf(root.optJSONArray("stickers")),
-            guilds = guildsOf(root.optJSONArray("guilds")),
         )
     }
 
@@ -1965,7 +1982,7 @@ internal object Overlay {
                 onDrag = { dx, dy -> movePanel(dx, dy) },
                 onDragEnd = { rememberPanelNow() },
                 onPicture = { panelView?.show(chat, avatar, myAvatar) },
-                onPicker = { requestPicker() },
+                onPicker = { tab -> requestPicker(tab) },
                 onFocus = { want -> panelFocus(want) },
                 style = panelStyle,
             )
@@ -1974,7 +1991,7 @@ internal object Overlay {
             // The look is sent by the script at start now, and its background picture with it; a panel
             // opened after a restart used to come up without either until the settings page was opened.
             view.setPicture(panelPicture)
-            view.setExpressions(pickerEmojis, pickerStickers, pickerGuilds)
+            view.setExpressions(pickerEmojis, pickerStickers, pickerGuilds, pickerLoading)
             view.setNote(panelNote)
             view.show(chat, avatar, myAvatar)
 
@@ -2230,6 +2247,7 @@ internal object Overlay {
             // Bumped when the picker opens and its lists are empty or stale: the script answers on
             // the tick it already makes, and nothing is built until it does.
             "pickerRequest" to pickerRequest,
+            "pickerTab" to pickerTabWanted,
         )
     }
 
@@ -2621,21 +2639,30 @@ internal fun stringsOf(array: JSONArray?): List<String> {
     return values
 }
 
-/** The picker's tiles, as the script sends them: a picture and the text a tap sends, or nothing. */
-internal fun expressionsOf(array: JSONArray?): List<Expression> {
+/**
+ * The picker's tiles, as the script sends them: one tuple per tile, [server, id, name, flag].
+ *
+ * The flag is the animated marker for an emoji and the format for a sticker, which is why the caller
+ * says which tab these are for.
+ */
+internal fun expressionsOf(array: JSONArray?, sticker: Boolean): List<Expression> {
     if (array == null) return emptyList()
     val out = ArrayList<Expression>(array.length())
     for (index in 0 until array.length()) {
-        val item = array.optJSONObject(index) ?: continue
-        val send = item.optString("send", "")
-        if (send.isEmpty()) continue
+        val item = array.optJSONArray(index) ?: continue
+        val guild = item.optString(0, "")
+        val id = item.optString(1, "")
+        val name = item.optString(2, "")
+        if (id.isEmpty() || name.isEmpty()) continue
+        val flag = item.optString(3, "")
         out.add(
             Expression(
-                id = item.optString("id", ""),
-                name = item.optString("name", ""),
-                picture = item.optString("picture", ""),
-                send = send,
-                guild = item.optString("guild", ""),
+                id = id,
+                name = name,
+                guild = guild,
+                sticker = sticker,
+                animated = !sticker && flag == "1",
+                extension = if (sticker && flag == "gif") "gif" else "png",
             ),
         )
     }
@@ -2650,7 +2677,13 @@ internal fun guildsOf(array: JSONArray?): List<Guild> {
         val item = array.optJSONObject(index) ?: continue
         val id = item.optString("id", "")
         if (id.isEmpty()) continue
-        out.add(Guild(id = id, name = item.optString("name", "").ifEmpty { "Server" }))
+        out.add(
+            Guild(
+                id = id,
+                name = item.optString("name", "").ifEmpty { "Server" },
+                icon = item.optString("icon", ""),
+            ),
+        )
     }
     return out
 }
@@ -2747,7 +2780,7 @@ internal class PanelView(
 	private val onDrag: (Int, Int) -> Unit = { _, _ -> },
 	private val onDragEnd: () -> Unit = {},
 	private val onPicture: () -> Unit = {},
-	private val onPicker: () -> Unit = {},
+	private val onPicker: (String) -> Unit = {},
 	private val onFocus: (Boolean) -> Unit = {},
 	private var style: PanelStyle = PanelStyle(),
 ) : LinearLayout(context) {
@@ -2783,6 +2816,8 @@ internal class PanelView(
 	private var pickerGuild = ""
 	private var gridBuilt = false
 	private var listsArrived = false
+	private var loading = false
+	private var refreshPending = false
 
 	init {
 		orientation = VERTICAL
@@ -3193,7 +3228,7 @@ internal class PanelView(
 			setColor(0xF21A1B1F.toInt())
 			setStroke(dp(1), 0x33FFFFFF)
 		}
-		card.setPadding(dp(10), dp(10), dp(10), dp(8))
+		card.setPadding(dp(8), dp(8), dp(8), dp(6))
 
 		val box = EditText(context)
 		box.hint = "Search"
@@ -3205,7 +3240,7 @@ internal class PanelView(
 			cornerRadius = 12f * density
 			setColor(0x1FFFFFFF)
 		}
-		box.setPadding(dp(10), dp(5), dp(10), dp(5))
+		box.setPadding(dp(10), dp(4), dp(10), dp(4))
 		box.addTextChangedListener(object : TextWatcher {
 			override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
 
@@ -3254,11 +3289,14 @@ internal class PanelView(
 			pickerTab = "emojis"
 			paintPills()
 			fillGrid()
+			onPicker("emojis")
 		}
 		stickers.setOnClickListener {
 			pickerTab = "stickers"
 			paintPills()
 			fillGrid()
+			// The sticker list is only ever built when this tab is opened.
+			onPicker("stickers")
 		}
 		pillEmojis = emojis
 		pillStickers = stickers
@@ -3266,7 +3304,7 @@ internal class PanelView(
 		holder.addView(stickers, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 		val holderParams = LayoutParams(dp(136), LayoutParams.WRAP_CONTENT)
 		holderParams.gravity = Gravity.CENTER_HORIZONTAL
-		holderParams.topMargin = dp(8)
+		holderParams.topMargin = dp(5)
 		card.addView(holder, holderParams)
 
 		// The server filter: All, then every server he is in, scrolling sideways.
@@ -3277,7 +3315,7 @@ internal class PanelView(
 		filters.addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 		chips = row
 		val filtersParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-		filtersParams.topMargin = dp(6)
+		filtersParams.topMargin = dp(5)
 		card.addView(filters, filtersParams)
 
 		val scroller = ScrollView(context)
@@ -3290,8 +3328,8 @@ internal class PanelView(
 			scroller.setOnScrollChangeListener { _, _, _, _, _ -> loadVisibleTiles() }
 		}
 		// Two rows of tiles, the height the approved drawing gives the grid; the rest scroll.
-		val scrollerParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(72))
-		scrollerParams.topMargin = dp(8)
+		val scrollerParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(68))
+		scrollerParams.topMargin = dp(5)
 		card.addView(scroller, scrollerParams)
 
 		val caption = TextView(context)
@@ -3300,7 +3338,7 @@ internal class PanelView(
 		caption.setTextColor(0x77FFFFFF)
 		caption.textSize = 11f
 		val captionParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-		captionParams.topMargin = dp(4)
+		captionParams.topMargin = dp(3)
 		card.addView(caption, captionParams)
 
 		sheet.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -3314,7 +3352,7 @@ internal class PanelView(
 		view.gravity = Gravity.CENTER
 		view.textSize = 12f
 		view.typeface = Typeface.DEFAULT_BOLD
-		view.setPadding(0, dp(6), 0, dp(6))
+		view.setPadding(0, dp(5), 0, dp(5))
 		return view
 	}
 
@@ -3337,14 +3375,28 @@ internal class PanelView(
 	}
 
 	/** A new list from the script, or the same one again. */
-	fun setExpressions(emojis: List<Expression>, stickers: List<Expression>, guilds: List<Guild>) {
+	fun setExpressions(
+		emojis: List<Expression>,
+		stickers: List<Expression>,
+		guilds: List<Guild>,
+		loadingNow: Boolean = false,
+	) {
 		listsArrived = true
-		if (emojis == pickerEmojis && stickers == pickerStickers && guilds == pickerGuilds) return
+		if (emojis == pickerEmojis && stickers == pickerStickers && guilds == pickerGuilds && loadingNow == loading) return
 		pickerEmojis = emojis
 		pickerStickers = stickers
 		pickerGuilds = guilds
+		loading = loadingNow
 		if (pickerGuild.isNotEmpty() && guilds.none { it.id == pickerGuild }) pickerGuild = ""
-		if (gridBuilt) fillGrid()
+		// The lists arrive in batches, so a rebuild per batch would rebuild the grid a dozen times
+		// in a row: one rebuild at a time is enough to watch them fill in.
+		if (gridBuilt && !refreshPending) {
+			refreshPending = true
+			postDelayed({
+				refreshPending = false
+				fillGrid()
+			}, 200)
+		}
 	}
 
 	private fun togglePicker() {
@@ -3359,10 +3411,10 @@ internal class PanelView(
 			paintPills()
 			fillGrid()
 		}
-		// The lists are the script's to build: this asks for them, and they arrive on their own
-		// push if what is held is empty or stale. Asking is free - the script reads the number out
-		// of the state it already asks for.
-		onPicker()
+		// The lists are the script's to build: this asks for the tab on screen, and they arrive in
+		// batches on their own push if what is held is empty or stale. Asking is free - the script
+		// reads the number out of the state it already asks for.
+		onPicker(pickerTab)
 		// The keyboard would sit on top of the sheet, so it goes before the sheet comes up.
 		dropKeyboard()
 		sheet.visibility = View.VISIBLE
@@ -3394,17 +3446,31 @@ internal class PanelView(
 		row.removeAllViews()
 		val all = if (pickerTab == "stickers") pickerStickers else pickerEmojis
 		for (choice in guildChips(all, pickerGuilds)) {
-			val chip = TextView(context)
-			chip.text = if (choice.id.isEmpty()) choice.name else "${choice.name} ${choice.count}"
-			chip.textSize = 11f
-			chip.gravity = Gravity.CENTER
-			chip.setPadding(dp(10), dp(5), dp(10), dp(5))
 			val picked = choice.id == pickerGuild
+			val chip = LinearLayout(context)
+			chip.orientation = HORIZONTAL
+			chip.gravity = Gravity.CENTER_VERTICAL
+			chip.setPadding(dp(5), dp(2), dp(9), dp(2))
 			chip.background = GradientDrawable().apply {
 				cornerRadius = 999f
 				setColor(if (picked) 0x66FFFFFF else 0x22FFFFFF)
 			}
-			chip.setTextColor(if (picked) 0xFFFFFFFF.toInt() else 0xCCFFFFFF.toInt())
+
+			// The server's own picture, or its initial in the same circle, so the row does not jump.
+			val face = AvatarView(context)
+			face.setLabel(initialsOf(choice.name))
+			loadGuildIcon(choice.icon, face)
+			chip.addView(face, LayoutParams(dp(14), dp(14)))
+
+			val label = TextView(context)
+			label.text = if (choice.id.isEmpty()) choice.name else "${choice.name}  ${choice.count}"
+			label.textSize = 11f
+			label.maxLines = 1
+			label.setTextColor(if (picked) 0xFFFFFFFF.toInt() else 0xCCFFFFFF.toInt())
+			val labelParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+			labelParams.leftMargin = dp(5)
+			chip.addView(label, labelParams)
+
 			chip.setOnClickListener {
 				pickerGuild = choice.id
 				paintChips()
@@ -3438,17 +3504,73 @@ internal class PanelView(
 			host.addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, dp(60)))
 			return
 		}
-		var line: LinearLayout? = null
-		for ((index, item) in shown.withIndex()) {
-			if (index % PICKER_COLUMNS == 0) {
-				val next = LinearLayout(context)
-				next.orientation = HORIZONTAL
-				host.addView(next, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-				line = next
+		// Grouped by server in the All view, so a tile says where it comes from; a server he has
+		// narrowed to needs no header, because every tile in the grid is that server's.
+		for (group in pickerGroups(all, pickerGuilds, pickerGuild, query)) {
+			if (pickerGuild.isEmpty()) {
+				host.addView(groupHeader(group), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 			}
-			line?.addView(tile(item), LayoutParams(0, dp(34), 1f))
+			var line: LinearLayout? = null
+			for ((index, item) in group.tiles.withIndex()) {
+				if (index % PICKER_COLUMNS == 0) {
+					val next = LinearLayout(context)
+					next.orientation = HORIZONTAL
+					host.addView(next, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+					line = next
+				}
+				line?.addView(tile(item), LayoutParams(0, dp(34), 1f))
+			}
+		}
+		if (loading) {
+			val more = TextView(context)
+			more.text = "Loading the rest\u2026"
+			more.gravity = Gravity.CENTER
+			more.setTextColor(0x77FFFFFF.toInt())
+			more.textSize = 11f
+			host.addView(more, LayoutParams(LayoutParams.MATCH_PARENT, dp(26)))
 		}
 		host.post { loadVisibleTiles() }
+	}
+
+	/** A server's picture, fetched once and kept. */
+	private fun loadGuildIcon(url: String, view: AvatarView) {
+		if (url.isEmpty()) return
+		val ready = Pictures.cached(url)
+		if (ready != null) {
+			view.setPicture(ready)
+			return
+		}
+		Pictures.load(url) { bitmap -> view.setPicture(bitmap) }
+	}
+
+	/** The line above a server's run of tiles in the All view: its picture, its name, its count. */
+	private fun groupHeader(group: PickerGroup): View {
+		val row = LinearLayout(context)
+		row.orientation = HORIZONTAL
+		row.gravity = Gravity.CENTER_VERTICAL
+		row.setPadding(dp(2), dp(5), dp(2), dp(1))
+
+		val face = AvatarView(context)
+		face.setLabel(initialsOf(group.name))
+		loadGuildIcon(group.icon, face)
+		row.addView(face, LayoutParams(dp(16), dp(16)))
+
+		val name = TextView(context)
+		name.text = group.name
+		name.setTextColor(0xAAFFFFFF.toInt())
+		name.textSize = 11f
+		name.typeface = Typeface.DEFAULT_BOLD
+		name.maxLines = 1
+		val nameParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+		nameParams.leftMargin = dp(6)
+		row.addView(name, nameParams)
+
+		val count = TextView(context)
+		count.text = group.count.toString()
+		count.setTextColor(0x77FFFFFF.toInt())
+		count.textSize = 11f
+		row.addView(count, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+		return row
 	}
 
 	/**
@@ -3460,11 +3582,12 @@ internal class PanelView(
 	private fun loadVisibleTiles() {
 		val host = grid ?: return
 		val scroller = gridScroll ?: return
-		val rowHeight = dp(34).coerceAtLeast(1)
-		val first = (scroller.scrollY / rowHeight - 1).coerceAtLeast(0)
-		val last = ((scroller.scrollY + scroller.height) / rowHeight + 1).coerceAtMost(host.childCount - 1)
-		for (index in first..last) {
-			val line = host.getChildAt(index) as? LinearLayout ?: continue
+		val top = scroller.scrollY
+		val bottom = top + scroller.height
+		for (index in 0 until host.childCount) {
+			val child = host.getChildAt(index)
+			if (child.bottom < top - child.height || child.top > bottom + child.height) continue
+			val line = child as? LinearLayout ?: continue
 			for (cell in 0 until line.childCount) {
 				val holder = line.getChildAt(cell) as? FrameLayout ?: continue
 				val picture = holder.getChildAt(0) as? ImageView ?: continue
@@ -3523,9 +3646,9 @@ internal class PanelView(
 			false
 		}
 		holder.setOnClickListener {
-			if (item.send.isEmpty()) return@setOnClickListener
+			// The send text is made here, on the tap, rather than for every tile in every server.
 			closePicker()
-			onSend(item.send)
+			onSend(item.sendText())
 		}
 		return holder
 	}
@@ -3855,9 +3978,20 @@ internal class AvatarView(context: Context) : View(context) {
     private val rect = RectF()
     private val clip = Path()
     private var picture: Bitmap? = null
+    private var label: String = ""
+    private val letter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        textAlign = Paint.Align.CENTER
+    }
 
     fun setPicture(bitmap: Bitmap?) {
         picture = bitmap
+        invalidate()
+    }
+
+    /** One letter to stand for a server that has no picture, so the circle is never blank. */
+    fun setLabel(text: String) {
+        label = text
         invalidate()
     }
 
@@ -3875,6 +4009,10 @@ internal class AvatarView(context: Context) : View(context) {
         if (current != null) {
             val source = Rect(0, 0, current.width, current.height)
             canvas.drawBitmap(current, source, rect, paint)
+        } else if (label.isNotEmpty()) {
+            letter.textSize = height * 0.46f
+            val baseline = height / 2f - (letter.descent() + letter.ascent()) / 2f
+            canvas.drawText(label, width / 2f, baseline, letter)
         } else {
             canvas.drawCircle(width / 2f, height * 0.38f, width * 0.16f, fallbackMark)
             canvas.drawOval(RectF(width * 0.24f, height * 0.60f, width * 0.76f, height * 0.95f), fallbackMark)
