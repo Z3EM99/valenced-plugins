@@ -6,13 +6,13 @@
 export interface Settings {
 	/** The Console row in Discord's own settings list. */
 	row: boolean
-	/** Headers, bodies and responses for the network tab. Off until asked for. */
+	/** Headers, bodies and responses for the network tab. On unless turned off. */
 	details: boolean
 }
 
 export const DEFAULTS: Settings = {
 	row: true,
-	details: false,
+	details: true,
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

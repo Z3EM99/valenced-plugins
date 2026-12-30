@@ -16,18 +16,11 @@ import { onAnyFluxEventDispatched } from '@valenced/discord/flux'
 import { instead } from '@valenced/patcher'
 import { push as pushEntry } from './buffer'
 import type { NetDetail } from './buffer'
-import { mark } from './log'
 
 let captured = 0
 
-/** Every line, plus a note now and then so the log shows capture is alive. */
 function push(kind: string, level: string, text: string, extra?: { stack?: string; detail?: string; net?: NetDetail }): void {
 	captured++
-	if (captured <= 10 || captured % 100 === 0) {
-		try {
-			mark(`capture: ${kind} #${captured}`)
-		} catch {}
-	}
 	pushEntry(kind as never, level, text, extra)
 }
 import { headerValue, redact, redactUrl } from './redact'
@@ -36,8 +29,8 @@ type Any = Record<string, any>
 
 let live = true
 let started = false
-/** Whether headers, bodies and responses are kept. Off by default. */
-let details = false
+/** Whether headers, bodies and responses are kept. On unless he turns it off. */
+let details = true
 
 export function setDetails(next: boolean): void {
 	details = !!next
@@ -473,7 +466,7 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 				}
 			} catch {}
 
-			const details = (
+			const detailOf = (
 				status: unknown,
 				statusText: unknown,
 				responseHeaders: Array<[string, string]>,
@@ -498,7 +491,7 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 					if (live) {
 						push('net', 'net', label, {
 							detail: `failed · ${describe(error)}`,
-							net: details('failed', undefined, []),
+							net: detailOf('failed', undefined, []),
 						})
 					}
 				} catch {}
@@ -516,7 +509,7 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 									try {
 										push('net', 'net', label, {
 											detail: `${Number(response?.status) || 'ok'} · ${now() - at} ms`,
-											net: details(response?.status, response?.statusText, responseHeaders, text),
+											net: detailOf(response?.status, response?.statusText, responseHeaders, text),
 										})
 									} catch {}
 								}
@@ -551,7 +544,7 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 								if (live) {
 									push('net', 'net', label, {
 										detail: `failed · ${describe(error)}`,
-										net: details('failed', undefined, []),
+										net: detailOf('failed', undefined, []),
 									})
 								}
 							} catch {}

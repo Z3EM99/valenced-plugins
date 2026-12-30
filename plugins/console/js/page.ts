@@ -18,7 +18,7 @@ import { clock, describe, isLive, setLive, subscribeLive } from './capture'
 import { palette, toneFor } from './palette'
 import { getPicked, isArmed, subscribePicker, toggleArm } from './picker'
 import { runCommand } from './run'
-import { mark, toast } from './log'
+import { toast } from './log'
 import type { Entry } from './buffer'
 
 type Any = Record<string, any>
@@ -62,6 +62,9 @@ function useTick(subscribeTo: (listener: () => void) => () => void): number {
 	}, [])
 	return tick
 }
+
+/** The most rows drawn at once. The buffer holds more; the page shows the newest. */
+const RENDER_CAP = 250
 
 const TABS: Array<{ key: string; label: string }> = [
 	{ key: 'log', label: 'Logs' },
@@ -798,8 +801,6 @@ function ConsoleBody(props: Any): Any {
 	const [filter, setFilter] = R.useState('')
 	const [chip, setChip] = R.useState('all')
 	const [openNet, setOpenNet] = R.useState(0)
-	const renders = R.useRef(0)
-	renders.current = (renders.current ?? 0) + 1
 
 	useTick(subscribe)
 	useTick(subscribeLive)
@@ -808,21 +809,12 @@ function ConsoleBody(props: Any): Any {
 	const counts = countsOf(entries)
 	const needle = filter.trim().toLowerCase()
 	const all = visibleEntries(tab, entries, needle, chip)
-	const visible = all
+	// Drawing every one of five hundred rows costs more than the page is worth;
+	// the newest are the ones that matter, and the count below says what is held.
+	const visible = all.length > RENDER_CAP ? all.slice(all.length - RENDER_CAP) : all
 	const dropped = droppedCount()
 	const live = isLive()
 
-	// The lifecycle lines: the first render proves the page got this far, and a
-	// count that keeps climbing says the page is redrawing in a loop.
-	if (renders.current === 1) {
-		try {
-			mark(`page: first render · ${entries.length} entries · ${visible.length} rows`)
-		} catch {}
-	} else if (renders.current % 10 === 0) {
-		try {
-			mark(`page: render #${renders.current}`)
-		} catch {}
-	}
 
 	// The pill lives in the page's own header, next to the back arrow, so it is
 	// reachable from every tab.
@@ -871,12 +863,7 @@ function ConsoleBody(props: Any): Any {
 		h(TabBar, {
 			tab,
 			counts,
-			onPick: (key: string) => {
-				try {
-					mark(`page: tab ${key}`)
-				} catch {}
-				setTab(key)
-			},
+			onPick: (key: string) => setTab(key),
 		}),
 		dropped > 0
 			? h(
@@ -912,7 +899,16 @@ function ConsoleBody(props: Any): Any {
 														? 'No requests captured.'
 														: 'Nothing captured yet.',
 									})
-								: visible.map(entry => h(FeedRow, { key: entry.id, entry })),
+								: visible.map(entry =>
+										tab === 'net'
+											? h(NetRow, {
+													key: entry.id,
+													entry,
+													open: openNet === entry.id,
+													onToggle: () => setOpenNet(openNet === entry.id ? 0 : entry.id),
+												})
+											: h(FeedRow, { key: entry.id, entry }),
+									),
 						),
 					),
 		h(
@@ -976,15 +972,7 @@ function ConsoleBody(props: Any): Any {
 
 /** The screen the settings row opens. */
 export default function ConsoleScreen(props: Any): Any {
-	try {
-		mark('page: entered')
-	} catch {}
 	const R = react()
-	if (typeof R.createElement !== 'function' || typeof R.useState !== 'function') {
-		try {
-			mark('page: no React, nothing drawn')
-		} catch {}
-		return null
-	}
+	if (typeof R.createElement !== 'function' || typeof R.useState !== 'function') return null
 	return h(ConsoleBody, props)
 }

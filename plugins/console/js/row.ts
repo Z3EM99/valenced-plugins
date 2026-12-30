@@ -18,7 +18,7 @@ import {
 	refreshSettings,
 	registerSettingsItems,
 } from '@valenced/discord/modules/settings'
-import { log, mark, noteError } from './log'
+import { log, noteError } from './log'
 import ConsoleScreen from './page'
 
 type Any = Record<string, any>
@@ -42,41 +42,6 @@ function element(type: Any, props: Any): Any {
 	}
 }
 
-/**
- * Reports what the client's own settings table holds for us. The row can be on
- * the screen and still open nothing, so this says whether the client knows the
- * item and whether its route is in the table the navigator builds screens from.
- */
-function probe(where: string): void {
-	try {
-		const finders = ((valenced as unknown as Any)?.modules as Any)?.finders as Any
-		const filters = (finders as Any)?.filters as Any
-		if (typeof finders?.lookupModule !== 'function' || typeof filters?.withProps !== 'function') {
-			log(`probe ${where}: the client exposes no module finders`)
-			return
-		}
-		const found = finders.lookupModule(filters.withProps('SETTING_RENDERER_CONFIG'))
-		const holder = (Array.isArray(found) ? found[0] : found) as Any
-		const config = holder?.SETTING_RENDERER_CONFIG as Any
-		if (!config || typeof config !== 'object') {
-			log(`probe ${where}: no settings table on the client`)
-			return
-		}
-		const mine = config[ITEM] as Any
-		const routes: string[] = []
-		for (const key of Object.keys(config)) {
-			const item = config[key] as Any
-			if (item?.type === 'route' && item?.screen?.route) routes.push(String(item.screen.route))
-		}
-		log(
-			`probe ${where}: row ${mine ? `present (${mine.type}, route ${mine.screen?.route})` : 'MISSING'}, ${routes.length} route rows, ours among them: ${routes.includes(ROUTE) ? 'yes' : 'no'}`,
-		)
-		log(`probe ${where}: routes seen: ${routes.slice(0, 6).join(', ')}`)
-	} catch (error) {
-		noteError(`probe ${where}`, error)
-	}
-}
-
 /** The route, registered once: the page the row opens. */
 function installItems(): void {
 	if (unregisterItems) return
@@ -87,13 +52,7 @@ function installItems(): void {
 				type: 'route',
 				IconComponent: () => element(TableRowAssetIcon, { name: 'WrenchIcon' }),
 				useTitle: () => 'Console',
-				screen: {
-					route: ROUTE,
-					getComponent: () => {
-						mark(`route: screen requested for ${ROUTE}`)
-						return ConsoleScreen
-					},
-				},
+				screen: { route: ROUTE, getComponent: () => ConsoleScreen },
 			},
 		})
 		log('console route registered')
@@ -111,7 +70,6 @@ function place(): void {
 			const next = [...items]
 			next.splice(at < 0 ? next.length : at, 0, ITEM)
 			placed = true
-			log(`console row placed in ${SECTION} among: ${items.slice(0, 8).join(', ')}`)
 			return next
 		})
 		log('console row added to settings')
@@ -158,7 +116,6 @@ export function setRowVisible(visible: boolean): void {
  * seconds when the row is on.
  */
 export function installRow(cleanup: (fn: () => unknown) => unknown, wanted: () => boolean): void {
-	const probes: Array<ReturnType<typeof setTimeout>> = []
 	try {
 		onSettingsModulesLoaded(() => {
 			try {
@@ -167,10 +124,6 @@ export function installRow(cleanup: (fn: () => unknown) => unknown, wanted: () =
 				try {
 					refreshSettings()
 				} catch {}
-				// The client installs its settings table a moment after the
-				// modules load, so ask it twice, once it has had the time.
-				probes.push(setTimeout(() => probe('after load'), 1200))
-				probes.push(setTimeout(() => probe('later'), 6000))
 			} catch (error) {
 				noteError('settings load', error)
 			}
@@ -199,9 +152,6 @@ export function installRow(cleanup: (fn: () => unknown) => unknown, wanted: () =
 	} catch {}
 
 	cleanup(() => {
-		try {
-			for (const id of probes) clearTimeout(id)
-		} catch {}
 		try {
 			if (timer) clearInterval(timer)
 		} catch {}
