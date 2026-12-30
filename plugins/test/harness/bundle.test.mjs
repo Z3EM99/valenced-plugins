@@ -76,6 +76,10 @@ function makeWorld({
 	requireReloadThrows = false,
 	status = 'bubble status: binds=12 dressed=10 bare~=2 pushes=2 revived=2 rechecks=0 rejects[] bindExits[] bodyField=content bodySample=\'hi there\' strings=ok recycler=ok attachListener=ok',
 	statusImpl,
+	guilds = null,
+	roles = null,
+	member = null,
+	selectedGuildId = null,
 } = {}) {
 	const nativeCalls = []
 
@@ -230,9 +234,13 @@ function makeWorld({
 							? undefined
 							: { getCurrentUser: () => ({ id: 'me', username: 'local' }) }),
 					ChannelStore: { getChannel: () => ({ guildId: undefined }) },
-					GuildMemberStore: { getMember: () => ({ roles: [] }) },
-					GuildRoleStore: { getRoles: () => ({}) },
-					GuildStore: { getGuilds: () => ({}), getGuild: () => null },
+					GuildMemberStore: { getMember: () => member ?? { roles: [] } },
+					GuildRoleStore: { getRoles: () => roles ?? {} },
+					GuildStore: {
+						getGuilds: () => guilds ?? {},
+						getGuild: id => (guilds ? (guilds[id] ?? null) : null),
+					},
+					SelectedGuildStore: { getGuildId: () => selectedGuildId ?? null },
 				},
 			},
 			actions: { ToastActionCreators: { open: () => {} } },
