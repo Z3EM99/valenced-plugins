@@ -35,9 +35,6 @@ interface Row {
 	message?: RowMessage
 }
 
-/** A gradient role is noted once per member, so the log stays readable. */
-const noted = new Set<string>()
-
 /**
  * The stops the jar draws each author's text with, by author id.
  *
@@ -60,6 +57,9 @@ function pushRoles(): void {
 	const json = JSON.stringify(payload)
 	if (json === pushedRoles) return
 	pushedRoles = json
+	const authors = Object.keys(payload).length
+	const colours = Object.values(payload).reduce((sum, stops) => sum + stops.length, 0)
+	log(`setRoles: ${authors} ${authors === 1 ? 'author' : 'authors'}, ${colours} colours`)
 	try {
 		callNativeMethodSync('com.z3em99.role-text-color.setRoles', [json])
 	} catch (error) {
@@ -208,11 +208,6 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 		// The jar draws the whole gradient; the row keeps the primary colour under it,
 		// so a build without the jar still shows a readable message.
 		setAuthorStops(message.authorId, text.colors)
-		const key = `${guildId}:${message.authorId}`
-		if (!noted.has(key)) {
-			noted.add(key)
-			log(`gradient role: ${text.colors.length} colours sent to the jar`)
-		}
 	} else {
 		// One colour is a plain colour, and a plain colour is the row's own field.
 		dropAuthor(message.authorId)
@@ -231,7 +226,6 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 
 /** A new chat view starts with a fresh set of notes. */
 export function forgetNoted(): void {
-	noted.clear()
 	stopsByAuthor.clear()
 	pushedRoles = ''
 	seen = 0
