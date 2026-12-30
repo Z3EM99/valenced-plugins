@@ -100,6 +100,13 @@ export interface Settings {
 	 */
 	textFrom: string
 	textTo: string
+	/**
+	 * Whether the text gradient is painted, or the pair is only stored.
+	 *
+	 * Absent in a storage from before the switch: a pair that is already set is a
+	 * gradient that was on, which is what `gradientOn` reads it as.
+	 */
+	textOn?: boolean
 	/** Which chats get bubbles. */
 	chats: Chats
 	/** DM channel ids left alone. */

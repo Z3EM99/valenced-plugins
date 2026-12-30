@@ -78,12 +78,28 @@ export function bubbleColourOf(current: Settings): string {
  * clears the style - and an unreadable or equal second colour is one flat colour.
  */
 /**
+ * Whether the text gradient is on.
+ *
+ * A storage from before the switch has no answer of its own, and a pair that is already
+ * set is a gradient that was on: it stays on rather than going off under him when the
+ * build changes.
+ */
+export function gradientOn(current: Settings): boolean {
+	if (typeof current.textOn === 'boolean') return current.textOn
+	const from = colourOf(current.textFrom ?? '', '')
+	const to = colourOf(current.textTo ?? '', '')
+	return Boolean(from && to)
+}
+
+/**
  * The pair of colours the message text runs between, or null for none.
  *
- * A pair or nothing: one end on its own is not a gradient and is not sent. Both are
- * lowercase with the leading hash, which is the shape the jar reads.
+ * A pair or nothing: one end on its own is not a gradient and is not sent, and the
+ * switch being off sends nothing while the pair stays stored. Both are lowercase with
+ * the leading hash, which is the shape the jar reads.
  */
 export function textGradientOf(current: Settings): { from: string; to: string } | null {
+	if (!gradientOn(current)) return null
 	const from = colourOf(current.textFrom ?? '', '')
 	const to = colourOf(current.textTo ?? '', '')
 	if (!from || !to) return null

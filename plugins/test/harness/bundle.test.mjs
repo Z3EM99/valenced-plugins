@@ -1017,6 +1017,53 @@ check('Done with nothing set sends no gradient and leaves the text alone', () =>
 	assert.ok(texts(screen(world)).includes('Copy log'), 'Done did not close the page')
 })
 
+check('the Gradient switch starts on with a pair saved and off with none', () => {
+	const none = makeWorld()
+	pressRow(none, 'Custom Text Color').props.onPress()
+	assert.equal(gradientSwitch(screen(none)).props.value, false, 'the switch is on with nothing saved')
+	const saved = makeWorld({ saved: { textFrom: '#7c5cff', textTo: '#ff5c8a', textOn: true } })
+	pressRow(saved, 'Custom Text Color').props.onPress()
+	assert.equal(gradientSwitch(screen(saved)).props.value, true, 'the switch is off with a pair saved')
+})
+
+check('switching the gradient off keeps the pair, sends null and dims the row', () => {
+	const world = makeWorld({ saved: { textFrom: '#7c5cff', textTo: '#ff5c8a', textOn: true } })
+	pressRow(world, 'Custom Text Color').props.onPress()
+	gradientSwitch(screen(world)).props.onValueChange(false)
+	const done = hosts(screen(world)).find(
+		node => typeof node.props?.onPress === 'function' && texts(node)[0] === 'Done',
+	)
+	done.props.onPress()
+
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).pop().args[0])
+	assert.equal(style.textGradient, null, 'a switched-off pair was sent')
+	assert.equal(world.storage.cache.textFrom, '#7c5cff', 'the pair was forgotten')
+	assert.equal(world.storage.cache.textTo, '#ff5c8a', 'the pair was forgotten')
+	assert.equal(world.storage.cache.textOn, false, 'the switch was not saved')
+
+	const row = pressRow(world, 'Custom Text Color')
+	const wrap = hosts(row).find(node => styleOf(node).opacity === 0.35)
+	assert.ok(wrap, 'the row does not show the pair dimmed while the switch is off')
+	assert.equal(
+		hosts(wrap).filter(node => styleOf(node).borderRadius === 9).length,
+		2,
+		'the dimmed row does not show both colours',
+	)
+})
+
+check('turning the switch back on paints the same pair', () => {
+	const world = makeWorld({ saved: { textFrom: '#7c5cff', textTo: '#ff5c8a', textOn: false } })
+	pressRow(world, 'Custom Text Color').props.onPress()
+	gradientSwitch(screen(world)).props.onValueChange(true)
+	const done = hosts(screen(world)).find(
+		node => typeof node.props?.onPress === 'function' && texts(node)[0] === 'Done',
+	)
+	done.props.onPress()
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).pop().args[0])
+	assert.deepEqual(style.textGradient, { from: '#7c5cff', to: '#ff5c8a' })
+	assert.equal(world.storage.cache.textOn, true)
+})
+
 check('the arrow leaves the text colour as it was', () => {
 	const world = makeWorld({ saved: { textFrom: '#7c5cff', textTo: '#ff5c8a' } })
 	pressRow(world, 'Custom Text Color').props.onPress()
@@ -2745,6 +2792,13 @@ function scrollFlags(world, y) {
 			contentSize: { height: y + 720 },
 		},
 	})
+}
+
+/** The Gradient switch on the text colour page. */
+function gradientSwitch(tree) {
+	const node = hosts(tree).find(host => host.type === 'Switch')
+	assert.ok(node, 'the page has no Gradient switch')
+	return node
 }
 
 /** The eight quick colours on the text colour page, in the order they are drawn. */

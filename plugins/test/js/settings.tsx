@@ -19,6 +19,7 @@ import {
 	Stores,
 	StyleSheet,
 	styles,
+	Switch,
 	Text,
 	TextInput,
 	View,
@@ -41,7 +42,7 @@ import {
 import { countryMatches, countryOf } from './flags'
 import type { Country } from './flags'
 import { checkPicture, pictureProblem } from './picture'
-import { bubbleColourOf, customStops, paddingYDp } from './style'
+import { bubbleColourOf, customStops, gradientOn, paddingYDp } from './style'
 import { copyLog, log, once } from './log'
 import { logStatus, pushCost, pushStyle, resetPushCost } from './native'
 import { DEFAULTS, settings, update } from './store'
@@ -1088,12 +1089,18 @@ function FlagPicker({ selected, onBack }: { selected: string; onBack: () => void
 
 /** Which end of the text gradient the wheel is on. */
 let textEnd: 'from' | 'to' = 'from'
+/** The Gradient switch as it stands in the page, saved with the pair on Done. */
+let textOnEdit = false
+/** True once he has switched the gradient off himself in this visit. */
+let textOffByHand = false
 /** The pair being edited, kept across the host's redraws until Done or the arrow. */
 let textEdit: { from: string; to: string } = { from: '', to: '' }
 
 /** Opens the text colour page on what is stored now. */
 function openTextPage(current: Settings) {
 	textEnd = 'from'
+	textOnEdit = gradientOn(current)
+	textOffByHand = false
 	textEdit = {
 		from: normaliseHex(current.textFrom) ?? '',
 		to: normaliseHex(current.textTo) ?? '',
@@ -1125,6 +1132,9 @@ function TextColourPage({ onBack }: { onBack: () => void }) {
 		const clean = normaliseHex(hex)
 		if (!clean) return
 		textEdit[end] = clean
+		// Choosing colours is asking for them to be painted. His own switch off wins: he
+		// turned it off himself, so it stays off while he changes the pair.
+		if (!textOnEdit && !textOffByHand) textOnEdit = true
 		const other = end === 'from' ? 'to' : 'from'
 		if (!normaliseHex(textEdit[other])) textEdit[other] = clean
 		redrawNow()
@@ -1152,11 +1162,15 @@ function TextColourPage({ onBack }: { onBack: () => void }) {
 	const done = () => {
 		const from = normaliseHex(textEdit.from)
 		const to = normaliseHex(textEdit.to)
-		// One patch, so the two ends reach the jar in one style and not two.
-		applyNow({
+		// One patch, so the two ends reach the jar in one style and not two. The switch
+		// goes in only when it says something the storage does not already say, so a page
+		// he opened and left alone sends nothing.
+		const patch: Partial<Settings> = {
 			textFrom: from ? from.toLowerCase() : '',
 			textTo: to ? to.toLowerCase() : '',
-		})
+		}
+		if (textOnEdit !== gradientOn(settings())) patch.textOn = textOnEdit
+		applyNow(patch)
 		closeTextPage()
 	}
 
@@ -1173,19 +1187,42 @@ function TextColourPage({ onBack }: { onBack: () => void }) {
 			React.createElement(Text, { style: st.back }, '‹  test'),
 		),
 		React.createElement(Text, { style: st.title }, 'Custom Text Color'),
-		React.createElement(Segmented, {
-			options: [
-				{ key: 'from' as const, label: 'From' },
-				{ key: 'to' as const, label: 'To' },
-			],
-			// Full width, the way his screenshot has it.
-			fill: true,
-			value: textEnd,
-			onChange: (next: 'from' | 'to') => {
-				textEnd = next
-				redrawNow()
-			},
-		}),
+		// The switch that decides whether the pair is painted at all. It is part of the
+		// page: Done saves it with the pair, and the arrow leaves both as they were.
+		React.createElement(
+			Card,
+			null,
+			React.createElement(
+				View,
+				{ style: [st.row, st.rowFirst] },
+				React.createElement(Text, { style: st.label }, 'Gradient'),
+				React.createElement(Switch, {
+					value: textOnEdit,
+					onValueChange: (next: boolean) => {
+						textOnEdit = next === true
+						textOffByHand = !textOnEdit
+						redrawNow()
+					},
+				}),
+			),
+		),
+		React.createElement(
+			View,
+			{ style: { marginTop: 14 } },
+			React.createElement(Segmented, {
+				options: [
+					{ key: 'from' as const, label: 'From' },
+					{ key: 'to' as const, label: 'To' },
+				],
+				// Full width, the way his screenshot has it.
+				fill: true,
+				value: textEnd,
+				onChange: (next: 'from' | 'to') => {
+					textEnd = next
+					redrawNow()
+				},
+			}),
+		),
 		React.createElement(
 			View,
 			{
@@ -2206,10 +2243,13 @@ export default function SettingsScreen() {
 
 			// The text colour: the pair he set, as two small swatches, or None. The page
 			// behind it is where the wheel is.
-			unit(`textRow|${current.textFrom}|${current.textTo}`, () => {
+			unit(`textRow|${current.textFrom}|${current.textTo}|${gradientOn(current)}`, () => {
 				const from = normaliseHex(current.textFrom)
 				const to = normaliseHex(current.textTo)
 				const pair = from && to ? [from, to] : null
+				// Off keeps the pair on the row, dimmed: he can see the colours and that
+				// they are not being painted without opening the page.
+				const on = gradientOn(current)
 				return React.createElement(
 					Pressable,
 					{ style: st.flagRow, onPress: () => openTextPage(settings()) },
@@ -2217,7 +2257,7 @@ export default function SettingsScreen() {
 					pair
 						? React.createElement(
 								View,
-								{ style: st.swatchPair },
+								{ style: on ? st.swatchPair : [st.swatchPair, st.swatchOff] },
 								React.createElement(View, {
 									style: [st.swatchSmall, { backgroundColor: pair[0] }],
 								}),
@@ -2535,6 +2575,8 @@ const st = styles({
 	flagValue: { color: C.muted, fontSize: 13, marginLeft: 'auto' },
 	// The two ends of the text gradient, side by side at the end of the row.
 	swatchPair: { flexDirection: 'row', gap: 6, marginLeft: 'auto' },
+	// A pair that is stored but not painted.
+	swatchOff: { opacity: 0.35 },
 	swatchSmall: {
 		width: 18,
 		height: 18,

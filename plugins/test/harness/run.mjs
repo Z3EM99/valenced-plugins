@@ -278,6 +278,22 @@ check('no text gradient is sent until both ends are set', () => {
 	assert.equal(half.textGradient, null, 'half a gradient was sent')
 })
 
+check('the gradient switch sends nothing while keeping the pair', () => {
+	// Off is a pair that is stored and not painted.
+	const off = JSON.parse(
+		nativeStyle(styled({ textFrom: '#7C5CFF', textTo: '#FF5C8A', textOn: false })),
+	)
+	assert.equal(off.textGradient, null, 'a pair that is switched off was sent')
+	const on = JSON.parse(
+		nativeStyle(styled({ textFrom: '#7C5CFF', textTo: '#FF5C8A', textOn: true })),
+	)
+	assert.deepEqual(on.textGradient, { from: '#7c5cff', to: '#ff5c8a' })
+	// A storage from before the switch has no answer of its own: a pair that is set is a
+	// gradient that was on, and it stays on.
+	const old = JSON.parse(nativeStyle(styled({ textFrom: '#7C5CFF', textTo: '#FF5C8A' })))
+	assert.deepEqual(old.textGradient, { from: '#7c5cff', to: '#ff5c8a' }, 'an old storage lost its gradient')
+})
+
 check('the text gradient is a pair of lowercase colours', () => {
 	const style = JSON.parse(nativeStyle(styled({ textFrom: '#7C5CFF', textTo: '#FF5C8A' })))
 	assert.deepEqual(style.textGradient, { from: '#7c5cff', to: '#ff5c8a' })
