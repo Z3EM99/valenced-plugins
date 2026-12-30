@@ -562,9 +562,7 @@
     state: "",
     pendingAt: 0,
     paused: false,
-    usedCode: "",
-    platform: "vr",
-    probeDone: false
+    usedCode: ""
   };
   var KEYS = Object.keys(DEFAULTS);
   var storage = null;
@@ -621,10 +619,6 @@
   }
   function settings() {
     const copy = { ...state };
-    if (typeof copy.platform !== "string" || copy.platform.length === 0) {
-      copy.platform = DEFAULTS.platform;
-    }
-    copy.probeDone = copy.probeDone === true;
     copy.paused = copy.paused === true;
     copy.expiresAt = Number.isFinite(copy.expiresAt) ? copy.expiresAt : 0;
     copy.pendingAt = Number.isFinite(copy.pendingAt) ? copy.pendingAt : 0;
@@ -657,9 +651,7 @@
   }
 
   // js/session.ts
-  var DEFAULT_PLATFORM = "vr";
-  var PLATFORM_CANDIDATES = ["vr", "meta_quest", "quest"];
-  var PROBE_WAIT_MS = 3e3;
+  var PLATFORM = "meta_quest";
   var KEEPALIVE_MS = 6e4;
   var REFRESH_SKEW_MS = 5 * 6e4;
   var PENDING_TTL_MS = 10 * 6e4;
@@ -710,70 +702,11 @@
   }
   var disposed = false;
   var timers = /* @__PURE__ */ new Set();
-  function wait(ms) {
-    return new Promise((resolve) => {
-      const id = setTimeout(() => {
-        timers.delete(id);
-        resolve();
-      }, ms);
-      timers.add(id);
-    });
-  }
   function dispose() {
     disposed = true;
     stopTimer();
     for (const id of timers) clearTimeout(id);
     timers.clear();
-  }
-  function showsVr() {
-    try {
-      return /(^|[^a-z])vr([^a-z]|$)/i.test(presenceLine()) || /(^|[^a-z])vr([^a-z]|$)/i.test(sessionLine());
-    } catch {
-      return false;
-    }
-  }
-  async function probePlatforms(accessToken) {
-    let previous = "";
-    let winner = "";
-    for (const candidate of PLATFORM_CANDIDATES) {
-      if (disposed) return "";
-      if (previous) {
-        try {
-          await deleteSession(accessToken, previous);
-        } catch (error) {
-          noteError(`probe: could not clear ${previous.slice(0, 4)}...`, error);
-        }
-        previous = "";
-      }
-      try {
-        log(`probe: sending platform ${candidate}`);
-        const token = await createSession(accessToken, "", candidate);
-        previous = token;
-        if (token) update({ sessionToken: token });
-        await wait(PROBE_WAIT_MS);
-        log(`probe ${candidate}: ${sessionLine()}`);
-        log(`probe ${candidate}: ${presenceLine()}`);
-        if (showsVr()) {
-          winner = candidate;
-          break;
-        }
-      } catch (error) {
-        log(`probe ${candidate}: failed, ${describe(error)}`);
-      }
-    }
-    const chosen = winner || DEFAULT_PLATFORM;
-    if (!winner) {
-      try {
-        if (previous) await deleteSession(accessToken, previous);
-        const token = await createSession(accessToken, "", chosen);
-        if (token) update({ sessionToken: token });
-      } catch (error) {
-        noteError("probe: could not leave one on the kept value", error);
-      }
-    }
-    update({ platform: chosen, probeDone: true });
-    log(`probe: keeping ${chosen}`);
-    return chosen;
   }
   async function tick() {
     if (disposed) return false;
@@ -782,6 +715,7 @@
     const watch = setTimeout(() => {
       if (busy) log("session: still waiting for Discord");
     }, 2e4);
+    timers.add(watch);
     try {
       let saved = settings();
       if (!saved.accessToken) {
@@ -802,12 +736,7 @@
         saved = settings();
         log("token: refreshed");
       }
-      if (!saved.probeDone) {
-        await probePlatforms(saved.accessToken);
-        if (disposed) return false;
-        saved = settings();
-      }
-      const platform = saved.platform || DEFAULT_PLATFORM;
+      const platform = PLATFORM;
       const first = phase !== "live";
       if (first) {
         log("session: creating");
@@ -848,6 +777,7 @@
       return false;
     } finally {
       clearTimeout(watch);
+      timers.delete(watch);
       busy = false;
     }
   }
@@ -1087,7 +1017,7 @@
   function begin2(jsonStorage, cleanup) {
     {
       bind(jsonStorage);
-      log(`VR Status ${"1.1.6"} started`);
+      log(`VR Status ${"1.1.7"} started`);
       const storage2 = jsonStorage;
       const start = () => {
         const saved = settings();

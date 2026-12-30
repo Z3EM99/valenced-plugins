@@ -34,11 +34,14 @@ import { settings, update } from './store'
 
 export type Phase = 'off' | 'waiting' | 'connecting' | 'live' | 'error'
 
-const DEFAULT_PLATFORM = 'vr'
-/** What the platform field is tried as, in order. The first that reads back as
- * vr wins; if none does, the plugin keeps "vr". */
-const PLATFORM_CANDIDATES = ['vr', 'meta_quest', 'quest']
-const PROBE_WAIT_MS = 3000
+/**
+ * The platform the session is created with.
+ *
+ * Not "vr": Discord rejects that with Invalid Form Body, so the field is checked
+ * against a list and this is the value that belongs in it. The probe that tried
+ * others is gone; there is nothing left to try.
+ */
+const PLATFORM = 'meta_quest'
 
 const KEEPALIVE_MS = 60000
 const REFRESH_SKEW_MS = 5 * 60000
@@ -105,88 +108,12 @@ function short(failure: unknown): string {
 let disposed = false
 const timers = new Set<any>()
 
-/** A wait that is cancelled, not just forgotten, when the plugin stops. */
-function wait(ms: number): Promise<void> {
-	return new Promise(resolve => {
-		const id = setTimeout(() => {
-			timers.delete(id)
-			resolve()
-		}, ms)
-		timers.add(id)
-	})
-}
-
 /** Nothing scheduled survives the plugin being turned off. */
 export function dispose(): void {
 	disposed = true
 	stopTimer()
 	for (const id of timers) clearTimeout(id)
 	timers.clear()
-}
-
-/** Whether what the app holds for this account now names vr. */
-function showsVr(): boolean {
-	try {
-		return /(^|[^a-z])vr([^a-z]|$)/i.test(presenceLine()) || /(^|[^a-z])vr([^a-z]|$)/i.test(sessionLine())
-	} catch {
-		return false
-	}
-}
-
-/**
- * Tries the platform values once per install and keeps the one Discord reads
- * back as vr. The headless-session endpoint has no other field that can say a
- * session is a VR client, so if the value is the problem, this finds it; if no
- * value reads back, the log says that too, and the route is closed at Discord's
- * end rather than misconfigured here.
- */
-async function probePlatforms(accessToken: string): Promise<string> {
-	let previous = ''
-	let winner = ''
-
-	for (const candidate of PLATFORM_CANDIDATES) {
-		if (disposed) return ''
-
-		if (previous) {
-			try {
-				await deleteSession(accessToken, previous)
-			} catch (error) {
-				noteError(`probe: could not clear ${previous.slice(0, 4)}...`, error)
-			}
-			previous = ''
-		}
-
-		try {
-			log(`probe: sending platform ${candidate}`)
-			const token = await createSession(accessToken, '', candidate)
-			previous = token
-			if (token) update({ sessionToken: token })
-			await wait(PROBE_WAIT_MS)
-			log(`probe ${candidate}: ${sessionLine()}`)
-			log(`probe ${candidate}: ${presenceLine()}`)
-			if (showsVr()) {
-				winner = candidate
-				break
-			}
-		} catch (error) {
-			log(`probe ${candidate}: failed, ${describe(error)}`)
-		}
-	}
-
-	const chosen = winner || DEFAULT_PLATFORM
-	if (!winner) {
-		try {
-			if (previous) await deleteSession(accessToken, previous)
-			const token = await createSession(accessToken, '', chosen)
-			if (token) update({ sessionToken: token })
-		} catch (error) {
-			noteError('probe: could not leave one on the kept value', error)
-		}
-	}
-
-	update({ platform: chosen, probeDone: true })
-	log(`probe: keeping ${chosen}`)
-	return chosen
 }
 
 /** One pass: refresh if needed, then create or renew the session. */
@@ -199,6 +126,7 @@ async function tick(): Promise<boolean> {
 	const watch = setTimeout(() => {
 		if (busy) log('session: still waiting for Discord')
 	}, 20000)
+	timers.add(watch)
 
 	try {
 		let saved = settings()
@@ -222,12 +150,7 @@ async function tick(): Promise<boolean> {
 			log('token: refreshed')
 		}
 
-		if (!saved.probeDone) {
-			await probePlatforms(saved.accessToken)
-			if (disposed) return false
-			saved = settings()
-		}
-		const platform = saved.platform || DEFAULT_PLATFORM
+		const platform = PLATFORM
 
 		const first = phase !== 'live'
 		if (first) {
@@ -276,6 +199,7 @@ async function tick(): Promise<boolean> {
 		return false
 	} finally {
 		clearTimeout(watch)
+		timers.delete(watch)
 		busy = false
 	}
 }

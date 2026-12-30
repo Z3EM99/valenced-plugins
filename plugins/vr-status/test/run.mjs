@@ -206,7 +206,6 @@ const t = await build('test/entry.ts', 'test/entry.cjs')
 const flowFetch = globalThis.fetch
 const store = makeStore()
 t.bind(store)
-t.update({ probeDone: true, platform: 'meta_quest' })
 
 t.session.beginLogin()
 await new Promise(r => setTimeout(r, 10))
@@ -362,7 +361,6 @@ copyFileSync('test/entry.cjs', 'test/entry2.cjs')
 const t2 = await import('./entry2.cjs')
 const store2 = makeStore()
 t2.bind(store2)
-t2.update({ probeDone: true, platform: 'meta_quest' })
 t2.session.beginLogin()
 const pending2 = { ...t2.settings() }
 clipboard.getString = () =>
@@ -381,7 +379,6 @@ copyFileSync('test/entry.cjs', 'test/entry3.cjs')
 const t3 = await import('./entry3.cjs')
 const store3 = makeStore()
 t3.bind(store3)
-t3.update({ probeDone: true, platform: 'meta_quest' })
 t3.session.beginLogin()
 clipboard.getString = () => 'some other text he copied'
 const ignored = await t3.session.resumeFromClipboard()
@@ -393,43 +390,31 @@ const stale = await t3.session.resumeFromClipboard()
 check('a link from another login is ignored', stale === false && t3.session.currentPhase() === 'waiting')
 clipboard.getString = () => ''
 
-// ---- the platform probe --------------------------------------------------------
-// A client that only reports vr once the session was created with meta_quest.
-let lastPlatform = ''
-const probeCalls = []
+// ---- the platform is always meta_quest ----------------------------------------
+let sentPlatform = ''
+const platformCalls = []
 globalThis.fetch = async (url, init) => {
-	probeCalls.push({ url: String(url), init })
+	platformCalls.push({ url: String(url), init })
 	const reply = body => ({ ok: true, status: 200, text: async () => JSON.stringify(body) })
 	if (String(url).endsWith('/users/@me/headless-sessions')) {
-		lastPlatform = JSON.parse(init.body).activities[0].platform
-		return reply({ token: `probe-${lastPlatform}` })
+		sentPlatform = JSON.parse(init.body).activities[0].platform
+		return reply({ token: 'session-1' })
 	}
 	if (String(url).endsWith('/headless-sessions/delete')) return reply({})
-	if (String(url).endsWith('/oauth2/token')) {
-		return reply({ access_token: 'a', refresh_token: 'r', expires_in: 604800 })
-	}
-	return reply({})
-}
-globalThis.valenced.discord.flux.Stores.PresenceStore = {
-	getClientStatus: () => (lastPlatform === 'meta_quest' ? { mobile: 'online', vr: 'online' } : { mobile: 'online' }),
+	return reply({ access_token: 'a', refresh_token: 'r', expires_in: 604800 })
 }
 
 copyFileSync('test/entry.cjs', 'test/entry4.cjs')
 const t4 = await import('./entry4.cjs')
 const store4 = makeStore()
 t4.bind(store4)
-t4.update({ accessToken: 'access-probe', refreshToken: 'refresh-probe', expiresAt: Date.now() + 3600000 })
+// storage from a build that stored a platform of its own
+t4.update({ accessToken: 'access-probe', refreshToken: 'refresh-probe', expiresAt: Date.now() + 3600000, platform: 'vr' })
 await t4.session.begin()
-check('probe found the value that reads back as vr', t4.settings().platform === 'meta_quest', t4.settings().platform)
-check('probe is marked done', t4.settings().probeDone === true)
-check(
-	'probe tried vr first',
-	probeCalls.some(c => c.url.endsWith('/headless-sessions') && String(c.init.body).includes('"platform":"vr"')),
-)
-check('the log names each platform it sent', t4.logText().includes('probe: sending platform vr') && t4.logText().includes('probe: sending platform meta_quest'))
-check('the log names the kept value', t4.logText().includes('probe: keeping meta_quest'))
+check('the platform sent is meta_quest', sentPlatform === 'meta_quest', sentPlatform)
+check('no probe runs', !t4.logText().includes('probe'))
+check('the log names the platform', t4.logText().includes('session: platform meta_quest'))
 globalThis.fetch = flowFetch
-globalThis.valenced.discord.flux.Stores.PresenceStore = { getClientStatus: () => ({ mobile: 'online', vr: 'online' }) }
 
 // ---- the bundle the client loads -----------------------------------------------
 calls.length = 0

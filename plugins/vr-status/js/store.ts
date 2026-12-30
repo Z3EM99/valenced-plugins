@@ -32,10 +32,6 @@ export interface Settings {
 	paused: boolean
 	/** The code that was already exchanged, so it is never sent twice. */
 	usedCode: string
-	/** The platform string the session is created with. */
-	platform: string
-	/** Whether the platform probe has run on this install. */
-	probeDone: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -49,8 +45,6 @@ export const DEFAULTS: Settings = {
 	pendingAt: 0,
 	paused: false,
 	usedCode: '',
-	platform: 'vr',
-	probeDone: false,
 }
 
 const KEYS = Object.keys(DEFAULTS) as Array<keyof Settings>
@@ -132,10 +126,6 @@ export function bind(next: unknown): void {
 export function settings(): Settings {
 	const copy = { ...state }
 	// Whatever was written last time, a start has to be able to use it.
-	if (typeof copy.platform !== 'string' || copy.platform.length === 0) {
-		copy.platform = DEFAULTS.platform
-	}
-	copy.probeDone = copy.probeDone === true
 	copy.paused = copy.paused === true
 	copy.expiresAt = Number.isFinite(copy.expiresAt) ? copy.expiresAt : 0
 	copy.pendingAt = Number.isFinite(copy.pendingAt) ? copy.pendingAt : 0
