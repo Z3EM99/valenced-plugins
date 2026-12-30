@@ -678,8 +678,13 @@ async function sendPhase({ what, sendReal, record, refuseSticker = false }) {
 	const phaseLogs = []
 	const phasePushes = []
 	const actions = {
+		sendStickers: async (channelId, stickerIds, unused, extra) => {
+			sends.push({ shape: 'sendStickers', channelId, stickerIds, extra })
+			if (refuseSticker) throw new Error('Missing Permissions: cannot send this sticker')
+			return { id: 'sent-1' }
+		},
 		sendMessage: async (channelId, message, extra) => {
-			sends.push({ channelId, message, extra })
+			sends.push({ shape: 'sendMessage', channelId, message, extra })
 			if (refuseSticker && message && Array.isArray(message.sticker_ids)) {
 				throw new Error('Missing Permissions: cannot send this sticker')
 			}
@@ -748,13 +753,17 @@ if (links.sends[0].message.content !== STICKER_LINK) {
 
 // B. real: the sticker goes as a sticker message, and the row shown while it settles is the picture.
 const realSticker = await sendPhase({ what: 'real sticker', sendReal: true, record: STICKER_RECORD })
-const stickerSend = realSticker.sends[0].message
-if (!Array.isArray(stickerSend.sticker_ids) || stickerSend.sticker_ids[0] !== STICKER_ID) {
-	throw new Error(`the real sticker send carried: ${JSON.stringify(stickerSend)} | logs: ${realSticker.logs.filter((l) => /sticker|expression|refus/i.test(l)).join(' // ')}`)
+const stickerSend = realSticker.sends[0]
+if (stickerSend.shape !== 'sendStickers') {
+	throw new Error(`the real sticker send did not use the client's sticker path: ${JSON.stringify(stickerSend)}`)
 }
-if (stickerSend.content) throw new Error(`the real sticker send carried text: ${JSON.stringify(stickerSend.content)}`)
-if (stickerSend.tts !== false) throw new Error('the sticker payload has no tts flag')
-if (!stickerSend.nonce) throw new Error('the sticker payload has no nonce')
+if (!Array.isArray(stickerSend.stickerIds) || stickerSend.stickerIds[0] !== STICKER_ID) {
+	throw new Error(`the sticker path carried: ${JSON.stringify(stickerSend)}`)
+}
+if (typeof stickerSend.stickerIds[0] !== 'string') throw new Error('the sticker id was not a string')
+if (!realSticker.copied.includes('sendStickers is a function')) {
+	throw new Error(`the log does not say the sticker path is there: ${JSON.stringify(realSticker.copied.slice(-300))}`)
+}
 const stickerRow = mineIn(realSticker.pushes).pop()
 if (!stickerRow) throw new Error('the real sticker send was never shown in the panel')
 if (stickerRow.text.trim() !== '') throw new Error(`the sticker row shows text: ${JSON.stringify(stickerRow.text)}`)
@@ -767,8 +776,14 @@ const refused = await sendPhase({ what: 'refused sticker', sendReal: true, recor
 const lastRefused = refused.sends[refused.sends.length - 1].message
 if (refused.sends.length < 2) throw new Error('a refused sticker send never fell back to the link')
 if (lastRefused.content !== STICKER_LINK) throw new Error(`the fallback sent: ${JSON.stringify(lastRefused.content)}`)
-if (!refused.sends.slice(0, -1).every((send) => Array.isArray(send.message.sticker_ids))) {
+const stickerAttempts = refused.sends.slice(0, -1)
+if (stickerAttempts.length !== 3) throw new Error(`${stickerAttempts.length} sticker shapes were tried, expected 3`)
+if (stickerAttempts[0].shape !== 'sendStickers') throw new Error('the client sticker path was not tried first')
+if (!stickerAttempts.slice(1).every((send) => Array.isArray(send.message.sticker_ids))) {
 	throw new Error('a shape other than the sticker message was tried before the fallback')
+}
+if (!refused.copied.includes('sticker send: id') || !refused.copied.includes('was refused')) {
+	throw new Error(`the sticker attempt did not name itself in the log: ${JSON.stringify(refused.copied.slice(-500))}`)
 }
 if (!refused.copied.includes('the real sticker send was refused')) {
 	throw new Error(`the fallback was not logged; the copied log ends: ${JSON.stringify(refused.copied.slice(-400))}`)
@@ -789,7 +804,7 @@ if (emojiLink.sends[0].message.content !== EMOJI_LINK) {
 	throw new Error(`the emoji link setting sent: ${JSON.stringify(emojiLink.sends[0].message.content)}`)
 }
 
-console.log('sending ok: links by default, real sticker as sticker_ids, real emoji as markup, a refused real send falls back to the link')
+console.log("sending ok: links by default, a real sticker through the client's own sendStickers path, real emoji as markup, every refused shape logged and the link sent instead")
 
 // 15. a hostile start: a client whose modules are missing, not up yet, or throwing on read. The
 // script must evaluate, start, and keep running without letting anything escape - a throw there is

@@ -1604,17 +1604,43 @@ export async function flushPendingSend(): Promise<void> {
  */
 async function deliverSticker(stickerId: string): Promise<boolean> {
 	const module = sendModule
-	if (!module || !stickerId) return false
+	if (!module || !stickerId) {
+		log(
+			`the sticker send has no path: module ${module ? 'present' : 'missing'}, ` +
+				`sticker ${stickerId ? 'present' : 'missing'}`,
+		)
+		return false
+	}
 	const nonce = messageNonce()
 	const payload = { sticker_ids: [stickerId], nonce, ttl: false, tts: false }
+	// What this build offers and what is being handed to it, once per attempt: a sticker that does not
+	// go has to say which shape was tried and what came back, or the next log is a guess again.
+	log(
+		`sticker send: id ${stickerId} (${typeof stickerId}, ${stickerId.length} characters), ` +
+			`sendStickers is a ${typeof (module as Any).sendStickers}, ` +
+			`sendMessage is a ${typeof (module as Any).sendMessage}, ` +
+			`_sendMessage is a ${typeof (module as Any)._sendMessage}, ` +
+			`payload keys ${Object.keys(payload).join(',')}`,
+	)
+	// The client's own sticker path first: this build's message actions carry a separate sendStickers,
+	// and that is what Discord's sticker button goes through. A sticker handed to sendMessage arrives
+	// as an empty message and is refused, which is what the three shapes below used to do.
 	const shapes: { label: string; method: string; args: any[] }[] = [
+		{
+			label: 'sendStickers(channelId, [id], undefined, {})',
+			method: 'sendStickers',
+			args: [channelId, [stickerId], undefined, {}],
+		},
 		{ label: 'sendMessage(channelId, {sticker_ids}, {})', method: 'sendMessage', args: [channelId, payload, {}] },
 		{ label: '_sendMessage(channelId, {sticker_ids}, {})', method: '_sendMessage', args: [channelId, payload, {}] },
 		{ label: 'sendMessage(channelId, {sticker_ids}, {nonce})', method: 'sendMessage', args: [channelId, payload, { nonce }] },
 	]
 	for (const shape of shapes) {
 		const fn = sendMethodOf(module, shape.method)
-		if (!fn) continue
+		if (!fn) {
+			log(`sticker shape ${shape.label}: ${shape.method} is not on this build`)
+			continue
+		}
 		try {
 			const result = fn.method.apply(fn.receiver, shape.args)
 			if (result && typeof (result as Promise<unknown>).then === 'function') {
@@ -1624,8 +1650,10 @@ async function deliverSticker(stickerId: string): Promise<boolean> {
 			return true
 		} catch (error) {
 			noteError(shape.label, error)
+			log(`sticker shape ${shape.label} was refused: ${describeError(error)}`)
 		}
 	}
+	log('no sticker shape took it')
 	return false
 }
 

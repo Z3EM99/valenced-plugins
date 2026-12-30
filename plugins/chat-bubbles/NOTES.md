@@ -1,5 +1,38 @@
 # Floating Bubbles (com.z3em99.chat-bubbles)
 
+## What 1.0.46 changes against 1.0.43
+
+The sticker path proven in Bubbles Test 1.0.1, carried over unchanged:
+
+- A real sticker send tries `sendStickers(channelId, [id], undefined, {})` first - the client's own
+  sticker path, what Discord's sticker button uses and what fake-nitro patches - with the id as a
+  string, then `sendMessage`, `_sendMessage` and `sendMessage(..., {nonce})` as fallbacks.
+- Every attempt logs itself: the id with its type and length, whether `sendStickers`, `sendMessage`
+  and `_sendMessage` exist on the module, the payload keys, "is not on this build" for a missing
+  shape, "was refused: <message, code, status, retry after>" for a throw or a rejected promise, and
+  "no sticker shape took it" before the link fallback.
+- Nothing else moved: the send-as setting (Links default, Real with fallback) and the
+  hide-while-Discord-is-open switch are exactly as 1.0.43 left them, and the jar is byte for byte
+  the same file.
+
+## What 1.0.45 changes against 1.0.43
+
+Real sticker sends were failing on his phone: the tap reached the script and then Discord showed
+"Failed to send message", and the link fallback went instead. The cause is the method, not the
+payload. This client's message actions carry a separate `sendStickers(channelId, stickerIds, _,
+extraData)`, which is what Discord's own sticker button uses and what fake-nitro patches;
+`sendMessage` builds an ordinary message from content and attachments and drops `sticker_ids`, so a
+sticker handed to it arrives as an empty message and is refused.
+
+- A real sticker send now tries `sendStickers(channelId, [id], undefined, {})` first, with the id as
+  a string, then the three `sendMessage` shapes as fallbacks.
+- Every attempt logs itself: the sticker id with its type and length, whether `sendStickers`,
+  `sendMessage` and `_sendMessage` exist on the module, the payload's keys, "is not on this build"
+  for a missing shape, and "was refused: <message, code, status, retry after>" for a throw or a
+  rejected promise, then "no sticker shape took it" before the link fallback.
+
+1.0.44 carried the logging alone and was not published.
+
 ## What 1.0.43 changes against 1.0.42
 
 - The "Hide the bubble while Discord is open" switch is back, exactly as it was in 1.0.41: the row in
