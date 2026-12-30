@@ -2921,7 +2921,7 @@
       "author": "Z3EM_EGY",
       "icon": "PaintPaletteIcon",
       "channels": {
-        "latest": "1.0.6"
+        "latest": "1.0.7"
       },
       "versions": {
         "1.0.5": {
@@ -2941,6 +2941,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.6.zip",
           "sha256": "eb8a57099b39532504a581581a82ddc23ec842a1b0bbfb0831837a4092a54eb0",
           "size": 1139830,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.7": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.font-test@1.0.7.zip",
+          "sha256": "32df32a6d0f7c595a570ab8af2103842e1962521ebb70aa69a49d1cd995e7689",
+          "size": 1140080,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
