@@ -105,8 +105,18 @@ function Section({ label }: { label: string }) {
 	)
 }
 
-function Card({ children }: { children: any }) {
-	return React.createElement(View, { style: st.card }, children)
+function Card({
+	children,
+	onLayout,
+}: {
+	children: any
+	onLayout?: (event: any) => void
+}) {
+	return React.createElement(
+		View,
+		onLayout ? { style: st.card, onLayout } : { style: st.card },
+		children,
+	)
 }
 
 function Row({ label, children, first }: { label: string; children?: any; first?: boolean }) {
@@ -902,11 +912,87 @@ function CountryRow({
 }
 
 /**
+ * One row of the country list, in dp: a 22-high flag with 12 above and below it, and the
+ * hairline under the row. The list is built from this number, so it has to match `st.row`
+ * and `st.flagThumb`.
+ */
+const FLAG_ROW_H = 46
+/** Rows kept built beyond each edge of what he can see. */
+const FLAG_OVERSCAN = 8
+/** Rows built in one pass. The picker opens with this many, not with 251. */
+const FLAG_CHUNK = 24
+
+/** Where the list is scrolled and where it sits on the page, kept across redraws. */
+let flagScrollY = 0
+let flagViewport = 0
+let flagListTop = 0
+/** How far down the list has been built: a chunk a frame until it is all there. */
+let flagBuilt = FLAG_CHUNK
+let flagFill: any = null
+
+/** The slice of the list to build for `len` countries at the current scroll. */
+function flagSpan(len: number): { first: number; end: number } {
+	// Before the first measure the page is taken for a tall phone: the window is a guess
+	// for one frame, and the layout that follows corrects it.
+	const viewport = flagViewport > 0 ? flagViewport : 720
+	const top = Math.floor((flagScrollY - flagListTop) / FLAG_ROW_H) - FLAG_OVERSCAN
+	const bottom =
+		Math.ceil((flagScrollY + viewport - flagListTop) / FLAG_ROW_H) + FLAG_OVERSCAN
+	// The last row is the furthest the top of the window can go: a bounce past the end
+	// still shows the end of the list and not an empty card.
+	const first = Math.max(0, Math.min(len > 0 ? len - 1 : 0, top))
+	// The built ceiling is in here as well: a client that never reports a scroll still
+	// ends up with every country built, a chunk a frame.
+	const end = Math.min(len, Math.max(bottom, flagBuilt, first + 1))
+	return { first, end }
+}
+
+/** Stops building the list, which happens when he leaves the picker. */
+function stopFlagFill() {
+	if (flagFill) {
+		clearTimeout(flagFill)
+		flagFill = null
+	}
+}
+
+/** Builds one more chunk of the list, then the next, until it is all there. */
+function fillFlags(len: number) {
+	flagFill = null
+	if (flagBuilt >= len) return
+	flagBuilt += FLAG_CHUNK
+	redrawNow()
+	if (flagBuilt < len) flagFill = setTimeout(() => fillFlags(len), 16)
+}
+
+function startFlagFill(len: number) {
+	if (flagFill || flagBuilt >= len) return
+	flagFill = setTimeout(() => fillFlags(len), 16)
+}
+
+/** Opens the picker at the top of the list, with only the first chunk built. */
+function openFlagPicker() {
+	stopFlagFill()
+	flagScrollY = 0
+	flagListTop = 0
+	flagBuilt = FLAG_CHUNK
+	goPage('flags')
+}
+
+/** Back to the settings, from the arrow or from a pick. */
+function closeFlagPicker() {
+	stopFlagFill()
+	flagScrollY = 0
+	goPage('main')
+}
+
+/**
  * The country flag picker: a search field, the chosen country pinned above the A to Z
- * run, and every country in the list.
+ * run, and the countries below it.
  *
- * Tapping a country picks it and closes; tapping the one already chosen clears it, which
- * is how he gets back to the normal style.
+ * The list opens at once: only the rows in view are built, the rest arrive a chunk at a
+ * time as he scrolls, and nothing is built before the screen is on. Tapping a country
+ * picks it and closes; tapping the one already chosen clears it, which is how he gets
+ * back to the normal style.
  */
 function FlagPicker({
 	selected,
@@ -918,30 +1004,94 @@ function FlagPicker({
 	onBack: () => void
 }) {
 	const [query, setQuery] = React.useState('')
+	const scroller = React.useRef<any>(null)
 	const chosen = countryOf(selected)
 	// Filtering is by name only, and the pinned country is not repeated in the run below.
 	const matches = countryMatches(query)
 	const rest = chosen ? matches.filter(country => country.code !== chosen.code) : matches
 
+	const span = flagSpan(rest.length)
+	// The rows in view, and a spacer above and below them the height of the rows not
+	// built, so the list is as long as it really is and the scroll feels like 251 rows.
+	const rows: any[] = []
+	for (let index = span.first; index < span.end; index += 1) {
+		const country = rest[index]
+		rows.push(
+			React.createElement(CountryRow, {
+				key: country.code,
+				country,
+				selected: false,
+				first: index === 0,
+				onPress: () => onPick(country.code),
+			}),
+		)
+	}
+	const gapAbove =
+		span.first > 0
+			? React.createElement(View, { style: { height: span.first * FLAG_ROW_H } })
+			: null
+	const gapBelow =
+		span.end < rest.length
+			? React.createElement(View, {
+					style: { height: (rest.length - span.end) * FLAG_ROW_H },
+				})
+			: null
+
+	// The rest of the list, a chunk a frame. This is what makes the screen appear at once
+	// instead of after 251 rows have been made.
+	startFlagFill(rest.length)
+
 	return React.createElement(
 		ScrollView,
-		{ style: st.page, contentContainerStyle: st.pageContent },
+		{
+			ref: scroller,
+			style: st.page,
+			contentContainerStyle: st.pageContent,
+			scrollEventThrottle: 16,
+			// Where the page is, so the window follows his finger. A scroll that does not
+			// move the window does not redraw the list.
+			onScroll: (event: any) => {
+				const y = Number(event?.nativeEvent?.contentOffset?.y)
+				if (!Number.isFinite(y)) return
+				const before = flagSpan(rest.length)
+				flagScrollY = Math.max(0, y)
+				const after = flagSpan(rest.length)
+				if (after.first !== before.first || after.end !== before.end) redrawNow()
+			},
+			// How tall the page is, which is how much of the list is on screen.
+			onLayout: (event: any) => {
+				const height = Number(event?.nativeEvent?.layout?.height)
+				if (!Number.isFinite(height) || height <= 0) return
+				const before = flagSpan(rest.length)
+				flagViewport = height
+				const after = flagSpan(rest.length)
+				if (after.first !== before.first || after.end !== before.end) redrawNow()
+			},
+		},
 		React.createElement(
 			Pressable,
-			{ onPress: onBack, style: st.backRow },
+			{
+				onPress: onBack,
+				style: st.backRow,
+				// The arrow is the only way back, so it takes a press a little outside it.
+				hitSlop: { top: 12, bottom: 12, left: 16, right: 16 },
+			},
 			React.createElement(Text, { style: st.back }, '‹  test'),
 		),
 		React.createElement(Text, { style: st.title }, 'Country flags'),
 		React.createElement(TextInput, {
 			value: query,
-			onChangeText: setQuery,
+			onChangeText: (next: string) => {
+				setQuery(next)
+				// A new search starts at the top of the list it finds.
+				flagScrollY = 0
+				scroller.current?.scrollTo?.({ y: 0, animated: false })
+			},
 			placeholder: 'Search country',
 			placeholderTextColor: C.muted,
 			style: st.search,
 		}),
-		chosen
-			? React.createElement(Section, { label: 'Selected' })
-			: null,
+		chosen ? React.createElement(Section, { label: 'Selected' }) : null,
 		chosen
 			? React.createElement(
 					Card,
@@ -957,17 +1107,19 @@ function FlagPicker({
 		React.createElement(Section, { label: 'All countries' }),
 		React.createElement(
 			Card,
-			null,
+			{
+				// Where the list starts on the page, which is what the window is measured from.
+				onLayout: (event: any) => {
+					const y = Number(event?.nativeEvent?.layout?.y)
+					if (!Number.isFinite(y)) return
+					const before = flagSpan(rest.length)
+					flagListTop = y
+					const after = flagSpan(rest.length)
+					if (after.first !== before.first || after.end !== before.end) redrawNow()
+				},
+			},
 			rest.length > 0
-				? rest.map((country, index) =>
-						React.createElement(CountryRow, {
-							key: country.code,
-							country,
-							selected: false,
-							first: index === 0,
-							onPress: () => onPick(country.code),
-						}),
-					)
+				? [gapAbove, ...rows, gapBelow]
 				: React.createElement(
 						View,
 						{ style: [st.row, st.rowFirst] },
@@ -1117,6 +1269,10 @@ type Page = 'main' | 'flags'
 /** The page on screen, kept across the host's redraws of this component. */
 let pageNow: Page = 'main'
 
+/** Opens a page or comes back, through whichever instance is on screen. */
+let pageGo: ((next: Page) => void) | null = null
+const goPage = (next: Page) => pageGo?.(next)
+
 let reportedMissing = false
 /** Draws in one open before the screen says it is drawing itself in a loop. */
 const LOOP_AFTER = 30
@@ -1135,6 +1291,8 @@ type LiveScreen = {
 	pick: (which: 'colour' | 'colourB' | 'border' | null) => void
 	/** Checks a link and, when it passes, puts it in charge of the fill. */
 	setPicture: (url: string) => void
+	/** Redraws the screen on the instance that is on display. */
+	redraw: () => void
 }
 
 let liveScreen: LiveScreen | null = null
@@ -1143,6 +1301,7 @@ const applyNow = (patch: Partial<Settings>, quiet?: boolean) => liveScreen?.appl
 const settleNow = () => liveScreen?.settle()
 const pickNow = (which: 'colour' | 'colourB' | 'border' | null) => liveScreen?.pick(which)
 const setPictureNow = (url: string) => liveScreen?.setPicture(url)
+const redrawNow = () => liveScreen?.redraw()
 
 /**
  * One source object per picture link.
@@ -1339,6 +1498,11 @@ export default function SettingsScreen() {
 		pageNow = next
 		bumpPage(count => count + 1)
 	}, [])
+	// The pieces and the country list reach the page through this, so a cached element
+	// cannot open or close a page on an instance that is no longer on screen.
+	pageGo = setPage
+	// One counter that redraws this instance when the list builds another chunk.
+	const [, bumpTick] = React.useState(0)
 	// Which end the wheel is editing. A fill has two ends now: `colour` is where the
 	// blend starts and `colourB` is where it runs to, and the ring on the row shows
 	// which of them the wheel is on.
@@ -1508,6 +1672,7 @@ export default function SettingsScreen() {
 		apply,
 		settle,
 		setPicture,
+		redraw: () => bumpTick(count => count + 1),
 		pick: which => {
 			if (which === 'colour' || which === 'colourB') setEnd(which)
 			setPicking(which)
@@ -1551,16 +1716,9 @@ export default function SettingsScreen() {
 	const buildStart = Date.now()
 	unitsNew = 0
 	try {
-	if (page === 'flags') {
-		return React.createElement(FlagPicker, {
-			selected: current.flag,
-			onPick: (code: string) => {
-				applyNow({ flag: code })
-				setPage('main')
-			},
-			onBack: () => setPage('main'),
-		})
-	}
+	// The picker is not part of the cached tree: it is the list he scrolls, and its
+	// rows are built from where it is.
+	if (page !== 'main') return null
 
 	return React.createElement(
 		View,
@@ -1885,34 +2043,39 @@ export default function SettingsScreen() {
 				),
 			),
 
-			// The country flag, directly above Copy log: the flag he picked on the left and
-			// its name under the label, or None and no thumbnail when nothing is picked.
+			// The country flag: a plain card row, the shape Copy log has, with the flag on it
+			// and the country it stands for at the end of it.
 			unit(`flagRow|${current.flag}`, () => {
 				const chosen = countryOf(current.flag)
 				return React.createElement(
 					Pressable,
-					{ style: st.row, onPress: () => setPage('flags') },
+					{ style: st.flagRow, onPress: openFlagPicker },
+					chosen
+						? React.createElement(Image, {
+								source: { uri: chosen.uri },
+								fadeDuration: 0,
+								resizeMode: 'contain',
+								style: st.flagThumbSmall,
+							})
+						: null,
+					React.createElement(Text, { style: st.label }, 'Country flags'),
 					React.createElement(
-						View,
-						{ style: st.flagLeft },
-						chosen
-							? React.createElement(Image, {
-									source: { uri: chosen.uri },
-									fadeDuration: 0,
-									resizeMode: 'contain',
-									style: st.flagThumb,
-								})
-							: null,
-						React.createElement(
-							View,
-							{ style: { flex: 1 } },
-							React.createElement(Text, { style: st.label }, 'Country flags'),
-							React.createElement(Text, { style: st.hint }, chosen ? chosen.name : 'None'),
-						),
+						Text,
+						{ style: st.flagValue },
+						chosen ? chosen.name : 'None',
 					),
-					React.createElement(Text, { style: st.value }, '›'),
 				)
 			}),
+
+			// The text colour, which the jar does not read yet: the row is here and wired
+			// to nothing until he says what he wants behind it.
+			unit('customTextRow', () =>
+				React.createElement(
+					View,
+					{ style: st.flagRow },
+					React.createElement(Text, { style: st.label }, 'Custom Text Color'),
+				),
+			),
 
 			unit('copyRow', () =>
 				React.createElement(
@@ -1982,7 +2145,20 @@ export default function SettingsScreen() {
 		gesture.buildMs += Date.now() - buildStart
 		gesture.units += unitsNew
 	}
-	}, [current, picking])
+	}, [current, picking, page])
+
+	// Drawn on every draw of the screen, not cached: the window it builds comes from
+	// where the list is scrolled, and a cached tree would freeze it.
+	if (page === 'flags') {
+		return React.createElement(FlagPicker, {
+			selected: current.flag,
+			onPick: (code: string) => {
+				applyNow({ flag: code })
+				closeFlagPicker()
+			},
+			onBack: closeFlagPicker,
+		})
+	}
 
 	return screen
 }
@@ -2189,6 +2365,20 @@ const st = styles({
 		paddingVertical: 14,
 		marginTop: 14,
 	},
+	// The country row and the text colour row are cards of their own, the shape Copy log
+	// has: one plain row, the flag and the country it stands for on it.
+	flagRow: {
+		backgroundColor: C.card,
+		borderRadius: 12,
+		paddingHorizontal: 14,
+		paddingVertical: 14,
+		marginTop: 14,
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+	},
+	flagThumbSmall: { width: 26, height: 18, borderRadius: 2 },
+	flagValue: { color: C.muted, fontSize: 13, marginLeft: 'auto' },
 	// A flag row: the thumbnail on the left, the name beside it. Flags are wider than
 	// they are tall, so the box is 30 by 22 and the flag fits inside it.
 	flagLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },

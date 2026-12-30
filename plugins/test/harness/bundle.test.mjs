@@ -755,29 +755,58 @@ check('the country row sits above Copy log and says None until one is picked', (
 	assert.ok(copyAt > flagAt, 'the Country flags row is not above Copy log')
 	const words = texts(screen(world))
 	assert.ok(words.includes('None'), 'the row does not say None when nothing is picked')
+	assert.ok(words.includes('Custom Text Color'), 'the text colour row is not on the screen')
 	assert.equal(words.includes('Israel'), false, 'Israel is on the screen')
 })
 
-check('the picker opens, lists every country and closes on a pick', () => {
+check('the picker opens at once, with only the top of the list built', () => {
+	// The complaint this answers: tapping the row built 251 rows before the screen
+	// appeared, so the tap looked dead and the picker turned up a moment later.
 	const world = makeWorld()
 	pressRow(world, 'Country flags').props.onPress()
+	const tree = screen(world)
+	const flags = flagImages(tree)
+	assert.ok(flags.length > 0, 'the picker drew no flags at all')
+	assert.ok(flags.length < 40, `the picker built ${flags.length} rows before it was on`)
+	const words = texts(tree)
+	assert.ok(words.includes('Country flags'), 'the picker has no title')
+	assert.ok(words.includes('Afghanistan'), 'the top of the list is not there')
+	assert.equal(words.includes('Zimbabwe'), false, 'the whole list was built on open')
+	assert.ok(
+		hosts(tree).find(node => node.props?.placeholder === 'Search country'),
+		'the search field is not on the picker',
+	)
+})
+
+check('the rest of the list arrives a chunk at a time', () => {
+	// Nothing is built before the screen is on, but everything is built in the end even
+	// if the client never reports a scroll.
+	const world = makeWorld()
+	pressRow(world, 'Country flags').props.onPress()
+	screen(world)
 	runTimers(world, 20)
 	const words = texts(screen(world))
-	assert.ok(words.includes('Country flags'), 'the picker has no title')
-	assert.ok(words.includes('Afghanistan') && words.includes('Zimbabwe'), 'the list is not there')
-	assert.equal(words.includes('Selected'), false, 'a country is pinned when none is picked')
+	assert.ok(words.includes('Zimbabwe'), 'the list never finished building')
+	assert.ok(words.includes('Afghanistan'), 'the list lost its top on the way')
+})
 
-	// Every country draws its flag, and the search field is the one the screen names.
+check('scrolling builds the rows at the far end and drops the ones above', () => {
+	const world = makeWorld()
+	pressRow(world, 'Country flags').props.onPress()
+	// 251 rows of 46, scrolled to the last of them.
+	scrollFlags(world, 251 * 46)
+	const words = texts(screen(world))
+	assert.ok(words.includes('Zimbabwe'), 'the end of the list did not build on a scroll')
+	assert.equal(words.includes('Afghanistan'), false, 'the top of the list is still built')
+})
+
+check('the picker closes on a pick, and the pick reaches the jar', () => {
+	const world = makeWorld()
+	pressRow(world, 'Country flags').props.onPress()
+	// Egypt is far enough down the list that it is not built until the list is scrolled.
+	scrollFlags(world, 2800)
 	const tree = screen(world)
-	const flags = hosts(tree).filter(
-		node =>
-			node.type === 'Image' &&
-			String(node.props?.source?.uri ?? '').startsWith('data:image/png'),
-	)
-	assert.ok(flags.length >= 240, `only ${flags.length} flags are drawn in the list`)
-	const search = hosts(tree).find(node => node.props?.placeholder === 'Search country')
-	assert.ok(search, 'the search field is not on the picker')
-
+	assert.ok(texts(tree).includes('Selected') === false, 'a country is pinned when none is picked')
 	const egypt = hosts(tree).find(
 		node => typeof node.props?.onPress === 'function' && texts(node).includes('Egypt'),
 	)
@@ -796,7 +825,6 @@ check('the picker opens, lists every country and closes on a pick', () => {
 check('the picked country is pinned at the top, and tapping it clears it', () => {
 	const world = makeWorld({ saved: { flag: 'eg' } })
 	pressRow(world, 'Country flags').props.onPress()
-	runTimers(world, 20)
 	const tree = screen(world)
 	assert.ok(texts(tree).includes('Selected'), 'the picked country is not pinned')
 	const rows = hosts(tree).filter(
@@ -809,6 +837,65 @@ check('the picked country is pinned at the top, and tapping it clears it', () =>
 	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
 	assert.equal(style.flag, '', 'tapping the picked country did not clear it')
 	assert.equal(world.storage.cache.flag, '', 'the cleared country was not saved')
+})
+
+check('the arrow on the picker closes it and goes back to the settings', () => {
+	// It was decoration: the page came from a cached tree that did not name the page in
+	// its keys, so closing set the page and nothing was drawn.
+	const world = makeWorld()
+	pressRow(world, 'Country flags').props.onPress()
+	assert.ok(texts(screen(world)).includes('Afghanistan'), 'the picker did not open')
+	const back = pressRow(world, '\u2039  test')
+	assert.ok(back, 'the picker has no back arrow')
+	assert.equal(typeof back.props.onPress, 'function', 'the back arrow does nothing')
+	back.props.onPress()
+	const after = texts(screen(world))
+	assert.ok(after.includes('Copy log'), 'the settings page did not come back')
+	assert.equal(after.includes('Afghanistan'), false, 'the picker is still open')
+})
+
+check('the country row is the shape of Copy log, with the flag and its name on it', () => {
+	const world = makeWorld({ saved: { flag: 'eg' } })
+	const flat = hosts(screen(world))
+	const row = flat.find(
+		node => typeof node.props?.onPress === 'function' && texts(node)[0] === 'Country flags',
+	)
+	const copy = flat.find(
+		node => typeof node.props?.onPress === 'function' && texts(node)[0] === 'Copy log',
+	)
+	const mine = styleOf(row)
+	const theirs = styleOf(copy)
+	for (const key of ['backgroundColor', 'borderRadius', 'paddingHorizontal', 'paddingVertical']) {
+		assert.equal(mine[key], theirs[key], `the country row's ${key} is not Copy log's`)
+	}
+	// One row, not a label with a subtitle under it.
+	assert.deepEqual(texts(row), ['Country flags', 'Egypt'], `the row shows ${JSON.stringify(texts(row))}`)
+	assert.ok(
+		hosts(row).some(node => node.type === 'Image' && String(node.props?.source?.uri ?? '').startsWith('data:image/png')),
+		'the row does not draw the picked flag',
+	)
+})
+
+check('the text colour row sits between the country row and Copy log, wired to nothing', () => {
+	const world = makeWorld()
+	const flat = hosts(screen(world))
+	const at = label =>
+		flat.findIndex(node => typeof node.props?.onPress === 'function' && texts(node)[0] === label)
+	const flagAt = at('Country flags')
+	const copyAt = at('Copy log')
+	const row = flat.find(
+		node => texts(node).length === 1 && texts(node)[0] === 'Custom Text Color',
+	)
+	assert.ok(row, 'the text colour row is not on the screen')
+	const rowAt = flat.indexOf(row)
+	assert.ok(rowAt > flagAt && rowAt < copyAt, 'the text colour row is not between the two')
+	const shape = styleOf(row)
+	assert.equal(shape.backgroundColor, '#16171A', 'the row is not a card like Copy log')
+	assert.equal(shape.borderRadius, 12, 'the row is not rounded like Copy log')
+	const pressable = flat.find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Custom Text Color'),
+	)
+	assert.equal(pressable, undefined, 'the row is pressable while it is wired to nothing')
 })
 
 check('the settings screen draws the four controls the jar has', () => {
@@ -2482,6 +2569,24 @@ check('the preview draws a pattern at the size a bubble draws it', () => {
 /* -------------------------------------------------- messages without text --- */
 
 /** A press row on the settings screen, found by the label it shows. */
+/** Every flag drawn from the list's own data, wherever it is on the screen. */
+function flagImages(tree) {
+	return hosts(tree).filter(
+		node =>
+			node.type === 'Image' &&
+			String(node.props?.source?.uri ?? '').startsWith('data:image/png'),
+	)
+}
+
+/** Scrolls the picker to a page offset, the way the client reports one. */
+function scrollFlags(world, y) {
+	const scroller = hosts(screen(world)).find(
+		node => node.type === 'ScrollView' && typeof node.props?.onScroll === 'function',
+	)
+	assert.ok(scroller, 'the picker has no scroll handler')
+	scroller.props.onScroll({ nativeEvent: { contentOffset: { y } } })
+}
+
 function pressRow(world, label) {
 	return hosts(screen(world)).find(
 		node => typeof node.props?.onPress === 'function' && texts(node)[0] === label,
