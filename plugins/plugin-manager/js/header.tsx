@@ -5,28 +5,36 @@
  * The way in: a pill in the header of the plugins list, beside whatever the app
  * puts there itself.
  *
- * The list screen is reached by its module path, so the pill only ever exists
- * on that one screen: a plugin's own settings page is a different screen with
- * its own header, and the Browse page the + opens is another, so nothing is
- * left mounted anywhere else. On top of that the pill is drawn only while the
- * list screen is the one in front, so it goes the moment the screen is left.
+ * The app's own plugins-list screen is not found by module path: Valenced's
+ * bundle is a single script the app loads as one module, so its own files never
+ * appear in the app's import table and a path lookup can never match. What the
+ * app does expose is its settings registry, where every settings page is an
+ * item with a screen component. The plugins list is one of those items, so this
+ * takes that item, keeps it, and puts it back with the same screen wrapped:
+ * the app's screen is still the app's screen, its own header button is still
+ * its own, and the only thing added is the pill in front of it.
  *
- * The app's own header button is never rebuilt here. The screen sets its header
- * from its own effect, so the options it sets are taken as they come and handed
- * back with the pill added in front: a function is called, an element is used
- * as it is, and either way the app's button keeps its own press and its own
- * route. Nothing about the app's route names is read at all.
+ * Every step is logged, one line each, so the log says exactly how far it got.
  */
 import { ReactNavigationNative } from '@valenced/externals/react-navigation'
-import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
+import { sConfig } from '@valenced/discord/_/modules/settings'
+import {
+	onSettingsModulesLoaded,
+	refreshSettings,
+	registerSettingsItem,
+} from '@valenced/discord/modules/settings'
+import { lookupModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { createElement, useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { check, count, subscribe } from './flow'
+import { live } from './live'
 import { log, noteError } from './log'
 import { useSettings } from './store'
 
 type Any = Record<string, any>
 
+/** The plugins list, as the app registers it. */
+const SETTING_KEY = 'ValencedPlugins'
 const SCREEN = 'plugins/start/settings.plugins/screens/ValencedPluginsSettingScreen.tsx'
 
 /** Hands the app's unpatch to the plugin only when the app actually gave one back. */
@@ -42,10 +50,15 @@ function AppRight({ value, props }: { value: any; props?: Any }) {
 	return null
 }
 
-/** The app's button with our pill in front of it, the pill first and the app's own second. */
+/** The app's button with our pill in front of it: the pill first, the app's own second. */
 function HeaderRight({ app, appProps }: { app: any; appProps?: Any }) {
 	const styles = getStyles()
 	const focused = (ReactNavigationNative as Any)?.useIsFocused?.() ?? true
+	log(
+		focused
+			? 'header: drawing the row, pill first and the app button second'
+			: 'header: drawing the row without the pill, the list is not focused',
+	)
 	return (
 		<View style={styles.row}>
 			{focused ? createElement(Pill) : null}
@@ -60,10 +73,14 @@ function withPill(options: Any): Any {
 		return options
 	}
 	const app = options.headerRight
+	if (app == null) log('header: the app set no header right, so only the pill is drawn')
+	else if (typeof app === 'function') log('header: the app set a header right function, kept as it is')
+	else if (typeof app === 'object' && (app as Any).$$typeof)
+		log('header: the app set a header right element, kept as it is')
+	else log('header: the app set a header right of an unknown kind, only the pill is drawn')
 	return {
 		...options,
-		headerRight: (props: Any) =>
-			createElement(HeaderRight, { app, appProps: props }),
+		headerRight: (props: Any) => createElement(HeaderRight, { app, appProps: props }),
 	}
 }
 
@@ -76,7 +93,10 @@ export function Pill() {
 
 	useEffect(() => subscribe(() => setUpdates(count())), [])
 
-	if (!current.button) return null
+	if (!current.button) {
+		log('header: the pill is switched off in the settings')
+		return null
+	}
 
 	const label = busy ? 'Checking...' : 'Check updates'
 
@@ -88,6 +108,7 @@ export function Pill() {
 			onPress={() => {
 				if (busy) return
 				setBusy(true)
+				log('header: the pill was pressed')
 				void check(true).finally(() => setBusy(false))
 			}}
 			style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
@@ -102,65 +123,140 @@ export function Pill() {
 	)
 }
 
-/** Puts the pill beside the app's own header button, on the list screen and nowhere else. */
+/** The app's screen, with the pill put into the header the screen sets for itself. */
+function makeScreen(Original: any) {
+	function WithPill(props: Any) {
+		const nav = (ReactNavigationNative as Any)?.useNavigation?.()
+		const installed = useRef<Any>(null)
+		const restore = useRef<(() => void) | null>(null)
+
+		log(
+			nav
+				? 'header: the plugins list screen rendered with its navigation object'
+				: 'header: the plugins list screen rendered without a navigation object',
+		)
+
+		// Put in place while the screen renders, so it is already there when the screen's own
+		// effect sets its header: the app's button is taken as it comes and never rebuilt.
+		if (nav && typeof nav.setOptions === 'function' && installed.current !== nav) {
+			restore.current?.()
+			try {
+				const original = nav.setOptions
+				let intercepted = 0
+				const patched = (options: Any) => {
+					intercepted++
+					if (intercepted === 1) log('header: setOptions is intercepted')
+					return typeof options === 'function'
+						? original.call(nav, options)
+						: original.call(nav, withPill(options))
+				}
+				nav.setOptions = patched
+				installed.current = nav
+				restore.current = () => {
+					if (nav.setOptions === patched) nav.setOptions = original
+				}
+				log('header: waiting for the screen to set its own header')
+			} catch (error) {
+				noteError('header: could not take over setOptions', error)
+			}
+		} else if (nav) {
+			log('header: this navigation object has no setOptions, so the header is left alone')
+		}
+
+		useEffect(
+			() => () => {
+				restore.current?.()
+				restore.current = null
+				installed.current = null
+				log('header: the plugins list screen went away, setOptions put back')
+			},
+			[],
+		)
+
+		return createElement(Original as Any, props)
+	}
+
+	return WithPill
+}
+
+/** Takes the app's own plugins-list item, and gives it back with the screen wrapped. */
 export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
+	log('header: looking for the plugins list screen module by path')
+	try {
+		const found = lookupModuleWithImportedPath(SCREEN)
+		log(
+			found && (found as Any)[1] !== undefined
+				? 'header: the screen module was found by path'
+				: 'header: the screen module is not in the app import table, which is expected on this build',
+		)
+	} catch (error) {
+		noteError('header: path lookup', error)
+	}
+
+	const install = () => {
+		try {
+			// The live registry object itself, not the loader's stand-in for it.
+			const registry = live(sConfig) as Any
+			if (registry == null) {
+				log('header: the app settings registry is not reachable, so the header is left alone')
+				return
+			}
+			log(`header: the settings registry is reachable, ${Object.keys(registry).length} items`)
+
+			const item = registry[SETTING_KEY] as Any
+			if (!item) {
+				log(`header: there is no "${SETTING_KEY}" item in the registry, so the header is left alone`)
+				return
+			}
+			log(`header: the plugins list item is there, keys: ${Object.keys(item).join(',')}`)
+
+			const screen = item.screen as Any
+			if (!screen || typeof screen.getComponent !== 'function') {
+				log('header: the plugins list item has no screen component, so the header is left alone')
+				return
+			}
+			log(`header: the plugins list route is "${String(screen.route)}"`)
+
+			const wrapped = {
+				...item,
+				screen: {
+					...screen,
+					getComponent: () => makeScreen(screen.getComponent()),
+				},
+			}
+
+			// Registered through the app's own door, so the registry really is written to.
+			registerSettingsItem(SETTING_KEY, wrapped)
+			log('header: the plugins list item now hands out the wrapped screen')
+
+			refreshSettings()
+			log('header: settings refreshed, so the list is rebuilt with the wrapped screen')
+
+			cleanup(() => {
+				try {
+					registerSettingsItem(SETTING_KEY, item)
+					refreshSettings()
+					log("header: the app's own plugins list item is back")
+				} catch (error) {
+					noteError('header: putting the item back', error)
+				}
+			})
+			log('header: the app item is kept, so it can be put back when the plugin stops')
+		} catch (error) {
+			noteError('header: taking the plugins list item', error)
+		}
+	}
+
 	try {
 		keep(
 			cleanup,
-			getModuleWithImportedPath(SCREEN, (module: Any) => {
-				const Original = module?.default
-				if (typeof Original !== 'function' && typeof Original !== 'object') {
-					log('the plugins list screen has no component to wrap')
-					return
-				}
-
-				function Wrapped(props: Any) {
-					const nav = (ReactNavigationNative as Any)?.useNavigation?.()
-					const installed = useRef<Any>(null)
-					const restore = useRef<(() => void) | null>(null)
-
-					// Put in place while the screen renders, so it is already there when the
-					// screen's own effect sets its header: the app's button is taken as it comes.
-					if (nav && typeof nav.setOptions === 'function' && installed.current !== nav) {
-						restore.current?.()
-						try {
-							const original = nav.setOptions
-							const patched = (options: Any) =>
-								typeof options === 'function'
-									? original.call(nav, options)
-									: original.call(nav, withPill(options))
-							nav.setOptions = patched
-							installed.current = nav
-							restore.current = () => {
-								if (nav.setOptions === patched) nav.setOptions = original
-							}
-						} catch (error) {
-							noteError('header options', error)
-						}
-					}
-
-					useEffect(
-						() => () => {
-							restore.current?.()
-							restore.current = null
-							installed.current = null
-						},
-						[],
-					)
-
-					return createElement(Original as Any, props)
-				}
-
-				module.default = Wrapped
-				log("the check pill is beside the app's own header button")
-
-				return () => {
-					if (module.default === Wrapped) module.default = Original
-				}
+			onSettingsModulesLoaded(() => {
+				log('header: the settings modules are loaded, taking the plugins list item')
+				install()
 			}),
 		)
 	} catch (error) {
-		noteError('header lookup', error)
+		noteError('header: waiting for the settings modules', error)
 	}
 }
 
