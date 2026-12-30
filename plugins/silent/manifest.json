@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "com.z3em99.silent",
 	"name": "Silent",
-	"description": "Edit, leave, type, mention, send and call without anyone being told.",
+	"description": "Edit, leave, type, mention, send, call and delete without anyone being told.",
 	"author": "Z3EM_EGY",
 	"icon": "BellSlashIcon",
-	"version": "1.0.12",
+	"version": "1.0.13",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

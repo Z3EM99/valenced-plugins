@@ -9,6 +9,7 @@ export interface Settings {
 	mentions: boolean
 	messages: boolean
 	call: boolean
+	delete: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -18,6 +19,7 @@ export const DEFAULTS: Settings = {
 	mentions: true,
 	messages: true,
 	call: true,
+	delete: true,
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

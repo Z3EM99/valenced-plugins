@@ -3,6 +3,7 @@
  * version 3 or later. See the LICENSE file at the repository root.
  */
 import { installSilentCall } from './features/call'
+import { installSilentDelete } from './features/delete'
 import { installSilentEdit } from './features/edit'
 import { installSilentLeave } from './features/leave'
 import { installSilentMentions } from './features/mentions'
@@ -14,7 +15,14 @@ import { bind, DEFAULTS, settings } from './store'
 import type { Settings } from './store'
 
 /** The switch keys, so a feature patch only ever reads a boolean. */
-type SwitchKey = 'edit' | 'leave' | 'typing' | 'mentions' | 'messages' | 'call'
+type SwitchKey =
+	| 'edit'
+	| 'leave'
+	| 'typing'
+	| 'mentions'
+	| 'messages'
+	| 'call'
+	| 'delete'
 
 const on = (key: SwitchKey) => () => Boolean(settings()[key])
 
@@ -34,6 +42,7 @@ export default plugin<{ jsonStorage: Settings }>({
 		installSilentMentions(cleanup, on('mentions'))
 		installSilentMessages(cleanup, on('messages'))
 		installSilentCall(cleanup, on('call'))
+		installSilentDelete(cleanup, on('delete'))
 	},
 	SettingsComponent,
 })

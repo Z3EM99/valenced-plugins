@@ -50,4 +50,10 @@ export const FEATURE_ROWS: FeatureRow[] = [
 		description: 'Call someone without ringing.',
 		icons: ['PhoneCallIcon', 'CallIcon'],
 	},
+	{
+		key: 'delete',
+		title: 'Silent Delete',
+		description: 'Delete a message without the logger seeing it.',
+		icons: ['TrashIcon', 'DeleteIcon'],
+	},
 ]
