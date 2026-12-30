@@ -1,5 +1,18 @@
 # Bubbles Test (com.z3em99.bubbles-test)
 
+## 1.0.2: a profile picture keeps its transparency
+
+A user with a cut-out profile picture saw it drawn on a blue disc in the panel: the transparent
+parts of her pfp came out blurple.
+
+- Cause: `AvatarView.onDraw` painted its fallback disc - `0xFF5865F2`, blurple - before drawing the
+  picture, then clipped the picture to the same oval. Every transparent pixel of the pfp therefore
+  showed the disc. The disc is the stand-in for a missing picture, not a backdrop for a real one.
+- Fix: the disc is drawn only when there is no picture at all, so the initials and the placeholder
+  outline still have their disc, and a real pfp now sits on the panel with its own transparency.
+- One class, one condition; nothing else changed. The same pattern still exists in `BubbleView`
+  (the floating bubble's own skin behind its avatar) and was deliberately left alone.
+
 A copy of Floating Bubbles under its own id and entry class, so it installs beside the real plugin.
 The real chat-bubbles is untouched at 1.0.43.
 
