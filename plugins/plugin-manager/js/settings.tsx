@@ -7,12 +7,10 @@ import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { check, openRemove, openUpdates } from './flow'
 import { iconName } from './icons'
-import { copyLog } from './log'
+import { copyLog, log } from './log'
 import { bind, update, useSettings } from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { Settings } from './store'
-
-const { Stack, TableRow, TableRowGroup, TableSwitchRow } = Design
 
 const SWITCHES: Array<{
 	key: keyof Settings
@@ -77,6 +75,12 @@ export default function SettingsComponent({
 	api: PluginApi<{ jsonStorage: Settings }>
 }) {
 	if (api?.jsonStorage) bind(api.jsonStorage)
+	// Read here, not while the script loads: a client that is not ready yet must not break it.
+	const { Stack, TableRow, TableRowGroup, TableSwitchRow } = (Design ?? {}) as any
+	if (!Stack || !TableRowGroup || !TableSwitchRow || !TableRow) {
+		log('the settings page could not find the settings rows, so it draws nothing')
+		return null
+	}
 	const current = useSettings()
 
 	return (

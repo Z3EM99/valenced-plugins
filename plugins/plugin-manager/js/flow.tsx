@@ -13,8 +13,6 @@ import * as api from './api'
 import { log, noteError, toast } from './log'
 import { settings } from './store'
 
-const { AlertModal, AlertActionButton, Text } = Design as any
-
 export interface State {
 	items: api.Update[]
 	checking: boolean
@@ -45,6 +43,9 @@ function modal(
 	content: string,
 	buttons: Array<{ key: string; text: string; variant?: string; onPress?: () => void } | null>,
 ): void {
+	// Read here, not while the script loads: a client that is not ready yet must not break it.
+	const { AlertModal, AlertActionButton, Text } = (Design ?? {}) as any
+	if (!AlertModal || !AlertActionButton) return
 	try {
 		AlertActionCreators.openAlert(
 			`com.z3em99.plugin-manager.${title}`,

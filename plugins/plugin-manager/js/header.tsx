@@ -26,12 +26,18 @@ type Any = Record<string, any>
 const SCREEN = 'plugins/start/settings.plugins/screens/ValencedPluginsSettingScreen.tsx'
 const CONSTANTS = 'plugins/start/settings.plugins/constants.ts'
 
+/** Hands the app's unpatch to the plugin only when the app actually gave one back. */
+function keep(cleanup: (fn: () => unknown) => unknown, unpatch: unknown): void {
+	if (typeof unpatch === 'function') cleanup(unpatch as () => unknown)
+}
+
 /** Where the gear goes: read from the app's own route names, never guessed. */
 let advancedRoute: string | undefined
 
 function readAdvancedRoute(cleanup: (fn: () => unknown) => unknown): void {
 	try {
-		cleanup(
+		keep(
+			cleanup,
 			getModuleWithImportedPath(CONSTANTS, (module: Any) => {
 				const Setting = module?.Setting
 				const RouteNames = module?.RouteNames
@@ -66,6 +72,7 @@ function Gear({ nav }: { nav: Any }) {
 
 /** The pill: what the count is, and what it does. */
 export function Pill() {
+	const styles = getStyles()
 	const current = useSettings()
 	const [updates, setUpdates] = useState(count())
 	const [busy, setBusy] = useState(false)
@@ -99,6 +106,7 @@ export function Pill() {
 }
 
 function HeaderRight({ nav, focused }: { nav: Any; focused: boolean }) {
+	const styles = getStyles()
 	return (
 		<View style={styles.row}>
 			{focused ? <Pill /> : null}
@@ -120,7 +128,8 @@ export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
 	}
 
 	try {
-		cleanup(
+		keep(
+			cleanup,
 			getModuleWithImportedPath(SCREEN, (module: Any) => {
 				const Original = module?.default
 				if (typeof Original !== 'function' && typeof Original !== 'object') {
@@ -157,7 +166,9 @@ export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
 	}
 }
 
-const styles = StyleSheet.create({
+/** The sheet itself. Called on first draw, never while the script loads. */
+function buildStyles(): Record<string, any> {
+	return StyleSheet.create({
 	row: {
 		flexDirection: 'row',
 		alignItems: 'center',
@@ -196,3 +207,24 @@ const styles = StyleSheet.create({
 		fontWeight: '700',
 	},
 })
+}
+
+let styles: Record<string, any> | undefined
+
+/**
+ * The styles, built the first time a header is drawn.
+ *
+ * Nothing may be read from the app while this script is being evaluated: a client that is not ready
+ * yet throws, and a plugin that throws then is written off. So the sheet is made on first use and
+ * kept, and a failure leaves an empty one rather than breaking the header.
+ */
+function getStyles(): Record<string, any> {
+	if (!styles) {
+		try {
+			styles = buildStyles()
+		} catch {
+			styles = {}
+		}
+	}
+	return styles
+}
