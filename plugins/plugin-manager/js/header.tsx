@@ -14,6 +14,10 @@
  * the app's screen is still the app's screen, its own header button is still
  * its own, and the only thing added is the pill in front of it.
  *
+ * The app is never left changed: the item is put back when the plugin stops,
+ * the item is only ever taken once, and a failure at any step stops the whole
+ * thing before anything is written.
+ *
  * Every step is logged, one line each, so the log says exactly how far it got.
  */
 import { ReactNavigationNative } from '@valenced/externals/react-navigation'
@@ -37,6 +41,25 @@ type Any = Record<string, any>
 const SETTING_KEY = 'ValencedPlugins'
 const SCREEN = 'plugins/start/settings.plugins/screens/ValencedPluginsSettingScreen.tsx'
 
+/** The app's own item, kept while it is out of the registry. Null when nothing is taken. */
+let taken: Any | null = null
+/** Set when the plugin stops, so a late settings load cannot change the app after that. */
+let stopped = false
+/** The screen component already wrapped, so a rebuild does not remount the screen. */
+let wrapped: { original: any; component: any } | null = null
+/** One line each for things that happen on every draw, so the log stays readable. */
+const said = { screen: false, options: false, row: false, kind: '' }
+
+/** A component React can draw: a function, or a memo/forwardRef object. */
+function isComponent(value: unknown): boolean {
+	if (typeof value === 'function') return true
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		(value as Any).$$typeof !== undefined
+	)
+}
+
 /** Hands the app's unpatch to the plugin only when the app actually gave one back. */
 function keep(cleanup: (fn: () => unknown) => unknown, unpatch: unknown): void {
 	if (typeof unpatch === 'function') cleanup(unpatch as () => unknown)
@@ -54,11 +77,15 @@ function AppRight({ value, props }: { value: any; props?: Any }) {
 function HeaderRight({ app, appProps }: { app: any; appProps?: Any }) {
 	const styles = getStyles()
 	const focused = (ReactNavigationNative as Any)?.useIsFocused?.() ?? true
-	log(
-		focused
-			? 'header: drawing the row, pill first and the app button second'
-			: 'header: drawing the row without the pill, the list is not focused',
-	)
+	if (!focused && app == null) return null
+	if (!said.row) {
+		said.row = true
+		log(
+			focused
+				? 'header: drawing the row, pill first and the app button second'
+				: 'header: drawing the row without the pill, the list is not focused',
+		)
+	}
 	return (
 		<View style={styles.row}>
 			{focused ? createElement(Pill) : null}
@@ -73,11 +100,15 @@ function withPill(options: Any): Any {
 		return options
 	}
 	const app = options.headerRight
-	if (app == null) log('header: the app set no header right, so only the pill is drawn')
-	else if (typeof app === 'function') log('header: the app set a header right function, kept as it is')
-	else if (typeof app === 'object' && (app as Any).$$typeof)
-		log('header: the app set a header right element, kept as it is')
-	else log('header: the app set a header right of an unknown kind, only the pill is drawn')
+	const kind =
+		app == null ? 'nothing' : typeof app === 'function' ? 'function' : 'element'
+	if (!said.options) {
+		said.options = true
+		log(`header: the app set its header right as a ${kind}, kept as it is`)
+	} else if (said.kind !== kind) {
+		log(`header: the app changed its header right to a ${kind}, kept as it is`)
+	}
+	said.kind = kind
 	return {
 		...options,
 		headerRight: (props: Any) => createElement(HeaderRight, { app, appProps: props }),
@@ -93,10 +124,7 @@ export function Pill() {
 
 	useEffect(() => subscribe(() => setUpdates(count())), [])
 
-	if (!current.button) {
-		log('header: the pill is switched off in the settings')
-		return null
-	}
+	if (!current.button) return null
 
 	const label = busy ? 'Checking...' : 'Check updates'
 
@@ -130,11 +158,14 @@ function makeScreen(Original: any) {
 		const installed = useRef<Any>(null)
 		const restore = useRef<(() => void) | null>(null)
 
-		log(
-			nav
-				? 'header: the plugins list screen rendered with its navigation object'
-				: 'header: the plugins list screen rendered without a navigation object',
-		)
+		if (!said.screen) {
+			said.screen = true
+			log(
+				nav
+					? 'header: the plugins list screen rendered with its navigation object'
+					: 'header: the plugins list screen rendered without a navigation object',
+			)
+		}
 
 		// Put in place while the screen renders, so it is already there when the screen's own
 		// effect sets its header: the app's button is taken as it comes and never rebuilt.
@@ -142,14 +173,10 @@ function makeScreen(Original: any) {
 			restore.current?.()
 			try {
 				const original = nav.setOptions
-				let intercepted = 0
-				const patched = (options: Any) => {
-					intercepted++
-					if (intercepted === 1) log('header: setOptions is intercepted')
-					return typeof options === 'function'
+				const patched = (options: Any) =>
+					typeof options === 'function'
 						? original.call(nav, options)
 						: original.call(nav, withPill(options))
-				}
 				nav.setOptions = patched
 				installed.current = nav
 				restore.current = () => {
@@ -159,7 +186,7 @@ function makeScreen(Original: any) {
 			} catch (error) {
 				noteError('header: could not take over setOptions', error)
 			}
-		} else if (nav) {
+		} else if (nav && installed.current !== nav) {
 			log('header: this navigation object has no setOptions, so the header is left alone')
 		}
 
@@ -173,14 +200,66 @@ function makeScreen(Original: any) {
 			[],
 		)
 
+		if (!isComponent(Original)) {
+			log('header: the app screen component is not there, so nothing is drawn for it')
+			return null
+		}
+
 		return createElement(Original as Any, props)
 	}
 
 	return WithPill
 }
 
+/** The app's screen component, wrapped once and kept, so a rebuild does not remount it. */
+function wrapScreen(screen: Any): any {
+	let original: any
+	try {
+		original = screen.getComponent()
+	} catch (error) {
+		noteError('header: asking the item for its screen', error)
+		return undefined
+	}
+	if (!isComponent(original)) {
+		log('header: the item handed back no screen component, so the screen is left as it is')
+		return original
+	}
+	if (wrapped && wrapped.original === original) return wrapped.component
+	wrapped = { original, component: makeScreen(original) }
+	return wrapped.component
+}
+
+/** Puts the app's own item back, and rebuilds the settings with it. */
+function putBack(): void {
+	if (!taken) {
+		log('header: nothing was taken, so there is nothing to put back')
+		return
+	}
+	const item = taken
+	taken = null
+	try {
+		registerSettingsItem(SETTING_KEY, item)
+		log("header: the app's own plugins list item is back")
+	} catch (error) {
+		noteError('header: putting the item back', error)
+	}
+	try {
+		refreshSettings()
+		log('header: settings refreshed after the restore')
+	} catch (error) {
+		noteError('header: refreshing the settings after the restore', error)
+	}
+}
+
 /** Takes the app's own plugins-list item, and gives it back with the screen wrapped. */
 export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
+	stopped = false
+	cleanup(() => {
+		stopped = true
+		log('header: the plugin is stopping, putting the app back')
+		putBack()
+	})
+
 	log('header: looking for the plugins list screen module by path')
 	try {
 		const found = lookupModuleWithImportedPath(SCREEN)
@@ -194,6 +273,18 @@ export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
 	}
 
 	const install = () => {
+		if (stopped) {
+			log('header: the plugin has stopped, so the app is left untouched')
+			return
+		}
+		if (taken) {
+			log('header: the plugins list item is already taken, nothing more to do')
+			return
+		}
+
+		// Nothing below writes to the app until every piece has been found.
+		let item: Any
+		let screen: Any
 		try {
 			// The live registry object itself, not the loader's stand-in for it.
 			const registry = live(sConfig) as Any
@@ -203,48 +294,46 @@ export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
 			}
 			log(`header: the settings registry is reachable, ${Object.keys(registry).length} items`)
 
-			const item = registry[SETTING_KEY] as Any
+			item = registry[SETTING_KEY] as Any
 			if (!item) {
 				log(`header: there is no "${SETTING_KEY}" item in the registry, so the header is left alone`)
 				return
 			}
 			log(`header: the plugins list item is there, keys: ${Object.keys(item).join(',')}`)
 
-			const screen = item.screen as Any
+			screen = item.screen
 			if (!screen || typeof screen.getComponent !== 'function') {
 				log('header: the plugins list item has no screen component, so the header is left alone')
 				return
 			}
 			log(`header: the plugins list route is "${String(screen.route)}"`)
+		} catch (error) {
+			noteError('header: reading the plugins list item', error)
+			return
+		}
 
-			const wrapped = {
-				...item,
-				screen: {
-					...screen,
-					getComponent: () => makeScreen(screen.getComponent()),
-				},
-			}
+		const replacement = {
+			...item,
+			screen: { ...screen, getComponent: () => wrapScreen(screen) },
+		}
 
-			// Registered through the app's own door, so the registry really is written to.
-			registerSettingsItem(SETTING_KEY, wrapped)
+		try {
+			taken = item
+			registerSettingsItem(SETTING_KEY, replacement)
 			log('header: the plugins list item now hands out the wrapped screen')
+		} catch (error) {
+			taken = null
+			noteError('header: taking the plugins list item', error)
+			return
+		}
 
+		try {
 			refreshSettings()
 			log('header: settings refreshed, so the list is rebuilt with the wrapped screen')
-
-			cleanup(() => {
-				try {
-					registerSettingsItem(SETTING_KEY, item)
-					refreshSettings()
-					log("header: the app's own plugins list item is back")
-				} catch (error) {
-					noteError('header: putting the item back', error)
-				}
-			})
-			log('header: the app item is kept, so it can be put back when the plugin stops')
 		} catch (error) {
-			noteError('header: taking the plugins list item', error)
+			noteError('header: refreshing the settings', error)
 		}
+		log('header: the app item is kept, so it can be put back when the plugin stops')
 	}
 
 	try {

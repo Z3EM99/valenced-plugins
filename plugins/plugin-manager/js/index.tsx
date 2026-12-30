@@ -8,7 +8,7 @@
  */
 import { check } from './flow'
 import { patchHeader } from './header'
-import { log } from './log'
+import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS, settings } from './store'
 import type { Settings } from './store'
@@ -19,31 +19,36 @@ export default plugin<{ jsonStorage: Settings }>({
 		default: DEFAULTS,
 	},
 	start({ cleanup, jsonStorage, plugin }) {
-		log('start: the plugin is starting')
-		bind(jsonStorage)
-		log('start: the settings storage is bound')
-		log('Plugin Manager 1.0.4 started')
+		// Nothing in start may throw: a plugin that throws here is written off by the app.
+		try {
+			log('start: the plugin is starting')
+			bind(jsonStorage)
+			log('start: the settings storage is bound')
+			log('Plugin Manager 1.0.5 started')
 
-		cleanup(() => bind(null))
-		log('start: the storage cleanup is registered')
+			cleanup(() => bind(null))
+			log('start: the storage cleanup is registered')
 
-		// Turning it on from the settings screen happens after the list is drawn.
-		if (plugin?.startedLate) {
-			log('start: the plugin started after the app, asking for the reload it needs')
-			plugin.requireReload?.()
-		} else {
-			log('start: the plugin started with the app, no reload needed')
-		}
+			// Turning it on from the settings screen happens after the list is drawn.
+			if (plugin?.startedLate) {
+				log('start: the plugin started after the app, asking for the reload it needs')
+				plugin.requireReload?.()
+			} else {
+				log('start: the plugin started with the app, no reload needed')
+			}
 
-		log('start: putting the pill in the plugins list header')
-		patchHeader(cleanup)
-		log('start: the header step is done')
+			log('start: putting the pill in the plugins list header')
+			patchHeader(cleanup)
+			log('start: the header step is done')
 
-		if (settings().checkOnOpen) {
-			log('start: check on open is on, checking in a moment')
-			setTimeout(() => void check(false), 1500)
-		} else {
-			log('start: check on open is off, nothing to do until the pill is pressed')
+			if (settings().checkOnOpen) {
+				log('start: check on open is on, checking in a moment')
+				setTimeout(() => void check(false), 1500)
+			} else {
+				log('start: check on open is off, nothing to do until the pill is pressed')
+			}
+		} catch (error) {
+			noteError('start', error)
 		}
 	},
 	SettingsComponent,
