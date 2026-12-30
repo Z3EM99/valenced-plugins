@@ -886,6 +886,30 @@
         }
       }
     },
+    "com.z3em99.console-test": {
+      "name": "Console Test",
+      "description": "Test build of Console with the same six tabs and command box, for trying changes before they reach the real one. On this phone only.",
+      "author": "Z3EM_EGY",
+      "icon": "WrenchIcon",
+      "channels": {
+        "latest": "1.0.1"
+      },
+      "versions": {
+        "1.0.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.console-test@1.0.1.zip",
+          "sha256": "353b4c132f18eeba359d9d2052c7ce9dd8cdb79cc809c3c2b0099d2793825955",
+          "size": 12811,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.console": {
       "name": "Console",
       "description": "Console output, errors, Discord's event feed, the requests that pass through JavaScript, the component under a tap, and a command box that runs in the app's own context. On this phone only.",
