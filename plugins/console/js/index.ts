@@ -27,7 +27,7 @@ export default plugin<{ jsonStorage: Settings }>({
 		default: DEFAULTS,
 	},
 
-	start({ cleanup, jsonStorage, plugin }) {
+	start({ cleanup, jsonStorage }) {
 		try {
 			bind(jsonStorage)
 			log('Console 1.0.0 started')
@@ -55,14 +55,8 @@ export default plugin<{ jsonStorage: Settings }>({
 				noteError('row', error)
 			}
 
-			// Turning it on from the plugin's own page happens after the app has
-			// drawn itself; the row is registered either way, so a reload is only
-			// the honest answer when the plugin was started late.
-			if (plugin?.startedLate) {
-				try {
-					plugin.requireReload?.()
-				} catch {}
-			}
+			// Nothing here needs a reload, even when it is switched on from the
+			// plugin list: the patches apply at once and the row is redrawn.
 		} catch (error) {
 			noteError('start', error)
 		}
