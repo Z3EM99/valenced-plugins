@@ -6285,6 +6285,30 @@
         }
       }
     },
+    "com.z3em99.test-bubbles": {
+      "name": "Test",
+      "description": "Floating Bubbles, test build: the same bubble and glass panel, with server stickers and emojis drawn inside the panel.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-bubbles@1.0.0.zip",
+          "sha256": "292e148dc0e672e4d9fa18acdcdf6482fba42abdae0e0565b21aae504ec3b668",
+          "size": 88808,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.timestamp-maker": {
       "name": "Timestamp Maker",
       "description": "A /timestamp command with a popup to build a Discord timestamp: pick the date and time, choose from all 7 styles, add text, then send, insert or copy it. Type @time in a message for a quick one.",
