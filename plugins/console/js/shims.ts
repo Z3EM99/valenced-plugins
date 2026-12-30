@@ -24,11 +24,17 @@ import { describe } from './capture'
 type Any = Record<string, any>
 
 /** Every initialized module Valenced can see, shaped the way webpack's cache is. */
-let cachedModules: Record<string, { exports: any }> | null = null
+interface CachedModule {
+	exports: any
+	id?: unknown
+	loaded?: boolean
+}
 
-function moduleCache(): Record<string, { exports: any }> {
+let cachedModules: Record<string, CachedModule> | null = null
+
+function moduleCache(): Record<string, CachedModule> {
 	if (cachedModules) return cachedModules
-	const cache: Record<string, { exports: any }> = {}
+	const cache: Record<string, CachedModule> = {}
 	try {
 		const finders = (valenced as unknown as Any)?.modules?.finders
 		const filters = finders?.filters
@@ -43,7 +49,7 @@ function moduleCache(): Record<string, { exports: any }> {
 			let count = 0
 			for (const [exports, id] of finders.lookupModules(filter)) {
 				if (exports == null) continue
-				cache[String(id)] = { exports }
+				cache[String(id)] = { exports, id, loaded: true }
 				if (++count >= 5000) break
 			}
 		}
@@ -101,22 +107,25 @@ export function installShims(): () => void {
 		module && module.__esModule ? () => module.default : () => module
 
 	const chunk: Any = []
+	// Discord's real chunk array returns the require from push, which is why
+	// `webpackChunkdiscord_app.push([[Date()], 0, r => r]).c` is the usual
+	// snippet: the same object the callback receives, with the cache on it.
 	chunk.push = function (...items: any[]) {
-		const length = Array.prototype.push.apply(chunk, items)
+		Array.prototype.push.apply(chunk, items)
 		for (const item of items) {
 			if (!Array.isArray(item)) continue
 			const modules = item[1]
 			if (modules && typeof modules === 'object') {
 				for (const key of Object.keys(modules)) {
 					try {
-						cache[key] = { exports: modules[key] }
+						cache[key] = { exports: modules[key], id: key, loaded: true }
 					} catch {}
 				}
 			}
 			const runtime = item[2]
 			if (typeof runtime === 'function') runtime(webpackRequire)
 		}
-		return length
+		return webpackRequire
 	}
 
 	place(win, 'webpackChunkdiscord_app', chunk)
