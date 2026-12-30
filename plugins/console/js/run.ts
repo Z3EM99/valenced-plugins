@@ -16,6 +16,7 @@ import { nodeUtil } from '@valenced/externals/browserify'
 import { push } from './buffer'
 import { describe } from './capture'
 import { redact } from './redact'
+import { installShims } from './shims'
 
 export interface RunResult {
 	ok: boolean
@@ -141,11 +142,14 @@ export async function runCommand(code: string): Promise<RunResult> {
 		} catch {}
 	}
 
+	let restoreShims: (() => void) | undefined
+
 	try {
 		let raw: unknown
 		try {
 			host.valenced = api
 			host.api = api
+			restoreShims = installShims()
 
 			if (host.valenced === api && host.api === api) {
 				// biome-ignore lint/security/noGlobalEval: this screen exists to evaluate what he types.
@@ -158,6 +162,9 @@ export async function runCommand(code: string): Promise<RunResult> {
 				raw = typeof body === 'function' ? body(api, api) : body
 			}
 		} finally {
+			try {
+				restoreShims?.()
+			} catch {}
 			restore()
 		}
 
