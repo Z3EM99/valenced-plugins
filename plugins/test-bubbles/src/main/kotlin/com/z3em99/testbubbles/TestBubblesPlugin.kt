@@ -1,6 +1,6 @@
-@file:JvmName("ChatBubblesPlugin")
+@file:JvmName("TestBubblesPlugin")
 
-package com.z3em99.chatbubbles
+package com.z3em99.testbubbles
 
 import android.app.Activity
 import android.app.ActivityManager
@@ -70,8 +70,8 @@ import org.json.JSONObject
  * Nothing here throws into Discord: every window call is caught and logged.
  */
 
-private const val TAG = "ChatBubbles"
-private const val ID = "com.z3em99.chat-bubbles"
+private const val TAG = "TestBubbles"
+private const val ID = "com.z3em99.test-bubbles"
 private const val BUBBLE_DP = 56f
 private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
@@ -86,7 +86,7 @@ private const val STATE_FILE = "state.txt"
  */
 private const val SCRIPT_SILENCE_MS = 90_000L
 
-val chatBubbles = plugin {
+val testBubbles = plugin {
     start {
         Overlay.start(this)
         registerNativeMethod("$ID.state") { args -> Overlay.snapshot() }
