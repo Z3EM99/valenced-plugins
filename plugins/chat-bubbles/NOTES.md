@@ -1,5 +1,14 @@
 # Floating Bubbles (com.z3em99.chat-bubbles)
 
+## What 1.0.43 changes against 1.0.42
+
+- The "Hide the bubble while Discord is open" switch is back, exactly as it was in 1.0.41: the row in
+  Settings -> Bubble with the same wording, the `autoHideInDiscord` stored value (off by default), the
+  payload field, the script's AppState listener and `setAppState` call, the native `setAppState`
+  method, and the code path behind it. With it on, opening Discord closes the panel and takes the
+  bubble away as it used to; with it off, both stay.
+- The send-as setting is untouched.
+
 ## What 1.0.42 adds over 1.0.41
 
 - A setting, Settings -> Sending, "Send emoji and stickers as": Links (the default, what a picker tap

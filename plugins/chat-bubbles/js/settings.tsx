@@ -781,6 +781,7 @@ export default function SettingsPage({ api }: { api: any }) {
 		values.opacity,
 		values.onlyUnread,
 		values.hideUntilMessage,
+		values.autoHideInDiscord,
 		values.ringOn,
 		values.ringColor,
 		values.ringOpacity,
@@ -921,6 +922,12 @@ export default function SettingsPage({ api }: { api: any }) {
 						min={0}
 						max={100}
 						onChange={(next) => update({ opacity: next })}
+					/>
+					<SwitchRow
+						label="Hide the bubble while Discord is open"
+						hint="Off keeps the bubble on screen everywhere, which is the default."
+						value={values.autoHideInDiscord}
+						onChange={(next) => update({ autoHideInDiscord: next })}
 					/>
 					<SwitchRow
 						label="Show only with unread messages"

@@ -15,6 +15,8 @@ export interface Settings {
 	onlyUnread: boolean
 	/** The panel's Hide bubble only hides it until the next message, instead of switching it off. */
 	hideUntilMessage: boolean
+	/** Hide the bubble while Discord itself is in front. Off by default: the bubble stays up. */
+	autoHideInDiscord: boolean
 	/** The ring drawn around the bubble. */
 	ringOn: boolean
 	ringColor: string
@@ -66,6 +68,7 @@ export const DEFAULTS: Settings = {
 	opacity: 100,
 	onlyUnread: false,
 	hideUntilMessage: true,
+	autoHideInDiscord: false,
 	ringOn: true,
 	ringColor: '#ffffff',
 	ringOpacity: 100,

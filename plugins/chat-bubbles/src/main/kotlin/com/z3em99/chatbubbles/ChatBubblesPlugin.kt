@@ -171,6 +171,10 @@ val chatBubbles = plugin {
             Overlay.restoreDraft(args.firstOrNull() as? String)
             null
         }
+        registerNativeMethod("$ID.setAppState") { args ->
+            Overlay.setAppState(args.firstOrNull() as? String)
+            null
+        }
         registerNativeMethod("$ID.setSendAvailable") { args ->
             Overlay.setSendAvailable(args.firstOrNull() == true)
             null
@@ -270,10 +274,13 @@ internal object Overlay {
     private var sizeDp = BUBBLE_DP
     private var badge = true
     private var hideRequested = false
+    private var inForeground = false
     private var muted = false
     private var hideUntilMessage = true
+    private var autoHideInDiscord = false
     private var hideWasPermanent = false
     private var settingsOpen = false
+    private var lastAppState = ""
     private var opacity = 100
     private var onlyUnread = false
     private var panelStyle = PanelStyle()
@@ -605,6 +612,16 @@ internal object Overlay {
                     hideUntilMessage = wanted
                     note("Hide bubble ${if (hideUntilMessage) "hides until the next message" else "turns the bubble off"}")
                 }
+            }
+            if (root.has("autoHideInDiscord")) {
+                autoHideInDiscord = root.optBoolean("autoHideInDiscord", autoHideInDiscord)
+                note(
+                    if (autoHideInDiscord) {
+                        "the bubble hides while Discord is open"
+                    } else {
+                        "the bubble stays up inside Discord too"
+                    },
+                )
             }
             if (root.has("style")) {
                 val next = parsePanelStyle(root.optJSONObject("style"), panelStyle)
@@ -1138,6 +1155,29 @@ internal object Overlay {
         updateVisibility()
     }
 
+    /** React Native's AppState, straight from the script: the only thing that decides "in front". */
+    fun setAppState(state: String?) {
+        val value = state?.takeIf { it.isNotEmpty() } ?: "unknown"
+        val active = value == "active"
+        if (value != lastAppState) {
+            lastAppState = value
+            note("app state: $value (Discord is ${if (active) "in front" else "not in front"})")
+        }
+        setForeground(active)
+    }
+
+    private fun setForeground(value: Boolean) {
+        if (inForeground == value) return
+        inForeground = value
+        if (value) {
+            note("Discord is in front; the bubble steps aside")
+            closePanel("Discord came to the front")
+        } else {
+            note("Discord went to the back; the bubble comes back")
+        }
+        updateVisibility()
+    }
+
     /**
      * Moves the bubble out of the panel's way while the panel is open.
      *
@@ -1286,11 +1326,14 @@ internal object Overlay {
                 removeBubble("switch off")
                 return@post
             }
-            // Nothing but the switch, a Hide tap, the unread filter or the script going away hides it.
-            val shouldShow = !scriptGone && !muted && (!onlyUnread || (chat?.unread ?: 0) > 0 || panelOpen)
+            // Discord being in front only hides the bubble when he turned that on; the shipped
+            // default is that nothing but the switch, a Hide tap or the unread filter hides it.
+            val frontHides = inForeground && autoHideInDiscord
+            val shouldShow = !scriptGone && (!frontHides || settingsOpen) && !muted &&
+                (!onlyUnread || (chat?.unread ?: 0) > 0 || panelOpen)
             // One line per change of mind, with every input in it, so a missing bubble can be read
             // straight off the log instead of guessed at.
-            val why = "settings page=${settingsOpen} muted=${muted} " +
+            val why = "in front=${inForeground} auto hide=${autoHideInDiscord} settings page=${settingsOpen} muted=${muted} " +
                 "unread only=${onlyUnread} unread=${chat?.unread ?: 0} panel=${panelOpen} script gone=${scriptGone}"
             if (shouldShow != bubbleWanted) {
                 bubbleWanted = shouldShow
@@ -1299,6 +1342,7 @@ internal object Overlay {
                         "bubble shown: ${if (settingsOpen) "this settings page is open" else "nothing is hiding it"} ($why)"
                     } else {
                         "bubble hidden: ${when {
+                            frontHides && !settingsOpen -> "Discord is in front"
                             muted -> "hidden until a new message"
                             else -> "no unread messages"
                         }} ($why)"
@@ -1318,6 +1362,7 @@ internal object Overlay {
                 }
             } else {
                 val reason = when {
+                    frontHides && !settingsOpen -> "Discord is in the front"
                     muted -> "hidden until a new message"
                     onlyUnread && (chat?.unread ?: 0) == 0 -> "no unread messages"
                     else -> "switch off"

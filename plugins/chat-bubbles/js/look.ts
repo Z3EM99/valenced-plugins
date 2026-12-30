@@ -58,6 +58,7 @@ export function bubbleOptions(values: Settings): Record<string, unknown> {
 		opacity: values.opacity,
 		onlyUnread: values.onlyUnread,
 		hideUntilMessage: values.hideUntilMessage,
+		autoHideInDiscord: values.autoHideInDiscord,
 		ringOn: values.ringOn,
 		ringColor: values.ringColor,
 		ringAlpha: values.ringOpacity,

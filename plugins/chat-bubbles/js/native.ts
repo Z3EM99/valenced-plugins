@@ -58,6 +58,8 @@ export const setEnabled = (on: boolean): Promise<Snapshot> => call<Snapshot>('se
  * `{ link, real, sticker }` - `link` always works, `real` is the emoji markup, `sticker` is the
  * sticker id when a sticker was tapped. Read before `takeSend`, so a tap is never sent as text.
  */
+export const setAppState = (state: string): Promise<null> => call<null>('setAppState', [state])
+
 export const takeExpression = (): Promise<string | null> => call<string | null>('takeExpression', [])
 export const openOverlaySettings = (): Promise<null> => call<null>('openOverlaySettings')
 
