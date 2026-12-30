@@ -2515,13 +2515,16 @@ internal class BubbleView(context: Context) : View(context) {
         // The picture fades too, otherwise a loaded avatar hides the skin and the slider does nothing.
         avatarPaint.alpha = alpha
 
-        canvas.drawOval(oval, fill)
+        // The blurple disc is the bubble's stand-in for a chat with no picture, not a backdrop for
+        // one: painted under a picture it showed through every transparent part of it, so a cut-out
+        // profile picture came out as a blue circle with the artwork on top.
+        val picture = avatar
+        if (picture == null) canvas.drawOval(oval, fill)
 
         clip.reset()
         clip.addOval(oval, Path.Direction.CW)
         canvas.save()
         canvas.clipPath(clip)
-        val picture = avatar
         if (picture != null) {
             val source = Rect(0, 0, picture.width, picture.height)
             canvas.drawBitmap(picture, source, oval, avatarPaint)
@@ -4041,13 +4044,16 @@ internal class AvatarView(context: Context) : View(context) {
         val width = width.toFloat()
         val height = height.toFloat()
         rect.set(0f, 0f, width, height)
-        canvas.drawOval(rect, fallback)
+        val current = picture
+        // The blurple disc is the stand-in for a picture, not a backdrop for one. Painted under a
+        // picture it showed through every transparent part of it, so a cut-out icon read as a blue
+        // circle with the artwork on top.
+        if (current == null) canvas.drawOval(rect, fallback)
 
         clip.reset()
         clip.addOval(rect, Path.Direction.CW)
         canvas.save()
         canvas.clipPath(clip)
-        val current = picture
         if (current != null) {
             val source = Rect(0, 0, current.width, current.height)
             canvas.drawBitmap(current, source, rect, paint)

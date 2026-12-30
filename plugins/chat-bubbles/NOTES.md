@@ -1,5 +1,19 @@
 # Floating Bubbles (com.z3em99.chat-bubbles)
 
+## What 1.0.48 changes against 1.0.47
+
+A user with a cut-out profile picture saw it drawn on a blue disc, in the panel and on the floating
+bubble. Both discs are the stand-ins for a missing picture, and both were painted under a real one.
+
+- `AvatarView.onDraw` (every avatar slot: panel header, message row avatars, DM row icons, guild
+  chips, group rows) paints its blurple fallback only when there is no picture.
+- `BubbleView.onDraw` (the floating bubble's skin) paints its blurple disc only when there is no
+  avatar; the ring still draws, so the bubble keeps its edge.
+- A cut-out picture therefore shows its transparency: in the panel it sits on the panel, and on the
+  bubble the app shows through the transparent parts.
+- Nothing else changed: the send-as setting, the hide-while-Discord-is-open switch and the
+  settings-store fix are exactly as 1.0.47 left them, and the script is byte for byte the same file.
+
 ## What 1.0.47 changes against 1.0.46
 
 Settings were reset on every relaunch: the script wrote them to the client's store but only ever
