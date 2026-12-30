@@ -197,3 +197,21 @@ The harness now proves, against the fake client:
 - a store that answers empty on the first read fills on the retry, and the log says it read again;
 - an empty tab pushes one build and says why in the log he copies from the page;
 - a tab that draws nothing while its store answered with data fails the run.
+
+## 1.0.8: the store that enumerates nothing, and no waiting on a retry
+
+1.0.7's log named it on his phone: `store EmojiStore.getGuilds object()` with `on the guild 0, in the
+store 0`, and `first guild emojis none stickers none`. The store answers with an object that has no
+enumerable keys at all, so walking it found no guilds; `store[guildId]` still hands back that guild's
+`{ emojis: [...] }`, which is exactly what 1.0.5 read when it drew 2480 emoji.
+
+- The emoji store is read by guild id first (`pickEmojiStore`, `emojisOfGuild`), the way 1.0.5 read
+  it. The walked record stays as a fallback for builds that do enumerate. The log prints both
+  counts: `emoji: on the guild 0, by guild id 2480, walked record 0, store EmojiStore.getGuilds
+  object()`.
+- The 1.5s re-read is gone. A tab draws what the store has at once; when it draws nothing it says so
+  in one line and the next open reads the stores again. Nothing holds the first paint.
+
+The harness proves a store whose guild entries are only reachable by id draws (three emoji, two
+guilds), that a cold store draws nothing at once and is picked up by the next open in under a
+second, and that the 1.0.5 fixture still gives 2480 emoji and 886 stickers over 45 servers.

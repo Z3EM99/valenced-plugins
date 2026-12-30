@@ -450,17 +450,44 @@ if (!cam) throw new Error('a camelCase sticker was not read')
 if (cam[3] !== 'gif') throw new Error(`a camelCase gif sticker reads: ${JSON.stringify(cam)}`)
 if (stickerShapes.items.find((item) => item[2] === 'still')?.[3] !== 'png') throw new Error('a camelCase png sticker reads wrong')
 
-// 12. a store that is still filling on the first read of a session: the tab reads it again and fills.
-// The emoji here live only in the store, so the first read really is empty.
-guildWorld = () => ({ c2: { id: 'c2', name: 'Store Server', emojis: collection([]) } })
-emojiWorld = () => collection([['c2', { emojis: collection([{ id: 'bbb1', name: 'store1' }]) }]])
+// 12. the shape his phone answers with: an object that enumerates nothing, whose guild entries are
+// only reachable by id. This is the one that drew 0 tiles in 1.0.7 and 2480 in 1.0.5.
+const hidden = (entries) => {
+	const store = {}
+	for (const [key, value] of entries) Object.defineProperty(store, key, { value, enumerable: false, configurable: true })
+	return store
+}
+if (Object.keys(hidden([['x', 1]])).length !== 0) throw new Error('the hidden fixture enumerates')
+guildWorld = () => ({
+	h1: { id: 'h1', name: 'Hidden One', emojis: [] },
+	h2: { id: 'h2', name: 'Hidden Two', emojis: [] },
+})
+emojiWorld = () =>
+	hidden([
+		['h1', { emojis: [{ id: 'h1e1', name: 'hidden1' }, { id: 'h1e2', name: 'hidden2' }] }],
+		['h2', { emojis: [{ id: 'h2e1', name: 'hidden3' }] }],
+	])
+const hiddenTab = await collectTab('emojis')
+if (hiddenTab.items.length !== 3) {
+	throw new Error(`a store only readable by guild id drew ${hiddenTab.items.length} tiles of 3`)
+}
+for (const name of ['hidden1', 'hidden2', 'hidden3']) {
+	if (!hiddenTab.items.some((item) => item[2] === name)) throw new Error(`a store-only emoji is missing: ${name}`)
+}
+
+// 13. a store that is still filling: the first open draws what it has at once and says so, and the
+// next open picks the store up. Nothing waits on a second read.
+guildWorld = () => ({ c2: { id: 'c2', name: 'Store Server', emojis: [] } })
+emojiWorld = () => ({ c2: { emojis: [{ id: 'bbb1', name: 'store1' }] } })
 emojiColdReads = 1
-const beforeCold = logs.length
-const cold = await collectTab('emojis', 8000, true)
-if (cold.items.length === 0) throw new Error('a cold store left the tab empty')
-if (emojiColdReads !== 0) throw new Error('the store was not read again after the empty first read')
-if (cold.build.length === 0) throw new Error('the retry pushed no build')
-if (cold.build[0].replace !== true) throw new Error('the retry did not start a new list')
+const coldStartedAt = Date.now()
+const cold = await collectTab('emojis')
+const coldTook = Date.now() - coldStartedAt
+if (cold.items.length !== 0) throw new Error('a cold store drew tiles it did not have')
+if (cold.build.length !== 1) throw new Error(`a cold store pushed ${cold.build.length} builds`)
+if (coldTook > 900) throw new Error(`an empty tab held the first paint for ${coldTook}ms`)
+const coldAgain = await collectTab('emojis')
+if (coldAgain.items.length !== 1) throw new Error(`the next open drew ${coldAgain.items.length} tiles of 1`)
 
 // 13. the size his phone reports: 45 servers, 2480 emoji, 886 stickers
 const guildCount = 45
@@ -513,22 +540,15 @@ for (const tab of [bigEmojiTab, bigStickerTab]) {
 	if (tab.items.length === 0) throw new Error('a tab drew nothing while its store answered with data')
 }
 
-// 14. a build where nothing answers at all says so, and says which store answered with what
+// 14. a build where nothing answers at all says so, with the shape of every source it read
 guildWorld = () => ({ n1: { id: 'n1', name: 'No Emoji', emojis: [] } })
 emojiWorld = () => ({})
-const emptyLogs = logs.length
-const buildsBeforeEmpty = pickerPushes().filter((entry) => entry.tab === 'emojis' && entry.replace === true).length
+const emptyStartedAt = Date.now()
 const empty = await collectTab('emojis')
+const emptyTook = Date.now() - emptyStartedAt
 if (empty.items.length !== 0) throw new Error('an empty store drew tiles')
-// It reads once, says it drew nothing, reads again, and only then says the tab is empty.
-if (
-	!(await waitFor(
-		() => pickerPushes().filter((entry) => entry.tab === 'emojis' && entry.replace === true).length >= buildsBeforeEmpty + 2,
-		5000,
-	))
-) {
-	throw new Error('an empty tab was not read again')
-}
+if (empty.build.length !== 1) throw new Error(`an empty tab pushed ${empty.build.length} builds`)
+if (emptyTook > 900) throw new Error(`an empty tab took ${emptyTook}ms to say so`)
 
 // 11. the settings page renders
 const outer = plugin.SettingsComponent({ api: { jsonStorage: storage } })
@@ -572,10 +592,12 @@ if (!copyLogButton) throw new Error('the settings page has no Copy log button')
 await copyLogButton()
 await new Promise((resolve) => setTimeout(resolve, 200))
 const copied = clipboard.join('\n')
-if (!copied.includes('drew nothing on the first read')) {
-	throw new Error(`the empty first read is not in the log he copies: ${copied.slice(-400)}`)
+if (!copied.includes('by guild id')) {
+	throw new Error(`the per-source counts are not in the log he copies: ${copied.slice(-400)}`)
 }
-if (!copied.includes('is empty')) throw new Error('an empty tab does not say why in the log he copies')
+if (!copied.includes('is empty') || !copied.includes('the next open reads the stores again')) {
+	throw new Error('an empty tab does not say why in the log he copies')
+}
 
 // 7. stopping takes the poll loops down with it
 for (const fn of cleanups) fn()
@@ -586,7 +608,7 @@ if (pushes.length !== before) throw new Error('the plugin kept pushing after it 
 console.log('panel ok: emoji link, sticker link, raw token, sticker item, animated token, code span, picker tiles, settings page, stop')
 console.log(`picker: ${emojiBatches.length} emoji batches in ${firstTiles}ms, ${stickerBatches.length} sticker batches`)
 console.log(
-	`picker shapes ok: collections, camelCase stickers, a cold store read again; big fixture ${bigEmojiTab.items.length} emoji + ${bigStickerTab.items.length} stickers over ${bigEmojiTab.servers} servers`,
+	`picker shapes ok: collections, camelCase stickers, a store only readable by guild id, a cold store drawn at once; big fixture ${bigEmojiTab.items.length} emoji + ${bigStickerTab.items.length} stickers over ${bigEmojiTab.servers} servers`,
 )
 console.log('rows:', labels.slice(0, 8).join(' | '))
 console.log('push payload:', JSON.stringify(push.messages.map((m) => ({ text: m.text, images: m.images })), null, 1))

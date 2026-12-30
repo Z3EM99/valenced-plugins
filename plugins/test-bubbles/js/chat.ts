@@ -740,8 +740,6 @@ function pinnedChat(): { id: string; messages: Any[]; stamp: string } | null {
 const EMOJI_PER_GUILD = 80
 const STICKER_PER_GUILD = 40
 const CHUNK_ITEMS = 400
-/** How long to wait before reading the stores again when a tab came back empty. */
-const PICKER_RETRY_MS = 1500
 
 function storeNamed(name: string): Any | null {
 	try {
@@ -833,31 +831,46 @@ function toRecord(value: unknown): Any {
 
 const EMOJI_STORES = ['EmojiStore', 'GuildEmojiStore', 'ExpressionStore']
 
+/** How many emoji a store's answer holds for these guilds, looked up by id and through a walked record. */
+function emojiCountFor(store: Any, byGuild: Any, guilds: Any[]): number {
+	let count = 0
+	for (const guild of guilds) {
+		const guildId = String(guild?.id ?? '')
+		if (!guildId) continue
+		const entry = store?.[guildId] ?? byGuild?.[guildId]
+		count += toList(entry?.emojis ?? entry).length
+	}
+	return count
+}
+
 /**
- * Every emoji the client holds per guild, keyed by guild id, and which store answered.
+ * The emoji store, read the way 1.0.5 read it: by guild id, straight off the object the store hands
+ * back.
  *
- * The store answers with a plain object of guilds on every build so far and with a Map on a few, so
- * both are read into one record keyed by guild id before anything looks a guild up in it. `raw` is
- * kept for the log, which prints the shape the store actually answered in, and the name of the store
- * that answered is printed too, so a build that names it differently says so instead of going quiet.
+ * That is the path that drew 2480 emoji on his phone, and it is the primary one here, because his
+ * store answers with an object that enumerates nothing: `Object.keys` on it is empty and walking it
+ * finds no guilds at all, while `store[guildId]` hands back that guild's `{ emojis: [...] }`. A
+ * record walked out of the store is kept beside it for the builds that do enumerate, and the log
+ * prints both counts, so a store that answers only one way says which.
  */
-function readEmojiStore(): { byGuild: Any; raw: unknown; from: string } {
-	let empty: { byGuild: Any; raw: unknown; from: string } | null = null
+function pickEmojiStore(guilds: Any[]): { store: Any; byGuild: Any; from: string } {
+	let first: { store: Any; byGuild: Any; from: string } | null = null
 	for (const storeName of EMOJI_STORES) {
-		const store = storeNamed(storeName)
-		if (!store || typeof (store as Any).getGuilds !== 'function') continue
+		const named = storeNamed(storeName)
+		if (!named || typeof (named as Any).getGuilds !== 'function') continue
 		let raw: Any = null
 		try {
-			raw = (store as Any).getGuilds() ?? {}
+			raw = (named as Any).getGuilds() ?? null
 		} catch (error) {
 			noteError(`${storeName}.getGuilds`, error)
 			continue
 		}
-		const answer = { byGuild: toRecord(raw), raw, from: `${storeName}.getGuilds` }
-		if (Object.keys(answer.byGuild).length > 0) return answer
-		empty = answer
+		if (!raw) continue
+		const answer = { store: raw, byGuild: toRecord(raw), from: `${storeName}.getGuilds` }
+		if (emojiCountFor(answer.store, answer.byGuild, guilds) > 0) return answer
+		first = first ?? answer
 	}
-	return empty ?? { byGuild: {}, raw: null, from: 'no emoji store answered' }
+	return first ?? { store: null, byGuild: {}, from: 'no emoji store answered' }
 }
 
 /**
@@ -866,9 +879,9 @@ function readEmojiStore(): { byGuild: Any; raw: unknown; from: string } {
  * Read as a union and de-duplicated by id, because a build may put a guild's emoji on the guild, in
  * the store, or in both, and an emoji that exists in either place should be drawn.
  */
-function emojisOfGuild(guild: Any, cached: Any): Any[] {
+function emojisOfGuild(guild: Any, emojiStore: { store: Any; byGuild: Any }): Any[] {
 	const guildId = String(guild?.id ?? '')
-	const entry = cached?.[guildId]
+	const entry = emojiStore?.store?.[guildId] ?? emojiStore?.byGuild?.[guildId]
 	const out: Any[] = []
 	const seen = new Set<string>()
 	for (const emoji of [...toList(guild?.emojis), ...toList(entry?.emojis ?? entry)]) {
@@ -977,8 +990,9 @@ export async function pushPickerTab(tab: string): Promise<void> {
 		sources: string
 	}> => {
 		const guilds = guildObjects()
-		const emojiStore = wantStickers ? { byGuild: {} as Any, raw: null, from: '' } : readEmojiStore()
-		const cached = emojiStore.byGuild
+		const emojiStore = wantStickers
+			? { store: null as Any, byGuild: {} as Any, from: '' }
+			: pickEmojiStore(guilds)
 		const stickers = wantStickers ? allStickers() : { list: [] as Any[], from: '' }
 		const stickersByGuild = new Map<string, Any[]>()
 		for (const sticker of stickers.list) {
@@ -1014,15 +1028,17 @@ export async function pushPickerTab(tab: string): Promise<void> {
 		}
 
 		let onGuild = 0
-		let inStore = 0
+		let byId = 0
+		let inRecord = 0
 		for (const guild of guilds) {
 			const guildId = String(guild?.id ?? '')
 			if (!guildId) continue
 			let kept = 0
 			if (!wantStickers) {
 				onGuild += toList(guild?.emojis).length
-				inStore += toList(cached?.[guildId]?.emojis ?? cached?.[guildId]).length
-				for (const emoji of emojisOfGuild(guild, cached)) {
+				byId += toList(emojiStore.store?.[guildId]?.emojis ?? emojiStore.store?.[guildId]).length
+				inRecord += toList(emojiStore.byGuild?.[guildId]?.emojis ?? emojiStore.byGuild?.[guildId]).length
+				for (const emoji of emojisOfGuild(guild, emojiStore)) {
 					const id = String(emoji?.id ?? '')
 					const name = String(emoji?.name ?? '')
 					if (!id || !name || kept >= EMOJI_PER_GUILD) continue
@@ -1055,17 +1071,11 @@ export async function pushPickerTab(tab: string): Promise<void> {
 		}
 		const sources = wantStickers
 			? `stickers: ${stickers.from}`
-			: `emoji: on the guild ${onGuild}, in the store ${inStore}, store ${emojiStore.from} ${shapeOf(emojiStore.raw)}`
+			: `emoji: on the guild ${onGuild}, by guild id ${byId}, walked record ${inRecord}, store ${emojiStore.from} ${shapeOf(emojiStore.store)}`
 		return { sent, servers: guildRows.length, withIcon, withoutIcon, sources }
 	}
 
-	let outcome = await run()
-	if (outcome.sent === 0) {
-		// The stores may still be filling on the first read of a session; read them once more.
-		await new Promise<void>((resolve) => setTimeout(() => resolve(), PICKER_RETRY_MS))
-		log(`the ${tab} tab drew nothing on the first read (${outcome.sources}); read again`)
-		outcome = await run()
-	}
+	const outcome = await run()
 	log(
 		`the ${tab} tab sent ${outcome.sent} tiles from ${outcome.servers} servers in ${Date.now() - started}ms ` +
 			`(${outcome.withIcon} servers with a picture, ${outcome.withoutIcon} with no picture hash) (${outcome.sources})`,
@@ -1074,7 +1084,8 @@ export async function pushPickerTab(tab: string): Promise<void> {
 		const first = guildObjects()[0]
 		log(
 			`the ${tab} tab is empty: guilds ${shapeOf(storeNamed('GuildStore')?.getGuilds?.())}, ` +
-				`first guild emojis ${shapeOf(first?.emojis)} stickers ${shapeOf(first?.stickers)}`,
+				`first guild emojis ${shapeOf(first?.emojis)} stickers ${shapeOf(first?.stickers)}; ` +
+				'the next open reads the stores again',
 		)
 	}
 }
