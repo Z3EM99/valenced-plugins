@@ -5706,7 +5706,7 @@
       "author": "Z3EM_EGY",
       "icon": "WrenchIcon",
       "channels": {
-        "latest": "1.0.2"
+        "latest": "1.0.3"
       },
       "versions": {
         "1.0.0": {
@@ -5739,6 +5739,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-probe@1.0.2.zip",
           "sha256": "db1fdde90bc5dfe63c7665a1f58925096b2cf3ae56dafa01d3617610accae5cf",
           "size": 25944,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.3": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-probe@1.0.3.zip",
+          "sha256": "39d3c0d7769516b379994dab63da476643855f54fa0f5e4f4d2d51ce9dc38690",
+          "size": 28425,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
