@@ -6426,6 +6426,30 @@
         }
       }
     },
+    "com.z3em99.test-message-bubbles": {
+      "name": "Test",
+      "description": "Message Bubbles, test build: a bubble behind each message, with the custom text colour kept to your own messages by default.",
+      "author": "Z3EM_EGY",
+      "icon": "PaintPaletteIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-message-bubbles@1.0.0.zip",
+          "sha256": "bf42bd9fba1521f721b567c06c0f8aa7a0d76c5bf27729572c9c708a402181f8",
+          "size": 591354,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.timestamp-maker": {
       "name": "Timestamp Maker",
       "description": "A /timestamp command with a popup to build a Discord timestamp: pick the date and time, choose from all 7 styles, add text, then send, insert or copy it. Type @time in a message for a quick one.",
