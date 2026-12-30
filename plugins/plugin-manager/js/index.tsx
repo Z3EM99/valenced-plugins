@@ -20,7 +20,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage, plugin }) {
 		bind(jsonStorage)
-		log('Plugin Manager 1.0.2 started')
+		log('Plugin Manager 1.0.3 started')
 
 		cleanup(() => bind(null))
 
