@@ -106,6 +106,30 @@ export function stickerPicture(link: StickerLink): string {
 	return `https://cdn.discordapp.com/stickers/${link.id}.${link.extension}?size=160`
 }
 
+/** One tile in the panel's picker: what to draw, and the exact text a tap sends. */
+export interface PickerItem {
+	id: string
+	name: string
+	picture: string
+	send: string
+}
+
+/**
+ * The emoji as an account without Nitro has to send it: a markdown link to its picture.
+ *
+ * This is the shape Fake Nitro puts on the wire, and the one parseEmojiUrl above reads back out, so
+ * what the picker sends is what the panel draws and what Discord shows.
+ */
+export function emojiSendLink(emoji: { id: string; name: string }): string {
+	const name = emoji.name || 'emoji'
+	return `[${name}](https://cdn.discordapp.com/emojis/${emoji.id}.webp?size=48&name=${encodeURIComponent(name)})`
+}
+
+/** The sticker as an account without Nitro has to send it: a plain link to the sticker itself. */
+export function stickerSendLink(sticker: { id: string; extension: string }): string {
+	return `https://media.discordapp.net/stickers/${sticker.id}.${sticker.extension}?size=160`
+}
+
 /**
  * One pass over the line, so the pictures stay in the order they appear.
  *

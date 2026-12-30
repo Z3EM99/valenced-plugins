@@ -101,6 +101,27 @@ const Stores = {
 	UserStore: { getCurrentUser: () => ({ id: 'u1', username: 'me' }) },
 	ReadStateStore: { getReadState: () => ({ lastMessageId: 'm5' }) },
 	FluxDispatcher: { subscribe: () => () => {}, dispatch: () => {} },
+	// What the picker reads: every guild's emoji, and every guild sticker.
+	EmojiStore: {
+		getGuilds: () => ({
+			g1: {
+				emojis: [
+					{ id: '111111111111111111', name: 'pepe', animated: false },
+					{ id: '222222222222222222', name: 'catjam', animated: true },
+				],
+			},
+			g2: { emojis: [{ id: '333333333333333333', name: 'wave', animated: false }] },
+		}),
+	},
+	StickersStore: {
+		getAllGuildStickers: () =>
+			new Map([
+				['444444444444444444', { id: '444444444444444444', name: 'cat', format_type: 1, available: true }],
+				['555555555555555555', { id: '555555555555555555', name: 'party', format_type: 4, available: true }],
+				['666666666666666666', { id: '666666666666666666', name: 'lottie', format_type: 3, available: true }],
+				['777777777777777777', { id: '777777777777777777', name: 'gone', format_type: 1, available: false }],
+			]),
+	},
 }
 
 function nativeAnswer(method) {
@@ -222,7 +243,34 @@ find((m) => m.text.includes(`\`${EMOJI_LINK}\``), 'the code span')
 const wrapped = push.messages.find((m) => m.images.includes('https://cdn.discordapp.com/stickers/987654321098765432.png?size=160') && !m.text.includes('['))
 if (!wrapped) throw new Error('a markdown sticker link was not drawn')
 
-// 6. the settings page renders
+// 7. the picker's tiles: every guild emoji, and every sticker, each with the text a tap sends
+const tiles = push.emojis ?? []
+const stickerTiles = push.stickers ?? []
+if (tiles.length !== 3) throw new Error(`the picker offers ${tiles.length} emoji, wanted 3`)
+const catjam = tiles.find((tile) => tile.name === 'catjam')
+if (!catjam) throw new Error('the animated emoji is not in the picker')
+if (catjam.picture !== 'https://cdn.discordapp.com/emojis/222222222222222222.gif?size=48') {
+	throw new Error(`an animated emoji draws from: ${catjam.picture}`)
+}
+if (catjam.send !== '[catjam](https://cdn.discordapp.com/emojis/222222222222222222.webp?size=48&name=catjam)') {
+	throw new Error(`an emoji sends as: ${catjam.send}`)
+}
+if (tiles.find((tile) => tile.name === 'wave')?.send !== '[wave](https://cdn.discordapp.com/emojis/333333333333333333.webp?size=48&name=wave)') {
+	throw new Error('a plain emoji is not sent as the Fake Nitro link')
+}
+if (stickerTiles.length !== 2) throw new Error(`the picker offers ${stickerTiles.length} stickers, wanted 2`)
+const catSticker = stickerTiles.find((tile) => tile.name === 'cat')
+if (!catSticker) throw new Error('the sticker is not in the picker')
+if (catSticker.send !== 'https://media.discordapp.net/stickers/444444444444444444.png?size=160') {
+	throw new Error(`a sticker sends as: ${catSticker.send}`)
+}
+if (stickerTiles.find((tile) => tile.name === 'party')?.send !== 'https://media.discordapp.net/stickers/555555555555555555.gif?size=160') {
+	throw new Error('a gif sticker should send as a gif')
+}
+if (stickerTiles.some((tile) => tile.name === 'lottie')) throw new Error('a Lottie sticker has no still picture to draw')
+if (stickerTiles.some((tile) => tile.name === 'gone')) throw new Error('an unavailable sticker should not be offered')
+
+// 8. the settings page renders
 const outer = plugin.SettingsComponent({ api: { jsonStorage: storage } })
 // The page is a component wrapped once: call it the way the client would render it.
 const page = typeof outer?.type === 'function' ? outer.type(outer.props) : outer
@@ -248,7 +296,8 @@ const before = pushes.length
 await new Promise((resolve) => setTimeout(resolve, 120))
 if (pushes.length !== before) throw new Error('the plugin kept pushing after it stopped')
 
-console.log('panel ok: emoji link, sticker link, raw token, sticker item, animated token, code span, settings page, stop')
+console.log('panel ok: emoji link, sticker link, raw token, sticker item, animated token, code span, picker tiles, settings page, stop')
+console.log(`picker: ${tiles.length} emoji, ${stickerTiles.length} stickers`)
 console.log('rows:', labels.slice(0, 8).join(' | '))
 console.log('push payload:', JSON.stringify(push.messages.map((m) => ({ text: m.text, images: m.images })), null, 1))
 process.exit(0)

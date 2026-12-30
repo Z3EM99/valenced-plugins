@@ -5,7 +5,16 @@ import * as DiscordFinders from '@valenced/discord/utils/modules/finders'
 import { lookupModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import type { Drawn } from './expressions'
-import { draw, signatureText, stickerPictures } from './expressions'
+import {
+	draw,
+	emojiPicture,
+	emojiSendLink,
+	stickerPicture,
+	stickerSendLink,
+	signatureText,
+	stickerPictures,
+} from './expressions'
+import type { PickerItem } from './expressions'
 import { log, noteError } from './log'
 import { call, restoreDraft, setPanelNote } from './native'
 import { settings } from './store'
@@ -39,6 +48,7 @@ let pushInFlight = false
 let groupSkipLogged = false
 let dmsBridgeWarned = false
 let lastDmList = ''
+let lastPickerPrint = ''
 
 // The conversation he picked from the panel's list. While it is set the bubble stays on it: a
 // message somewhere else shows in the count, not by pulling the panel off the chat he chose.
@@ -714,6 +724,94 @@ function pinnedChat(): { id: string; messages: Any[]; stamp: string } | null {
 }
 
 /**
+ * The tiles the panel's picker offers: the server emoji and stickers from Discord's own stores.
+ *
+ * EmojiStore answers getGuilds() as {guildId: {emojis: [...]}}, which is the shape expression-utils
+ * reads too. The sticker store is asked for every guild sticker, and a Lottie sticker is left out
+ * because there is no still picture to draw for it.
+ *
+ * Every call is optional-chained and caught: a build that names these differently gives an empty
+ * picker and one line in the log, never a broken panel. Each tile carries the picture to draw and
+ * the exact text a tap sends, so the native half does not have to know either shape.
+ */
+const EMOJI_TILES = 120
+const STICKER_TILES = 60
+
+function storeNamed(name: string): Any | null {
+	try {
+		return (Stores as Any)?.[name] ?? null
+	} catch {
+		return null
+	}
+}
+
+export function pickerEmojis(): PickerItem[] {
+	const out: PickerItem[] = []
+	const seen = new Set<string>()
+	try {
+		const guilds = storeNamed('EmojiStore')?.getGuilds?.() ?? {}
+		for (const guild of Object.values(guilds) as Any[]) {
+			const list = Array.isArray(guild?.emojis) ? guild.emojis : []
+			for (const emoji of list) {
+				const id = String(emoji?.id ?? '')
+				const name = String(emoji?.name ?? '')
+				if (!id || !name || seen.has(id)) continue
+				seen.add(id)
+				out.push({
+					id,
+					name,
+					picture: emojiPicture({ id, name, animated: emoji?.animated === true }),
+					send: emojiSendLink({ id, name }),
+				})
+			}
+		}
+	} catch (error) {
+		noteError('reading the emoji store', error)
+	}
+	out.sort((left, right) => left.name.localeCompare(right.name))
+	return out.slice(0, EMOJI_TILES)
+}
+
+export function pickerStickers(): PickerItem[] {
+	const out: PickerItem[] = []
+	const seen = new Set<string>()
+	try {
+		const store = storeNamed('StickersStore') ?? storeNamed('StickerStore')
+		const all = store?.getAllGuildStickers?.() ?? store?.getGuildStickers?.() ?? null
+		const list: Any[] = Array.isArray(all)
+			? all
+			: all && typeof all === 'object'
+				? Array.from((all as Map<string, Any>).values())
+				: []
+		for (const sticker of list) {
+			const id = String(sticker?.id ?? '')
+			const name = String(sticker?.name ?? '')
+			const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
+			if (!id || !name || seen.has(id)) continue
+			// 3 is a Lottie sticker: nothing still to draw in a tile.
+			if (format === 3) continue
+			if (sticker?.available === false) continue
+			seen.add(id)
+			const extension = format === 4 ? 'gif' : 'png'
+			out.push({
+				id,
+				name,
+				picture: stickerPicture({ id, extension }),
+				send: stickerSendLink({ id, extension }),
+			})
+		}
+	} catch (error) {
+		noteError('reading the sticker store', error)
+	}
+	out.sort((left, right) => left.name.localeCompare(right.name))
+	return out.slice(0, STICKER_TILES)
+}
+
+function pickerLists(): { emojis: PickerItem[]; stickers: PickerItem[] } {
+	return { emojis: pickerEmojis(), stickers: pickerStickers() }
+}
+
+/**
  * The DM list the panel offers: every one-to-one DM, newest activity first, with the picture, the
  * name and the unread count. Group channels are left out, the same as the picker itself.
  */
@@ -913,11 +1011,23 @@ export async function pushChatToNative(): Promise<void> {
 	// The poll runs every few seconds and the chat mostly does not change. A push carries up to a
 	// hundred messages, so an unchanged chat is not pushed at all: that keeps the bridge quiet and
 	// the panel from rebuilding itself for nothing.
+	// The picker's tiles ride along with the chat, so the panel never asks for them separately. The
+	// counts and the first id stand in for the whole list in the signature: a server that gains an
+	// emoji pushes once, and nothing else moves.
+	const picker = pickerLists()
+	const pickerPrint =
+		`${picker.emojis.length}:${picker.emojis[0]?.id ?? ''}` +
+		`:${picker.stickers.length}:${picker.stickers[0]?.id ?? ''}`
+	if (pickerPrint !== lastPickerPrint) {
+		lastPickerPrint = pickerPrint
+		log(`the picker offers ${picker.emojis.length} emoji and ${picker.stickers.length} stickers`)
+	}
+
 	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
 	const signature =
 		`${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${memberAvatars.join(',')}|` +
 		`${[...senderAvatars.values()].join(',')}|` +
-		`${Math.min(unread, 99)}|${recent.length}|${newestId}|${unsent.map((sent) => sent.text).join('\u0002')}`
+		`${Math.min(unread, 99)}|${recent.length}|${newestId}|${pickerPrint}|${unsent.map((sent) => sent.text).join('\u0002')}`
 	if (signature === lastPush) {
 		// One line when the pushes stop, one when they start again: not one every poll.
 		if (!pushPaused) {
@@ -948,6 +1058,9 @@ export async function pushChatToNative(): Promise<void> {
 			avatarUrl,
 			myAvatarUrl,
 			memberAvatars,
+			// The picker's tiles: the panel draws them, and a tap sends the `send` text as it is.
+			emojis: picker.emojis,
+			stickers: picker.stickers,
 			newest: newestId,
 			unread: Math.min(unread, 99),
 			messages: recent

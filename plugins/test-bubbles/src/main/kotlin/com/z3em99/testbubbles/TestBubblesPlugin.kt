@@ -77,6 +77,9 @@ private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
 private const val STATE_FILE = "state.txt"
 
+/** How many tiles the picker puts on one line. */
+private const val PICKER_COLUMNS = 6
+
 /**
  * How long the native half waits for a word from the script before it closes the bubble.
  *
@@ -174,6 +177,21 @@ internal data class ChatMessage(
     val emojis: List<String> = emptyList(),
 )
 
+/**
+ * One tile in the panel's picker: the picture to draw, and the exact text a tap sends.
+ *
+ * The script builds both: the picture at the size the panel draws an emoji or a sticker, and the
+ * send text in the shape an account without Nitro has to use - a markdown link to the emoji's
+ * picture, a plain link to the sticker - which is the same shape expressions.ts reads back out of a
+ * message, so what a tap sends is what the panel draws.
+ */
+internal data class Expression(
+    val id: String,
+    val name: String,
+    val picture: String,
+    val send: String,
+)
+
 internal data class ChatSnapshot(
     val channelId: String,
     val channelName: String,
@@ -183,6 +201,9 @@ internal data class ChatSnapshot(
     val newest: String = "",
     val unread: Int,
     val messages: List<ChatMessage>,
+    /** The server emoji the panel's picker offers, and the stickers, both from Discord's stores. */
+    val emojis: List<Expression> = emptyList(),
+    val stickers: List<Expression> = emptyList(),
 )
 
 internal object Overlay {
@@ -213,6 +234,8 @@ internal object Overlay {
     private var avatarFor: String = ""
     private var pendingSend: String? = null
     private var panelOpen = false
+    private var pickerEmojis: List<Expression> = emptyList()
+    private var pickerStickers: List<Expression> = emptyList()
     private var sizeDp = BUBBLE_DP
     private var badge = true
     private var hideRequested = false
@@ -365,6 +388,10 @@ internal object Overlay {
 
         val previous = chat
         chat = parsed
+        if (parsed.emojis.isNotEmpty() || parsed.stickers.isNotEmpty()) {
+            pickerEmojis = parsed.emojis
+            pickerStickers = parsed.stickers
+        }
         if (previous?.channelId != parsed.channelId) {
             note("chat updated: ${parsed.messages.size} messages")
         }
@@ -398,6 +425,7 @@ internal object Overlay {
             bubbleView?.setUnread(parsed.unread)
             bubbleView?.invalidate()
             if (panelOpen && changed) panelView?.show(parsed, avatar, myAvatar)
+            panelView?.setExpressions(pickerEmojis, pickerStickers)
             updateVisibility()
         }
 
@@ -608,6 +636,8 @@ internal object Overlay {
             newest = root.optString("newest", ""),
             unread = root.optInt("unread", 0),
             messages = messages,
+            emojis = expressionsOf(root.optJSONArray("emojis")),
+            stickers = expressionsOf(root.optJSONArray("stickers")),
         )
     }
 
@@ -1849,6 +1879,7 @@ internal object Overlay {
             // The look is sent by the script at start now, and its background picture with it; a panel
             // opened after a restart used to come up without either until the settings page was opened.
             view.setPicture(panelPicture)
+            view.setExpressions(pickerEmojis, pickerStickers)
             view.setNote(panelNote)
             view.show(chat, avatar, myAvatar)
 
@@ -2492,6 +2523,26 @@ internal fun stringsOf(array: JSONArray?): List<String> {
     return values
 }
 
+/** The picker's tiles, as the script sends them: a picture and the text a tap sends, or nothing. */
+internal fun expressionsOf(array: JSONArray?): List<Expression> {
+    if (array == null) return emptyList()
+    val out = ArrayList<Expression>(array.length())
+    for (index in 0 until array.length()) {
+        val item = array.optJSONObject(index) ?: continue
+        val send = item.optString("send", "")
+        if (send.isEmpty()) continue
+        out.add(
+            Expression(
+                id = item.optString("id", ""),
+                name = item.optString("name", ""),
+                picture = item.optString("picture", ""),
+                send = send,
+            ),
+        )
+    }
+    return out
+}
+
 /** Pictures the panel draws: fetched once, kept, and handed back on the main thread. */
 internal object Pictures {
     // Keyed by url with a byte budget rather than a count: a chat with pictures in it throws away
@@ -2591,6 +2642,18 @@ internal class PanelView(
 	private var warning: TextView? = null
 	private var sendReady = true
 	private var decorating = false
+	// The picker: a card above the field, opened from the smiley button, with a search box, the
+	// Emojis / Stickers switch and a six-across grid of the server's own emoji and stickers.
+	private var picker: LinearLayout? = null
+	private var search: EditText? = null
+	private var grid: LinearLayout? = null
+	private var pillEmojis: TextView? = null
+	private var pillStickers: TextView? = null
+	private var smiley: TextView? = null
+	private var pickerTab = "emojis"
+	private var pickerEmojis: List<Expression> = emptyList()
+	private var pickerStickers: List<Expression> = emptyList()
+	private var gridBuilt = false
 
 	init {
 		orientation = VERTICAL
@@ -2760,6 +2823,15 @@ internal class PanelView(
 		scrollParams.topMargin = (8 * density).toInt()
 		addView(scroller, scrollParams)
 
+		// The picker sits between the messages and the field, the way the approved drawing has it:
+		// it takes its room from the message list above it, so nothing is covered up.
+		val sheet = buildPicker()
+		picker = sheet
+		gridBuilt = false
+		val sheetParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+		sheetParams.topMargin = (6 * density).toInt()
+		addView(sheet, sheetParams)
+
 		val row = LinearLayout(context)
 		row.orientation = HORIZONTAL
 		row.gravity = Gravity.CENTER_VERTICAL
@@ -2809,8 +2881,24 @@ internal class PanelView(
 		})
 		field = input
 
-		// The field takes the width the Send button leaves, with nothing between them.
+		// The field takes the width the buttons leave: the smiley opens the picker, Send sends.
 		row.addView(input, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+		val faces = TextView(context)
+		faces.text = "\u263A"
+		faces.gravity = Gravity.CENTER
+		faces.setTextColor(style.text)
+		faces.textSize = 19f
+		faces.background = GradientDrawable().apply {
+			cornerRadius = 14f * density
+			setColor(0xFF35407A.toInt())
+		}
+		faces.setOnClickListener { togglePicker() }
+		smiley = faces
+		val facesParams = LayoutParams((38 * density).toInt(), (36 * density).toInt())
+		facesParams.leftMargin = (6 * density).toInt()
+		facesParams.rightMargin = (6 * density).toInt()
+		row.addView(faces, facesParams)
 
 		val button = TextView(context)
 		button.text = "Send"
@@ -2950,6 +3038,265 @@ internal class PanelView(
 	fun setSendAvailable(value: Boolean) {
 		sendReady = value
 		warning?.visibility = if (value) View.GONE else View.VISIBLE
+	}
+
+	/** A dp value in pixels. */
+	private fun dp(value: Number): Int = (value.toFloat() * density).toInt()
+
+	/**
+	 * The picker: a search box, the Emojis / Stickers switch, and a six-across grid of tiles.
+	 *
+	 * Nothing in it is filled in until the sheet is opened, and the grid is rebuilt only when it is
+	 * opened, when the tab or the search changes, or when the script sends a new list - so a hundred
+	 * pictures are not rebuilt every time a message arrives.
+	 */
+	private fun buildPicker(): LinearLayout {
+		val sheet = LinearLayout(context)
+		sheet.orientation = VERTICAL
+		sheet.visibility = View.GONE
+
+		val card = LinearLayout(context)
+		card.orientation = VERTICAL
+		card.background = GradientDrawable().apply {
+			cornerRadius = 18f * density
+			setColor(0xF21A1B1F.toInt())
+			setStroke(dp(1), 0x33FFFFFF)
+		}
+		card.setPadding(dp(10), dp(10), dp(10), dp(8))
+
+		val box = EditText(context)
+		box.hint = "Search"
+		box.setTextColor(style.text)
+		box.setHintTextColor(0x77FFFFFF)
+		box.textSize = 12f
+		box.inputType = InputType.TYPE_CLASS_TEXT
+		box.background = GradientDrawable().apply {
+			cornerRadius = 12f * density
+			setColor(0x1FFFFFFF)
+		}
+		box.setPadding(dp(10), dp(5), dp(10), dp(5))
+		box.addTextChangedListener(object : TextWatcher {
+			override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
+
+			override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {}
+
+			override fun afterTextChanged(text: Editable?) {
+				fillGrid()
+			}
+		})
+		box.setOnTouchListener { _, event ->
+			if (event.actionMasked == MotionEvent.ACTION_DOWN) onFocus(true)
+			false
+		}
+		box.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+			if (!hasFocus) onFocus(false)
+		}
+		search = box
+		card.addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+		// The switch: one pill, two halves, the chosen half lit.
+		val holder = LinearLayout(context)
+		holder.orientation = HORIZONTAL
+		holder.background = GradientDrawable().apply {
+			cornerRadius = 999f
+			setColor(0x22FFFFFF)
+		}
+		val emojis = pillButton("Emojis")
+		val stickers = pillButton("Stickers")
+		emojis.setOnClickListener {
+			pickerTab = "emojis"
+			paintPills()
+			fillGrid()
+		}
+		stickers.setOnClickListener {
+			pickerTab = "stickers"
+			paintPills()
+			fillGrid()
+		}
+		pillEmojis = emojis
+		pillStickers = stickers
+		holder.addView(emojis, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+		holder.addView(stickers, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+		val holderParams = LayoutParams(dp(136), LayoutParams.WRAP_CONTENT)
+		holderParams.gravity = Gravity.CENTER_HORIZONTAL
+		holderParams.topMargin = dp(8)
+		card.addView(holder, holderParams)
+
+		val scroller = ScrollView(context)
+		val tiles = LinearLayout(context)
+		tiles.orientation = VERTICAL
+		scroller.addView(tiles)
+		grid = tiles
+		// Two rows of tiles, the height the approved drawing gives the grid; the rest scroll.
+		val scrollerParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(80))
+		scrollerParams.topMargin = dp(8)
+		card.addView(scroller, scrollerParams)
+
+		val caption = TextView(context)
+		caption.text = "tap to send"
+		caption.gravity = Gravity.CENTER
+		caption.setTextColor(0x77FFFFFF)
+		caption.textSize = 11f
+		val captionParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+		captionParams.topMargin = dp(4)
+		card.addView(caption, captionParams)
+
+		sheet.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+		paintPills()
+		return sheet
+	}
+
+	private fun pillButton(label: String): TextView {
+		val view = TextView(context)
+		view.text = label
+		view.gravity = Gravity.CENTER
+		view.textSize = 12f
+		view.typeface = Typeface.DEFAULT_BOLD
+		view.setPadding(0, dp(6), 0, dp(6))
+		return view
+	}
+
+	private fun paintPills() {
+		val emojis = pickerTab == "emojis"
+		pillEmojis?.let {
+			it.background = GradientDrawable().apply {
+				cornerRadius = 999f
+				setColor(if (emojis) 0x4DFFFFFF else 0x00000000)
+			}
+			it.setTextColor(if (emojis) 0xFFFFFFFF.toInt() else 0x99FFFFFF.toInt())
+		}
+		pillStickers?.let {
+			it.background = GradientDrawable().apply {
+				cornerRadius = 999f
+				setColor(if (emojis) 0x00000000 else 0x4DFFFFFF)
+			}
+			it.setTextColor(if (emojis) 0x99FFFFFF.toInt() else 0xFFFFFFFF.toInt())
+		}
+	}
+
+	/** A new list from the script, or the same one again. */
+	fun setExpressions(emojis: List<Expression>, stickers: List<Expression>) {
+		if (emojis == pickerEmojis && stickers == pickerStickers) return
+		pickerEmojis = emojis
+		pickerStickers = stickers
+		if (gridBuilt) fillGrid()
+	}
+
+	private fun togglePicker() {
+		val sheet = picker ?: return
+		if (sheet.visibility == View.VISIBLE) closePicker() else openPicker()
+	}
+
+	private fun openPicker() {
+		val sheet = picker ?: return
+		if (!gridBuilt) {
+			gridBuilt = true
+			paintPills()
+			fillGrid()
+		}
+		// The keyboard would sit on top of the sheet, so it goes before the sheet comes up.
+		dropKeyboard()
+		sheet.visibility = View.VISIBLE
+		sheet.post {
+			sheet.translationY = sheet.height.toFloat()
+			sheet.alpha = 0.6f
+			sheet.animate().translationY(0f).alpha(1f).setDuration(170).start()
+		}
+	}
+
+	private fun closePicker() {
+		val sheet = picker ?: return
+		if (sheet.visibility != View.VISIBLE) return
+		sheet.animate()
+			.translationY(sheet.height.toFloat())
+			.alpha(0.4f)
+			.setDuration(130)
+			.withEndAction {
+				sheet.visibility = View.GONE
+				sheet.translationY = 0f
+				sheet.alpha = 1f
+			}
+			.start()
+	}
+
+	/** The grid for the tab and the search as they are right now. */
+	private fun fillGrid() {
+		val host = grid ?: return
+		host.removeAllViews()
+		val query = search?.text?.toString()?.trim().orEmpty()
+		val all = if (pickerTab == "stickers") pickerStickers else pickerEmojis
+		val shown = if (query.isEmpty()) all else all.filter { it.name.contains(query, ignoreCase = true) }
+		if (shown.isEmpty()) {
+			val empty = TextView(context)
+			empty.text = if (all.isEmpty()) "Nothing from your servers yet" else "Nothing matches"
+			empty.setTextColor(0x88FFFFFF.toInt())
+			empty.textSize = 12f
+			empty.gravity = Gravity.CENTER
+			host.addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, dp(60)))
+			return
+		}
+		var line: LinearLayout? = null
+		for ((index, item) in shown.withIndex()) {
+			if (index % PICKER_COLUMNS == 0) {
+				val next = LinearLayout(context)
+				next.orientation = HORIZONTAL
+				host.addView(next, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+				line = next
+			}
+			line?.addView(tile(item), LayoutParams(0, dp(36), 1f))
+		}
+	}
+
+	/**
+	 * One tile: the picture, a ring while the finger is on it, and the tap that sends it.
+	 *
+	 * A tile sends at once, with no draft step, so the ring is only the finger's answer and the
+	 * sheet closes on the way out.
+	 */
+	private fun tile(item: Expression): View {
+		val holder = FrameLayout(context)
+		val plain = GradientDrawable().apply {
+			cornerRadius = 12f * density
+			setColor(0x00000000)
+		}
+		val ring = GradientDrawable().apply {
+			cornerRadius = 12f * density
+			setColor(0x33FFFFFF)
+			setStroke(dp(2), 0xFF5865F2.toInt())
+		}
+		holder.background = plain
+
+		val picture = ImageView(context)
+		picture.scaleType = ImageView.ScaleType.FIT_CENTER
+		picture.setPadding(dp(6), dp(6), dp(6), dp(6))
+		holder.addView(
+			picture,
+			FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+		)
+
+		val ready = Pictures.cached(item.picture)
+		if (ready != null) {
+			picture.setImageBitmap(ready)
+		} else if (item.picture.isNotEmpty()) {
+			Pictures.load(item.picture) { bitmap ->
+				picture.setImageBitmap(bitmap)
+				picture.requestLayout()
+			}
+		}
+
+		holder.setOnTouchListener { _, event ->
+			when (event.actionMasked) {
+				MotionEvent.ACTION_DOWN -> holder.background = ring
+				MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> holder.background = plain
+			}
+			false
+		}
+		holder.setOnClickListener {
+			if (item.send.isEmpty()) return@setOnClickListener
+			closePicker()
+			onSend(item.send)
+		}
+		return holder
 	}
 
 	private fun submit() {

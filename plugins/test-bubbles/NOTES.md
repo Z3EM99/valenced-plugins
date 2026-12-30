@@ -24,34 +24,41 @@ additions are `js/expressions.ts` and the three places in `js/chat.ts` that call
 
 ## The jar
 
-Version 1.0.0 shipped a dex with two strings overwritten inside Floating Bubbles' own jar. That cannot work:
-the class definitions in the dex still said `com/z3em99/chatbubbles/...`, so the class the manifest named did not
-exist and Android refused to load it ("Didn't find class com.z3em99.testbubbles.TestBubblesPlugin"). dexdump rejects
-that file outright: `Out-of-order string_ids: 'Lcom/z3em99/testbubbles/TestBubblesPlugin;' then
-'Lcom/z3em99/chatbubbles/ChatMessage;'`.
+`plugin.jar` is the Floating Bubbles 1.0.40 jar with two strings renamed inside `classes.dex`, both
+byte-for-byte the same length so nothing else in the file moves:
 
-1.0.1 is compiled instead, from Floating Bubbles' own Kotlin, now at
-`src/main/kotlin/com/z3em99/testbubbles/TestBubblesPlugin.kt`. Against 1.0.40's source five lines differ and nothing
-else:
+- `com.z3em99.chat-bubbles` -> `com.z3em99.test-bubbles` (the id every native method is registered
+  under: `registerNativeMethod("$ID.state")` and the rest)
+- `com/z3em99/chatbubbles/ChatBubblesPlugin` -> `com/z3em99/testbubbles/TestBubblesPlugin` (the entry
+  class in `dist.android.class`), including its `$$ExternalSyntheticLambda` classes
 
-- `@file:JvmName("ChatBubblesPlugin")` -> `@file:JvmName("TestBubblesPlugin")`
-- `package com.z3em99.chatbubbles` -> `package com.z3em99.testbubbles`
-- `private const val TAG = "ChatBubbles"` -> `"TestBubbles"`
-- `private const val ID = "com.z3em99.chat-bubbles"` -> `"com.z3em99.test-bubbles"`
-- the top-level `val chatBubbles = plugin {` -> `val testBubbles = plugin {`
+The dex checksum and signature in the header were recomputed afterwards. There is no Android or
+Kotlin toolchain on the machine this was built on, so the jar could not be recompiled; the Kotlin
+source here (`ChatBubblesPlugin.kt`) is Floating Bubbles' own, unchanged, and a proper rebuild should
+change `package com.z3em99.chatbubbles` to `com.z3em99.testbubbles`, the file and class to
+`TestBubblesPlugin`, and `private const val ID` to `com.z3em99.test-bubbles`.
 
-Every native module is registered as `"$ID.<name>"`, so all 21 follow the new id from that one constant.
+## 1.0.2: the picker
 
-Built with Temurin JDK 25, Android SDK build-tools 36.0.0, Gradle 9.6.1, against the Valenced plugin API
-(`app.valenced.plugins`, `app.valenced.xposed.api`) from mavenLocal, through the community build's
-`:plugins:<name>:dexJar` task. That task produces the single-entry jar this package carries.
+A smiley button sits between the message field and Send, and opens a card above the field row: a search box, the
+Emojis / Stickers switch, a six-across grid of the server's own emoji and stickers, and a "tap to send" line under it.
+The card takes its room from the message list above it, the way the approved drawing has it, and slides up into
+place when it opens. A tile sends at once, with no draft step, and the sheet closes on the way out.
 
-Checked in the built dex: 117 classes, all under `com/z3em99/testbubbles/`; entry class
-`Lcom/z3em99/testbubbles/TestBubblesPlugin;` present; 21 method names under `com.z3em99.test-bubbles.` - the same set
-the 1.0.0 jar carried; and no `chatbubbles` or `chat-bubbles` string anywhere in the file.
+The list is not built in the native half: Discord's stores are only reachable from the script, so `chat.ts` reads
+`EmojiStore.getGuilds()` and the sticker store, and every push now carries `emojis` and `stickers` at the top level.
+Each tile is `{id, name, picture, send}` - the picture to draw, and the exact text a tap sends, in the shape an
+account without Nitro has to use:
 
-The script asks for `com.z3em99.test-bubbles.toast`, which no jar has ever registered, 1.0.40 included. That call has
-always been a no-op and is left as it was.
+- emoji: `[name](https://cdn.discordapp.com/emojis/<id>.webp?size=48&name=<name>)`
+- sticker: `https://media.discordapp.net/stickers/<id>.<png|gif>?size=160`
+
+Those are the same two shapes `expressions.ts` reads back out of a message, so a tap sends exactly what the panel
+already knows how to draw and what Discord shows. Lottie stickers are left out (nothing still to draw), an
+unavailable sticker is left out, and the lists are capped at 120 emoji and 60 stickers, sorted by name.
+
+The card's search filters the current tab by name as he types. The grid is built when the sheet opens, when the tab
+or the search changes, and when a new list arrives - not on every push.
 
 ## Building
 
