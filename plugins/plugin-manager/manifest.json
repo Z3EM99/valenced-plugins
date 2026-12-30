@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.plugin-manager",
+	"name": "Plugin Manager",
+	"description": "Checks every installed plugin for updates from the plugins list, and does the rest in place.",
+	"author": "Z3EM_EGY",
+	"icon": "WrenchIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": "*"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
