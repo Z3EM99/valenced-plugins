@@ -33,7 +33,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Silent started')
+		log('Silent 1.0.14 started')
 
 		cleanup(() => bind(null))
 		installSilentEdit(cleanup, on('edit'))
