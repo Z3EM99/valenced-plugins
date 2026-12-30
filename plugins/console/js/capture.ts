@@ -276,6 +276,8 @@ function shapeOf(payload: unknown): string {
 
 /** A body or a response, cut to something the buffer can hold. */
 const BODY_LIMIT = 4000
+/** Above this a body is not copied at all: it is not worth stalling the app for. */
+const BODY_SKIP = 120000
 
 function clip(value: unknown, limit = BODY_LIMIT): string | undefined {
 	try {
@@ -319,6 +321,7 @@ function headerPairs(headers: unknown): Array<[string, string]> {
 function requestBodyOf(body: unknown): string | undefined {
 	try {
 		if (body === undefined || body === null) return undefined
+		if (typeof body === 'string' && body.length > BODY_SKIP) return `[${body.length} chars, not kept]`
 		return clip(body)
 	} catch {
 		return undefined
@@ -401,7 +404,10 @@ function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 													? this.getAllResponseHeaders()
 													: undefined,
 											),
-											responseBody: clip(this.responseText),
+											responseBody:
+												typeof this.responseText === 'string' && this.responseText.length > BODY_SKIP
+													? `[${this.responseText.length} chars, not kept]`
+													: clip(this.responseText),
 											ms: now() - request.at,
 										}
 										push('net', 'net', request.label, {
@@ -490,7 +496,15 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 									} catch {}
 								}
 								try {
-									const copy = typeof response?.clone === 'function' ? response.clone() : undefined
+									// Only text responses, and only small ones: reading every
+									// body would cost the app more than the line is worth.
+									const type = String(responseHeaders.find(([name]) => name.toLowerCase() === 'content-type')?.[1] ?? '')
+									const size = Number(responseHeaders.find(([name]) => name.toLowerCase() === 'content-length')?.[1] ?? 0)
+									const textual = type === '' || /json|text|javascript|xml|form-urlencoded/i.test(type)
+									const copy =
+										textual && (!size || size <= BODY_SKIP) && typeof response?.clone === 'function'
+											? response.clone()
+											: undefined
 									if (copy && typeof copy.text === 'function') {
 										copy
 											.text()

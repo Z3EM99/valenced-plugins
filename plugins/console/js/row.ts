@@ -31,6 +31,7 @@ const ANCHOR = 'ValencedThemes'
 let unregisterItems: (() => void) | undefined
 let removeFromSection: (() => void) | undefined
 let placed = false
+let complained = false
 
 function element(type: Any, props: Any): Any {
 	try {
@@ -130,12 +131,11 @@ export function installRow(cleanup: (fn: () => unknown) => unknown, wanted: () =
 	}
 
 	let tries = 0
-	let complained = false
 	let timer: ReturnType<typeof setInterval> | undefined
 	try {
 		timer = setInterval(() => {
 			try {
-				if (placed || !wanted() || ++tries > 120) {
+				if (placed || !wanted() || ++tries > 20) {
 					if (timer) clearInterval(timer)
 					timer = undefined
 					return

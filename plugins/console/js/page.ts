@@ -805,7 +805,11 @@ function ConsoleBody(props: Any): Any {
 	const entries = list()
 	const counts = countsOf(entries)
 	const needle = filter.trim().toLowerCase()
-	const visible = visibleEntries(tab, entries, needle, chip)
+	const all = visibleEntries(tab, entries, needle, chip)
+	// A phone cannot draw a whole buffer of monospace rows at once; the newest
+	// ones are the ones he is looking at.
+	const RENDER_LIMIT = 250
+	const visible = all.length > RENDER_LIMIT ? all.slice(all.length - RENDER_LIMIT) : all
 	const dropped = droppedCount()
 	const live = isLive()
 
@@ -920,7 +924,7 @@ function ConsoleBody(props: Any): Any {
 					allowFontScaling: false,
 					style: { color: palette.muted, flexShrink: 1, fontSize: 11, fontFamily: 'monospace', marginRight: 8 },
 				},
-				`${visible.length} line${visible.length === 1 ? '' : 's'}${live ? '' : ' · paused'}`,
+				`${visible.length}${all.length > visible.length ? ` of ${all.length}` : ''} line${visible.length === 1 ? '' : 's'}${live ? '' : ' · paused'}`,
 			),
 			h(View, { style: { flex: 1 } }),
 			h(
