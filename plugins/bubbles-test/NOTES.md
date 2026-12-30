@@ -1,0 +1,35 @@
+# Bubbles Test (com.z3em99.bubbles-test)
+
+A copy of Floating Bubbles under its own id and entry class, so it installs beside the real plugin.
+The real chat-bubbles is untouched at 1.0.43.
+
+## 1.0.1: real stickers through the client's own sticker path
+
+Real sticker sends failed on the real plugin: the tap reached the script and Discord answered
+"Failed to send message", then the link fallback went instead. The cause is the method, not the
+payload. This client's message actions carry a separate `sendStickers(channelId, stickerIds, _,
+extraData)` - what Discord's own sticker button uses, and what fake-nitro patches - while
+`sendMessage` builds an ordinary message from content and attachments and drops `sticker_ids`, so a
+sticker handed to it arrives as an empty message and is refused.
+
+- A real sticker now tries `sendStickers(channelId, [id], undefined, {})` first, with the id as a
+  string, then the three `sendMessage` shapes as fallbacks.
+- Every attempt logs itself: the id with its type and length, whether `sendStickers`, `sendMessage`
+  and `_sendMessage` exist on the module, the payload's keys, "is not on this build" for a missing
+  shape, "was refused: <message, code, status, retry after>" for a throw or a rejected promise, and
+  "no sticker shape took it" before the link fallback.
+- Everything from the 1.0.43 behaviour is here: the send-as setting (Links default, Real with
+  fallback) and the hide-while-Discord-is-open switch.
+
+## Identity
+
+`plugin.jar` is a real Kotlin compile under this plugin's own identity: package
+`com.z3em99.bubblestest`, entry class `com.z3em99.bubblestest.BubblesTest`, plugin field
+`bubblesTest`, every native method under `com.z3em99.bubbles-test`. It is the same Kotlin as
+chat-bubbles 1.0.43 - the two files differ only in those names.
+
+## Building
+
+    node build.mjs        # writes js/index.js
+    node harness/run.mjs  # drives the bundle against a fake client
+    ./gradlew :plugins:bubblestest:dexJar
