@@ -724,18 +724,25 @@ function pinnedChat(): { id: string; messages: Any[]; stamp: string } | null {
 }
 
 /**
- * The tiles the panel's picker offers: the server emoji and stickers from Discord's own stores.
+ * The tiles the panel's picker offers: the server emoji and stickers from Discord's own stores,
+ * every guild he is in, and nothing invented.
  *
- * EmojiStore answers getGuilds() as {guildId: {emojis: [...]}}, which is the shape expression-utils
- * reads too. The sticker store is asked for every guild sticker, and a Lottie sticker is left out
- * because there is no still picture to draw for it.
+ * Guilds come from GuildStore, so the server filter lists every server he is actually in, including
+ * the ones with no emoji of their own. Emoji come from EmojiStore.getGuilds(), which is
+ * {guildId: {emojis: [...]}}, keyed back to those guilds - an emoji whose guild is not in GuildStore
+ * is kept and filed under its own guildId rather than dropped.
  *
- * Every call is optional-chained and caught: a build that names these differently gives an empty
- * picker and one line in the log, never a broken panel. Each tile carries the picture to draw and
- * the exact text a tap sends, so the native half does not have to know either shape.
+ * Stickers are the awkward one: the store and the method that answers them are not the same on every
+ * build, so a chain is tried - StickersStore, StickerStore, GuildStickersStore, then each guild's own
+ * `stickers` list - and whatever comes back is flattened, because the answer may be a flat map, a
+ * map of guilds to maps of stickers, or an array. Every name tried is logged when nothing answers,
+ * so an empty sticker tab says why instead of saying nothing.
+ *
+ * Each tile carries the picture to draw and the exact text a tap sends, so the native half never has
+ * to know either shape.
  */
-const EMOJI_TILES = 120
-const STICKER_TILES = 60
+const EMOJI_TILES = 240
+const STICKER_TILES = 120
 
 function storeNamed(name: string): Any | null {
 	try {
@@ -745,25 +752,56 @@ function storeNamed(name: string): Any | null {
 	}
 }
 
-export function pickerEmojis(): PickerItem[] {
-	const out: PickerItem[] = []
+/** Every guild he is in, in the order the client lists them. */
+export function pickerGuilds(): { id: string; name: string }[] {
+	const out: { id: string; name: string }[] = []
 	const seen = new Set<string>()
 	try {
-		const guilds = storeNamed('EmojiStore')?.getGuilds?.() ?? {}
-		for (const guild of Object.values(guilds) as Any[]) {
-			const list = Array.isArray(guild?.emojis) ? guild.emojis : []
-			for (const emoji of list) {
-				const id = String(emoji?.id ?? '')
-				const name = String(emoji?.name ?? '')
-				if (!id || !name || seen.has(id)) continue
-				seen.add(id)
-				out.push({
-					id,
-					name,
-					picture: emojiPicture({ id, name, animated: emoji?.animated === true }),
-					send: emojiSendLink({ id, name }),
-				})
-			}
+		const guilds = storeNamed('GuildStore')?.getGuilds?.() ?? {}
+		const list: Any[] = Array.isArray(guilds) ? guilds : (Object.values(guilds) as Any[])
+		for (const guild of list) {
+			const id = String(guild?.id ?? '')
+			if (!id || seen.has(id)) continue
+			seen.add(id)
+			out.push({ id, name: String(guild?.name ?? '') || 'Server' })
+		}
+	} catch (error) {
+		noteError('reading the guild store', error)
+	}
+	return out
+}
+
+/** Every emoji Discord knows, filed under the guild it belongs to. */
+export function pickerEmojis(guilds = pickerGuilds()): PickerItem[] {
+	const out: PickerItem[] = []
+	const seen = new Set<string>()
+	const add = (emoji: Any, guildId: string): void => {
+		const id = String(emoji?.id ?? '')
+		const name = String(emoji?.name ?? '')
+		if (!id || !name || seen.has(id)) return
+		seen.add(id)
+		out.push({
+			id,
+			name,
+			guild: guildId,
+			picture: emojiPicture({ id, name, animated: emoji?.animated === true }),
+			send: emojiSendLink({ id, name }),
+		})
+	}
+	try {
+		const perGuild = storeNamed('EmojiStore')?.getGuilds?.() ?? {}
+		const known = new Set(guilds.map((guild) => guild.id))
+		for (const guild of guilds) {
+			const entry = perGuild?.[guild.id]
+			const list = Array.isArray(entry?.emojis) ? entry.emojis : []
+			for (const emoji of list) add(emoji, guild.id)
+		}
+		// An emoji filed under a guild GuildStore did not give us is still his, so it stays, under
+		// its own guild id.
+		for (const [guildId, entry] of Object.entries(perGuild ?? {}) as [string, Any][]) {
+			if (known.has(guildId)) continue
+			const list = Array.isArray(entry?.emojis) ? entry.emojis : []
+			for (const emoji of list) add(emoji, guildId)
 		}
 	} catch (error) {
 		noteError('reading the emoji store', error)
@@ -772,43 +810,102 @@ export function pickerEmojis(): PickerItem[] {
 	return out.slice(0, EMOJI_TILES)
 }
 
-export function pickerStickers(): PickerItem[] {
-	const out: PickerItem[] = []
-	const seen = new Set<string>()
-	try {
-		const store = storeNamed('StickersStore') ?? storeNamed('StickerStore')
-		const all = store?.getAllGuildStickers?.() ?? store?.getGuildStickers?.() ?? null
-		const list: Any[] = Array.isArray(all)
-			? all
-			: all && typeof all === 'object'
-				? Array.from((all as Map<string, Any>).values())
-				: []
-		for (const sticker of list) {
-			const id = String(sticker?.id ?? '')
-			const name = String(sticker?.name ?? '')
-			const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
-			if (!id || !name || seen.has(id)) continue
-			// 3 is a Lottie sticker: nothing still to draw in a tile.
-			if (format === 3) continue
-			if (sticker?.available === false) continue
-			seen.add(id)
-			const extension = format === 4 ? 'gif' : 'png'
-			out.push({
-				id,
-				name,
-				picture: stickerPicture({ id, extension }),
-				send: stickerSendLink({ id, extension }),
-			})
-		}
-	} catch (error) {
-		noteError('reading the sticker store', error)
+/**
+ * Everything that looks like a sticker, out of whatever shape the store answers with: an array, a
+ * Map, a plain object of stickers, or a map of guilds to any of those.
+ */
+function flattenStickers(value: unknown, out: Any[], depth = 0): void {
+	if (!value || depth > 3 || out.length > 600) return
+	if (Array.isArray(value)) {
+		for (const item of value) flattenStickers(item, out, depth + 1)
+		return
 	}
-	out.sort((left, right) => left.name.localeCompare(right.name))
-	return out.slice(0, STICKER_TILES)
+	if (value instanceof Map) {
+		for (const item of (value as Map<unknown, unknown>).values()) flattenStickers(item, out, depth + 1)
+		return
+	}
+	if (typeof value !== 'object') return
+	const record = value as Any
+	if (record.id && record.name && (record.format_type !== undefined || record.available !== undefined || record.tags !== undefined)) {
+		out.push(record)
+		return
+	}
+	for (const item of Object.values(record)) flattenStickers(item, out, depth + 1)
 }
 
-function pickerLists(): { emojis: PickerItem[]; stickers: PickerItem[] } {
-	return { emojis: pickerEmojis(), stickers: pickerStickers() }
+const STICKER_STORES = ['StickersStore', 'StickerStore', 'GuildStickersStore', 'StickerPacksStore']
+const STICKER_METHODS = ['getAllGuildStickers', 'getGuildStickers', 'getAllStickers', 'getStickers']
+
+export function pickerStickers(): { tiles: PickerItem[]; from: string } {
+	const found: Any[] = []
+	const tried: string[] = []
+	for (const storeName of STICKER_STORES) {
+		const store = storeNamed(storeName)
+		if (!store) {
+			tried.push(`${storeName} (no such store)`)
+			continue
+		}
+		for (const method of STICKER_METHODS) {
+			if (typeof (store as Any)[method] !== 'function') continue
+			tried.push(`${storeName}.${method}`)
+			try {
+				flattenStickers((store as Any)[method](), found)
+			} catch (error) {
+				noteError(`${storeName}.${method}`, error)
+			}
+			if (found.length > 0) break
+		}
+		if (found.length > 0) break
+	}
+	if (found.length === 0) {
+		// Last source: each guild's own sticker list, where a build keeps them on the guild object.
+		tried.push('GuildStore guilds[].stickers')
+		try {
+			const guilds = storeNamed('GuildStore')?.getGuilds?.() ?? {}
+			for (const guild of Object.values(guilds) as Any[]) {
+				if (Array.isArray(guild?.stickers)) flattenStickers(guild.stickers, found)
+			}
+		} catch (error) {
+			noteError('reading stickers off the guilds', error)
+		}
+	}
+
+	const out: PickerItem[] = []
+	const seen = new Set<string>()
+	for (const sticker of found) {
+		const id = String(sticker?.id ?? '')
+		const name = String(sticker?.name ?? '')
+		const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
+		if (!id || !name || seen.has(id)) continue
+		// 3 is a Lottie sticker: nothing still to draw in a tile.
+		if (format === 3) continue
+		if (sticker?.available === false) continue
+		seen.add(id)
+		const extension = format === 4 ? 'gif' : 'png'
+		out.push({
+			id,
+			name,
+			guild: String(sticker?.guild_id ?? sticker?.guildId ?? ''),
+			picture: stickerPicture({ id, extension }),
+			send: stickerSendLink({ id, extension }),
+		})
+	}
+	out.sort((left, right) => left.name.localeCompare(right.name))
+	return {
+		tiles: out.slice(0, STICKER_TILES),
+		from: out.length > 0 ? tried[tried.length - 1] : `nothing answered: ${tried.join(', ')}`,
+	}
+}
+
+function pickerLists(): {
+	emojis: PickerItem[]
+	stickers: PickerItem[]
+	guilds: { id: string; name: string }[]
+	stickerSource: string
+} {
+	const guilds = pickerGuilds()
+	const stickers = pickerStickers()
+	return { emojis: pickerEmojis(guilds), stickers: stickers.tiles, guilds, stickerSource: stickers.from }
 }
 
 /**
@@ -1017,10 +1114,14 @@ export async function pushChatToNative(): Promise<void> {
 	const picker = pickerLists()
 	const pickerPrint =
 		`${picker.emojis.length}:${picker.emojis[0]?.id ?? ''}` +
-		`:${picker.stickers.length}:${picker.stickers[0]?.id ?? ''}`
+		`:${picker.stickers.length}:${picker.stickers[0]?.id ?? ''}` +
+		`:${picker.guilds.length}:${picker.guilds[0]?.id ?? ''}`
 	if (pickerPrint !== lastPickerPrint) {
 		lastPickerPrint = pickerPrint
-		log(`the picker offers ${picker.emojis.length} emoji and ${picker.stickers.length} stickers`)
+		log(
+			`the picker offers ${picker.emojis.length} emoji from ${picker.guilds.length} servers ` +
+				`and ${picker.stickers.length} stickers (${picker.stickerSource})`,
+		)
 	}
 
 	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
@@ -1059,8 +1160,10 @@ export async function pushChatToNative(): Promise<void> {
 			myAvatarUrl,
 			memberAvatars,
 			// The picker's tiles: the panel draws them, and a tap sends the `send` text as it is.
+			// Every server he is in comes with them, so the filter lists all of them.
 			emojis: picker.emojis,
 			stickers: picker.stickers,
+			guilds: picker.guilds,
 			newest: newestId,
 			unread: Math.min(unread, 99),
 			messages: recent

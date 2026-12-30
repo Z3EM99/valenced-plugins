@@ -113,14 +113,27 @@ const Stores = {
 			g2: { emojis: [{ id: '333333333333333333', name: 'wave', animated: false }] },
 		}),
 	},
+	// His build answered the sticker store with a map of guilds to maps of stickers, so that is the
+	// shape the fake gives: the flattener has to find the stickers inside it.
 	StickersStore: {
-		getAllGuildStickers: () =>
-			new Map([
-				['444444444444444444', { id: '444444444444444444', name: 'cat', format_type: 1, available: true }],
-				['555555555555555555', { id: '555555555555555555', name: 'party', format_type: 4, available: true }],
-				['666666666666666666', { id: '666666666666666666', name: 'lottie', format_type: 3, available: true }],
-				['777777777777777777', { id: '777777777777777777', name: 'gone', format_type: 1, available: false }],
-			]),
+		getAllGuildStickers: () => ({
+			g1: {
+				'444444444444444444': { id: '444444444444444444', name: 'cat', format_type: 1, available: true, guild_id: 'g1' },
+				'555555555555555555': { id: '555555555555555555', name: 'party', format_type: 4, available: true, guild_id: 'g1' },
+			},
+			g2: {
+				'666666666666666666': { id: '666666666666666666', name: 'lottie', format_type: 3, available: true, guild_id: 'g2' },
+				'777777777777777777': { id: '777777777777777777', name: 'gone', format_type: 1, available: false, guild_id: 'g2' },
+			},
+		}),
+	},
+	// Three servers, one of them with no emoji at all: it must still be in the list.
+	GuildStore: {
+		getGuilds: () => ({
+			g1: { id: 'g1', name: 'Alpha' },
+			g2: { id: 'g2', name: 'Beta' },
+			g3: { id: 'g3', name: 'Empty Server' },
+		}),
 	},
 }
 
@@ -270,6 +283,15 @@ if (stickerTiles.find((tile) => tile.name === 'party')?.send !== 'https://media.
 if (stickerTiles.some((tile) => tile.name === 'lottie')) throw new Error('a Lottie sticker has no still picture to draw')
 if (stickerTiles.some((tile) => tile.name === 'gone')) throw new Error('an unavailable sticker should not be offered')
 
+// 7b. every server he is in is in the list, including the one with no emoji
+const guilds = push.guilds ?? []
+if (guilds.length !== 3) throw new Error(`the picker lists ${guilds.length} servers, wanted 3`)
+if (!guilds.find((guild) => guild.name === 'Empty Server')) throw new Error('a server with no emoji is missing')
+if (guilds.find((guild) => guild.id === 'g1')?.name !== 'Alpha') throw new Error('a server came through unnamed')
+if (tiles.find((tile) => tile.name === 'pepe')?.guild !== 'g1') throw new Error('an emoji is not filed under its server')
+if (tiles.find((tile) => tile.name === 'wave')?.guild !== 'g2') throw new Error('an emoji is filed under the wrong server')
+if (catSticker.guild !== 'g1') throw new Error('a sticker is not filed under its server')
+
 // 8. the settings page renders
 const outer = plugin.SettingsComponent({ api: { jsonStorage: storage } })
 // The page is a component wrapped once: call it the way the client would render it.
@@ -297,7 +319,7 @@ await new Promise((resolve) => setTimeout(resolve, 120))
 if (pushes.length !== before) throw new Error('the plugin kept pushing after it stopped')
 
 console.log('panel ok: emoji link, sticker link, raw token, sticker item, animated token, code span, picker tiles, settings page, stop')
-console.log(`picker: ${tiles.length} emoji, ${stickerTiles.length} stickers`)
+console.log(`picker: ${tiles.length} emoji, ${stickerTiles.length} stickers, ${guilds.length} servers`)
 console.log('rows:', labels.slice(0, 8).join(' | '))
 console.log('push payload:', JSON.stringify(push.messages.map((m) => ({ text: m.text, images: m.images })), null, 1))
 process.exit(0)

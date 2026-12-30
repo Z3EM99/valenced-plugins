@@ -110,6 +110,8 @@ export function stickerPicture(link: StickerLink): string {
 export interface PickerItem {
 	id: string
 	name: string
+	/** The server the emoji or sticker belongs to; empty when the store did not say. */
+	guild: string
 	picture: string
 	send: string
 }

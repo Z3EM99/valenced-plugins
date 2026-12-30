@@ -2,7 +2,7 @@
 
 A copy of Floating Bubbles (`com.z3em99.chat-bubbles` 1.0.40) under its own plugin id, with server
 stickers and emojis drawn in the panel. Same bubble, same panel, same settings page; the only
-additions are `js/expressions.ts` and the three places in `js/chat.ts` that call it.
+additions are `js/expressions.ts` and the places in `js/chat.ts` that call it.
 
 ## What changed against Floating Bubbles 1.0.40
 
@@ -24,19 +24,34 @@ additions are `js/expressions.ts` and the three places in `js/chat.ts` that call
 
 ## The jar
 
-`plugin.jar` is the Floating Bubbles 1.0.40 jar with two strings renamed inside `classes.dex`, both
-byte-for-byte the same length so nothing else in the file moves:
+Version 1.0.0 shipped a dex with two strings overwritten inside Floating Bubbles' own jar. That cannot work:
+the class definitions in the dex still said `com/z3em99/chatbubbles/...`, so the class the manifest named did not
+exist and Android refused to load it ("Didn't find class com.z3em99.testbubbles.TestBubblesPlugin"). dexdump rejects
+that file outright: `Out-of-order string_ids: 'Lcom/z3em99/testbubbles/TestBubblesPlugin;' then
+'Lcom/z3em99/chatbubbles/ChatMessage;'`.
 
-- `com.z3em99.chat-bubbles` -> `com.z3em99.test-bubbles` (the id every native method is registered
-  under: `registerNativeMethod("$ID.state")` and the rest)
-- `com/z3em99/chatbubbles/ChatBubblesPlugin` -> `com/z3em99/testbubbles/TestBubblesPlugin` (the entry
-  class in `dist.android.class`), including its `$$ExternalSyntheticLambda` classes
+1.0.1 is compiled instead, from Floating Bubbles' own Kotlin, now at
+`src/main/kotlin/com/z3em99/testbubbles/TestBubblesPlugin.kt`. Against 1.0.40's source five lines differ and nothing
+else:
 
-The dex checksum and signature in the header were recomputed afterwards. There is no Android or
-Kotlin toolchain on the machine this was built on, so the jar could not be recompiled; the Kotlin
-source here (`ChatBubblesPlugin.kt`) is Floating Bubbles' own, unchanged, and a proper rebuild should
-change `package com.z3em99.chatbubbles` to `com.z3em99.testbubbles`, the file and class to
-`TestBubblesPlugin`, and `private const val ID` to `com.z3em99.test-bubbles`.
+- `@file:JvmName("ChatBubblesPlugin")` -> `@file:JvmName("TestBubblesPlugin")`
+- `package com.z3em99.chatbubbles` -> `package com.z3em99.testbubbles`
+- `private const val TAG = "ChatBubbles"` -> `"TestBubbles"`
+- `private const val ID = "com.z3em99.chat-bubbles"` -> `"com.z3em99.test-bubbles"`
+- the top-level `val chatBubbles = plugin {` -> `val testBubbles = plugin {`
+
+Every native module is registered as `"$ID.<name>"`, so all 21 follow the new id from that one constant.
+
+Built with Temurin JDK 25, Android SDK build-tools 36.0.0, Gradle 9.6.1, against the Valenced plugin API
+(`app.valenced.plugins`, `app.valenced.xposed.api`) from mavenLocal, through the community build's
+`:plugins:<name>:dexJar` task. That task produces the single-entry jar this package carries.
+
+Checked in the built dex: the entry class `Lcom/z3em99/testbubbles/TestBubblesPlugin;` is present, the 21 method
+names under `com.z3em99.test-bubbles.` are the same set 1.0.0 carried, and there is no `chatbubbles` or
+`chat-bubbles` string anywhere in the file.
+
+The script asks for `com.z3em99.test-bubbles.toast`, which no jar has ever registered, 1.0.40 included. That call has
+always been a no-op and is left as it was.
 
 ## 1.0.2: the picker
 
@@ -47,7 +62,7 @@ place when it opens. A tile sends at once, with no draft step, and the sheet clo
 
 The list is not built in the native half: Discord's stores are only reachable from the script, so `chat.ts` reads
 `EmojiStore.getGuilds()` and the sticker store, and every push now carries `emojis` and `stickers` at the top level.
-Each tile is `{id, name, picture, send}` - the picture to draw, and the exact text a tap sends, in the shape an
+Each tile is `{id, name, guild, picture, send}` - the picture to draw, and the exact text a tap sends, in the shape an
 account without Nitro has to use:
 
 - emoji: `[name](https://cdn.discordapp.com/emojis/<id>.webp?size=48&name=<name>)`
@@ -55,10 +70,31 @@ account without Nitro has to use:
 
 Those are the same two shapes `expressions.ts` reads back out of a message, so a tap sends exactly what the panel
 already knows how to draw and what Discord shows. Lottie stickers are left out (nothing still to draw), an
-unavailable sticker is left out, and the lists are capped at 120 emoji and 60 stickers, sorted by name.
+unavailable sticker is left out, and the lists are capped at 240 emoji and 120 stickers, sorted by name.
 
-The card's search filters the current tab by name as he types. The grid is built when the sheet opens, when the tab
-or the search changes, and when a new list arrives - not on every push.
+## 1.0.3: every server, stickers that answer, a close X, and a server filter
+
+- **Stickers.** His log said "120 emoji and 0 stickers": the store probe missed. The sticker store is now a chain -
+  StickersStore, StickerStore, GuildStickersStore, StickerPacksStore, each asked for getAllGuildStickers,
+  getGuildStickers, getAllStickers, getStickers - then each guild's own `stickers` list. Whatever answers is
+  flattened, because the answer may be a flat map, a map of guilds to maps, or an array; a map of guilds to maps is
+  what his build returns, which is why the flat-only reader found nothing. When nothing answers, the log names every
+  source it tried.
+- **Servers.** The filter list comes from GuildStore, not from the emoji store, so every server he is in is there with
+  a count, including the ones with no emoji. Emoji are filed under their guild from `EmojiStore.getGuilds()`; an emoji
+  whose guild GuildStore never mentioned keeps its own guild id rather than being dropped.
+- **Close X.** An X beside the search box closes the card, and a tap on the messages closes it too.
+- **Server filter.** A sideways-scrolling row under the pill: All, then one chip per server with its count. A chip
+  narrows the grid to that server; All goes back. A server with nothing in the tab keeps its chip and says "Nothing in
+  this server".
+- **Pictures.** His own avatar failed with "unexpected end of stream" on a link that answers fine: the loader decoded
+  straight off the socket. It now reads the whole body and decodes from memory, sends a browser User-Agent and
+  `Accept-Encoding: identity`, checks the response code and logs it, and waits 15s per read instead of 8s. The link
+  itself was checked and is healthy (HTTP 200, image/gif, 385,079 B).
+
+The selection logic lives in `PickerLogic.kt`, apart from the Android classes, and `check/PickerLogicCheck.kt` runs it
+on a plain JVM: server narrowing, search, search inside a server, All, and the chip row including a server with
+nothing in it.
 
 ## Building
 

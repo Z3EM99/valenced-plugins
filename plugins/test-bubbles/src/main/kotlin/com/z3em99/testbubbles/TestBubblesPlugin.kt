@@ -45,6 +45,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -79,6 +80,32 @@ private const val STATE_FILE = "state.txt"
 
 /** How many tiles the picker puts on one line. */
 private const val PICKER_COLUMNS = 6
+
+/** What a picture request looks like coming from a browser, which is what the file hosts expect. */
+private const val BROWSER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+
+/** The host of a url, for a log line that does not print the whole link. */
+private fun hostOf(url: String): String = try {
+    java.net.URI(url).host ?: url
+} catch (t: Throwable) {
+    url
+}
+
+/** A whole response body, up to a limit, so it can be decoded from memory rather than off the wire. */
+private fun readAll(stream: java.io.InputStream, limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val read = stream.read(buffer)
+        if (read <= 0) break
+        total += read
+        if (total > limit) break
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
 
 /**
  * How long the native half waits for a word from the script before it closes the bubble.
@@ -177,21 +204,6 @@ internal data class ChatMessage(
     val emojis: List<String> = emptyList(),
 )
 
-/**
- * One tile in the panel's picker: the picture to draw, and the exact text a tap sends.
- *
- * The script builds both: the picture at the size the panel draws an emoji or a sticker, and the
- * send text in the shape an account without Nitro has to use - a markdown link to the emoji's
- * picture, a plain link to the sticker - which is the same shape expressions.ts reads back out of a
- * message, so what a tap sends is what the panel draws.
- */
-internal data class Expression(
-    val id: String,
-    val name: String,
-    val picture: String,
-    val send: String,
-)
-
 internal data class ChatSnapshot(
     val channelId: String,
     val channelName: String,
@@ -204,6 +216,8 @@ internal data class ChatSnapshot(
     /** The server emoji the panel's picker offers, and the stickers, both from Discord's stores. */
     val emojis: List<Expression> = emptyList(),
     val stickers: List<Expression> = emptyList(),
+    /** Every server he is in, so the picker's filter lists all of them. */
+    val guilds: List<Guild> = emptyList(),
 )
 
 internal object Overlay {
@@ -236,6 +250,7 @@ internal object Overlay {
     private var panelOpen = false
     private var pickerEmojis: List<Expression> = emptyList()
     private var pickerStickers: List<Expression> = emptyList()
+    private var pickerGuilds: List<Guild> = emptyList()
     private var sizeDp = BUBBLE_DP
     private var badge = true
     private var hideRequested = false
@@ -392,6 +407,7 @@ internal object Overlay {
             pickerEmojis = parsed.emojis
             pickerStickers = parsed.stickers
         }
+        if (parsed.guilds.isNotEmpty()) pickerGuilds = parsed.guilds
         if (previous?.channelId != parsed.channelId) {
             note("chat updated: ${parsed.messages.size} messages")
         }
@@ -425,7 +441,7 @@ internal object Overlay {
             bubbleView?.setUnread(parsed.unread)
             bubbleView?.invalidate()
             if (panelOpen && changed) panelView?.show(parsed, avatar, myAvatar)
-            panelView?.setExpressions(pickerEmojis, pickerStickers)
+            panelView?.setExpressions(pickerEmojis, pickerStickers, pickerGuilds)
             updateVisibility()
         }
 
@@ -638,6 +654,7 @@ internal object Overlay {
             messages = messages,
             emojis = expressionsOf(root.optJSONArray("emojis")),
             stickers = expressionsOf(root.optJSONArray("stickers")),
+            guilds = guildsOf(root.optJSONArray("guilds")),
         )
     }
 
@@ -871,12 +888,39 @@ internal object Overlay {
             try {
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 8000
-                    readTimeout = 8000
+                    // A 385KB gif on a phone connection is not an eight second download; the read
+                    // timeout is what cut one short on his build.
+                    readTimeout = 15000
                     instanceFollowRedirects = true
                     setRequestProperty("Accept", "image/*")
+                    // A file host answers a bare Java client with a body it will not finish, and an
+                    // animated gif is exactly the case that showed up: a browser-shaped request gets
+                    // the whole picture, and no compressed transfer to cut short.
+                    setRequestProperty("User-Agent", BROWSER_AGENT)
+                    setRequestProperty("Accept-Encoding", "identity")
                 }
                 val bitmap = try {
-                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                    val code = connection.responseCode
+                    if (code !in 200..299) {
+                        last = java.io.IOException("the picture answered HTTP $code")
+                        note("picture ${hostOf(url)} answered HTTP $code")
+                        null
+                    } else {
+                        // The bytes are read into memory first and decoded from there. Decoding
+                        // straight off the socket is what threw "unexpected end of stream" on a link
+                        // that was fine: the stream closes as Skia is still reading it.
+                        val bytes = connection.inputStream.use { readAll(it, 8 * 1024 * 1024) }
+                        if (bytes.isEmpty()) {
+                            last = java.io.IOException("the picture came back empty")
+                            null
+                        } else {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size).also { decoded ->
+                                if (decoded == null) {
+                                    last = java.io.IOException("the picture decoded to nothing (${bytes.size} bytes)")
+                                }
+                            }
+                        }
+                    }
                 } finally {
                     connection.disconnect()
                 }
@@ -884,8 +928,6 @@ internal object Overlay {
                     if (attempt > 1) note("a picture came through on try $attempt")
                     return bitmap
                 }
-                // A cut-off stream decodes to nothing rather than throwing: that is a failed try too.
-                last = java.io.IOException("the picture decoded to nothing")
             } catch (t: Throwable) {
                 last = t
             }
@@ -1879,7 +1921,7 @@ internal object Overlay {
             // The look is sent by the script at start now, and its background picture with it; a panel
             // opened after a restart used to come up without either until the settings page was opened.
             view.setPicture(panelPicture)
-            view.setExpressions(pickerEmojis, pickerStickers)
+            view.setExpressions(pickerEmojis, pickerStickers, pickerGuilds)
             view.setNote(panelNote)
             view.show(chat, avatar, myAvatar)
 
@@ -2537,8 +2579,22 @@ internal fun expressionsOf(array: JSONArray?): List<Expression> {
                 name = item.optString("name", ""),
                 picture = item.optString("picture", ""),
                 send = send,
+                guild = item.optString("guild", ""),
             ),
         )
+    }
+    return out
+}
+
+/** Every server the script says he is in, in the order it sent them. */
+internal fun guildsOf(array: JSONArray?): List<Guild> {
+    if (array == null) return emptyList()
+    val out = ArrayList<Guild>(array.length())
+    for (index in 0 until array.length()) {
+        val item = array.optJSONObject(index) ?: continue
+        val id = item.optString("id", "")
+        if (id.isEmpty()) continue
+        out.add(Guild(id = id, name = item.optString("name", "").ifEmpty { "Server" }))
     }
     return out
 }
@@ -2588,12 +2644,23 @@ internal object Pictures {
             try {
                 val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                     connectTimeout = 8000
-                    readTimeout = 8000
+                    // A 385KB gif on a phone connection is not an eight second download; the read
+                    // timeout is what cut one short on his build.
+                    readTimeout = 15000
                     instanceFollowRedirects = true
                     setRequestProperty("Accept", "image/*")
+                    setRequestProperty("User-Agent", BROWSER_AGENT)
+                    setRequestProperty("Accept-Encoding", "identity")
                 }
                 val bitmap = try {
-                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                    if (connection.responseCode !in 200..299) {
+                        null
+                    } else {
+                        // Read it all, then decode: a stream decoded as it arrives is what turns a
+                        // slow or chunked response into "unexpected end of stream".
+                        val bytes = connection.inputStream.use { readAll(it, 8 * 1024 * 1024) }
+                        if (bytes.isEmpty()) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }
                 } finally {
                     connection.disconnect()
                 }
@@ -2646,6 +2713,7 @@ internal class PanelView(
 	// Emojis / Stickers switch and a six-across grid of the server's own emoji and stickers.
 	private var picker: LinearLayout? = null
 	private var search: EditText? = null
+	private var chips: LinearLayout? = null
 	private var grid: LinearLayout? = null
 	private var pillEmojis: TextView? = null
 	private var pillStickers: TextView? = null
@@ -2653,6 +2721,8 @@ internal class PanelView(
 	private var pickerTab = "emojis"
 	private var pickerEmojis: List<Expression> = emptyList()
 	private var pickerStickers: List<Expression> = emptyList()
+	private var pickerGuilds: List<Guild> = emptyList()
+	private var pickerGuild = ""
 	private var gridBuilt = false
 
 	init {
@@ -2819,6 +2889,8 @@ internal class PanelView(
 		scroller.addView(messages)
 		scroller.isFillViewport = true
 		scroll = scroller
+		// A tap on the messages is a tap outside the picker: it puts the card away.
+		scroller.setOnClickListener { closePicker() }
 		val scrollParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
 		scrollParams.topMargin = (8 * density).toInt()
 		addView(scroller, scrollParams)
@@ -3092,7 +3164,23 @@ internal class PanelView(
 			if (!hasFocus) onFocus(false)
 		}
 		search = box
-		card.addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+		// The search box and the X share a line: the X closes the card, the same as tapping outside.
+		val top = LinearLayout(context)
+		top.orientation = HORIZONTAL
+		top.gravity = Gravity.CENTER_VERTICAL
+		top.addView(box, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+		val shut = TextView(context)
+		shut.text = "\u2715"
+		shut.gravity = Gravity.CENTER
+		shut.setTextColor(0xCCFFFFFF.toInt())
+		shut.textSize = 14f
+		shut.setPadding(dp(8), dp(6), dp(4), dp(6))
+		shut.setOnClickListener { closePicker() }
+		val shutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+		shutParams.leftMargin = dp(4)
+		top.addView(shut, shutParams)
+		card.addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
 		// The switch: one pill, two halves, the chosen half lit.
 		val holder = LinearLayout(context)
@@ -3122,13 +3210,24 @@ internal class PanelView(
 		holderParams.topMargin = dp(8)
 		card.addView(holder, holderParams)
 
+		// The server filter: All, then every server he is in, scrolling sideways.
+		val filters = HorizontalScrollView(context)
+		filters.isHorizontalScrollBarEnabled = false
+		val row = LinearLayout(context)
+		row.orientation = HORIZONTAL
+		filters.addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+		chips = row
+		val filtersParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+		filtersParams.topMargin = dp(6)
+		card.addView(filters, filtersParams)
+
 		val scroller = ScrollView(context)
 		val tiles = LinearLayout(context)
 		tiles.orientation = VERTICAL
 		scroller.addView(tiles)
 		grid = tiles
 		// Two rows of tiles, the height the approved drawing gives the grid; the rest scroll.
-		val scrollerParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(80))
+		val scrollerParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(72))
 		scrollerParams.topMargin = dp(8)
 		card.addView(scroller, scrollerParams)
 
@@ -3175,10 +3274,12 @@ internal class PanelView(
 	}
 
 	/** A new list from the script, or the same one again. */
-	fun setExpressions(emojis: List<Expression>, stickers: List<Expression>) {
-		if (emojis == pickerEmojis && stickers == pickerStickers) return
+	fun setExpressions(emojis: List<Expression>, stickers: List<Expression>, guilds: List<Guild>) {
+		if (emojis == pickerEmojis && stickers == pickerStickers && guilds == pickerGuilds) return
 		pickerEmojis = emojis
 		pickerStickers = stickers
+		pickerGuilds = guilds
+		if (pickerGuild.isNotEmpty() && guilds.none { it.id == pickerGuild }) pickerGuild = ""
 		if (gridBuilt) fillGrid()
 	}
 
@@ -3219,16 +3320,49 @@ internal class PanelView(
 			.start()
 	}
 
-	/** The grid for the tab and the search as they are right now. */
+	/** The filter row for the tab on screen: All, then every server, with how much each holds. */
+	private fun paintChips() {
+		val row = chips ?: return
+		row.removeAllViews()
+		val all = if (pickerTab == "stickers") pickerStickers else pickerEmojis
+		for (choice in guildChips(all, pickerGuilds)) {
+			val chip = TextView(context)
+			chip.text = if (choice.id.isEmpty()) choice.name else "${choice.name} ${choice.count}"
+			chip.textSize = 11f
+			chip.gravity = Gravity.CENTER
+			chip.setPadding(dp(10), dp(5), dp(10), dp(5))
+			val picked = choice.id == pickerGuild
+			chip.background = GradientDrawable().apply {
+				cornerRadius = 999f
+				setColor(if (picked) 0x66FFFFFF else 0x22FFFFFF)
+			}
+			chip.setTextColor(if (picked) 0xFFFFFFFF.toInt() else 0xCCFFFFFF.toInt())
+			chip.setOnClickListener {
+				pickerGuild = choice.id
+				paintChips()
+				fillGrid()
+			}
+			val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+			params.rightMargin = dp(6)
+			row.addView(chip, params)
+		}
+	}
+
+	/** The grid for the tab, the server and the search as they are right now. */
 	private fun fillGrid() {
 		val host = grid ?: return
 		host.removeAllViews()
+		paintChips()
 		val query = search?.text?.toString()?.trim().orEmpty()
 		val all = if (pickerTab == "stickers") pickerStickers else pickerEmojis
-		val shown = if (query.isEmpty()) all else all.filter { it.name.contains(query, ignoreCase = true) }
+		val shown = shownExpressions(all, pickerGuild, query)
 		if (shown.isEmpty()) {
 			val empty = TextView(context)
-			empty.text = if (all.isEmpty()) "Nothing from your servers yet" else "Nothing matches"
+			empty.text = when {
+				all.isEmpty() -> "Nothing from your servers yet"
+				pickerGuild.isNotEmpty() -> "Nothing in this server"
+				else -> "Nothing matches"
+			}
 			empty.setTextColor(0x88FFFFFF.toInt())
 			empty.textSize = 12f
 			empty.gravity = Gravity.CENTER
@@ -3243,7 +3377,7 @@ internal class PanelView(
 				host.addView(next, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 				line = next
 			}
-			line?.addView(tile(item), LayoutParams(0, dp(36), 1f))
+			line?.addView(tile(item), LayoutParams(0, dp(34), 1f))
 		}
 	}
 
