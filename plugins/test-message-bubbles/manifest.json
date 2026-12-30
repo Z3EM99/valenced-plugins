@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "com.z3em99.test-message-bubbles",
+  "name": "Test",
+  "description": "Message Bubbles, test build: a bubble behind each message, with the custom text colour kept to your own messages by default.",
+  "author": "Z3EM_EGY",
+  "icon": "PaintPaletteIcon",
+  "version": "1.0.0",
+  "dependencies": {
+    "valenced.api": {
+      "version": ">=1"
+    },
+    "discord": {
+      "version": ">=358.15"
+    }
+  },
+  "dist": {
+    "script": "index.js",
+    "android": {
+      "path": "plugin.jar",
+      "class": "com.z3em99.testmessagebubbles.TestMessageBubbles"
+    }
+  }
+}
