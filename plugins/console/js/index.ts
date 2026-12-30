@@ -13,7 +13,7 @@
  * console at all.
  */
 
-import { startCapture } from './capture'
+import { setDetails, startCapture } from './capture'
 import { log, noteError } from './log'
 import ConsoleScreen from './page'
 import { installRow, setRowVisible } from './row'
@@ -30,14 +30,18 @@ export default plugin<{ jsonStorage: Settings }>({
 	start({ cleanup, jsonStorage }) {
 		try {
 			bind(jsonStorage)
-			log('Console 1.0.9 started')
+			log('Console 1.0.11 started (bisect build)')
 
 			startCapture(cleanup)
+			setDetails(settings().details)
 			installRow(cleanup, () => settings().row)
 
 			try {
 				cleanup(
 					subscribeSettings(() => {
+						try {
+							setDetails(settings().details)
+						} catch {}
 						try {
 							setRowVisible(settings().row)
 						} catch (error) {

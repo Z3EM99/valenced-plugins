@@ -18,12 +18,12 @@ import {
 	refreshSettings,
 	registerSettingsItems,
 } from '@valenced/discord/modules/settings'
-import { log, noteError } from './log'
+import { log, mark, noteError } from './log'
 import ConsoleScreen from './page'
 
 type Any = Record<string, any>
 
-export const ROUTE = 'Console Page'
+export const ROUTE = 'Console'
 const ITEM = 'Console'
 const SECTION = 'VALENCED'
 const ANCHOR = 'ValencedThemes'
@@ -52,7 +52,13 @@ function installItems(): void {
 				type: 'route',
 				IconComponent: () => element(TableRowAssetIcon, { name: 'WrenchIcon' }),
 				useTitle: () => 'Console',
-				screen: { route: ROUTE, getComponent: () => ConsoleScreen },
+				screen: {
+					route: ROUTE,
+					getComponent: () => {
+						mark(`route: screen requested for ${ROUTE}`)
+						return ConsoleScreen
+					},
+				},
 			},
 		})
 		log('console route registered')

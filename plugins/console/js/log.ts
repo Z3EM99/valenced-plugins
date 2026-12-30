@@ -12,6 +12,22 @@ import { ToastActionCreators } from '@valenced/discord/actions'
 
 const MAX_LINES = 120
 const lines: string[] = []
+/** Page and route events. Kept apart so a busy console cannot push them out. */
+const MAX_MARKS = 80
+const marks: string[] = []
+
+/**
+ * A lifecycle line: entering the page, the first render, a tab switch, how many
+ * rows were drawn. These are what tells a build that never draws from a build
+ * that draws and then freezes.
+ */
+export function mark(line: string): void {
+	try {
+		const at = new Date().toISOString().slice(11, 19)
+		marks.push(`${at} ${line}`)
+		if (marks.length > MAX_MARKS) marks.splice(0, marks.length - MAX_MARKS)
+	} catch {}
+}
 
 export function log(line: string): void {
 	try {
@@ -22,7 +38,9 @@ export function log(line: string): void {
 }
 
 export function logText(): string {
-	return lines.length > 0 ? lines.join('\n') : 'Console: nothing logged yet.'
+	const head = marks.length > 0 ? marks.join('\n') : 'Console: no page events yet.'
+	const tail = lines.length > 0 ? lines.join('\n') : 'Console: nothing logged yet.'
+	return `${head}\n---\n${tail}`
 }
 
 export function noteError(where: string, error: unknown): void {

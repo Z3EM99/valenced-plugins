@@ -57,6 +57,16 @@ export default function SettingsComponent({ api }: { api: Any }): Any {
 				TableRowGroup,
 				{},
 				h(TableSwitchRow, {
+					label: 'Capture request details',
+					subLabel: 'Headers, bodies and responses in the Network tab.',
+					value: current.details,
+					onValueChange: (value: boolean) => update({ details: value }),
+				}),
+			),
+			h(
+				TableRowGroup,
+				{},
+				h(TableSwitchRow, {
 					label: 'Row in Settings',
 					subLabel: 'Opens Console from Settings > Valenced, without going through the plugin list.',
 					value: current.row,

@@ -14,14 +14,34 @@
 
 import { onAnyFluxEventDispatched } from '@valenced/discord/flux'
 import { instead } from '@valenced/patcher'
-import { push } from './buffer'
+import { push as pushEntry } from './buffer'
 import type { NetDetail } from './buffer'
+import { mark } from './log'
+
+let captured = 0
+
+/** Every line, plus a note now and then so the log shows capture is alive. */
+function push(kind: string, level: string, text: string, extra?: { stack?: string; detail?: string; net?: NetDetail }): void {
+	captured++
+	if (captured <= 10 || captured % 100 === 0) {
+		try {
+			mark(`capture: ${kind} #${captured}`)
+		} catch {}
+	}
+	pushEntry(kind as never, level, text, extra)
+}
 import { headerValue, redact, redactUrl } from './redact'
 
 type Any = Record<string, any>
 
 let live = true
 let started = false
+/** Whether headers, bodies and responses are kept. Off by default. */
+let details = false
+
+export function setDetails(next: boolean): void {
+	details = !!next
+}
 const liveListeners = new Set<() => void>()
 
 export function isLive(): boolean {
@@ -392,26 +412,29 @@ function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 									try {
 										if (!live) return
 										const status = Number(this.status) || 0
-										const detail: NetDetail = {
-											method: request.method,
-											url: request.url,
-											requestHeaders: request.headers,
-											requestBody: request.body,
-											status: status || 'failed',
-											statusText: typeof this.statusText === 'string' ? this.statusText : undefined,
-											responseHeaders: headerPairs(
-												typeof this.getAllResponseHeaders === 'function'
-													? this.getAllResponseHeaders()
-													: undefined,
-											),
-											responseBody:
-												typeof this.responseText === 'string' && this.responseText.length > BODY_SKIP
-													? `[${this.responseText.length} chars, not kept]`
-													: clip(this.responseText),
-											ms: now() - request.at,
-										}
+										const spent = now() - request.at
+										const detail: NetDetail | undefined = details
+											? {
+													method: request.method,
+													url: request.url,
+													requestHeaders: request.headers,
+													requestBody: request.body,
+													status: status || 'failed',
+													statusText: typeof this.statusText === 'string' ? this.statusText : undefined,
+													responseHeaders: headerPairs(
+														typeof this.getAllResponseHeaders === 'function'
+															? this.getAllResponseHeaders()
+															: undefined,
+													),
+													responseBody:
+														typeof this.responseText === 'string' && this.responseText.length > BODY_SKIP
+															? `[${this.responseText.length} chars, not kept]`
+															: clip(this.responseText),
+													ms: spent,
+												}
+											: undefined
 										push('net', 'net', request.label, {
-											detail: `${status || 'failed'} · ${detail.ms} ms`,
+											detail: `${status || 'failed'} · ${spent} ms`,
 											net: detail,
 										})
 									} catch {}
@@ -444,8 +467,10 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 				method = String(init?.method ?? input?.method ?? 'GET').toUpperCase()
 				url = redactUrl(typeof input === 'string' ? input : String(input?.url ?? ''))
 				label = `${method} ${url}`
-				headers = headerPairs(init?.headers ?? input?.headers)
-				body = requestBodyOf(init?.body)
+				if (details) {
+					headers = headerPairs(init?.headers ?? input?.headers)
+					body = requestBodyOf(init?.body)
+				}
 			} catch {}
 
 			const details = (
@@ -496,6 +521,10 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 									} catch {}
 								}
 								try {
+									if (!details) {
+										finish(undefined)
+										return response
+									}
 									// Only text responses, and only small ones: reading every
 									// body would cost the app more than the line is worth.
 									const type = String(responseHeaders.find(([name]) => name.toLowerCase() === 'content-type')?.[1] ?? '')

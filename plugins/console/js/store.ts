@@ -6,10 +6,13 @@
 export interface Settings {
 	/** The Console row in Discord's own settings list. */
 	row: boolean
+	/** Headers, bodies and responses for the network tab. Off until asked for. */
+	details: boolean
 }
 
 export const DEFAULTS: Settings = {
 	row: true,
+	details: false,
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -23,6 +26,7 @@ export function settings(): Settings {
 	const saved = (storage?.cache ?? {}) as Partial<Settings>
 	return {
 		row: typeof saved.row === 'boolean' ? saved.row : DEFAULTS.row,
+		details: typeof saved.details === 'boolean' ? saved.details : DEFAULTS.details,
 	}
 }
 
