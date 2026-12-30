@@ -1,5 +1,20 @@
 # Floating Bubbles (com.z3em99.chat-bubbles)
 
+## What 1.0.47 changes against 1.0.46
+
+Settings were reset on every relaunch: the script wrote them to the client's store but only ever
+read them when the settings page was opened, so each launch rebuilt the bubble from the defaults.
+
+- The plugin now declares the store on itself - `jsonStorage: { load: true, default: DEFAULTS }` -
+  so the client creates it and hands it to `start()`.
+- `start()` binds it before anything reads a setting, so the first options pushed to the native half
+  are the saved ones.
+- If the store says it is still loading (`loaded === false`), the plugin waits for `get()` and then
+  applies the options again, logging "storage: loaded after start, so the settings were sent again".
+  This is the same pattern Message Bubbles uses.
+- Nothing else changed: the send-as setting, the hide-while-Discord-is-open switch and the sticker
+  path are as 1.0.46 left them, and the jar is byte for byte the same file.
+
 ## What 1.0.46 changes against 1.0.43
 
 The sticker path proven in Bubbles Test 1.0.1, carried over unchanged:

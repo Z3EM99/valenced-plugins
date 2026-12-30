@@ -22,7 +22,7 @@ import {
 } from './native'
 import Settings from './settings'
 import { AppState } from 'react-native'
-import { settings, update } from './store'
+import { DEFAULTS, bind, settings, update } from './store'
 
 /**
  * Floating Bubbles.
@@ -75,6 +75,15 @@ function guard(what: string, run: () => unknown): void {
 
 function startOnce(options: any): void {
 	const cleanup = typeof options?.cleanup === 'function' ? options.cleanup : () => {}
+	// The store first, before anything reads a setting: without this the plugin ran on the defaults
+	// until the settings page was opened, so every launch rebuilt the bubble from defaults and the
+	// values he had saved were never read.
+	const store = options?.jsonStorage ?? null
+	try {
+		bind(store)
+	} catch (error) {
+		noteError('binding the settings store', error)
+	}
 		// A start without a stop would stack another pair of timers on top of the old ones.
 		if (chatTimer || sendTimer) {
 			stopLoops()
@@ -198,6 +207,23 @@ function startOnce(options: any): void {
 		}
 
 		guard('applying the options', applyOptions)
+
+		// The client may still be reading the file when start runs: it says so with loaded=false and
+		// answers get() when the values are in. Until then the options above were the cached ones, so
+		// they are applied once more when the real settings land.
+		try {
+			const pending = store as { loaded?: boolean; get?: () => unknown } | null
+			if (pending && pending.loaded === false && typeof pending.get === 'function') {
+				Promise.resolve(pending.get())
+					.then(() => {
+						log('storage: loaded after start, so the settings were sent again')
+						return applyOptions()
+					})
+					.catch((error) => noteError('waiting for the stored settings', error))
+			}
+		} catch (error) {
+			noteError('waiting for the stored settings', error)
+		}
 		guard('the first chat tick', chatTick)
 		guard('the DM list', pushDmsToNative)
 
@@ -238,6 +264,9 @@ function startOnce(options: any): void {
 }
 
 export default plugin({
+	// Declared here so the client creates the store and hands it to start(): without it the plugin
+	// had nothing to read at launch and every restart began from the defaults.
+	jsonStorage: { load: true, default: DEFAULTS },
 	start(options: any) {
 		let tries = START_TRIES
 		const attempt = (): void => {

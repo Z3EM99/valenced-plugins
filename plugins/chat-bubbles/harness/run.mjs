@@ -806,6 +806,79 @@ if (emojiLink.sends[0].message.content !== EMOJI_LINK) {
 
 console.log("sending ok: links by default, a real sticker through the client's own sendStickers path, real emoji as markup, every refused shape logged and the link sent instead")
 
+// 18. the settings store: read at start, not when the settings page happens to be opened.
+async function startPhase({ what, cache, loaded, getValues }) {
+	const options = []
+	const fresh = vm.runInThisContext(code, { filename: `index-${what}.js` })
+	const jsonStorage = {
+		cache,
+		loaded,
+		use: () => {},
+		set: async () => {},
+		get: async () => {
+			if (getValues) Object.assign(cache, getValues)
+			jsonStorage.loaded = true
+			return cache
+		},
+	}
+	globalThis.valenced = {
+		react: { React, ReactNative, ReactJSXRuntime },
+		modules: {
+			finders: {
+				getModules: () => {},
+				lookupModule: () => undefined,
+				lookupModules: () => [],
+				filters: { withProps: () => ({}) },
+			},
+			native: {
+				callNativeMethod: async (method, args) => {
+					if (method.endsWith('.setOptions')) options.push(JSON.parse(args[0]))
+					if (method.endsWith('.log')) phaseLog.push(String(args?.[0] ?? ''))
+					return nativeAnswer(method)
+				},
+			},
+		},
+		discord: {
+			flux: { Stores },
+			utils: { modules: { finders: { lookupModuleWithImportedPath: () => undefined } } },
+			actions: { ToastActionCreators: { open: () => {} } },
+			design: { Design },
+		},
+		externals: { ReactNativeClipboard: { Clipboard: { setString: (value) => clipboard.push(String(value)) } } },
+	}
+	var phaseLog = []
+	const stops = []
+	fresh.default.start({ cleanup: (fn) => stops.push(fn), jsonStorage })
+	await new Promise((resolve) => setTimeout(resolve, 500))
+	const copied = await copiedLog(fresh, jsonStorage)
+	for (const fn of stops) fn()
+	return { options, copied }
+}
+
+// A. the values on disk are what the first push to the native half carries
+const SAVED = { sizeDp: 64, badge: false, opacity: 55, onlyUnread: true, autoHideInDiscord: true }
+const stored = await startPhase({ what: 'stored', cache: { ...SAVED }, loaded: true })
+if (stored.options.length === 0) throw new Error('start pushed no options at all')
+const firstPush = stored.options[0]
+for (const key of Object.keys(SAVED)) {
+	if (firstPush[key] !== SAVED[key]) {
+		throw new Error(`start pushed ${key}=${JSON.stringify(firstPush[key])} instead of the saved ${JSON.stringify(SAVED[key])}`)
+	}
+}
+
+// B. a store that is still loading when start runs is applied again when it lands
+const late = await startPhase({ what: 'late', cache: {}, loaded: false, getValues: { ...SAVED } })
+if (late.options.length < 2) throw new Error(`a late load pushed ${late.options.length} time(s), expected the settings again`)
+const latePush = late.options[late.options.length - 1]
+if (latePush.sizeDp !== 64 || latePush.opacity !== 55 || latePush.badge !== false) {
+	throw new Error(`the late load pushed ${JSON.stringify({ sizeDp: latePush.sizeDp, opacity: latePush.opacity, badge: latePush.badge })}`)
+}
+if (!late.copied.includes('storage: loaded after start')) {
+	throw new Error(`the late load was not logged: ${JSON.stringify(late.copied.slice(-300))}`)
+}
+
+console.log('settings ok: the stored values reach the native half at start, and a late load is applied and logged')
+
 // 15. a hostile start: a client whose modules are missing, not up yet, or throwing on read. The
 // script must evaluate, start, and keep running without letting anything escape - a throw there is
 // a plugin the client disables and saves off, which is the reload bug he reported.
