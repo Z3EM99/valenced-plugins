@@ -46,6 +46,7 @@ export function panelStyle(values: Settings): Record<string, unknown> {
 		blur: values.bgBlur,
 		dim: values.bgDim,
 		glass: values.glass,
+		sendReal: values.sendReal === true,
 	}
 }
 
@@ -57,7 +58,6 @@ export function bubbleOptions(values: Settings): Record<string, unknown> {
 		opacity: values.opacity,
 		onlyUnread: values.onlyUnread,
 		hideUntilMessage: values.hideUntilMessage,
-		autoHideInDiscord: values.autoHideInDiscord,
 		ringOn: values.ringOn,
 		ringColor: values.ringColor,
 		ringAlpha: values.ringOpacity,

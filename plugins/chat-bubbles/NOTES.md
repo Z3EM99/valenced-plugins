@@ -1,5 +1,27 @@
 # Floating Bubbles (com.z3em99.chat-bubbles)
 
+## What 1.0.42 adds over 1.0.41
+
+- A setting, Settings -> Sending, "Send emoji and stickers as": Links (the default, what a picker tap
+  has always sent) or Real. Real sends a sticker as a sticker message (`sticker_ids`, with `nonce`,
+  `ttl` and `tts`) and an emoji as Discord's own markup (`<:name:id>`, `<a:name:id>`), and falls back
+  to the link on any failure, saying so in the log. Real needs Nitro; the link works everywhere.
+- A picker tap now reaches the script as a record `{link, real, sticker}` through a second native
+  method, `takeExpression`, instead of a ready-made string, so the script chooses the shape and a
+  change of setting never needs a new tap.
+- The row shown while a send settles matches what actually went out: a real sticker shows the
+  sticker's picture with no link text, and a real emoji shows the emoji (drawn from its link shape,
+  because the panel leaves a bare `<:name:id>` token to the jar, which does not draw one in a row the
+  script builds).
+
+## What 1.0.42 removes
+
+- The "Hide the bubble while Discord is open" switch is gone: the setting, its stored value, the
+  payload field, the script's AppState listener and `setAppState` call, the native `setAppState`
+  method, and the code path behind it. Opening Discord no longer closes the panel or takes the
+  bubble away; nothing but the switch, a Hide tap, the unread filter or the script going away hides
+  the bubble.
+
 A floating bubble over every app holding your newest DM, with a glass panel to read and reply
 without opening Discord. 1.0.41 carries the server emoji and sticker work that was built and proven
 on the Test copy, back on this plugin's own identity.

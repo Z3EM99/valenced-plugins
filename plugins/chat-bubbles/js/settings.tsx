@@ -159,6 +159,49 @@ function SwitchRow({
 }
 
 
+/**
+ * A row with two named choices instead of a switch, so the pair reads as a pair: "Links" and "Real"
+ * mean nothing on their own, and the hint says what each one costs.
+ */
+function ChoiceRow<T extends string>({
+	label,
+	hint,
+	value,
+	options,
+	onChange,
+	first,
+}: {
+	label: string
+	hint?: string
+	value: T
+	options: { value: T; label: string }[]
+	onChange: (next: T) => void
+	first?: boolean
+}) {
+	return (
+		<View style={[styles.row, !first && styles.rowDivided]}>
+			<View style={styles.rowText}>
+				<Text style={styles.label}>{label}</Text>
+				{hint ? <Text style={styles.hint}>{hint}</Text> : null}
+			</View>
+			<View style={styles.chips}>
+				{options.map((option) => {
+					const on = option.value === value
+					return (
+						<Pressable
+							key={option.value}
+							onPress={() => onChange(option.value)}
+							style={[styles.chip, on && styles.chipOn]}
+						>
+							<Text style={[styles.chipText, on && styles.chipTextOn]}>{option.label}</Text>
+						</Pressable>
+					)
+				})}
+			</View>
+		</View>
+	)
+}
+
 function Button({ label, onPress }: { label: string; onPress: () => void }) {
 	return (
 		<Pressable
@@ -738,7 +781,6 @@ export default function SettingsPage({ api }: { api: any }) {
 		values.opacity,
 		values.onlyUnread,
 		values.hideUntilMessage,
-		values.autoHideInDiscord,
 		values.ringOn,
 		values.ringColor,
 		values.ringOpacity,
@@ -881,12 +923,6 @@ export default function SettingsPage({ api }: { api: any }) {
 						onChange={(next) => update({ opacity: next })}
 					/>
 					<SwitchRow
-						label="Hide the bubble while Discord is open"
-						hint="Off keeps the bubble on screen everywhere, which is the default."
-						value={values.autoHideInDiscord}
-						onChange={(next) => update({ autoHideInDiscord: next })}
-					/>
-					<SwitchRow
 						label="Show only with unread messages"
 						hint="Off keeps the bubble on screen all the time."
 						value={values.onlyUnread}
@@ -930,6 +966,21 @@ export default function SettingsPage({ api }: { api: any }) {
 						hint="Off closes the panel the moment a reply goes."
 						value={values.stayOpen}
 						onChange={(next) => update({ stayOpen: next })}
+					/>
+				</View>
+
+				<Text style={styles.section}>Sending</Text>
+				<View style={styles.card}>
+					<ChoiceRow
+						label="Send emoji and stickers as"
+						hint="Links work on every account. Real sends the sticker itself and the emoji markup, which needs Nitro; if Discord refuses it, the link goes instead."
+						value={values.sendReal ? 'real' : 'link'}
+						options={[
+							{ value: 'link', label: 'Links' },
+							{ value: 'real', label: 'Real' },
+						]}
+						onChange={(next) => update({ sendReal: next === 'real' })}
+						first
 					/>
 				</View>
 
@@ -1023,6 +1074,11 @@ const buildStyleValues = () => ({
 		elevation: 4,
 	},
 	wheelMarkerInner: { width: 10, height: 10, borderRadius: 5 },
+	chips: { flexDirection: 'row', gap: 6 },
+	chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: '#3f4147' },
+	chipOn: { borderColor: BLUE, backgroundColor: '#5865f222' },
+	chipText: { color: MUTED, fontSize: 13, fontWeight: '600' },
+	chipTextOn: { color: TEXT },
 	page: { flex: 1, backgroundColor: BG },
 	content: { padding: 16, paddingBottom: 40, gap: 10 },
 	title: { color: TEXT, fontSize: 22, fontWeight: '700' },

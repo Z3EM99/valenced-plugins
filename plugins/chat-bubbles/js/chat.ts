@@ -16,7 +16,7 @@ import {
 } from './expressions'
 import type { PickerItem } from './expressions'
 import { log, noteError } from './log'
-import { call, restoreDraft, setPanelNote } from './native'
+import { call, restoreDraft, setPanelNote, takeExpression } from './native'
 import { settings } from './store'
 
 /**
@@ -61,11 +61,26 @@ const counted = new Set<string>()
  * that does not contain it and the panel would look as if nothing was sent. Each entry is shown
  * until a message with the same text from him is in the store, or until a minute passes.
  */
-const sentHere: { text: string; at: number }[] = []
+const sentHere: { text: string; at: number; sticker?: string }[] = []
 
 /** Called once a send resolves: show it now, and make the next poll push even if nothing moved. */
-export function rememberSent(text: string): void {
-	sentHere.push({ text, at: Date.now() })
+/** The stickers a message carries, whichever shape the store hands them over in. */
+function stickerIdsOf(message: Any): string[] {
+	const out: string[] = []
+	const items = message?.stickerItems ?? message?.sticker_items
+	if (Array.isArray(items)) {
+		for (const item of items) {
+			const id = String(item?.id ?? '')
+			if (id) out.push(id)
+		}
+	}
+	const single = message?.sticker?.id
+	if (typeof single === 'string' && single) out.push(single)
+	return out
+}
+
+export function rememberSent(text: string, sticker?: string): void {
+	sentHere.push({ text, at: Date.now(), sticker })
 	while (sentHere.length > 5) sentHere.shift()
 	lastPush = ''
 	// He is looking at the chat he just wrote in, so nothing in it is unread: without this his own
@@ -1236,6 +1251,11 @@ export async function pushChatToNative(): Promise<void> {
 	const unsent = sentHere
 		.filter((sent) => Date.now() - sent.at < 60_000)
 		.filter((sent) => {
+			// A sticker sent as a real sticker comes back with the sticker on it and no text, so the
+			// echo is matched by its id rather than by the line.
+			if (sent.sticker) {
+				return !sorted.some((message) => stickerIdsOf(message).includes(sent.sticker as string))
+			}
 			const wanted = emojiSignature(sent.text)
 			return !sorted.some((message) => {
 				if (typeof message?.content !== 'string') return false
@@ -1494,6 +1514,56 @@ async function deliverText(text: string, optimistic = true): Promise<boolean> {
 }
 
 export async function flushPendingSend(): Promise<void> {
+	// A tap in the picker arrives as the jar recorded it: the link, and what the real send would be.
+	// Read before the text, so a tap is never sent as a typed reply.
+	let picked: { link?: string; real?: string; sticker?: string } | null = null
+	try {
+		const raw = await takeExpression()
+		if (raw) picked = JSON.parse(raw) as { link?: string; real?: string; sticker?: string }
+	} catch (error) {
+		noteError('takeExpression', error)
+	}
+	if (picked) {
+		if (!channelId) {
+			log('the picked expression was dropped: no chat picked yet')
+			return
+		}
+		resolveSendPath()
+		const real = settings().sendReal === true
+		const link = String(picked.link ?? '')
+		if (real && picked.sticker) {
+			if (await deliverSticker(String(picked.sticker))) {
+				// The row shown while it settles is the sticker's picture, which is what a real
+				// sticker message draws as: the link is only the fallback that was never used.
+				rememberSent(link, String(picked.sticker))
+				return
+			}
+			log('the real sticker send was refused; sending the link instead')
+		} else if (real && picked.real) {
+			// Sent as Discord's own markup, but shown from the link shape: the panel leaves a bare
+			// <:name:id> token for the jar to draw, and the jar does not draw one in a row this side
+			// builds, so the row would show the token as text. The echo is matched by the emoji's
+			// signature either way, so the row still disappears when Discord's copy arrives.
+			if (await deliverText(String(picked.real), false)) {
+				rememberSent(link || String(picked.real))
+				return
+			}
+			log('the real emoji send was refused; sending the link instead')
+		}
+		if (!link) {
+			log('the picked expression had nothing to send')
+			return
+		}
+		if (await deliverText(link)) return
+		log('the picked expression was dropped: nothing took it')
+		try {
+			await restoreDraft(link)
+		} catch (error) {
+			noteError('restoring the draft', error)
+		}
+		return
+	}
+
 	let text: string | null = null
 	try {
 		text = (await call<string | null>('takeSend')) ?? null
@@ -1522,6 +1592,41 @@ export async function flushPendingSend(): Promise<void> {
 	} catch (error) {
 		noteError('restoring the draft', error)
 	}
+}
+
+/**
+ * A picked sticker, sent as a sticker.
+ *
+ * The message carries `sticker_ids` instead of text, and Discord answers with `sticker_items`, so
+ * everyone in the channel sees a real sticker and not a link that looks like one. Whether an account
+ * may send a given sticker is not ours to decide - a guild sticker is Nitro-only for most accounts -
+ * so every shape is tried, and the caller sends the link when none of them takes it.
+ */
+async function deliverSticker(stickerId: string): Promise<boolean> {
+	const module = sendModule
+	if (!module || !stickerId) return false
+	const nonce = messageNonce()
+	const payload = { sticker_ids: [stickerId], nonce, ttl: false, tts: false }
+	const shapes: { label: string; method: string; args: any[] }[] = [
+		{ label: 'sendMessage(channelId, {sticker_ids}, {})', method: 'sendMessage', args: [channelId, payload, {}] },
+		{ label: '_sendMessage(channelId, {sticker_ids}, {})', method: '_sendMessage', args: [channelId, payload, {}] },
+		{ label: 'sendMessage(channelId, {sticker_ids}, {nonce})', method: 'sendMessage', args: [channelId, payload, { nonce }] },
+	]
+	for (const shape of shapes) {
+		const fn = sendMethodOf(module, shape.method)
+		if (!fn) continue
+		try {
+			const result = fn.method.apply(fn.receiver, shape.args)
+			if (result && typeof (result as Promise<unknown>).then === 'function') {
+				await (result as Promise<unknown>)
+			}
+			log(`the sticker went in through ${shape.label} (found at ${fn.label})`)
+			return true
+		} catch (error) {
+			noteError(shape.label, error)
+		}
+	}
+	return false
 }
 
 /**

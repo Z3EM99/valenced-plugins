@@ -576,6 +576,31 @@ function walk(node) {
 walk(page)
 if (labels.length < 10) throw new Error(`the settings page rendered ${labels.length} lines`)
 
+// 1.0.42: the send-as row exists, it offers both choices, and it starts on Links.
+// The row is its own component, so it is found by its props rather than by rendering it.
+function findByLabel(node, label, out = []) {
+	if (!node || typeof node !== 'object') return out
+	if (node.props?.label === label) out.push(node)
+	for (const child of node.children ?? []) findByLabel(child, label, out)
+	const kids = node.props?.children
+	if (kids) for (const child of Array.isArray(kids) ? kids : [kids]) findByLabel(child, label, out)
+	return out
+}
+const sendRows = findByLabel(page, 'Send emoji and stickers as')
+if (sendRows.length === 0) throw new Error('the settings page has no send-as row')
+const sendRow = sendRows[0]
+if (sendRow.props.value !== 'link') throw new Error(`the send-as row starts on ${JSON.stringify(sendRow.props.value)}`)
+const offered = (sendRow.props.options ?? []).map((option) => option.value).join(',')
+if (offered !== 'link,real') throw new Error(`the send-as row offers ${offered}`)
+const patches = []
+storage.set = async (patch) => {
+	patches.push(patch)
+}
+sendRow.props.onChange('real')
+if (!patches.some((patch) => patch && patch.sendReal === true)) throw new Error('choosing Real did not save sendReal')
+sendRow.props.onChange('link')
+if (!patches.some((patch) => patch && patch.sendReal === false)) throw new Error('choosing Links did not save sendReal')
+
 // The log he copies from the page is where an empty tab has to explain itself.
 const findCopyLog = (node) => {
 	if (!node || typeof node !== 'object') return null
@@ -610,6 +635,161 @@ for (const fn of cleanups) fn()
 const before = pushes.length
 await new Promise((resolve) => setTimeout(resolve, 120))
 if (pushes.length !== before) throw new Error('the plugin kept pushing after it stopped')
+
+// 17. a picked expression, sent: the record the jar hands over, and the two shapes it can take.
+//
+// The record is what a tile tap produces - the link, the real text, and the sticker id - so the
+// setting is applied here, in the script, and changing the setting never needs a new tap.
+const STICKER_ID = '987654321098765432'
+const STICKER_RECORD = JSON.stringify({ link: STICKER_LINK, real: STICKER_ID, sticker: STICKER_ID })
+const EMOJI_RECORD = JSON.stringify({ link: EMOJI_LINK, real: '<:pepe:123456789012345678>' })
+
+function findPress(node, label) {
+	if (!node || typeof node !== 'object') return null
+	if (node.props?.accessibilityLabel === label && typeof node.props.onPress === 'function') return node.props.onPress
+	for (const child of node.children ?? []) {
+		const hit = findPress(child, label)
+		if (hit) return hit
+	}
+	const kids = node.props?.children
+	if (kids) {
+		for (const child of Array.isArray(kids) ? kids : [kids]) {
+			const hit = findPress(child, label)
+			if (hit) return hit
+		}
+	}
+	return null
+}
+
+/** The script's own log, through the settings page's Copy log button: what he would copy. */
+async function copiedLog(module, jsonStorage, rendered) {
+	const outer = rendered ?? module.default.SettingsComponent({ api: { jsonStorage } })
+	const page = typeof outer?.type === 'function' ? outer.type(outer.props) : outer
+	const press = findPress(page, 'Copy log')
+	if (!press) return ''
+	const before = clipboard.length
+	await press()
+	await new Promise((resolve) => setTimeout(resolve, 80))
+	return clipboard.slice(before).join('\n')
+}
+
+async function sendPhase({ what, sendReal, record, refuseSticker = false }) {
+	const sends = []
+	const phaseLogs = []
+	const phasePushes = []
+	const actions = {
+		sendMessage: async (channelId, message, extra) => {
+			sends.push({ channelId, message, extra })
+			if (refuseSticker && message && Array.isArray(message.sticker_ids)) {
+				throw new Error('Missing Permissions: cannot send this sticker')
+			}
+			return { id: 'sent-1' }
+		},
+		editMessage: async () => ({}),
+	}
+	let left = record
+	const finders = {
+		getModules: (filter, callback) => {
+			const props = filter?.props ?? []
+			if (typeof callback === 'function' && props.includes('sendMessage') && props.includes('editMessage')) callback(actions)
+		},
+		lookupModule: () => undefined,
+		lookupModules: (filter) => ((filter?.props ?? []).includes('sendMessage') ? [[actions, 'actions-1']] : []),
+		filters: { withProps: (...props) => ({ props }) },
+	}
+	globalThis.valenced = {
+		react: { React, ReactNative, ReactJSXRuntime },
+		modules: {
+			finders,
+			native: {
+				callNativeMethod: async (method, args) => {
+					if (method.endsWith('.log')) phaseLogs.push(String(args?.[0] ?? ''))
+					if (method.endsWith('.pushChat')) phasePushes.push(JSON.parse(args[0]))
+					if (method.endsWith('.takeExpression')) {
+						const answer = left
+						left = null
+						return { result: answer }
+					}
+					return nativeAnswer(method)
+				},
+			},
+		},
+		discord: {
+			flux: { Stores },
+			utils: { modules: { finders: { lookupModuleWithImportedPath: () => undefined } } },
+			actions: { ToastActionCreators: { open: () => {} } },
+			design: { Design },
+		},
+		externals: { ReactNativeClipboard: { Clipboard: { setString: (value) => clipboard.push(String(value)) } } },
+	}
+	const fresh = vm.runInThisContext(code, { filename: `index-${what}.js` })
+	const stops = []
+	const jsonStorage = { cache: { messages: 100, sendReal }, use: () => {}, set: async () => {} }
+	// The script binds the settings store when the settings page is built, and only then: without this
+	// the phase would run on the defaults and "Real" could never be chosen.
+	const settingsOuter = fresh.default.SettingsComponent({ api: { jsonStorage } })
+	const settingsPage = typeof settingsOuter?.type === 'function' ? settingsOuter.type(settingsOuter.props) : settingsOuter
+	fresh.default.start({ cleanup: (fn) => stops.push(fn), jsonStorage })
+	if (!(await waitFor(() => sends.length > 0, 3000))) throw new Error(`${what}: nothing was sent`)
+	await new Promise((resolve) => setTimeout(resolve, 150))
+	// Rendered again now that the sends have happened: the log lives in the module, and Copy log reads it.
+	const copied = await copiedLog(fresh, jsonStorage)
+	for (const fn of stops) fn()
+	return { sends, logs: phaseLogs, pushes: phasePushes, copied }
+}
+const mineIn = (pushes) => pushes.flatMap((entry) => entry.messages ?? []).filter((message) => message.author === 'You')
+
+// A. the default: links. A sticker tap sends the link as the message's own content.
+const links = await sendPhase({ what: 'links', sendReal: false, record: STICKER_RECORD })
+if (links.sends[0].message.sticker_ids) throw new Error('the link setting sent a sticker message')
+if (links.sends[0].message.content !== STICKER_LINK) {
+	throw new Error(`the link setting sent: ${JSON.stringify(links.sends[0].message.content)}`)
+}
+
+// B. real: the sticker goes as a sticker message, and the row shown while it settles is the picture.
+const realSticker = await sendPhase({ what: 'real sticker', sendReal: true, record: STICKER_RECORD })
+const stickerSend = realSticker.sends[0].message
+if (!Array.isArray(stickerSend.sticker_ids) || stickerSend.sticker_ids[0] !== STICKER_ID) {
+	throw new Error(`the real sticker send carried: ${JSON.stringify(stickerSend)} | logs: ${realSticker.logs.filter((l) => /sticker|expression|refus/i.test(l)).join(' // ')}`)
+}
+if (stickerSend.content) throw new Error(`the real sticker send carried text: ${JSON.stringify(stickerSend.content)}`)
+if (stickerSend.tts !== false) throw new Error('the sticker payload has no tts flag')
+if (!stickerSend.nonce) throw new Error('the sticker payload has no nonce')
+const stickerRow = mineIn(realSticker.pushes).pop()
+if (!stickerRow) throw new Error('the real sticker send was never shown in the panel')
+if (stickerRow.text.trim() !== '') throw new Error(`the sticker row shows text: ${JSON.stringify(stickerRow.text)}`)
+if (!stickerRow.images.some((url) => url.includes(`/stickers/${STICKER_ID}`))) {
+	throw new Error(`the sticker row has no picture: ${JSON.stringify(stickerRow.images)}`)
+}
+
+// C. a refused real send falls back to the link, and says so in the log.
+const refused = await sendPhase({ what: 'refused sticker', sendReal: true, record: STICKER_RECORD, refuseSticker: true })
+const lastRefused = refused.sends[refused.sends.length - 1].message
+if (refused.sends.length < 2) throw new Error('a refused sticker send never fell back to the link')
+if (lastRefused.content !== STICKER_LINK) throw new Error(`the fallback sent: ${JSON.stringify(lastRefused.content)}`)
+if (!refused.sends.slice(0, -1).every((send) => Array.isArray(send.message.sticker_ids))) {
+	throw new Error('a shape other than the sticker message was tried before the fallback')
+}
+if (!refused.copied.includes('the real sticker send was refused')) {
+	throw new Error(`the fallback was not logged; the copied log ends: ${JSON.stringify(refused.copied.slice(-400))}`)
+}
+
+// D. real emoji: Discord's own markup goes as text, and the row draws the emoji, not the token.
+const realEmoji = await sendPhase({ what: 'real emoji', sendReal: true, record: EMOJI_RECORD })
+if (realEmoji.sends[0].message.content !== '<:pepe:123456789012345678>') {
+	throw new Error(`the real emoji send carried: ${JSON.stringify(realEmoji.sends[0].message.content)}`)
+}
+const emojiRow = mineIn(realEmoji.pushes).pop()
+if (!emojiRow) throw new Error('the real emoji send was never shown in the panel')
+if (emojiRow.text.includes('<:pepe')) throw new Error(`the emoji row shows the raw token: ${JSON.stringify(emojiRow.text)}`)
+
+// E. an emoji with the link setting sends the link, not the markup.
+const emojiLink = await sendPhase({ what: 'emoji link', sendReal: false, record: EMOJI_RECORD })
+if (emojiLink.sends[0].message.content !== EMOJI_LINK) {
+	throw new Error(`the emoji link setting sent: ${JSON.stringify(emojiLink.sends[0].message.content)}`)
+}
+
+console.log('sending ok: links by default, real sticker as sticker_ids, real emoji as markup, a refused real send falls back to the link')
 
 // 15. a hostile start: a client whose modules are missing, not up yet, or throwing on read. The
 // script must evaluate, start, and keep running without letting anything escape - a throw there is

@@ -15,14 +15,18 @@ export interface Settings {
 	onlyUnread: boolean
 	/** The panel's Hide bubble only hides it until the next message, instead of switching it off. */
 	hideUntilMessage: boolean
-	/** Hide the bubble while Discord itself is in front. Off by default: the bubble stays up. */
-	autoHideInDiscord: boolean
 	/** The ring drawn around the bubble. */
 	ringOn: boolean
 	ringColor: string
 	ringOpacity: number
 	/** Leave the panel open after a reply. */
 	stayOpen: boolean
+	/**
+	 * Send a picked emoji or sticker as the real thing (`sticker_ids` and emoji markup) instead of a
+	 * link. Real sends need the account to be allowed to use that expression; the link always works,
+	 * which is why it is the default and why a failed real send falls back to it.
+	 */
+	sendReal: boolean
 	/** The panel designer. */
 	theme: string
 	panelBg: string
@@ -62,7 +66,6 @@ export const DEFAULTS: Settings = {
 	opacity: 100,
 	onlyUnread: false,
 	hideUntilMessage: true,
-	autoHideInDiscord: false,
 	ringOn: true,
 	ringColor: '#ffffff',
 	ringOpacity: 100,

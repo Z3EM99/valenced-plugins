@@ -51,6 +51,14 @@ export async function call<T>(method: string, args: unknown[] = []): Promise<T> 
 
 export const getState = (): Promise<Snapshot> => call<Snapshot>('state')
 export const setEnabled = (on: boolean): Promise<Snapshot> => call<Snapshot>('setEnabled', [on])
+
+/**
+ * A picker tap, as the jar recorded it: the link to send, and what the real send would be.
+ *
+ * `{ link, real, sticker }` - `link` always works, `real` is the emoji markup, `sticker` is the
+ * sticker id when a sticker was tapped. Read before `takeSend`, so a tap is never sent as text.
+ */
+export const takeExpression = (): Promise<string | null> => call<string | null>('takeExpression', [])
 export const openOverlaySettings = (): Promise<null> => call<null>('openOverlaySettings')
 
 /** Puts the bubble back on screen, whatever hid it. */
@@ -81,7 +89,6 @@ export const setSendAvailable = (available: boolean): Promise<null> =>
 	call<null>('setSendAvailable', [available])
 
 /** The app's own state, from React Native: active when Discord is in front, background when not. */
-export const setAppState = (state: string): Promise<null> => call<null>('setAppState', [state])
 
 /** The DM list the panel draws, newest activity first. */
 export const setDms = (json: string): Promise<unknown> => call('setDms', [json])

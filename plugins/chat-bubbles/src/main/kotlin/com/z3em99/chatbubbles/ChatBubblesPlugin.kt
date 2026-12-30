@@ -155,6 +155,10 @@ val chatBubbles = plugin {
         registerNativeMethod("$ID.permission") { args -> Overlay.permissionOnly() }
         registerNativeMethod("$ID.pushChat") { args -> Overlay.pushChat(args.firstOrNull() as? String) }
         registerNativeMethod("$ID.takeSend") { args -> Overlay.takePendingSend() }
+
+        // A picker tap, as a record: the link to send, the emoji markup, and the sticker id when a
+        // sticker was tapped. The script tries the real send first when the setting asks for it.
+        registerNativeMethod("$ID.takeExpression") { args -> Overlay.takePendingExpression() }
         registerNativeMethod("$ID.setOptions") { args -> Overlay.setOptions(args.firstOrNull() as? String) }
         registerNativeMethod("$ID.takeHideRequest") { args -> Overlay.takeHideRequest() }
         registerNativeMethod("$ID.setDms") { args -> Overlay.setDms(args.firstOrNull() as? String) }
@@ -165,10 +169,6 @@ val chatBubbles = plugin {
         }
         registerNativeMethod("$ID.restoreDraft") { args ->
             Overlay.restoreDraft(args.firstOrNull() as? String)
-            null
-        }
-        registerNativeMethod("$ID.setAppState") { args ->
-            Overlay.setAppState(args.firstOrNull() as? String)
             null
         }
         registerNativeMethod("$ID.setSendAvailable") { args ->
@@ -255,6 +255,9 @@ internal object Overlay {
     private var senderLoading = ""
     private var avatarFor: String = ""
     private var pendingSend: String? = null
+
+    /** A picker tap waiting for the script: {link, real, sticker}. */
+    private var pendingExpression: String? = null
     private var panelOpen = false
     private var pickerEmojis: List<Expression> = emptyList()
     private var pickerStickers: List<Expression> = emptyList()
@@ -267,13 +270,10 @@ internal object Overlay {
     private var sizeDp = BUBBLE_DP
     private var badge = true
     private var hideRequested = false
-    private var inForeground = false
     private var muted = false
     private var hideUntilMessage = true
-    private var autoHideInDiscord = false
     private var hideWasPermanent = false
     private var settingsOpen = false
-    private var lastAppState = ""
     private var opacity = 100
     private var onlyUnread = false
     private var panelStyle = PanelStyle()
@@ -606,16 +606,6 @@ internal object Overlay {
                     note("Hide bubble ${if (hideUntilMessage) "hides until the next message" else "turns the bubble off"}")
                 }
             }
-            if (root.has("autoHideInDiscord")) {
-                autoHideInDiscord = root.optBoolean("autoHideInDiscord", autoHideInDiscord)
-                note(
-                    if (autoHideInDiscord) {
-                        "the bubble hides while Discord is open"
-                    } else {
-                        "the bubble stays up inside Discord too"
-                    },
-                )
-            }
             if (root.has("style")) {
                 val next = parsePanelStyle(root.optJSONObject("style"), panelStyle)
                 if (next != panelStyle) {
@@ -695,6 +685,13 @@ internal object Overlay {
         pendingSend = null
         if (text != null) note("the script took the reply (${text.length} characters)")
         return text
+    }
+
+    fun takePendingExpression(): String? {
+        val picked = pendingExpression
+        pendingExpression = null
+        if (picked != null) note("the script took a picked expression")
+        return picked
     }
 
     private fun parse(json: String): ChatSnapshot {
@@ -1141,29 +1138,6 @@ internal object Overlay {
         updateVisibility()
     }
 
-    /** React Native's AppState, straight from the script: the only thing that decides "in front". */
-    fun setAppState(state: String?) {
-        val value = state?.takeIf { it.isNotEmpty() } ?: "unknown"
-        val active = value == "active"
-        if (value != lastAppState) {
-            lastAppState = value
-            note("app state: $value (Discord is ${if (active) "in front" else "not in front"})")
-        }
-        setForeground(active)
-    }
-
-    private fun setForeground(value: Boolean) {
-        if (inForeground == value) return
-        inForeground = value
-        if (value) {
-            note("Discord is in front; the bubble steps aside")
-            closePanel("Discord came to the front")
-        } else {
-            note("Discord went to the back; the bubble comes back")
-        }
-        updateVisibility()
-    }
-
     /**
      * Moves the bubble out of the panel's way while the panel is open.
      *
@@ -1312,14 +1286,11 @@ internal object Overlay {
                 removeBubble("switch off")
                 return@post
             }
-            // Discord being in front only hides the bubble when he turned that on; the shipped
-            // default is that nothing but the switch, a Hide tap or the unread filter hides it.
-            val frontHides = inForeground && autoHideInDiscord
-            val shouldShow = !scriptGone && (!frontHides || settingsOpen) && !muted &&
-                (!onlyUnread || (chat?.unread ?: 0) > 0 || panelOpen)
+            // Nothing but the switch, a Hide tap, the unread filter or the script going away hides it.
+            val shouldShow = !scriptGone && !muted && (!onlyUnread || (chat?.unread ?: 0) > 0 || panelOpen)
             // One line per change of mind, with every input in it, so a missing bubble can be read
             // straight off the log instead of guessed at.
-            val why = "in front=${inForeground} auto hide=${autoHideInDiscord} settings page=${settingsOpen} muted=${muted} " +
+            val why = "settings page=${settingsOpen} muted=${muted} " +
                 "unread only=${onlyUnread} unread=${chat?.unread ?: 0} panel=${panelOpen} script gone=${scriptGone}"
             if (shouldShow != bubbleWanted) {
                 bubbleWanted = shouldShow
@@ -1328,7 +1299,6 @@ internal object Overlay {
                         "bubble shown: ${if (settingsOpen) "this settings page is open" else "nothing is hiding it"} ($why)"
                     } else {
                         "bubble hidden: ${when {
-                            frontHides && !settingsOpen -> "Discord is in front"
                             muted -> "hidden until a new message"
                             else -> "no unread messages"
                         }} ($why)"
@@ -1348,7 +1318,6 @@ internal object Overlay {
                 }
             } else {
                 val reason = when {
-                    frontHides && !settingsOpen -> "Discord is in the front"
                     muted -> "hidden until a new message"
                     onlyUnread && (chat?.unread ?: 0) == 0 -> "no unread messages"
                     else -> "switch off"
@@ -1976,6 +1945,10 @@ internal object Overlay {
                     pendingSend = text
                     note("reply handed to the script")
                 },
+                onExpression = { picked ->
+                    pendingExpression = picked
+                    note("a picked expression is waiting for the script")
+                },
                 onHide = { askToHide() },
                 onList = { toggleDmList() },
                 onClose = { closePanel("the X in the panel") },
@@ -2591,6 +2564,11 @@ internal data class PanelStyle(
 	val blur: Float = 0f,
 	val dim: Int = 40,
 	val glass: Boolean = true,
+	/**
+	 * Send a picked emoji or sticker as the real thing: a sticker message with `sticker_ids`, and
+	 * an emoji as Discord's own markup, instead of a link. The script decides and falls back.
+	 */
+	val sendReal: Boolean = false,
 )
 
 internal fun parsePanelStyle(root: JSONObject?, fallback: PanelStyle): PanelStyle {
@@ -2624,6 +2602,7 @@ internal fun parsePanelStyle(root: JSONObject?, fallback: PanelStyle): PanelStyl
 		blur = root.optDouble("blur", fallback.blur.toDouble()).toFloat().coerceIn(0f, 40f),
 		dim = root.optInt("dim", fallback.dim).coerceIn(0, 100),
 		glass = root.optBoolean("glass", fallback.glass),
+		sendReal = root.optBoolean("sendReal", fallback.sendReal),
 	)
 }
 
@@ -2781,6 +2760,8 @@ internal object Pictures {
 internal class PanelView(
 	context: Context,
 	private val onSend: (String) -> Unit,
+	/** A tap on a picker tile, as the record the script turns into a send. */
+	private val onExpression: (String) -> Unit = {},
 	private val onHide: () -> Unit,
 	private val onList: () -> Unit = {},
 	private val onClose: () -> Unit,
@@ -3662,9 +3643,9 @@ internal class PanelView(
 			false
 		}
 		holder.setOnClickListener {
-			// The send text is made here, on the tap, rather than for every tile in every server.
+			// The send record is made here, on the tap, rather than for every tile in every server.
 			closePicker()
-			onSend(item.sendText())
+			onExpression(item.pickedRecord())
 		}
 		return holder
 	}

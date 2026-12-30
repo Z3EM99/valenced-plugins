@@ -14,13 +14,11 @@ import { bubbleOptions } from './look'
 import {
 	closePanel,
 	getState,
-	setAppState,
 	setOptions,
 	setSendAvailable,
 	takeHideRequest,
 	takePickedChannel,
 } from './native'
-import { AppState } from 'react-native'
 import Settings from './settings'
 import { settings, update } from './store'
 
@@ -81,22 +79,6 @@ function startOnce(options: any): void {
 			log('the previous poll loops were still running; they are stopped')
 		}
 		log('plugin started')
-		// Discord's own AppState: "active" while Discord is in front, "background" when it is not.
-		const sendAppState = (state: string | null | undefined) => {
-			const value = typeof state === 'string' && state.length > 0 ? state : 'unknown'
-			setAppState(value).catch((error) => noteError('telling the native half the app state', error))
-		}
-		// The listener is kept so a stop/start cycle does not stack another one on top of it.
-		let appStateSubscription: { remove?: () => void } | null = null
-		try {
-			sendAppState(AppState.currentState)
-			appStateSubscription = AppState.addEventListener('change', sendAppState) as unknown as {
-				remove?: () => void
-			}
-		} catch (error) {
-			noteError('watching the app state', error)
-		}
-
 		// The finders only answer during start, so the send path is looked up here and kept. Both of
 		// these read client modules, so neither may throw out of start.
 		guard('looking up the send path', () => resolveSendPath())
@@ -219,17 +201,6 @@ function startOnce(options: any): void {
 			guard('stopping', () => {
 				stopped = true
 				unsubscribeEvents()
-				try {
-					if (appStateSubscription?.remove) {
-						appStateSubscription.remove()
-					} else {
-						// Older React Native builds answer with removeEventListener instead.
-						;(AppState as unknown as { removeEventListener?: (type: string, handler: unknown) => void })
-							.removeEventListener?.('change', sendAppState)
-					}
-				} catch (error) {
-					noteError('letting go of the app state listener', error)
-				}
 				stopLoops()
 				loops = Math.max(0, loops - 1)
 				log(`plugin stopped; poll loops running: ${loops}`)

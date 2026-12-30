@@ -1,5 +1,7 @@
 package com.z3em99.chatbubbles
 
+import org.json.JSONObject
+
 /**
  * The picker's choices, kept out of the Android classes so they can be checked on their own.
  *
@@ -40,6 +42,27 @@ internal data class Expression(
 		"https://media.discordapp.net/stickers/$id.$extension?size=160"
 	} else {
 		"[$name](https://cdn.discordapp.com/emojis/$id.webp?size=48&name=${encodeName(name)})"
+	}
+
+	/**
+	 * The real shape: an emoji as Discord's own markup, `<:name:id>` (`<a:name:id>` when it
+	 * animates), and a sticker as just its id, which is what a sticker message carries. Sending
+	 * either one needs Nitro, so the script tries this only when the setting asks for it and falls
+	 * back to [sendText] when Discord refuses.
+	 */
+	fun realText(): String = if (sticker) id else "<${if (animated) "a" else ""}:$name:$id>"
+
+	/**
+	 * A tap, as the record the script reads: the link, the real text, and the sticker id when a
+	 * sticker was tapped. One record for both settings, so the script - which knows the setting -
+	 * picks the shape, and a change of setting never needs a new tap.
+	 */
+	fun pickedRecord(): String {
+		val record = JSONObject()
+		record.put("link", sendText())
+		record.put("real", realText())
+		if (sticker) record.put("sticker", id)
+		return record.toString()
 	}
 }
 
