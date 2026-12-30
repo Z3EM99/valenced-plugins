@@ -357,6 +357,112 @@ function FeedRow({ entry }: { entry: Entry }): Any {
 	)
 }
 
+/** One labelled block inside an opened request. */
+function Detail({ title, lines }: { title: string; lines: string[] }): Any {
+	const { Text, View } = rn()
+	return h(
+		View,
+		{ style: { marginTop: 8 } },
+		h(
+			Text,
+			{ style: { color: palette.muted, fontSize: 9, fontWeight: '700', letterSpacing: 0.6, marginBottom: 3 } },
+			title,
+		),
+		lines.length === 0
+			? h(Text, { style: { color: palette.muted, fontSize: 10, fontFamily: 'monospace' } }, 'none')
+			: lines.map((line, index) =>
+					h(
+						Text,
+						{
+							key: `${title}-${index}`,
+							selectable: true,
+							style: { color: palette.text, fontSize: 10, fontFamily: 'monospace', lineHeight: 14 },
+						},
+						line,
+					),
+				),
+	)
+}
+
+function headerLines(pairs?: Array<[string, string]>): string[] {
+	try {
+		if (!pairs || pairs.length === 0) return []
+		return pairs.map(([name, value]) => `${name}: ${value}`)
+	} catch {
+		return []
+	}
+}
+
+/** A request row that opens in place: headers, bodies, the response. */
+function NetRow({ entry, open, onToggle }: { entry: Entry; open: boolean; onToggle: () => void }): Any {
+	const { Pressable, Text, View } = rn()
+	const net = entry.net
+	const tone = toneFor(entry.kind === 'log' ? entry.level : entry.kind)
+
+	return h(
+		View,
+		{ style: { borderBottomColor: palette.lineSoft, borderBottomWidth: 1 } },
+		h(
+			Pressable,
+			{
+				onPress: onToggle,
+				accessibilityRole: 'button',
+				accessibilityState: { expanded: open },
+				style: {
+					alignItems: 'center',
+					flexDirection: 'row',
+					paddingHorizontal: 10,
+					paddingVertical: 6,
+				},
+			},
+			h(
+				Text,
+				{ style: { color: palette.muted, fontSize: 10, fontFamily: 'monospace', marginRight: 6, width: 10 } },
+				open ? '▾' : '▸',
+			),
+			h(
+				Text,
+				{ style: { color: palette.muted, fontSize: 10, fontFamily: 'monospace', marginRight: 7 } },
+				clock(entry.at),
+			),
+			h(
+				Text,
+				{
+					numberOfLines: 1,
+					style: { color: palette.text, flexShrink: 1, fontSize: 11, fontFamily: 'monospace' },
+				},
+				entry.text,
+			),
+			h(
+				Text,
+				{ style: { color: tone, fontSize: 10, fontFamily: 'monospace', marginLeft: 7 } },
+				entry.detail ?? '',
+			),
+		),
+		open && net
+			? h(
+					View,
+					{ style: { backgroundColor: palette.cardSoft, paddingBottom: 10, paddingHorizontal: 12 } },
+					h(
+						Text,
+						{ style: { color: palette.dim, fontSize: 10, fontFamily: 'monospace', marginTop: 2 } },
+						`${net.method ?? ''} ${net.url ?? ''}`,
+					),
+					h(Detail, { title: 'REQUEST HEADERS', lines: headerLines(net.requestHeaders) }),
+					h(Detail, { title: 'REQUEST BODY', lines: net.requestBody ? [net.requestBody] : [] }),
+					h(Detail, {
+						title: 'RESPONSE',
+						lines: [
+							`${net.status ?? '?'}${net.statusText ? ` ${net.statusText}` : ''}${net.ms === undefined ? '' : ` · ${net.ms} ms`}`,
+						],
+					}),
+					h(Detail, { title: 'RESPONSE HEADERS', lines: headerLines(net.responseHeaders) }),
+					h(Detail, { title: 'RESPONSE BODY', lines: net.responseBody ? [net.responseBody] : [] }),
+				)
+			: null,
+	)
+}
+
 function FilterField({ value, onChange }: { value: string; onChange: (next: string) => void }): Any {
 	const { TextInput, View } = rn()
 
@@ -691,6 +797,7 @@ function ConsoleBody(props: Any): Any {
 	const [tab, setTab] = R.useState('log')
 	const [filter, setFilter] = R.useState('')
 	const [chip, setChip] = R.useState('all')
+	const [openNet, setOpenNet] = R.useState(0)
 
 	useTick(subscribe)
 	useTick(subscribeLive)
@@ -781,7 +888,16 @@ function ConsoleBody(props: Any): Any {
 														? 'No requests captured.'
 														: 'Nothing captured yet.',
 									})
-								: visible.map(entry => h(FeedRow, { key: entry.id, entry })),
+								: visible.map(entry =>
+										tab === 'net'
+											? h(NetRow, {
+													key: entry.id,
+													entry,
+													open: openNet === entry.id,
+													onToggle: () => setOpenNet(openNet === entry.id ? 0 : entry.id),
+												})
+											: h(FeedRow, { key: entry.id, entry }),
+									),
 						),
 					),
 		h(

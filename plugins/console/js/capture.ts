@@ -15,7 +15,8 @@
 import { onAnyFluxEventDispatched } from '@valenced/discord/flux'
 import { instead } from '@valenced/patcher'
 import { push } from './buffer'
-import { redact, redactUrl } from './redact'
+import type { NetDetail } from './buffer'
+import { headerValue, redact, redactUrl } from './redact'
 
 type Any = Record<string, any>
 
@@ -273,6 +274,57 @@ function shapeOf(payload: unknown): string {
 	}
 }
 
+/** A body or a response, cut to something the buffer can hold. */
+const BODY_LIMIT = 4000
+
+function clip(value: unknown, limit = BODY_LIMIT): string | undefined {
+	try {
+		if (value === undefined || value === null) return undefined
+		const text = typeof value === 'string' ? value : describe(value)
+		if (text.length === 0) return undefined
+		return text.length > limit ? `${text.slice(0, limit)} … [${text.length} chars]` : text
+	} catch {
+		return undefined
+	}
+}
+
+function headerPairs(headers: unknown): Array<[string, string]> {
+	const pairs: Array<[string, string]> = []
+	try {
+		if (!headers) return pairs
+		if (typeof (headers as Any).forEach === 'function' && typeof (headers as Any).get === 'function') {
+			;(headers as Any).forEach((value: unknown, name: unknown) => {
+				pairs.push([String(name), headerValue(String(name), String(value))])
+			})
+			return pairs
+		}
+		if (typeof headers === 'string') {
+			for (const line of headers.split(/\r?\n/)) {
+				const at = line.indexOf(':')
+				if (at <= 0) continue
+				const name = line.slice(0, at).trim()
+				pairs.push([name, headerValue(name, line.slice(at + 1).trim())])
+			}
+			return pairs
+		}
+		if (typeof headers === 'object') {
+			for (const key of Object.keys(headers as Any)) {
+				pairs.push([key, headerValue(key, String((headers as Any)[key]))])
+			}
+		}
+	} catch {}
+	return pairs
+}
+
+function requestBodyOf(body: unknown): string | undefined {
+	try {
+		if (body === undefined || body === null) return undefined
+		return clip(body)
+	} catch {
+		return undefined
+	}
+}
+
 /** Requests that pass through JavaScript. */
 function patchNetwork(cleanup: (fn: () => unknown) => unknown): void {
 	patchXhr(cleanup)
@@ -286,7 +338,10 @@ function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 		const Xhr = host.XMLHttpRequest
 		if (typeof Xhr !== 'function' || !Xhr.prototype) return
 		const proto = Xhr.prototype
-		const info = new WeakMap<object, { label: string; at: number; method: string; url: string }>()
+		const info = new WeakMap<
+			object,
+			{ label: string; at: number; method: string; url: string; headers: Array<[string, string]>; body?: string }
+		>()
 
 		if (typeof proto.open === 'function') {
 			cleanup(
@@ -294,7 +349,28 @@ function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 					try {
 						const method = String(args?.[0] ?? 'GET').toUpperCase()
 						const url = String(args?.[1] ?? '')
-						info.set(this, { label: `${method} ${redactUrl(url)}`, at: now(), method, url })
+						info.set(this, {
+							label: `${method} ${redactUrl(url)}`,
+							at: now(),
+							method,
+							url: redactUrl(url),
+							headers: [],
+						})
+					} catch {}
+					return Reflect.apply(original, this, args)
+				}),
+			)
+		}
+
+		if (typeof proto.setRequestHeader === 'function') {
+			cleanup(
+				instead(proto, 'setRequestHeader', function (this: Any, args: unknown[], original: (...params: unknown[]) => unknown) {
+					try {
+						const request = info.get(this)
+						if (request) {
+							const name = String(args?.[0] ?? '')
+							request.headers.push([name, headerValue(name, String(args?.[1] ?? ''))])
+						}
 					} catch {}
 					return Reflect.apply(original, this, args)
 				}),
@@ -306,17 +382,35 @@ function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 				instead(proto, 'send', function (this: Any, args: unknown[], original: (...params: unknown[]) => unknown) {
 					try {
 						const request = info.get(this)
-						if (request && typeof this.addEventListener === 'function') {
-							this.addEventListener('loadend', () => {
-								try {
-									if (!live) return
-									const status = Number(this.status) || 0
-									const spent = now() - request.at
-									push('net', 'net', request.label, {
-										detail: `${status || 'failed'} · ${spent} ms`,
-									})
-								} catch {}
-							})
+						if (request) {
+							request.body = requestBodyOf(args?.[0])
+							if (typeof this.addEventListener === 'function') {
+								this.addEventListener('loadend', () => {
+									try {
+										if (!live) return
+										const status = Number(this.status) || 0
+										const detail: NetDetail = {
+											method: request.method,
+											url: request.url,
+											requestHeaders: request.headers,
+											requestBody: request.body,
+											status: status || 'failed',
+											statusText: typeof this.statusText === 'string' ? this.statusText : undefined,
+											responseHeaders: headerPairs(
+												typeof this.getAllResponseHeaders === 'function'
+													? this.getAllResponseHeaders()
+													: undefined,
+											),
+											responseBody: clip(this.responseText),
+											ms: now() - request.at,
+										}
+										push('net', 'net', request.label, {
+											detail: `${status || 'failed'} · ${detail.ms} ms`,
+											net: detail,
+										})
+									} catch {}
+								})
+							}
 						}
 					} catch {}
 					return Reflect.apply(original, this, args)
@@ -334,19 +428,48 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 
 		host.fetch = function (this: Any, input: Any, init: Any) {
 			let label = 'GET'
-			let at = now()
+			const at = now()
+			let method = 'GET'
+			let url = ''
+			let headers: Array<[string, string]> = []
+			let body: string | undefined
+
 			try {
-				const method = String(init?.method ?? input?.method ?? 'GET').toUpperCase()
-				const url = typeof input === 'string' ? input : String(input?.url ?? '')
-				label = `${method} ${redactUrl(url)}`
+				method = String(init?.method ?? input?.method ?? 'GET').toUpperCase()
+				url = redactUrl(typeof input === 'string' ? input : String(input?.url ?? ''))
+				label = `${method} ${url}`
+				headers = headerPairs(init?.headers ?? input?.headers)
+				body = requestBodyOf(init?.body)
 			} catch {}
+
+			const details = (
+				status: unknown,
+				statusText: unknown,
+				responseHeaders: Array<[string, string]>,
+				responseBody?: string,
+			): NetDetail => ({
+				method,
+				url,
+				requestHeaders: headers,
+				requestBody: body,
+				status: Number(status) || (status === undefined ? 'failed' : String(status)),
+				statusText: typeof statusText === 'string' ? statusText : undefined,
+				responseHeaders,
+				responseBody,
+				ms: now() - at,
+			})
 
 			let result: Any
 			try {
 				result = Reflect.apply(original, this, arguments as unknown as unknown[])
 			} catch (error) {
 				try {
-					if (live) push('net', 'net', label, { detail: `failed · ${describe(error)}` })
+					if (live) {
+						push('net', 'net', label, {
+							detail: `failed · ${describe(error)}`,
+							net: details('failed', undefined, []),
+						})
+					}
 				} catch {}
 				throw error
 			}
@@ -356,17 +479,38 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 					return result.then(
 						(response: Any) => {
 							try {
-								if (live) {
-									push('net', 'net', label, {
-										detail: `${Number(response?.status) || 'ok'} · ${now() - at} ms`,
-									})
+								if (!live) return response
+								const responseHeaders = headerPairs(response?.headers)
+								const finish = (text?: string) => {
+									try {
+										push('net', 'net', label, {
+											detail: `${Number(response?.status) || 'ok'} · ${now() - at} ms`,
+											net: details(response?.status, response?.statusText, responseHeaders, text),
+										})
+									} catch {}
 								}
+								try {
+									const copy = typeof response?.clone === 'function' ? response.clone() : undefined
+									if (copy && typeof copy.text === 'function') {
+										copy
+											.text()
+											.then((text: string) => finish(clip(text)))
+											.catch(() => finish(undefined))
+										return response
+									}
+								} catch {}
+								finish(undefined)
 							} catch {}
 							return response
 						},
 						(error: unknown) => {
 							try {
-								if (live) push('net', 'net', label, { detail: `failed · ${describe(error)}` })
+								if (live) {
+									push('net', 'net', label, {
+										detail: `failed · ${describe(error)}`,
+										net: details('failed', undefined, []),
+									})
+								}
 							} catch {}
 							throw error
 						},

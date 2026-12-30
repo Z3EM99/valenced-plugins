@@ -9,6 +9,18 @@
 
 export type Kind = 'log' | 'error' | 'event' | 'net' | 'react' | 'cmd'
 
+export interface NetDetail {
+	method?: string
+	url?: string
+	requestHeaders?: Array<[string, string]>
+	requestBody?: string
+	status?: number | string
+	statusText?: string
+	responseHeaders?: Array<[string, string]>
+	responseBody?: string
+	ms?: number
+}
+
 export interface Entry {
 	id: number
 	at: number
@@ -20,6 +32,8 @@ export interface Entry {
 	stack?: string
 	/** A short second line: status and timing for a request, the payload's shape for an event. */
 	detail?: string
+	/** Everything a captured request carries, for the row that opens. */
+	net?: NetDetail
 }
 
 export const LIMIT = 500
@@ -82,7 +96,7 @@ export function push(
 	kind: Kind,
 	level: string,
 	text: unknown,
-	extra?: { stack?: string; detail?: string },
+	extra?: { stack?: string; detail?: string; net?: NetDetail },
 ): void {
 	let line: string
 	try {
@@ -100,6 +114,7 @@ export function push(
 		text: line,
 		stack: extra?.stack,
 		detail: extra?.detail,
+		net: extra?.net,
 	})
 	if (entries.length > LIMIT) {
 		dropped += entries.length - LIMIT
