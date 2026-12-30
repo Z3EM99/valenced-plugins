@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.console-test",
+	"name": "Console Test",
+	"description": "Test build of Console with the same six tabs and command box, for trying changes before they reach the real one. On this phone only.",
+	"author": "Z3EM_EGY",
+	"icon": "WrenchIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
