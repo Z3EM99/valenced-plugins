@@ -101,6 +101,57 @@ export function clearRoles(): void {
 	}
 }
 
+/**
+ * The authors this client has already been asked for.
+ *
+ * The member store holds only the members this client fetched itself, so an
+ * author outside that set has no record and no colours until something asks for
+ * them. Each author is asked for once: the member arrives on the gateway, lands
+ * in the member store, and every row drawn from then on finds it.
+ */
+const requested = new Set<string>()
+
+/** How many authors have been asked for. */
+let asked = 0
+
+/** Whether the log has already said what this build does with members. */
+let saidAboutMembers = false
+
+/** A ceiling, so one busy server cannot turn into a stream of member requests. */
+const REQUEST_LIMIT = 500
+
+/** Asks the client for a member it has not loaded, once per author. */
+function requestMember(guildId: string, authorId: string): void {
+	const key = `${guildId}:${authorId}`
+	if (requested.has(key)) return
+	if (asked >= REQUEST_LIMIT) return
+	requested.add(key)
+	try {
+		const requester = (Stores as unknown as Record<string, any>)
+			?.GuildMemberRequesterStore
+		if (typeof requester?.requestMember === 'function') {
+			requester.requestMember(guildId, authorId)
+		} else if (typeof requester?.requestMembers === 'function') {
+			requester.requestMembers(guildId, [authorId])
+		} else {
+			if (!saidAboutMembers) {
+				saidAboutMembers = true
+				log(
+					'this build has no member requester, so members it has not loaded stay unknown',
+				)
+			}
+			return
+		}
+		asked++
+		if (!saidAboutMembers) {
+			saidAboutMembers = true
+			log('asked the client for members it had not loaded')
+		}
+	} catch (error) {
+		noteError('requestMember', error)
+	}
+}
+
 let seen = 0
 let coloured = 0
 let noMember = 0
@@ -195,7 +246,12 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 		// Nothing to draw, so nothing for the jar to hold for this author either.
 		dropAuthor(message.authorId)
 		if (text.member) noColour++
-		else noMember++
+		else {
+			noMember++
+			// No record for this author: ask the client for the member, so the next
+			// row from them has one.
+			requestMember(guildId, message.authorId)
+		}
 		if (seen % SUMMARY_EVERY === 0) {
 			log(
 				`rows ${seen}: coloured ${coloured}, no member ${noMember}, no colour ${noColour}`,

@@ -41,6 +41,9 @@ interface GuildLike {
 interface MessageLike {
 	textColor?: number | null
 	roleColor?: number | null
+	/** The author's colours as the row itself carries them, when it does. */
+	roleColors?: unknown
+	colorStrings?: unknown
 	usernameColor?: number | null
 	authorColor?: number | null
 	nameColor?: number | null
@@ -128,6 +131,22 @@ function colorsOf(colors: ColorStrings | null | undefined): string[] {
 		if (!out.includes(hex)) out.push(hex)
 	}
 	return out
+}
+
+/** The three colours out of whatever shape a record keeps them in. */
+function colorStringsOf(value: unknown): ColorStrings | null {
+	if (!value || typeof value !== 'object') return null
+	const record = value as Record<string, unknown>
+	const pick = (camel: string, snake: string): string | null => {
+		const found = record[camel] ?? record[snake]
+		return typeof found === 'string' ? found : null
+	}
+	const strings: ColorStrings = {
+		primaryColor: pick('primaryColor', 'primary_color'),
+		secondaryColor: pick('secondaryColor', 'secondary_color'),
+		tertiaryColor: pick('tertiaryColor', 'tertiary_color'),
+	}
+	return colorsOf(strings).length > 0 ? strings : null
 }
 
 function roleById(
@@ -232,18 +251,25 @@ export function roleText(
 	}
 
 	const role = member ? colorRole(guild, member) : undefined
+
+	// The member's colours, or the copy the row carries when this client has not
+	// loaded that member: the row still knows the author's colours, and half the
+	// rows in a busy server have no member record behind them.
+	const rowColors = colorStringsOf(message.roleColors) ?? colorStringsOf(message.colorStrings)
+	const memberColors = member?.colorStrings ?? rowColors
+
 	const gradient =
-		hasGradient(role?.colorStrings) || hasGradient(member?.colorStrings)
+		hasGradient(role?.colorStrings) || hasGradient(memberColors)
 
 	// The role's own colours, or the member's when the role carries none.
 	const roleColors = colorsOf(role?.colorStrings)
-	const colors = roleColors.length > 0 ? roleColors : colorsOf(member?.colorStrings)
+	const colors = roleColors.length > 0 ? roleColors : colorsOf(memberColors)
 
 	const sources: Array<[string, unknown]> = [
 		// Discord's own role colour for this message's author.
 		['row roleColor', message.roleColor],
 		['role', primaryOf(role)],
-		['member colors', member?.colorStrings?.primaryColor],
+		['member colors', memberColors?.primaryColor],
 		['member colorString', member?.colorString],
 		['row colorString', message.colorString],
 	]
