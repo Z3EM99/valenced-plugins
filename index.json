@@ -6285,6 +6285,30 @@
         }
       }
     },
+    "com.z3em99.test-expressions": {
+      "name": "Test",
+      "description": "Draws server emojis and stickers in chat when a message links to them.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-expressions@1.0.0.zip",
+          "sha256": "235fa9144d1e670c202f86a498b88ca09ed806c3c31f9473b6a369da433ecd7f",
+          "size": 5437,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.test": {
       "name": "test",
       "description": "Draws a bubble behind each message, in the colour, corner radius and border you pick.",
