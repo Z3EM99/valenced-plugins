@@ -652,6 +652,7 @@ check('the style is the JSON the jar parses', () => {
 		'roleColors',
 		'strokeColor',
 		'strokeWidth',
+		'textGradient',
 	])
 	assert.equal(style.enabled, true)
 	// One colour for every bubble: both keys carry the same value, so the jar never
@@ -876,26 +877,111 @@ check('the country row is the shape of Copy log, with the flag and its name on i
 	)
 })
 
-check('the text colour row sits between the country row and Copy log, wired to nothing', () => {
+check('the text colour row sits between the country row and Copy log and opens its page', () => {
 	const world = makeWorld()
 	const flat = hosts(screen(world))
 	const at = label =>
 		flat.findIndex(node => typeof node.props?.onPress === 'function' && texts(node)[0] === label)
 	const flagAt = at('Country flags')
 	const copyAt = at('Copy log')
-	const row = flat.find(
-		node => texts(node).length === 1 && texts(node)[0] === 'Custom Text Color',
-	)
-	assert.ok(row, 'the text colour row is not on the screen')
-	const rowAt = flat.indexOf(row)
-	assert.ok(rowAt > flagAt && rowAt < copyAt, 'the text colour row is not between the two')
+	const rowAt = at('Custom Text Color')
+	assert.ok(rowAt > flagAt, 'the text colour row is not below the country row')
+	assert.ok(rowAt < copyAt, 'the text colour row is not above Copy log')
+	const row = flat[rowAt]
 	const shape = styleOf(row)
 	assert.equal(shape.backgroundColor, '#16171A', 'the row is not a card like Copy log')
 	assert.equal(shape.borderRadius, 12, 'the row is not rounded like Copy log')
-	const pressable = flat.find(
-		node => typeof node.props?.onPress === 'function' && texts(node).includes('Custom Text Color'),
+	assert.deepEqual(texts(row), ['Custom Text Color', 'None'], `the row shows ${JSON.stringify(texts(row))}`)
+
+	row.props.onPress()
+	const page = screen(world)
+	const words = texts(page)
+	for (const word of ['Custom Text Color', 'From', 'To', 'Done', 'Not set']) {
+		assert.ok(words.includes(word), `the page has no ${word}`)
+	}
+	assert.ok(
+		hosts(page).some(
+			node =>
+				node.type === 'Image' &&
+				String(node.props?.source?.uri ?? '').startsWith('data:image/png'),
+		),
+		'the page has no wheel',
 	)
-	assert.equal(pressable, undefined, 'the row is pressable while it is wired to nothing')
+	const quick = quickSwatches(page)
+	assert.equal(quick.length, 8, `the page has ${quick.length} quick colours, not 8`)
+})
+
+check('a quick colour fills the end, and Done saves the pair and sends it once', () => {
+	const world = makeWorld()
+	pressRow(world, 'Custom Text Color').props.onPress()
+	const quick = quickSwatches(screen(world))
+	// The other end is empty, so the pair is this colour at both ends: the screen never
+	// holds half a gradient.
+	const picked = styleOf(quick[0]).backgroundColor
+	quick[0].props.onPress()
+	assert.ok(
+		texts(screen(world)).includes(String(picked).toUpperCase()),
+		'the hex does not follow the quick colour',
+	)
+
+	const pushes = callsTo(world.nativeCalls, SET_STYLE).length
+	const done = hosts(screen(world)).find(
+		node => typeof node.props?.onPress === 'function' && texts(node)[0] === 'Done',
+	)
+	assert.ok(done, 'the page has no Done')
+	done.props.onPress()
+	assert.equal(
+		callsTo(world.nativeCalls, SET_STYLE).length,
+		pushes + 1,
+		'Done sent a style per end instead of one',
+	)
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).pop().args[0])
+	const hex = String(picked).toLowerCase()
+	assert.deepEqual(style.textGradient, { from: hex, to: hex })
+	assert.equal(world.storage.cache.textFrom, hex, 'the from end was not saved')
+	assert.equal(world.storage.cache.textTo, hex, 'the to end was not saved')
+	const back = texts(screen(world))
+	assert.ok(back.includes('Copy log'), 'Done did not close the page')
+})
+
+check('the row shows the pair as two swatches once one is set', () => {
+	const world = makeWorld({ saved: { textFrom: '#7c5cff', textTo: '#ff5c8a' } })
+	const row = pressRow(world, 'Custom Text Color')
+	assert.deepEqual(texts(row), ['Custom Text Color'], 'the row still shows text instead of swatches')
+	const dots = hosts(row).filter(node => styleOf(node).borderRadius === 9)
+	assert.equal(dots.length, 2, `the row shows ${dots.length} swatches`)
+	assert.deepEqual(dots.map(node => styleOf(node).backgroundColor), ['#7C5CFF', '#FF5C8A'])
+})
+
+check('Done with nothing set sends no gradient and leaves the text alone', () => {
+	const world = makeWorld()
+	pressRow(world, 'Custom Text Color').props.onPress()
+	const pushes = callsTo(world.nativeCalls, SET_STYLE).length
+	const done = hosts(screen(world)).find(
+		node => typeof node.props?.onPress === 'function' && texts(node)[0] === 'Done',
+	)
+	done.props.onPress()
+	assert.equal(
+		callsTo(world.nativeCalls, SET_STYLE).length,
+		pushes,
+		'an empty pair sent a style',
+	)
+	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).pop().args[0])
+	assert.equal(style.textGradient, null, 'an empty pair sent a gradient')
+	assert.equal(world.storage.cache.textFrom, '', 'an empty pair wrote storage')
+	assert.ok(texts(screen(world)).includes('Copy log'), 'Done did not close the page')
+})
+
+check('the arrow leaves the text colour as it was', () => {
+	const world = makeWorld({ saved: { textFrom: '#7c5cff', textTo: '#ff5c8a' } })
+	pressRow(world, 'Custom Text Color').props.onPress()
+	quickSwatches(screen(world))[2].props.onPress()
+	const back = pressRow(world, '\u2039  test')
+	assert.ok(back, 'the page has no back arrow')
+	back.props.onPress()
+	assert.equal(world.storage.cache.textFrom, '#7c5cff', 'the arrow saved a change')
+	assert.equal(world.storage.cache.textTo, '#ff5c8a', 'the arrow saved a change')
+	assert.ok(texts(screen(world)).includes('Copy log'), 'the arrow did not close the page')
 })
 
 check('the settings screen draws the four controls the jar has', () => {
@@ -2585,6 +2671,16 @@ function scrollFlags(world, y) {
 	)
 	assert.ok(scroller, 'the picker has no scroll handler')
 	scroller.props.onScroll({ nativeEvent: { contentOffset: { y } } })
+}
+
+/** The eight quick colours on the text colour page, in the order they are drawn. */
+function quickSwatches(tree) {
+	return hosts(tree).filter(
+		node =>
+			node.type === 'Pressable' &&
+			styleOf(node).borderRadius === 11 &&
+			/^#[0-9A-F]{6}$/.test(String(styleOf(node).backgroundColor ?? '')),
+	)
 }
 
 function pressRow(world, label) {

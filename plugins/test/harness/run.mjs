@@ -268,6 +268,26 @@ check('every style says whether it is the first one or a change', () => {
 	assert.equal(change.initial, false)
 })
 
+check('no text gradient is sent until both ends are set', () => {
+	// Nothing set is the state every install is in: the key is there and it is null, so
+	// the jar paints no text colour and his own Custom Text Color plugin keeps the field.
+	const none = JSON.parse(nativeStyle(styled({})))
+	assert.equal(none.textGradient, null, 'a gradient was sent with nothing set')
+	// One end on its own is not a gradient either.
+	const half = JSON.parse(nativeStyle(styled({ textFrom: '#7C5CFF', textTo: '' })))
+	assert.equal(half.textGradient, null, 'half a gradient was sent')
+})
+
+check('the text gradient is a pair of lowercase colours', () => {
+	const style = JSON.parse(nativeStyle(styled({ textFrom: '#7C5CFF', textTo: '#FF5C8A' })))
+	assert.deepEqual(style.textGradient, { from: '#7c5cff', to: '#ff5c8a' })
+	// Anything unreadable on either end is no gradient, never a broken one.
+	for (const bad of ['', 'red', '#fff', '#12345', null, undefined, 42]) {
+		const broken = JSON.parse(nativeStyle(styled({ textFrom: bad, textTo: '#FF5C8A' })))
+		assert.equal(broken.textGradient, null, `a gradient was sent from ${String(bad)}`)
+	}
+})
+
 check('the style is the JSON the jar parses', () => {
 	const style = JSON.parse(nativeStyle(styled({})))
 	assert.deepEqual(Object.keys(style).sort(), [
@@ -295,6 +315,7 @@ check('the style is the JSON the jar parses', () => {
 		'roleColors',
 		'strokeColor',
 		'strokeWidth',
+		'textGradient',
 	])
 	assert.equal(style.enabled, true)
 	// One colour for every bubble: both keys carry the same value, so nothing
@@ -901,6 +922,9 @@ check('the defaults are what the approved design shows', () => {
 	assert.deepEqual(DEFAULTS, {
 		// No country flag picked: the bubble is the style he chose.
 		flag: '',
+		// No text gradient: the message text keeps the colour it has today.
+		textFrom: '',
+		textTo: '',
 		// His own messages on the right, everyone else's on the left: what a bubble
 		// chat looks like, and what Speech Bubbles does. The two sides are separate.
 		alignMine: 'right',

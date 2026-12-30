@@ -132,21 +132,28 @@ function Segmented<T extends string>({
 	options,
 	value,
 	onChange,
+	fill,
 }: {
 	options: { key: T; label: string }[]
 	value: T
 	onChange: (next: T) => void
+	/** Spans the width, each cell half of it, the way his screenshot shows it. */
+	fill?: boolean
 }) {
 	return React.createElement(
 		View,
-		{ style: st.seg },
+		{ style: fill ? [st.seg, st.segFill] : st.seg },
 		...options.map(option =>
 			React.createElement(
 				Pressable,
 				{
 					key: option.key,
 					onPress: () => onChange(option.key),
-					style: [st.segCell, option.key === value ? st.segCellOn : null],
+					style: [
+						st.segCell,
+						fill ? st.segCellFill : null,
+						option.key === value ? st.segCellOn : null,
+					],
 				},
 				React.createElement(
 					Text,
@@ -327,6 +334,17 @@ function Slider({
 /** The wheel's size in dp. Fixed, so it is never measured and never redrawn. */
 const WHEEL_SIZE = 260
 
+/** The colour under a finger on the wheel of a given size. */
+function wheelAt(size: number, x: number, y: number): string {
+	const radius = size / 2
+	const dx = x - radius
+	const dy = y - radius
+	const distance = Math.min(1, Math.sqrt(dx * dx + dy * dy) / radius)
+	let angle = (Math.atan2(dy, dx) * 180) / Math.PI
+	if (angle < 0) angle += 360
+	return hslToHex(angle, distance, 60)
+}
+
 function ColourWheel({
 	visible,
 	colour,
@@ -356,15 +374,7 @@ function ColourWheel({
 	// The last colour the finger was over, so lifting it lands on that colour.
 	const under = React.useRef('')
 
-	const read = (x: number, y: number) => {
-		const radius = size / 2
-		const dx = x - radius
-		const dy = y - radius
-		const distance = Math.min(1, Math.sqrt(dx * dx + dy * dy) / radius)
-		let angle = (Math.atan2(dy, dx) * 180) / Math.PI
-		if (angle < 0) angle += 360
-		return hslToHex(angle, distance, 60)
-	}
+	const read = (x: number, y: number) => wheelAt(size, x, y)
 
 	const preview = (x: number, y: number) => {
 		const hex = read(x, y)
@@ -1129,6 +1139,155 @@ function FlagPicker({
 	)
 }
 
+/* ------------------------------------------------------ the text colour --- */
+
+/** Which end of the text gradient the wheel is on. */
+let textEnd: 'from' | 'to' = 'from'
+/** The pair being edited, kept across the host's redraws until Done or the arrow. */
+let textEdit: { from: string; to: string } = { from: '', to: '' }
+
+/** Opens the text colour page on what is stored now. */
+function openTextPage(current: Settings) {
+	textEnd = 'from'
+	textEdit = {
+		from: normaliseHex(current.textFrom) ?? '',
+		to: normaliseHex(current.textTo) ?? '',
+	}
+	goPage('text')
+}
+
+/** Leaves the page without saving what the wheel was showing. */
+function closeTextPage() {
+	textEdit = { from: '', to: '' }
+	textEnd = 'from'
+	goPage('main')
+}
+
+/**
+ * The text colour: one wheel, two ends.
+ *
+ * From and To are the colours the message text runs between, and the tabs switch which
+ * end the wheel, the hex and the quick colours are editing. One end on its own is a pair
+ * of the same colour, so the screen never holds half a gradient and he can see both ends
+ * before he saves. Done saves both and closes; the arrow leaves them as they were.
+ */
+function TextColourPage({ onBack }: { onBack: () => void }) {
+	const size = WHEEL_SIZE
+	const shown = normaliseHex(textEdit[textEnd])
+
+	/** Sets one end. The jar reads a pair, so an empty other end takes this colour. */
+	const setEnd = (end: 'from' | 'to', hex: string) => {
+		const clean = normaliseHex(hex)
+		if (!clean) return
+		textEdit[end] = clean
+		const other = end === 'from' ? 'to' : 'from'
+		if (!normaliseHex(textEdit[other])) textEdit[other] = clean
+		redrawNow()
+	}
+
+	const responder = React.useMemo(
+		() =>
+			PanResponder.create({
+				onStartShouldSetPanResponder: () => true,
+				onMoveShouldSetPanResponder: () => true,
+				onPanResponderGrant: (event: any) =>
+					setEnd(
+						textEnd,
+						wheelAt(size, event.nativeEvent.locationX, event.nativeEvent.locationY),
+					),
+				onPanResponderMove: (event: any) =>
+					setEnd(
+						textEnd,
+						wheelAt(size, event.nativeEvent.locationX, event.nativeEvent.locationY),
+					),
+			}),
+		[size],
+	)
+
+	const done = () => {
+		const from = normaliseHex(textEdit.from)
+		const to = normaliseHex(textEdit.to)
+		// One patch, so the two ends reach the jar in one style and not two.
+		applyNow({
+			textFrom: from ? from.toLowerCase() : '',
+			textTo: to ? to.toLowerCase() : '',
+		})
+		closeTextPage()
+	}
+
+	return React.createElement(
+		ScrollView,
+		{ style: st.page, contentContainerStyle: st.pageContent },
+		React.createElement(
+			Pressable,
+			{
+				onPress: onBack,
+				style: st.backRow,
+				hitSlop: { top: 12, bottom: 12, left: 16, right: 16 },
+			},
+			React.createElement(Text, { style: st.back }, '‹  test'),
+		),
+		React.createElement(Text, { style: st.title }, 'Custom Text Color'),
+		React.createElement(Segmented, {
+			options: [
+				{ key: 'from' as const, label: 'From' },
+				{ key: 'to' as const, label: 'To' },
+			],
+			// Full width, the way his screenshot has it.
+			fill: true,
+			value: textEnd,
+			onChange: (next: 'from' | 'to') => {
+				textEnd = next
+				redrawNow()
+			},
+		}),
+		React.createElement(
+			View,
+			{
+				style: {
+					width: size,
+					height: size,
+					alignSelf: 'center',
+					marginTop: 14,
+				},
+				...responder.panHandlers,
+			},
+			React.createElement(Image, {
+				source: { uri: WHEEL_URI },
+				style: { width: size, height: size, borderRadius: size / 2 },
+			}),
+		),
+		React.createElement(
+			View,
+			{ style: [st.sheetRow, { marginTop: 14 }] },
+			React.createElement(View, {
+				style: shown ? [st.swatch, { backgroundColor: shown }] : st.swatchOpen,
+			}),
+			React.createElement(
+				Text,
+				{ style: st.sheetHex },
+				shown ? shown.toUpperCase() : 'Not set',
+			),
+			React.createElement(
+				Pressable,
+				{ style: st.done, onPress: done },
+				React.createElement(Text, { style: st.doneText }, 'Done'),
+			),
+		),
+		React.createElement(
+			View,
+			{ style: [st.quickRow, { marginTop: 14 }] },
+			...SWATCHES.map(hex =>
+				React.createElement(Pressable, {
+					key: hex,
+					onPress: () => setEnd(textEnd, hex),
+					style: [st.swatch, { backgroundColor: hex }],
+				}),
+			),
+		),
+	)
+}
+
 /* ------------------------------------------------------------ blacklist --- */
 
 function guildName(id: string): string {
@@ -1264,7 +1423,7 @@ function BlacklistPage({
 
 /* -------------------------------------------------------------- settings --- */
 
-type Page = 'main' | 'flags'
+type Page = 'main' | 'flags' | 'text'
 
 /** The page on screen, kept across the host's redraws of this component. */
 let pageNow: Page = 'main'
@@ -2067,15 +2226,30 @@ export default function SettingsScreen() {
 				)
 			}),
 
-			// The text colour, which the jar does not read yet: the row is here and wired
-			// to nothing until he says what he wants behind it.
-			unit('customTextRow', () =>
-				React.createElement(
-					View,
-					{ style: st.flagRow },
+			// The text colour: the pair he set, as two small swatches, or None. The page
+			// behind it is where the wheel is.
+			unit(`textRow|${current.textFrom}|${current.textTo}`, () => {
+				const from = normaliseHex(current.textFrom)
+				const to = normaliseHex(current.textTo)
+				const pair = from && to ? [from, to] : null
+				return React.createElement(
+					Pressable,
+					{ style: st.flagRow, onPress: () => openTextPage(settings()) },
 					React.createElement(Text, { style: st.label }, 'Custom Text Color'),
-				),
-			),
+					pair
+						? React.createElement(
+								View,
+								{ style: st.swatchPair },
+								React.createElement(View, {
+									style: [st.swatchSmall, { backgroundColor: pair[0] }],
+								}),
+								React.createElement(View, {
+									style: [st.swatchSmall, { backgroundColor: pair[1] }],
+								}),
+							)
+						: React.createElement(Text, { style: st.flagValue }, 'None'),
+				)
+			}),
 
 			unit('copyRow', () =>
 				React.createElement(
@@ -2149,6 +2323,10 @@ export default function SettingsScreen() {
 
 	// Drawn on every draw of the screen, not cached: the window it builds comes from
 	// where the list is scrolled, and a cached tree would freeze it.
+	if (page === 'text') {
+		return React.createElement(TextColourPage, { onBack: closeTextPage })
+	}
+
 	if (page === 'flags') {
 		return React.createElement(FlagPicker, {
 			selected: current.flag,
@@ -2206,6 +2384,8 @@ const st = styles({
 	},
 	toggleMark: { color: C.accent, fontSize: 17 },
 	seg: { flexDirection: 'row', backgroundColor: '#0C0D0F', borderRadius: 10, padding: 3, gap: 4 },
+	segFill: { alignSelf: 'stretch' },
+	segCellFill: { flex: 1, alignItems: 'center' },
 	segCell: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
 	segCellOn: { backgroundColor: C.pillOn },
 	segText: { color: '#A9ADB4', fontSize: 12.5 },
@@ -2379,6 +2559,23 @@ const st = styles({
 	},
 	flagThumbSmall: { width: 26, height: 18, borderRadius: 2 },
 	flagValue: { color: C.muted, fontSize: 13, marginLeft: 'auto' },
+	// The two ends of the text gradient, side by side at the end of the row.
+	swatchPair: { flexDirection: 'row', gap: 6, marginLeft: 'auto' },
+	swatchSmall: {
+		width: 18,
+		height: 18,
+		borderRadius: 9,
+		borderWidth: 1,
+		borderColor: 'rgba(255,255,255,0.18)',
+	},
+	// The same circle with nothing set in it yet.
+	swatchOpen: {
+		width: 22,
+		height: 22,
+		borderRadius: 11,
+		borderWidth: 2,
+		borderColor: C.line,
+	},
 	// A flag row: the thumbnail on the left, the name beside it. Flags are wider than
 	// they are tall, so the box is 30 by 22 and the flag fits inside it.
 	flagLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },

@@ -11,8 +11,9 @@
  * text using the view's own line rects, so the padding is what gives the text room
  * inside it; the jar falls back to 8 dp when it is sent 0 or left out.
  *
- * It takes no text colour: the bubble never paints a message's text, so the user's
- * own Role Text Color plugin keeps that field to itself, as it did before.
+ * The one thing it says about a message's text is the pair of colours a gradient runs
+ * between, and only when he has set both: with no pair the key is null and the text keeps
+ * whatever colour it has today, so his own Custom Text Color plugin is not disturbed.
  */
 
 import { firstStop, gradientStops, presetById } from './presets.ts'
@@ -76,6 +77,19 @@ export function bubbleColourOf(current: Settings): string {
  * jar needs nothing new. A picked style keeps its own stops - touching either end
  * clears the style - and an unreadable or equal second colour is one flat colour.
  */
+/**
+ * The pair of colours the message text runs between, or null for none.
+ *
+ * A pair or nothing: one end on its own is not a gradient and is not sent. Both are
+ * lowercase with the leading hash, which is the shape the jar reads.
+ */
+export function textGradientOf(current: Settings): { from: string; to: string } | null {
+	const from = colourOf(current.textFrom ?? '', '')
+	const to = colourOf(current.textTo ?? '', '')
+	if (!from || !to) return null
+	return { from: from.toLowerCase(), to: to.toLowerCase() }
+}
+
 export function customStops(current: Settings): string[] | null {
 	// A picked style keeps its own stops. The screen takes the style off when he touches
 	// either end, so the two cannot both be in force, and this is what settles it if an
@@ -158,8 +172,9 @@ export function nativeStyle(current: Settings, initial = false): string {
 		// makes: a jar that cannot dress one ignores the key and leaves the row bare.
 		mediaImages: current.mediaImages === true,
 		mediaStickers: current.mediaStickers === true,
-		// No text key at all. The message text belongs to his own Role Text Color
-		// plugin and to Custom Text Color, so this style says nothing about it and the
-		// jar paints no text colour of its own.
+		textGradient: textGradientOf(current),
+		// The message text, as the pair of colours it runs between, or null for none.
+		// Nothing here touches the text colour until he sets both ends, so his own
+		// Custom Text Color plugin keeps that field to itself.
 	})
 }

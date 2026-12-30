@@ -92,6 +92,14 @@ export interface Settings {
 	 * code is the only thing it needs from here.
 	 */
 	flag: string
+	/**
+	 * The two colours the message text runs between, as #RRGGBB, or empty for no gradient.
+	 *
+	 * A pair or nothing: one end on its own is not a gradient, and with neither set the
+	 * text keeps the colour it has today, which is his own Custom Text Color plugin's.
+	 */
+	textFrom: string
+	textTo: string
 	/** Which chats get bubbles. */
 	chats: Chats
 	/** DM channel ids left alone. */
@@ -120,6 +128,8 @@ export const DEFAULTS: Settings = {
 	width: 'fit',
 	avatar: 'outside',
 	flag: '',
+	textFrom: '',
+	textTo: '',
 	alignMine: 'right',
 	alignOthers: 'left',
 	chats: 'both',
