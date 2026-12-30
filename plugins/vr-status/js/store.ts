@@ -12,7 +12,8 @@
  * exactly there: the token was written, then read back as empty, so the session
  * was never asked for.
  */
-import { React } from './runtime'
+import { react } from './runtime'
+import { describe } from './api'
 import { log } from './log'
 
 export interface Settings {
@@ -129,11 +130,21 @@ export function bind(next: unknown): void {
 }
 
 export function settings(): Settings {
-	return { ...state }
+	const copy = { ...state }
+	// Whatever was written last time, a start has to be able to use it.
+	if (typeof copy.platform !== 'string' || copy.platform.length === 0) {
+		copy.platform = DEFAULTS.platform
+	}
+	copy.probeDone = copy.probeDone === true
+	copy.paused = copy.paused === true
+	copy.expiresAt = Number.isFinite(copy.expiresAt) ? copy.expiresAt : 0
+	copy.pendingAt = Number.isFinite(copy.pendingAt) ? copy.pendingAt : 0
+	return copy
 }
 
 /** Reads the settings and redraws when they change. */
 export function useSettings(): Settings {
+	const React = react()
 	const [, bump] = React.useState(0)
 	React.useEffect(() => {
 		const listener = () => bump((value: number) => value + 1)
@@ -152,9 +163,9 @@ export function update(patch: Partial<Settings>): void {
 	try {
 		const write = storage?.set?.(state, true)
 		if (write && typeof write.catch === 'function') {
-			write.catch((error: unknown) => log(`storage: the write failed, ${String(error)}`))
+			write.catch((error: unknown) => log(`storage: the write failed, ${describe(error)}`))
 		}
 	} catch (error) {
-		log(`storage: the write failed, ${String(error)}`)
+		log(`storage: the write failed, ${describe(error)}`)
 	}
 }

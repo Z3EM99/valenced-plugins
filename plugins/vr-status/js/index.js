@@ -25,53 +25,6 @@
     default: () => index_default
   });
 
-  // js/runtime.ts
-  var v = globalThis.valenced ?? {};
-  var React = v.react?.React;
-  var ReactNative = v.react?.ReactNative;
-  var Design = v.discord?.design?.Design;
-  var Page = v.components?.Page;
-  var TableRowAssetIcon = v.components?.TableRowAssetIcon;
-  var ToastActionCreators = v.discord?.actions?.ToastActionCreators;
-  var Clipboard = v.externals?.ReactNativeClipboard?.Clipboard;
-  var Flux = v.discord?.flux;
-  var Linking = v.react?.ReactNative?.Linking;
-
-  // js/log.ts
-  var MAX_LINES = 200;
-  var lines = [];
-  function log(line) {
-    const at = (/* @__PURE__ */ new Date()).toISOString().slice(11, 19);
-    lines.push(`${at} ${line}`);
-    if (lines.length > MAX_LINES) lines.splice(0, lines.length - MAX_LINES);
-  }
-  function logText() {
-    return lines.length > 0 ? lines.join("\n") : "VR Status: nothing logged yet.";
-  }
-  function noteError(where, error) {
-    const failure = error;
-    log(`${where} failed: ${failure?.message ?? String(error)}`);
-  }
-  function copyLog() {
-    try {
-      ;
-      Clipboard.setString(logText());
-      ToastActionCreators.open("com.z3em99.vr-status.log", { text: "Log copied" });
-      log("log: copied");
-    } catch {
-    }
-  }
-  async function readClipboard() {
-    try {
-      const value = await Promise.resolve(
-        Clipboard.getString()
-      );
-      return typeof value === "string" ? value.trim() : "";
-    } catch {
-      return "";
-    }
-  }
-
   // js/crypto.ts
   var K = new Uint32Array([
     1116352408,
@@ -263,7 +216,7 @@
   var TOKEN_URL = `${API}/oauth2/token`;
   var SESSION_URL = `${API}/users/@me/headless-sessions`;
   var DELETE_URL = `${SESSION_URL}/delete`;
-  var TIMEOUT_MS = 15e3;
+  var TIMEOUT_MS = 1e4;
   function activity(platform) {
     return {
       application_id: CLIENT_ID,
@@ -289,19 +242,42 @@
   function form(fields) {
     return Object.keys(fields).map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(fields[key])}`).join("&");
   }
+  function describe(error) {
+    try {
+      if (error instanceof Error) return error.message || error.name || "Error";
+      if (typeof error === "string") return error;
+      if (error === null || error === void 0) return String(error);
+      if (typeof error === "object") {
+        const any = error;
+        if (typeof any.message === "string" && any.message) return any.message;
+        const json = JSON.stringify(error);
+        if (typeof json === "string") return json.slice(0, 200);
+      }
+      return String(error);
+    } catch {
+      return "an error that could not be described";
+    }
+  }
   async function request(url, init, label) {
     const controller = typeof AbortController === "function" ? new AbortController() : null;
-    const timer2 = setTimeout(() => {
-      try {
-        controller?.abort();
-      } catch {
-      }
-    }, TIMEOUT_MS);
+    let timer2 = null;
+    const timeout = new Promise((_, reject) => {
+      timer2 = setTimeout(() => {
+        try {
+          controller?.abort();
+        } catch {
+        }
+        reject(new ApiError(`${label}: timed out`, 0, "timeout"));
+      }, TIMEOUT_MS);
+    });
     try {
-      const response = await fetch(url, {
-        ...init,
-        signal: controller ? controller.signal : void 0
-      });
+      const response = await Promise.race([
+        fetch(url, {
+          ...init,
+          signal: controller ? controller.signal : void 0
+        }),
+        timeout
+      ]);
       const text2 = await response.text();
       let body = null;
       try {
@@ -316,11 +292,11 @@
       return body;
     } catch (error) {
       if (error instanceof ApiError) throw error;
-      const message = error?.message ?? String(error);
+      const message = describe(error);
       if (/abort/i.test(message)) throw new ApiError(`${label}: timed out`, 0, "timeout");
       throw new ApiError(`${label}: ${message}`, 0, "network");
     } finally {
-      clearTimeout(timer2);
+      if (timer2 != null) clearTimeout(timer2);
     }
   }
   function authorizeUrl(state2, challenge) {
@@ -458,10 +434,82 @@
     );
   }
 
+  // js/runtime.ts
+  function read(path) {
+    try {
+      let current = globalThis.valenced;
+      for (const key of path) {
+        if (current == null) return void 0;
+        current = current[key];
+      }
+      return current;
+    } catch {
+      return void 0;
+    }
+  }
+  function react() {
+    return read(["react", "React"]);
+  }
+  function linking() {
+    return read(["react", "ReactNative", "Linking"]);
+  }
+  function appState() {
+    return read(["react", "ReactNative", "AppState"]);
+  }
+  function design() {
+    return read(["discord", "design", "Design"]);
+  }
+  function component(name) {
+    return read(["components", name]);
+  }
+  function flux() {
+    return read(["discord", "flux"]);
+  }
+  function clipboard() {
+    return read(["externals", "ReactNativeClipboard", "Clipboard"]);
+  }
+  function toasts() {
+    return read(["discord", "actions", "ToastActionCreators"]);
+  }
+
+  // js/log.ts
+  var MAX_LINES = 200;
+  var lines = [];
+  function log(line) {
+    const at = (/* @__PURE__ */ new Date()).toISOString().slice(11, 19);
+    lines.push(`${at} ${line}`);
+    if (lines.length > MAX_LINES) lines.splice(0, lines.length - MAX_LINES);
+  }
+  function logText() {
+    return lines.length > 0 ? lines.join("\n") : "VR Status: nothing logged yet.";
+  }
+  function noteError(where, error) {
+    log(`${where} failed: ${describe(error)}`);
+  }
+  function copyLog() {
+    try {
+      const board = clipboard();
+      board?.setString?.(logText());
+      toasts()?.open?.("com.z3em99.vr-status.log", { text: "Log copied" });
+      log("log: copied");
+    } catch {
+    }
+  }
+  async function readClipboard() {
+    try {
+      const board = clipboard();
+      if (!board || typeof board.getString !== "function") return "";
+      const value = await Promise.resolve(board.getString());
+      return typeof value === "string" ? value.trim() : "";
+    } catch {
+      return "";
+    }
+  }
+
   // js/diagnose.ts
   function stores() {
     try {
-      return Flux?.Stores ?? null;
+      return flux()?.Stores ?? null;
     } catch {
       return null;
     }
@@ -473,7 +521,7 @@
     try {
       sessions = all.SessionsStore?.getSessions?.();
     } catch (error) {
-      return `sessions: could not be read, ${String(error)}`;
+      return `sessions: could not be read, ${describe(error)}`;
     }
     if (!sessions || typeof sessions !== "object") {
       return "sessions: this client does not expose its session list";
@@ -499,7 +547,7 @@
       const platforms = Object.keys(status);
       return `own presence: ${platforms.length > 0 ? platforms.join(", ") : "none"}`;
     } catch (error) {
-      return `own presence: could not be read, ${String(error)}`;
+      return `own presence: could not be read, ${describe(error)}`;
     }
   }
 
@@ -572,9 +620,18 @@
     }
   }
   function settings() {
-    return { ...state };
+    const copy = { ...state };
+    if (typeof copy.platform !== "string" || copy.platform.length === 0) {
+      copy.platform = DEFAULTS.platform;
+    }
+    copy.probeDone = copy.probeDone === true;
+    copy.paused = copy.paused === true;
+    copy.expiresAt = Number.isFinite(copy.expiresAt) ? copy.expiresAt : 0;
+    copy.pendingAt = Number.isFinite(copy.pendingAt) ? copy.pendingAt : 0;
+    return copy;
   }
   function useSettings() {
+    const React = react();
     const [, bump] = React.useState(0);
     React.useEffect(() => {
       const listener = () => bump((value) => value + 1);
@@ -592,10 +649,10 @@
     try {
       const write = storage?.set?.(state, true);
       if (write && typeof write.catch === "function") {
-        write.catch((error) => log(`storage: the write failed, ${String(error)}`));
+        write.catch((error) => log(`storage: the write failed, ${describe(error)}`));
       }
     } catch (error) {
-      log(`storage: the write failed, ${String(error)}`);
+      log(`storage: the write failed, ${describe(error)}`);
     }
   }
 
@@ -627,6 +684,7 @@
     }
   }
   function useRuntime() {
+    const React = react();
     const [, bump] = React.useState(0);
     React.useEffect(() => {
       const listener = () => bump((value) => value + 1);
@@ -645,13 +703,27 @@
     timer = null;
   }
   function short(failure) {
-    const message = failure?.message ?? String(failure);
+    const message = describe(failure);
     if (failure?.code === "network") return "Can't reach Discord. Retrying.";
     if (failure?.code === "timeout") return "Discord did not answer. Retrying.";
     return message.length > 90 ? `${message.slice(0, 87)}...` : message;
   }
+  var disposed = false;
+  var timers = /* @__PURE__ */ new Set();
   function wait(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    return new Promise((resolve) => {
+      const id = setTimeout(() => {
+        timers.delete(id);
+        resolve();
+      }, ms);
+      timers.add(id);
+    });
+  }
+  function dispose() {
+    disposed = true;
+    stopTimer();
+    for (const id of timers) clearTimeout(id);
+    timers.clear();
   }
   function showsVr() {
     try {
@@ -664,6 +736,7 @@
     let previous = "";
     let winner = "";
     for (const candidate of PLATFORM_CANDIDATES) {
+      if (disposed) return "";
       if (previous) {
         try {
           await deleteSession(accessToken, previous);
@@ -685,8 +758,7 @@
           break;
         }
       } catch (error) {
-        const failure = error;
-        log(`probe ${candidate}: failed, ${failure?.message ?? String(error)}`);
+        log(`probe ${candidate}: failed, ${describe(error)}`);
       }
     }
     const chosen = winner || DEFAULT_PLATFORM;
@@ -704,6 +776,7 @@
     return chosen;
   }
   async function tick() {
+    if (disposed) return false;
     if (busy) return phase === "live";
     busy = true;
     const watch = setTimeout(() => {
@@ -731,6 +804,7 @@
       }
       if (!saved.probeDone) {
         await probePlatforms(saved.accessToken);
+        if (disposed) return false;
         saved = settings();
       }
       const platform = saved.platform || DEFAULT_PLATFORM;
@@ -744,8 +818,10 @@
         token = await createSession(saved.accessToken, saved.sessionToken, platform);
       } catch (error) {
         if (!saved.sessionToken) throw error;
-        log("session: the stored one is gone, making a new one");
+        log(`session: the stored one failed (${describe(error)}), making a new one`);
+        if (disposed) return false;
         token = await createSession(saved.accessToken, "", platform);
+        log("session: the new one answered");
       }
       if (token && token !== saved.sessionToken) update({ sessionToken: token });
       if (first) {
@@ -756,15 +832,18 @@
       publish("live", "Live");
       return true;
     } catch (error) {
-      const failure = error;
-      if (failure?.revoked) {
-        stopTimer();
-        update({ accessToken: "", refreshToken: "", expiresAt: 0, sessionToken: "" });
-        publish("error", "Login expired. Tap Log in again.");
-        log(`session: stopped, ${failure?.message ?? String(error)}`);
-      } else {
-        publish("error", short(failure));
-        log(`session: failed, ${failure?.message ?? String(error)}`);
+      try {
+        const failure = error;
+        if (failure?.revoked) {
+          stopTimer();
+          update({ accessToken: "", refreshToken: "", expiresAt: 0, sessionToken: "" });
+          publish("error", "Login expired. Tap Log in again.");
+          log(`session: stopped, ${describe(error)}`);
+        } else {
+          publish("error", short(failure));
+          log(`session: failed, ${describe(error)}`);
+        }
+      } catch {
       }
       return false;
     } finally {
@@ -822,6 +901,7 @@
   }
   function stopForGood() {
     shutdown();
+    dispose();
   }
   function beginLogin() {
     if (Date.now() - lastOpen < DOUBLE_TAP_MS) {
@@ -836,7 +916,7 @@
     log("login: opening the authorize page");
     publish("waiting", "Waiting for the link");
     try {
-      const opened = Linking?.openURL?.(url);
+      const opened = linking()?.openURL?.(url);
       if (opened && typeof opened.catch === "function") {
         opened.then(() => log("login: the browser took it")).catch((error) => {
           noteError("open", error);
@@ -857,11 +937,11 @@
     if (Date.now() - saved.pendingAt > PENDING_TTL_MS) return false;
     picking = true;
     try {
-      const clipboard = await readClipboard();
-      if (!clipboard.includes("code=")) return false;
-      if (!clipboard.includes(saved.state)) return false;
+      const clipboard2 = await readClipboard();
+      if (!clipboard2.includes("code=")) return false;
+      if (!clipboard2.includes(saved.state)) return false;
       log("login: the copied link is the one we were waiting for");
-      return await completeLogin(clipboard);
+      return await completeLogin(clipboard2);
     } finally {
       picking = false;
     }
@@ -903,9 +983,8 @@
       }
       return live;
     } catch (error) {
-      const failure = error;
-      log(`login: ${failure?.message ?? String(error)}`);
-      publish("error", short(failure));
+      log(`login: ${describe(error)}`);
+      publish("error", short(error));
       return false;
     }
   }
@@ -925,8 +1004,12 @@
   }
 
   // js/settings.tsx
-  var { Button, Stack, TableRow, TableRowGroup, TextField } = Design;
   function SettingsComponent({ api }) {
+    const React = react();
+    const Design = design() ?? {};
+    const Page = component("Page");
+    const TableRowAssetIcon = component("TableRowAssetIcon");
+    const { Button, Stack, TableRow, TableRowGroup, TextField } = Design;
     React.useEffect(() => {
       if (api?.jsonStorage) bind(api.jsonStorage);
     }, [api]);
@@ -993,8 +1076,18 @@
       default: DEFAULTS
     },
     start({ cleanup, jsonStorage }) {
+      try {
+        begin2(jsonStorage, cleanup);
+      } catch (error) {
+        noteError("start", error);
+      }
+    },
+    SettingsComponent
+  });
+  function begin2(jsonStorage, cleanup) {
+    {
       bind(jsonStorage);
-      log(`VR Status ${"1.1.5"} started`);
+      log(`VR Status ${"1.1.6"} started`);
       const storage2 = jsonStorage;
       const start = () => {
         const saved = settings();
@@ -1013,7 +1106,7 @@
       }
       let subscription = null;
       try {
-        subscription = ReactNative?.AppState?.addEventListener?.("change", (state2) => {
+        subscription = appState()?.addEventListener?.("change", (state2) => {
           if (state2 === "active") void resumeFromClipboard();
         });
       } catch (error) {
@@ -1027,9 +1120,8 @@
         stopForGood();
         bind(null);
       });
-    },
-    SettingsComponent
-  });
+    }
+  }
   return __toCommonJS(index_exports);
 })();
 

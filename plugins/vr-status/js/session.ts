@@ -15,10 +15,11 @@
  * that silence was the bug report: nothing said whether the session call ran,
  * hung or never happened.
  */
-import { React, Linking } from './runtime'
+import { linking, react } from './runtime'
 import {
 	ApiError,
 	authorizeUrl,
+	describe,
 	createSession,
 	deleteSession,
 	exchangeCode,
@@ -69,6 +70,7 @@ function publish(next: Phase, message: string): void {
 
 /** The status line, and a redraw whenever it changes. */
 export function useRuntime(): { phase: Phase; text: string; liveSince: number } {
+	const React = react()
 	const [, bump] = React.useState(0)
 	React.useEffect(() => {
 		const listener = () => bump((value: number) => value + 1)
@@ -94,14 +96,32 @@ function stopTimer(): void {
 }
 
 function short(failure: unknown): string {
-	const message = (failure as ApiError)?.message ?? String(failure)
+	const message = describe(failure)
 	if ((failure as ApiError)?.code === 'network') return "Can't reach Discord. Retrying."
 	if ((failure as ApiError)?.code === 'timeout') return 'Discord did not answer. Retrying.'
 	return message.length > 90 ? `${message.slice(0, 87)}...` : message
 }
 
+let disposed = false
+const timers = new Set<any>()
+
+/** A wait that is cancelled, not just forgotten, when the plugin stops. */
 function wait(ms: number): Promise<void> {
-	return new Promise(resolve => setTimeout(resolve, ms))
+	return new Promise(resolve => {
+		const id = setTimeout(() => {
+			timers.delete(id)
+			resolve()
+		}, ms)
+		timers.add(id)
+	})
+}
+
+/** Nothing scheduled survives the plugin being turned off. */
+export function dispose(): void {
+	disposed = true
+	stopTimer()
+	for (const id of timers) clearTimeout(id)
+	timers.clear()
 }
 
 /** Whether what the app holds for this account now names vr. */
@@ -125,6 +145,8 @@ async function probePlatforms(accessToken: string): Promise<string> {
 	let winner = ''
 
 	for (const candidate of PLATFORM_CANDIDATES) {
+		if (disposed) return ''
+
 		if (previous) {
 			try {
 				await deleteSession(accessToken, previous)
@@ -147,8 +169,7 @@ async function probePlatforms(accessToken: string): Promise<string> {
 				break
 			}
 		} catch (error) {
-			const failure = error as ApiError
-			log(`probe ${candidate}: failed, ${failure?.message ?? String(error)}`)
+			log(`probe ${candidate}: failed, ${describe(error)}`)
 		}
 	}
 
@@ -170,6 +191,7 @@ async function probePlatforms(accessToken: string): Promise<string> {
 
 /** One pass: refresh if needed, then create or renew the session. */
 async function tick(): Promise<boolean> {
+	if (disposed) return false
 	if (busy) return phase === 'live'
 	busy = true
 
@@ -202,6 +224,7 @@ async function tick(): Promise<boolean> {
 
 		if (!saved.probeDone) {
 			await probePlatforms(saved.accessToken)
+			if (disposed) return false
 			saved = settings()
 		}
 		const platform = saved.platform || DEFAULT_PLATFORM
@@ -217,8 +240,12 @@ async function tick(): Promise<boolean> {
 			token = await createSession(saved.accessToken, saved.sessionToken, platform)
 		} catch (error) {
 			if (!saved.sessionToken) throw error
-			log('session: the stored one is gone, making a new one')
+			// The stored session is gone. Say why before remaking it: the reason
+			// was swallowed here, and that silence is what made 1.1.5 unreadable.
+			log(`session: the stored one failed (${describe(error)}), making a new one`)
+			if (disposed) return false
 			token = await createSession(saved.accessToken, '', platform)
+			log('session: the new one answered')
 		}
 
 		if (token && token !== saved.sessionToken) update({ sessionToken: token })
@@ -230,15 +257,21 @@ async function tick(): Promise<boolean> {
 		publish('live', 'Live')
 		return true
 	} catch (error) {
-		const failure = error as ApiError
-		if (failure?.revoked) {
-			stopTimer()
-			update({ accessToken: '', refreshToken: '', expiresAt: 0, sessionToken: '' })
-			publish('error', 'Login expired. Tap Log in again.')
-			log(`session: stopped, ${failure?.message ?? String(error)}`)
-		} else {
-			publish('error', short(failure))
-			log(`session: failed, ${failure?.message ?? String(error)}`)
+		// Nothing from here may escape: an error thrown while reporting an error
+		// is how a plugin ends up disabled with a log that stops mid-sentence.
+		try {
+			const failure = error as ApiError
+			if (failure?.revoked) {
+				stopTimer()
+				update({ accessToken: '', refreshToken: '', expiresAt: 0, sessionToken: '' })
+				publish('error', 'Login expired. Tap Log in again.')
+				log(`session: stopped, ${describe(error)}`)
+			} else {
+				publish('error', short(failure))
+				log(`session: failed, ${describe(error)}`)
+			}
+		} catch {
+			// Reporting failed too; the next tick tries again.
 		}
 		return false
 	} finally {
@@ -310,6 +343,7 @@ export function stop(): void {
 /** What the plugin's own stop does: end the session, keep the login, no pause. */
 export function stopForGood(): void {
 	shutdown()
+	dispose()
 }
 
 /** Step one: open Discord's authorize page for the headset's app. */
@@ -329,7 +363,7 @@ export function beginLogin(): void {
 	publish('waiting', 'Waiting for the link')
 
 	try {
-		const opened = Linking?.openURL?.(url)
+		const opened = linking()?.openURL?.(url)
 		if (opened && typeof opened.catch === 'function') {
 			opened
 				.then(() => log('login: the browser took it'))
@@ -420,9 +454,8 @@ export async function completeLogin(pasted: string): Promise<boolean> {
 		}
 		return live
 	} catch (error) {
-		const failure = error as ApiError
-		log(`login: ${failure?.message ?? String(error)}`)
-		publish('error', short(failure))
+		log(`login: ${describe(error)}`)
+		publish('error', short(error))
 		return false
 	}
 }

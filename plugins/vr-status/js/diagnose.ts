@@ -9,11 +9,12 @@
  * two lines are read from the app's own stores and printed into the log, so a
  * phone that shows no badge says whether Discord has the VR session at all.
  */
-import { Flux } from './runtime'
+import { describe } from './api'
+import { flux } from './runtime'
 
 function stores(): any {
 	try {
-		return Flux?.Stores ?? null
+		return flux()?.Stores ?? null
 	} catch {
 		return null
 	}
@@ -28,7 +29,7 @@ export function sessionLine(): string {
 	try {
 		sessions = all.SessionsStore?.getSessions?.()
 	} catch (error) {
-		return `sessions: could not be read, ${String(error)}`
+		return `sessions: could not be read, ${describe(error)}`
 	}
 
 	if (!sessions || typeof sessions !== 'object') {
@@ -62,6 +63,6 @@ export function presenceLine(): string {
 		const platforms = Object.keys(status)
 		return `own presence: ${platforms.length > 0 ? platforms.join(', ') : 'none'}`
 	} catch (error) {
-		return `own presence: could not be read, ${String(error)}`
+		return `own presence: could not be read, ${describe(error)}`
 	}
 }

@@ -23,7 +23,7 @@ const TOKEN_URL = `${API}/oauth2/token`
 const SESSION_URL = `${API}/users/@me/headless-sessions`
 const DELETE_URL = `${SESSION_URL}/delete`
 
-const TIMEOUT_MS = 15000
+const TIMEOUT_MS = 10000
 
 /**
  * The activity Discord stores for the session: the headset, not a game.
@@ -64,22 +64,51 @@ function form(fields: Record<string, string>): string {
 		.join('&')
 }
 
+/** A string for a log, whatever was thrown at us. Never throws itself. */
+export function describe(error: unknown): string {
+	try {
+		if (error instanceof Error) return error.message || error.name || 'Error'
+		if (typeof error === 'string') return error
+		if (error === null || error === undefined) return String(error)
+		if (typeof error === 'object') {
+			const any = error as any
+			if (typeof any.message === 'string' && any.message) return any.message
+			const json = JSON.stringify(error)
+			if (typeof json === 'string') return json.slice(0, 200)
+		}
+		return String(error)
+	} catch {
+		return 'an error that could not be described'
+	}
+}
+
 async function request(url: string, init: any, label: string): Promise<any> {
 	const controller =
 		typeof AbortController === 'function' ? new AbortController() : null
-	const timer = setTimeout(() => {
-		try {
-			controller?.abort()
-		} catch {
-			// Nothing to abort.
-		}
-	}, TIMEOUT_MS)
+
+	// The abort is the polite way to stop a request; the race is the one that
+	// works even where AbortController is missing, which is why a hung request
+	// cannot leave the plugin waiting forever with nothing in the log.
+	let timer: any = null
+	const timeout = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => {
+			try {
+				controller?.abort()
+			} catch {
+				// Nothing to abort.
+			}
+			reject(new ApiError(`${label}: timed out`, 0, 'timeout'))
+		}, TIMEOUT_MS)
+	})
 
 	try {
-		const response = await fetch(url, {
-			...init,
-			signal: controller ? controller.signal : undefined,
-		})
+		const response = await Promise.race([
+			fetch(url, {
+				...init,
+				signal: controller ? controller.signal : undefined,
+			}),
+			timeout,
+		])
 		const text = await response.text()
 		let body: any = null
 		try {
@@ -97,11 +126,11 @@ async function request(url: string, init: any, label: string): Promise<any> {
 		return body
 	} catch (error) {
 		if (error instanceof ApiError) throw error
-		const message = (error as any)?.message ?? String(error)
+		const message = describe(error)
 		if (/abort/i.test(message)) throw new ApiError(`${label}: timed out`, 0, 'timeout')
 		throw new ApiError(`${label}: ${message}`, 0, 'network')
 	} finally {
-		clearTimeout(timer)
+		if (timer != null) clearTimeout(timer)
 	}
 }
 

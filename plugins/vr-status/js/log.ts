@@ -5,7 +5,8 @@
  * The lines the Copy log row hands back. No token, code, verifier or link is
  * ever written here: a log that carries them is a log that leaks the account.
  */
-import { Clipboard, ToastActionCreators } from './runtime'
+import { describe } from './api'
+import { clipboard, toasts } from './runtime'
 
 const MAX_LINES = 200
 const lines: string[] = []
@@ -21,14 +22,13 @@ export function logText(): string {
 }
 
 export function noteError(where: string, error: unknown): void {
-	const failure = error as { message?: string }
-	log(`${where} failed: ${failure?.message ?? String(error)}`)
+	log(`${where} failed: ${describe(error)}`)
 }
 
 /** A short line at the bottom of the screen. */
 export function toast(text: string): void {
 	try {
-		ToastActionCreators.open('com.z3em99.vr-status', { text })
+		toasts()?.open?.('com.z3em99.vr-status', { text })
 	} catch {
 		// A toast that cannot be shown is not a failure.
 	}
@@ -36,8 +36,9 @@ export function toast(text: string): void {
 
 export function copyLog(): void {
 	try {
-		;(Clipboard as unknown as { setString(text: string): void }).setString(logText())
-		ToastActionCreators.open('com.z3em99.vr-status.log', { text: 'Log copied' })
+		const board = clipboard()
+		;(board as unknown as { setString(text: string): void })?.setString?.(logText())
+		toasts()?.open?.('com.z3em99.vr-status.log', { text: 'Log copied' })
 		log('log: copied')
 	} catch {
 		// Nothing to copy to.
@@ -47,9 +48,9 @@ export function copyLog(): void {
 /** Reads what he copied in the browser, or an empty string. */
 export async function readClipboard(): Promise<string> {
 	try {
-		const value = await Promise.resolve(
-			(Clipboard as unknown as { getString(): string | Promise<string> }).getString(),
-		)
+		const board = clipboard() as unknown as { getString(): string | Promise<string> }
+		if (!board || typeof board.getString !== 'function') return ''
+		const value = await Promise.resolve(board.getString())
 		return typeof value === 'string' ? value.trim() : ''
 	} catch {
 		return ''

@@ -5,14 +5,19 @@
  * The page: log in, paste the link back, see the state, stop it. Four things,
  * in the app's own settings rows, so it looks like the rest of Discord.
  */
-import { Design, Page, React, TableRowAssetIcon } from './runtime'
+import { component, design, react } from './runtime'
 import { copyLog } from './log'
 import { beginLogin, connect, startSession, stop, useRuntime } from './session'
 import { bind, useSettings } from './store'
 
-const { Button, Stack, TableRow, TableRowGroup, TextField } = Design
-
 export default function SettingsComponent({ api }: any) {
+	// Read from the client here, not at load: before the client's init phase
+	// these do not exist yet, and a page built from nothing is a dead plugin.
+	const React = react()
+	const Design = design() ?? {}
+	const Page = component('Page')
+	const TableRowAssetIcon = component('TableRowAssetIcon')
+	const { Button, Stack, TableRow, TableRowGroup, TextField } = Design
 	// Binding is a side effect, never part of a render: it can notify, and a
 	// notify during render is a render loop.
 	React.useEffect(() => {

@@ -13,7 +13,7 @@
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { resume, resumeFromClipboard, stopForGood } from './session'
-import { ReactNative } from './runtime'
+import { appState } from './runtime'
 import { bind, DEFAULTS, settings } from './store'
 import type { Settings } from './store'
 
@@ -26,6 +26,20 @@ export default plugin<{ jsonStorage: Settings }>({
 		default: DEFAULTS,
 	},
 	start({ cleanup, jsonStorage }: any) {
+		// Nothing in here may throw: the client disables a plugin that does, and
+		// a start that fails at boot is a plugin that looks broken until it is
+		// turned on by hand.
+		try {
+			begin(jsonStorage, cleanup)
+		} catch (error) {
+			noteError('start', error)
+		}
+	},
+	SettingsComponent,
+})
+
+function begin(jsonStorage: any, cleanup: (fn: () => void) => void): void {
+	{
 		bind(jsonStorage)
 		log(`VR Status ${__VR_STATUS_VERSION__} started`)
 
@@ -53,7 +67,7 @@ export default plugin<{ jsonStorage: Settings }>({
 		// the clipboard is checked for it. Nothing else is ever read from it.
 		let subscription: any = null
 		try {
-			subscription = ReactNative?.AppState?.addEventListener?.('change', (state: string) => {
+			subscription = appState()?.addEventListener?.('change', (state: string) => {
 				if (state === 'active') void resumeFromClipboard()
 			})
 		} catch (error) {
@@ -69,6 +83,5 @@ export default plugin<{ jsonStorage: Settings }>({
 			stopForGood()
 			bind(null)
 		})
-	},
-	SettingsComponent,
-})
+	}
+}
