@@ -1332,7 +1332,10 @@ internal class BubbleHooks(private val dexFinder: DexFinder, private val log: Lo
         val root = entry.root
 
         val mine = isMine(entry)
-        mineTexts[text] = mine
+        // Authorship, not the colour choice: the text scope asks "is this his message", while [isMine]
+        // answers "which bubble colour" and says no whenever both bubbles share one colour - which is
+        // every install that never set a second colour, and it made "My messages only" paint nothing.
+        mineTexts[text] = isOwn(entry)
         sampleRoleColor(root, entry.authorId)
         val roleColor = if (current.roleColors) entry.authorId?.let { roleColors[it] } else null
         val bubbleColor = roleColor ?: if (mine) current.mineColor ?: current.color else current.color
@@ -2343,6 +2346,18 @@ internal class BubbleHooks(private val dexFinder: DexFinder, private val log: Lo
      * `setTextColor` is never called: the colour a message has today is left exactly as it is, and this only adds a
      * shader on top of the text paint. Clearing it puts the paint back to the colour that was already there.
      */
+    /**
+     * Whether the custom text colour may paint this text view.
+     *
+     * The row the view belongs to answers, so a recycled view cannot be painted on the previous
+     * row's answer; the recorded map is only the fallback for a view that is not in a row any more.
+     */
+    private fun textIsOwn(text: TextView): Boolean {
+        val entry = rowOf(text)?.let { dressed[it] }
+        if (entry != null && entry.text === text) return isOwn(entry)
+        return mineTexts[text] == true
+    }
+
     private fun applyTextGradient(text: TextView) {
         val from = style.textGradientFrom
         val to = style.textGradientTo
@@ -2353,7 +2368,7 @@ internal class BubbleHooks(private val dexFinder: DexFinder, private val log: Lo
         // The custom colour is a shader over the message paint, so it covers the colour the row
         // already had. Unless the scope says everyone, it is only painted on the reader's own
         // messages: another author keeps the role colour another plugin gave them.
-        if (!TextScope.paints(style.textScope, mineTexts[text] == true)) {
+        if (!TextScope.paints(style.textScope, textIsOwn(text))) {
             clearTextGradient(text)
             return
         }
@@ -2384,7 +2399,7 @@ internal class BubbleHooks(private val dexFinder: DexFinder, private val log: Lo
         for (entry in dressed.values.toList()) targets.add(entry.text)
         var pending = 0
         for (text in targets) {
-            if (wanted && TextScope.paints(style.textScope, mineTexts[text] == true)) {
+            if (wanted && TextScope.paints(style.textScope, textIsOwn(text))) {
                 if (maxOf(text.width, text.measuredWidth) <= 0) pending++
                 applyTextGradient(text)
             } else {

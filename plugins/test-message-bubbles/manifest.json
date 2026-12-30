@@ -5,7 +5,7 @@
   "description": "Message Bubbles, test build: a bubble behind each message, with the custom text colour kept to your own messages by default.",
   "author": "Z3EM_EGY",
   "icon": "PaintPaletteIcon",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "dependencies": {
     "valenced.api": {
       "version": ">=1"
