@@ -124,7 +124,7 @@ export function nativeStyle(current: Settings, initial = false): string {
 		// decides which of the sixteen drawings goes on the pill.
 		// The id the jar draws under. A drawn style and a flag both go by id: the jar
 		// paints its own shapes for one and the flag for the other, so both are named.
-		pattern: preset && (preset.pattern || preset.flag) ? preset.id : '',
+		pattern: preset?.pattern ? preset.id : '',
 		patternColor: preset?.pattern ? colourOf(preset.accent ?? '#FFFFFF', '#FFFFFF') : '#FFFFFF',
 		radius,
 		strokeColor: width > 0 ? colourOf(current.borderColour, '#FFFFFF') : '#00000000',
@@ -139,6 +139,9 @@ export function nativeStyle(current: Settings, initial = false): string {
 		// A link that cannot load falls back to the colour on the phone, so a broken
 		// link can never leave a message with no bubble at all.
 		imageUrl: typeof current.imageUrl === 'string' ? current.imageUrl.trim() : '',
+		// The country flag he picked, as its code, or empty for none: the jar paints that
+		// flag behind the message instead of the style.
+		flag: typeof current.flag === 'string' ? current.flag.toLowerCase() : '',
 		// The jar takes these two and this build offers no control for either, so they
 		// are sent at their off values every time rather than left out to be guessed.
 		roleColors: false,

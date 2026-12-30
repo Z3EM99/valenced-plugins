@@ -85,6 +85,13 @@ export interface Settings {
 	alignMine: Side
 	/** Which side of the row everyone else's bubbles sit on. */
 	alignOthers: Side
+	/**
+	 * The country flag he picked, as its lowercase ISO code, or an empty string for none.
+	 *
+	 * The jar paints that country's flag behind the message instead of the style, so the
+	 * code is the only thing it needs from here.
+	 */
+	flag: string
 	/** Which chats get bubbles. */
 	chats: Chats
 	/** DM channel ids left alone. */
@@ -112,6 +119,7 @@ export const DEFAULTS: Settings = {
 	borderColour: '#FFFFFF',
 	width: 'fit',
 	avatar: 'outside',
+	flag: '',
 	alignMine: 'right',
 	alignOthers: 'left',
 	chats: 'both',

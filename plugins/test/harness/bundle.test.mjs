@@ -635,6 +635,7 @@ check('the style is the JSON the jar parses', () => {
 		'color',
 		'enabled',
 		'fill',
+		'flag',
 		'imageUrl',
 		'initial',
 		'maxWidth',
@@ -743,6 +744,72 @@ check('a native call that throws does not stop start', () => {
 })
 
 /* --------------------------------------------------------- the settings --- */
+
+check('the country row sits above Copy log and says None until one is picked', () => {
+	const world = makeWorld()
+	const flat = hosts(screen(world))
+	const at = label => flat.findIndex(node => typeof node.props?.onPress === 'function' && texts(node)[0] === label)
+	const flagAt = at('Country flags')
+	const copyAt = at('Copy log')
+	assert.ok(flagAt >= 0, 'the Country flags row is not on the screen')
+	assert.ok(copyAt > flagAt, 'the Country flags row is not above Copy log')
+	const words = texts(screen(world))
+	assert.ok(words.includes('None'), 'the row does not say None when nothing is picked')
+	assert.equal(words.includes('Israel'), false, 'Israel is on the screen')
+})
+
+check('the picker opens, lists every country and closes on a pick', () => {
+	const world = makeWorld()
+	pressRow(world, 'Country flags').props.onPress()
+	runTimers(world, 20)
+	const words = texts(screen(world))
+	assert.ok(words.includes('Country flags'), 'the picker has no title')
+	assert.ok(words.includes('Afghanistan') && words.includes('Zimbabwe'), 'the list is not there')
+	assert.equal(words.includes('Selected'), false, 'a country is pinned when none is picked')
+
+	// Every country draws its flag, and the search field is the one the screen names.
+	const tree = screen(world)
+	const flags = hosts(tree).filter(
+		node =>
+			node.type === 'Image' &&
+			String(node.props?.source?.uri ?? '').startsWith('data:image/png'),
+	)
+	assert.ok(flags.length >= 240, `only ${flags.length} flags are drawn in the list`)
+	const search = hosts(tree).find(node => node.props?.placeholder === 'Search country')
+	assert.ok(search, 'the search field is not on the picker')
+
+	const egypt = hosts(tree).find(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Egypt'),
+	)
+	assert.ok(egypt, 'Egypt is not in the list')
+	egypt.props.onPress()
+	runTimers(world, 20)
+
+	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
+	assert.equal(style.flag, 'eg', 'the picked country did not reach the jar')
+	assert.equal(world.storage.cache.flag, 'eg', 'the picked country was not saved')
+	const after = texts(screen(world))
+	assert.ok(after.includes('Egypt'), 'the row does not show the picked country')
+	assert.equal(after.includes('Afghanistan'), false, 'the picker did not close')
+})
+
+check('the picked country is pinned at the top, and tapping it clears it', () => {
+	const world = makeWorld({ saved: { flag: 'eg' } })
+	pressRow(world, 'Country flags').props.onPress()
+	runTimers(world, 20)
+	const tree = screen(world)
+	assert.ok(texts(tree).includes('Selected'), 'the picked country is not pinned')
+	const rows = hosts(tree).filter(
+		node => typeof node.props?.onPress === 'function' && texts(node).includes('Egypt'),
+	)
+	assert.equal(rows.length, 1, `Egypt appears ${rows.length} times: pinned and in the run`)
+
+	rows[0].props.onPress()
+	runTimers(world, 20)
+	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
+	assert.equal(style.flag, '', 'tapping the picked country did not clear it')
+	assert.equal(world.storage.cache.flag, '', 'the cleared country was not saved')
+})
 
 check('the settings screen draws the four controls the jar has', () => {
 	const { exported } = makeWorld()
@@ -1150,8 +1217,8 @@ check('the colour styles sit under the colour row, the drawn ones under Styles',
 		assert.ok(at > stylesHeading, `"${drawn}" is not in the Styles section`)
 	}
 
-	// Forty-five styles, each reachable once: thirteen in the colour strip, thirty-two
-	// in the Styles grid, the Egypt flag among them.
+	// Forty-four styles, each reachable once: thirteen in the colour strip, thirty-one
+	// in the Styles grid. A country is not a style any more: it is a flag he picks.
 	const names = flat
 		.filter(node => node.type === 'Pressable')
 		.flatMap(node => texts(node))
@@ -1161,11 +1228,9 @@ check('the colour styles sit under the colour row, the drawn ones under Styles',
 	const presetNames = [...counts.keys()].filter(name => counts.get(name) === 1)
 	assert.ok(
 		presetNames.length >= 44,
-		`only ${presetNames.length} styles are on the screen once each, not forty-five`,
+		`only ${presetNames.length} styles are on the screen once each, not forty-four`,
 	)
-	// Egypt is back as a flag; the rest of the country styles are still gone.
-	assert.ok(counts.has('Egypt'), 'the Egypt flag is not on the screen')
-	for (const gone of ['Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
+	for (const gone of ['Egypt', 'Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
 		assert.equal(counts.has(gone), false, `"${gone}" is still a chip on the screen`)
 	}
 })
@@ -1539,52 +1604,13 @@ check('the preview draws a drawn style as shapes over its colour', () => {
 	assert.equal(shapesOf('mango').length, 0, 'a plain style drew shapes')
 })
 
-check('the Egypt tile draws the real emblem, not a stand-in shape', () => {
-	// The tile is the flag with the official Eagle of Saladin in its white band, so the
-	// bands have to be there in the flag's order and the artwork has to be drawn inside
-	// the middle one, at the band's own height.
-	const world = makeWorld()
-	const tree = render(world.exported.SettingsComponent({}))
-	const nodes = hosts(tree)
-
-	// The flag fill: the one container whose children are three equal bands of the
-	// flag's colours.
-	let bands = null
-	for (const node of nodes) {
-		const kids = hosts(node).filter(
-			one => styleOf(one).flex === 1 && typeof styleOf(one).backgroundColor === 'string',
-		)
-		if (kids.length === 3 && styleOf(kids[0]).backgroundColor === '#CE1126') {
-			bands = kids
-			break
-		}
-	}
-	assert.ok(bands, 'the flag is not drawn as three bands on the screen')
-	assert.deepEqual(
-		bands.map(one => styleOf(one).backgroundColor),
-		['#CE1126', '#FFFFFF', '#000000'],
-		'the bands are not the flag, top to bottom',
-	)
-
-	const emblem = hosts(bands[1]).filter(one => one.type === 'Image')
-	assert.equal(emblem.length, 1, 'the emblem is not drawn in the white band')
-	const source = String(emblem[0].props?.source?.uri ?? '')
-	assert.ok(source.startsWith('data:image/png;base64,'), 'the emblem is not the artwork')
-	assert.ok(source.length > 70_000, `the emblem in the bundle is only ${source.length} characters`)
-	// A tile is 40 dp over three bands, so the emblem is 88 percent of one band: 12 dp
-	// tall and the artwork's width for that height, in numbers rather than percentages.
-	const size = styleOf(emblem[0])
-	assert.equal(size.height, 12, `the emblem is ${size.height} dp tall, not 12`)
-	assert.equal(size.width, Math.round((12 * 304) / 410), 'the emblem does not keep the artwork aspect')
-})
-
-check('two sections hold all forty-five styles: Colour, then Styles', () => {
+check('two sections hold all forty-four styles: Colour, then Styles', () => {
 	const world = makeWorld()
 	const tree = render(world.exported.SettingsComponent({}))
 	const chips = hosts(tree).filter(
 		node => typeof node.props?.onPress === 'function' && node.props?.style?.width === 60,
 	)
-	assert.equal(chips.length, 45, `the screen has ${chips.length} style chips`)
+	assert.equal(chips.length, 44, `the screen has ${chips.length} style chips`)
 	const lines = texts(tree)
 	assert.ok(lines.includes('Colour'), 'the Colour heading is missing')
 	assert.ok(lines.includes('Styles'), 'the Styles heading is missing')
@@ -1593,8 +1619,7 @@ check('two sections hold all forty-five styles: Colour, then Styles', () => {
 	for (const family of ['Animals and shapes', 'Countries', 'Seasonal']) {
 		assert.equal(lines.includes(family), false, `the "${family}" heading is still there`)
 	}
-	assert.ok(lines.includes('Egypt'), 'the Egypt flag is not on the screen')
-	for (const gone of ['Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
+	for (const gone of ['Egypt', 'Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
 		assert.equal(lines.includes(gone), false, `the "${gone}" style is still on the screen`)
 	}
 })

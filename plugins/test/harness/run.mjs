@@ -22,13 +22,12 @@ import {
 	withTransparency,
 } from '../js/bubble.ts'
 import { bind, DEFAULTS, flushStorage, settings, update } from '../js/store.ts'
+import { COUNTRIES, countryMatches, countryOf } from '../js/flags.ts'
 import { nativeStyle, paddingYDp } from '../js/style.ts'
-import { EAGLE_HEIGHT, EAGLE_URI, EAGLE_WIDTH } from '../js/eagle.ts'
 import { checkPicture, MAX_PICTURE_BYTES, pictureProblem } from '../js/picture.ts'
 import {
 	FAMILIES,
 	PRESETS,
-	STYLE_PRESETS,
 	firstStop,
 	presetsIn,
 	gradientStops,
@@ -279,6 +278,7 @@ check('the style is the JSON the jar parses', () => {
 		'color',
 		'enabled',
 		'fill',
+		'flag',
 		'imageUrl',
 		'initial',
 		'maxWidth',
@@ -397,6 +397,64 @@ check('a style sends its colours and its stops, and a solid one sends no stops',
 	}
 })
 
+check('the country list is every country, A to Z, with no Israel', () => {
+	// The list is the source of truth for the picker: 251 countries, sorted by name, each
+	// with its own flag, and no Israel in it.
+	assert.equal(COUNTRIES.length, 251, `${COUNTRIES.length} countries, not 251`)
+	assert.equal(COUNTRIES.some(country => country.name === 'Israel'), false, 'Israel is in the list')
+
+	// Ordered the way a reader would say it: an accented first letter sits where its plain
+	// letter does, so Åland Islands is among the A's rather than after Z.
+	assert.equal(COUNTRIES[0].name, 'Afghanistan')
+	assert.equal(COUNTRIES[1].name, 'Åland Islands', 'the accented name is not where its letter is')
+	assert.equal(COUNTRIES[COUNTRIES.length - 1].name, 'Zimbabwe')
+	const plain = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+	for (let i = 1; i < COUNTRIES.length; i++) {
+		assert.ok(
+			plain(COUNTRIES[i - 1].name) <= plain(COUNTRIES[i].name),
+			`${COUNTRIES[i - 1].name} comes before ${COUNTRIES[i].name}`,
+		)
+	}
+
+	// Every entry has a code, a name and its own flag, and the codes are unique.
+	const codes = new Set(COUNTRIES.map(country => country.code))
+	assert.equal(codes.size, COUNTRIES.length, 'two countries share a code')
+	for (const country of COUNTRIES) {
+		assert.match(country.code, /^[a-z]{2}$/, `${country.name} has no code`)
+		assert.ok(country.name.length > 0, 'a country has no name')
+		assert.ok(
+			country.uri.startsWith('data:image/png;base64,iVBOR'),
+			`${country.name} has no PNG flag`,
+		)
+	}
+})
+
+check('the search filters by name, and only by name', () => {
+	assert.equal(countryMatches('').length, 251, 'an empty search does not show everything')
+	assert.equal(countryMatches('   ').length, 251, 'a space does not show everything')
+	const egy = countryMatches('egy')
+	assert.ok(egy.some(country => country.name === 'Egypt'), 'Egypt is not found by "egy"')
+	assert.ok(egy.length < 5, `"egy" matched ${egy.length} countries`)
+	assert.deepEqual(countryMatches('zzz'), [], 'a search that matches nothing still returned some')
+	// Case and accents do not matter to the person typing.
+	assert.ok(countryMatches('ALBAN').some(country => country.name === 'Albania'))
+	assert.equal(countryOf('eg').name, 'Egypt')
+	assert.equal(countryOf('EG').name, 'Egypt')
+	assert.equal(countryOf(''), undefined)
+})
+
+check('the picked country goes to the jar as its code, and nothing when none', () => {
+	const none = JSON.parse(nativeStyle(styled({})))
+	assert.equal(none.flag, '', 'a fresh install sends a country')
+
+	const picked = JSON.parse(nativeStyle(styled({ flag: 'eg' })))
+	assert.equal(picked.flag, 'eg', 'the country code did not reach the jar')
+	// The style is still sent whole: a flag replaces the fill on the phone, and every
+	// other key stays what it was.
+	assert.equal(picked.color, '#2B7FFF')
+	assert.ok(picked.pattern === '' || typeof picked.pattern === 'string')
+})
+
 /* ------------------------------------------------------- readability --- */
 
 /** The WCAG relative luminance of a #RRGGBB colour. */
@@ -467,51 +525,13 @@ check('the strip has forty-four styles in three families', () => {
 	])
 })
 
-check('the emblem travels with the script, whole', () => {
-	// The client draws no image it is not handed, so the artwork is a data URI in the
-	// bundle. A run of quoted chunks with no + between them is a list of statements
-	// rather than one string, and only the first chunk would reach the bundle, so the
-	// length and the PNG header are checked rather than assumed.
-	assert.ok(EAGLE_URI.startsWith('data:image/png;base64,'), 'the emblem is not a PNG data URI')
-	const base64 = EAGLE_URI.slice('data:image/png;base64,'.length)
-	assert.ok(base64.length > 70_000, `the emblem is ${base64.length} characters, not the whole file`)
-	const head = Buffer.from(base64.slice(0, 40), 'base64')
-	assert.deepEqual(
-		[...head.subarray(0, 8)],
-		[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
-		'the emblem does not start with the PNG signature',
-	)
-	// Width and height sit in the IHDR chunk, big endian, right after the signature.
-	assert.equal(head.readUInt32BE(16), EAGLE_WIDTH, 'the emblem is not the artwork width')
-	assert.equal(head.readUInt32BE(20), EAGLE_HEIGHT, 'the emblem is not the artwork height')
-})
-
-check('the Egypt flag is a style of its own, and the jar is told which flag', () => {
-	// The jar draws the flag itself, so this side offers the tile and sends the id it
-	// draws under: a flag has no drawn shape of ours, and its id is what names it.
-	const egypt = presetById('egypt')
-	assert.ok(egypt, 'Egypt is not a style')
-	assert.equal(egypt.name, 'Egypt')
-	assert.deepEqual(egypt.stops, ['#CE1126', '#FFFFFF', '#000000'], 'the flag colours are not the flag')
-	assert.equal(egypt.flag, true, 'the flag is not marked as a flag')
-	// Horizontal bands, top to bottom: red, white, black, with the eagle gold between.
-	assert.equal(egypt.stops.length, 3, 'the flag is not three bands')
-	assert.ok(STYLE_PRESETS.some(one => one.id === 'egypt'), 'Egypt is not in the styles grid')
-
-	const style = JSON.parse(nativeStyle(styled({ preset: 'egypt' })))
-	assert.equal(style.pattern, 'egypt', 'the jar is not told which flag to draw')
-	assert.equal(style.color, '#CE1126', 'the pill does not fill with the first colour')
-	assert.deepEqual(style.othersGradient, ['#CE1126', '#FFFFFF', '#000000'], 'the bands are not sent')
-})
-
 check('a style that was removed falls back to the default, never to an empty bubble', () => {
 	// His install may have one of the sixteen country styles picked when this build
 	// arrives. The id stays in storage, so it has to load without a crash and the pill
 	// has to come up on the default style rather than on nothing.
-	// Egypt is not on this list any more: it is a style again, with the jar drawing the
-	// flag. The other fifteen are still gone.
+	// The country styles are gone as styles: a country is a flag he picks, not a chip.
 	const removed = [
-		'saudi', 'algeria', 'morocco', 'tunisia', 'jordan', 'qatar', 'japan',
+		'egypt', 'saudi', 'algeria', 'morocco', 'tunisia', 'jordan', 'qatar', 'japan',
 		'england', 'spain', 'argentina', 'brazil', 'france', 'germany', 'italy', 'turkiye',
 	]
 	for (const id of removed) {
@@ -879,6 +899,8 @@ check('a bubble is always on, whatever storage from an older build says', () => 
 
 check('the defaults are what the approved design shows', () => {
 	assert.deepEqual(DEFAULTS, {
+		// No country flag picked: the bubble is the style he chose.
+		flag: '',
 		// His own messages on the right, everyone else's on the left: what a bubble
 		// chat looks like, and what Speech Bubbles does. The two sides are separate.
 		alignMine: 'right',

@@ -38,13 +38,14 @@ import {
 	presetById,
 	presetsIn,
 } from './presets'
+import { countryMatches, countryOf } from './flags'
+import type { Country } from './flags'
 import { checkPicture, pictureProblem } from './picture'
 import { bubbleColourOf, customStops, paddingYDp } from './style'
 import { copyLog, log, once } from './log'
 import { logStatus, pushCost, pushStyle, resetPushCost } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Side, Width } from './store'
-import { EAGLE_HEIGHT, EAGLE_URI, EAGLE_WIDTH } from './eagle'
 import { WHEEL_URI } from './wheel'
 
 const C = {
@@ -580,59 +581,13 @@ function GradientFill({
 	)
 }
 
-/**
- * A flag, drawn as the jar draws it: equal horizontal bands down the shape, in the
- * flag's own order, with its emblem centred in the middle band.
- *
- * The emblem is the official artwork at the size of that band, not a stand-in shape:
- * it is drawn at 88 percent of the band's height with its own aspect kept, so it is the
- * same emblem the jar paints on the bubble.
- */
-function FlagFill({ preset, emblemHeight }: { preset: Preset; emblemHeight: number }) {
-	const middle = Math.floor(preset.stops.length / 2)
-	// A size in dp rather than a percentage: a percentage of a band that is itself a
-	// flex share is not a number every layout engine agrees on, and a wrong one draws
-	// the artwork at its own 304 by 410 pixels.
-	const emblemWidth = Math.max(3, Math.round((emblemHeight * EAGLE_WIDTH) / EAGLE_HEIGHT))
-	return React.createElement(
-		View,
-		{ style: st.flagFill },
-		...preset.stops.map((colour, index) =>
-			React.createElement(
-				View,
-				{
-					key: `flag-${index}`,
-					style: {
-						flex: 1,
-						backgroundColor: colour,
-						alignItems: 'center',
-						justifyContent: 'center',
-					},
-				},
-				index === middle
-					? React.createElement(Image, {
-							source: { uri: EAGLE_URI },
-							fadeDuration: 0,
-							resizeMode: 'contain',
-							style: { height: emblemHeight, width: emblemWidth },
-						})
-					: null,
-			),
-		),
-	)
-}
-
 function StyleSwatch({ preset }: { preset: Preset }) {
 	const stops = gradientStops(preset)
 	const shapes = patternShapes(preset.pattern)
 	const accent = preset.accent ?? '#FFFFFF'
 
-	const fill = preset.flag
-		? React.createElement(FlagFill, {
-				preset,
-				emblemHeight: Math.max(3, Math.round((40 / preset.stops.length) * 0.88)),
-			})
-		: stops.length > 0
+	const fill =
+		stops.length > 0
 			? React.createElement(GradientFill, { stops, steps: SWATCH_STEPS })
 			: React.createElement(View, {
 					style: [st.swatchFlat, { backgroundColor: preset.stops[0] }],
@@ -723,9 +678,7 @@ function BubblePreview({ current }: { current: Settings }) {
 		preset?.accent ?? '#FFFFFF',
 		100 - Math.round((PATTERN_ALPHA / 255) * 100),
 	)
-	// A flag fills the pill with its own bands, top to bottom, with the emblem centred in
-	// the middle one - the same drawing the tile shows and the jar paints.
-	const flag = preset?.flag ? preset : null
+
 	// A picture he gave, drawn inside the pill instead of the colour. If it will not
 	// load, the colour stays: a broken link must never leave a message with no bubble.
 	const picture = typeof current.imageUrl === 'string' ? current.imageUrl.trim() : ''
@@ -808,7 +761,7 @@ function BubblePreview({ current }: { current: Settings }) {
 			//
 			// A picture is the fill, so the style's layers are not drawn over it: they
 			// are what hid the picture before Set took the style off.
-			(flag || stops.length > 0 || shapes.length > 0) && !showPicture
+			(stops.length > 0 || shapes.length > 0) && !showPicture
 				? [
 						React.createElement(
 							View,
@@ -819,26 +772,13 @@ function BubblePreview({ current }: { current: Settings }) {
 									{ opacity: 1 - Math.min(100, Math.max(0, current.fill)) / 100 },
 								],
 							},
-							flag
-								? React.createElement(FlagFill, {
-										key: 'flag',
-										preset: flag,
-										emblemHeight: Math.max(
-											3,
-											Math.round(
-												((PREVIEW_TEXT_SIZE * 1.4 + 2 * paddingYDp(current.padding)) /
-													flag.stops.length) *
-													0.88,
-											),
-										),
+							stops.length > 0
+								? React.createElement(GradientFill, {
+										key: 'gradient',
+										stops,
+										steps: GRADIENT_STEPS,
 									})
-								: stops.length > 0
-									? React.createElement(GradientFill, {
-											key: 'gradient',
-											stops,
-											steps: GRADIENT_STEPS,
-										})
-									: null,
+								: null,
 							shapes.length > 0
 								? React.createElement(
 										View,
@@ -924,6 +864,116 @@ function BubblePreview({ current }: { current: Settings }) {
 			'Are we still on for tonight?',
 		),
 		line('user', stockAvatar(24), fill, 'Yes, nine works for me.'),
+	)
+}
+
+/* -------------------------------------------------------- country flags --- */
+
+/**
+ * One country in the picker: its flag, its name, and a tick when it is the one chosen.
+ */
+function CountryRow({
+	country,
+	selected,
+	first,
+	onPress,
+}: {
+	country: Country
+	selected: boolean
+	first?: boolean
+	onPress: () => void
+}) {
+	return React.createElement(
+		Pressable,
+		{ style: [st.row, first ? st.rowFirst : null], onPress },
+		React.createElement(
+			View,
+			{ style: st.flagLeft },
+			React.createElement(Image, {
+				source: { uri: country.uri },
+				fadeDuration: 0,
+				resizeMode: 'contain',
+				style: st.flagThumb,
+			}),
+			React.createElement(Text, { style: st.label }, country.name),
+		),
+		selected ? React.createElement(Text, { style: st.toggleMark }, '✓') : null,
+	)
+}
+
+/**
+ * The country flag picker: a search field, the chosen country pinned above the A to Z
+ * run, and every country in the list.
+ *
+ * Tapping a country picks it and closes; tapping the one already chosen clears it, which
+ * is how he gets back to the normal style.
+ */
+function FlagPicker({
+	selected,
+	onPick,
+	onBack,
+}: {
+	selected: string
+	onPick: (code: string) => void
+	onBack: () => void
+}) {
+	const [query, setQuery] = React.useState('')
+	const chosen = countryOf(selected)
+	// Filtering is by name only, and the pinned country is not repeated in the run below.
+	const matches = countryMatches(query)
+	const rest = chosen ? matches.filter(country => country.code !== chosen.code) : matches
+
+	return React.createElement(
+		ScrollView,
+		{ style: st.page, contentContainerStyle: st.pageContent },
+		React.createElement(
+			Pressable,
+			{ onPress: onBack, style: st.backRow },
+			React.createElement(Text, { style: st.back }, '‹  test'),
+		),
+		React.createElement(Text, { style: st.title }, 'Country flags'),
+		React.createElement(TextInput, {
+			value: query,
+			onChangeText: setQuery,
+			placeholder: 'Search country',
+			placeholderTextColor: C.muted,
+			style: st.search,
+		}),
+		chosen
+			? React.createElement(Section, { label: 'Selected' })
+			: null,
+		chosen
+			? React.createElement(
+					Card,
+					null,
+					React.createElement(CountryRow, {
+						country: chosen,
+						selected: true,
+						first: true,
+						onPress: () => onPick(''),
+					}),
+				)
+			: null,
+		React.createElement(Section, { label: 'All countries' }),
+		React.createElement(
+			Card,
+			null,
+			rest.length > 0
+				? rest.map((country, index) =>
+						React.createElement(CountryRow, {
+							key: country.code,
+							country,
+							selected: false,
+							first: index === 0,
+							onPress: () => onPick(country.code),
+						}),
+					)
+				: React.createElement(
+						View,
+						{ style: [st.row, st.rowFirst] },
+						React.createElement(Text, { style: st.hint }, 'Nothing matches'),
+					),
+		),
 	)
 }
 
@@ -1061,6 +1111,11 @@ function BlacklistPage({
 }
 
 /* -------------------------------------------------------------- settings --- */
+
+type Page = 'main' | 'flags'
+
+/** The page on screen, kept across the host's redraws of this component. */
+let pageNow: Page = 'main'
 
 let reportedMissing = false
 /** Draws in one open before the screen says it is drawing itself in a loop. */
@@ -1275,7 +1330,15 @@ export default function SettingsScreen() {
 			log('settings: could not check the runtime')
 		}
 	}
-	const [page, setPage] = React.useState<'main' | 'blacklist'>('main')
+	// Which page is open. It lives outside the component because the host redraws this
+	// screen with a fresh instance whenever it likes, and a page he opened must not snap
+	// shut under his finger.
+	const page = pageNow
+	const [, bumpPage] = React.useState(0)
+	const setPage = React.useCallback((next: Page) => {
+		pageNow = next
+		bumpPage(count => count + 1)
+	}, [])
 	// Which end the wheel is editing. A fill has two ends now: `colour` is where the
 	// blend starts and `colourB` is where it runs to, and the ring on the row shows
 	// which of them the wheel is on.
@@ -1488,6 +1551,17 @@ export default function SettingsScreen() {
 	const buildStart = Date.now()
 	unitsNew = 0
 	try {
+	if (page === 'flags') {
+		return React.createElement(FlagPicker, {
+			selected: current.flag,
+			onPick: (code: string) => {
+				applyNow({ flag: code })
+				setPage('main')
+			},
+			onBack: () => setPage('main'),
+		})
+	}
+
 	return React.createElement(
 		View,
 		{ style: { flex: 1 } },
@@ -1811,6 +1885,35 @@ export default function SettingsScreen() {
 				),
 			),
 
+			// The country flag, directly above Copy log: the flag he picked on the left and
+			// its name under the label, or None and no thumbnail when nothing is picked.
+			unit(`flagRow|${current.flag}`, () => {
+				const chosen = countryOf(current.flag)
+				return React.createElement(
+					Pressable,
+					{ style: st.row, onPress: () => setPage('flags') },
+					React.createElement(
+						View,
+						{ style: st.flagLeft },
+						chosen
+							? React.createElement(Image, {
+									source: { uri: chosen.uri },
+									fadeDuration: 0,
+									resizeMode: 'contain',
+									style: st.flagThumb,
+								})
+							: null,
+						React.createElement(
+							View,
+							{ style: { flex: 1 } },
+							React.createElement(Text, { style: st.label }, 'Country flags'),
+							React.createElement(Text, { style: st.hint }, chosen ? chosen.name : 'None'),
+						),
+					),
+					React.createElement(Text, { style: st.value }, '›'),
+				)
+			}),
+
 			unit('copyRow', () =>
 				React.createElement(
 					Pressable,
@@ -2048,8 +2151,6 @@ const st = styles({
 	swatchFlat: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
 	swatchPattern: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
 	presetName: { color: C.muted, fontSize: 9.5 },
-	// A flag: equal bands down the shape, with its emblem centred in the middle band.
-	flagFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
 	bandFoot: {
 		position: 'absolute',
 		left: 0,
@@ -2088,6 +2189,10 @@ const st = styles({
 		paddingVertical: 14,
 		marginTop: 14,
 	},
+	// A flag row: the thumbnail on the left, the name beside it. Flags are wider than
+	// they are tall, so the box is 30 by 22 and the flag fits inside it.
+	flagLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+	flagThumb: { width: 30, height: 22, borderRadius: 3 },
 	search: {
 		backgroundColor: C.card,
 		borderRadius: 10,
