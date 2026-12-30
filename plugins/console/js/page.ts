@@ -171,65 +171,106 @@ export function LivePill(): Any {
 }
 
 function TabBar({ tab, counts, onPick }: { tab: string; counts: Record<string, number>; onPick: (key: string) => void }): Any {
-	const { Pressable, Text, View } = rn()
+	const R = react()
+	const { Pressable, ScrollView, Text, View } = rn()
+	const [overflow, setOverflow] = R.useState(false)
+	const [width, setWidth] = R.useState(0)
 
 	return h(
 		View,
-		{
-			style: {
-				backgroundColor: palette.cardSoft,
-				borderBottomColor: palette.line,
-				borderBottomWidth: 1,
-				flexDirection: 'row',
-			},
-		},
-		...TABS.map(item => {
-			const active = item.key === tab
-			return h(
-				Pressable,
-				{
-					key: item.key,
-					onPress: () => onPick(item.key),
-					accessibilityRole: 'tab',
-					accessibilityState: { selected: active },
-					accessibilityLabel: `${item.label}, ${counts[item.key] ?? 0}`,
-					style: {
-						alignItems: 'center',
-						borderBottomColor: active ? palette.accent : 'transparent',
-						borderBottomWidth: 2,
-						flex: 1,
-						paddingBottom: 6,
-						paddingTop: 9,
-					},
+		{ style: { backgroundColor: palette.cardSoft, borderBottomColor: palette.line, borderBottomWidth: 1 } },
+		h(
+			ScrollView,
+			{
+				horizontal: true,
+				showsHorizontalScrollIndicator: false,
+				onLayout: (event: Any) => {
+					try {
+						setWidth(Number(event?.nativeEvent?.layout?.width) || 0)
+					} catch {}
 				},
-				h(
-					Text,
+				onContentSizeChange: (content: number) => {
+					try {
+						setOverflow(width > 0 && Number(content) > width + 2)
+					} catch {}
+				},
+				contentContainerStyle: { flexGrow: 1 },
+			},
+			...TABS.map(item => {
+				const active = item.key === tab
+				return h(
+					Pressable,
 					{
-						numberOfLines: 1,
-						adjustsFontSizeToFit: true,
-						minimumFontScale: 0.7,
+						key: item.key,
+						onPress: () => onPick(item.key),
+						accessibilityRole: 'tab',
+						accessibilityState: { selected: active },
+						accessibilityLabel: `${item.label}, ${counts[item.key] ?? 0}`,
 						style: {
-							color: active ? palette.strong : palette.dim,
-							fontSize: 11,
-							fontWeight: active ? '700' : '600',
+							alignItems: 'center',
+							borderBottomColor: active ? palette.accent : 'transparent',
+							borderBottomWidth: 2,
+							flexGrow: 1,
+							flexShrink: 0,
+							minWidth: 58,
+							paddingBottom: 6,
+							paddingHorizontal: 6,
+							paddingTop: 9,
 						},
 					},
-					item.label,
-				),
-				h(
-					Text,
+					h(
+						Text,
+						{
+							numberOfLines: 1,
+							allowFontScaling: false,
+							style: {
+								color: active ? palette.strong : palette.dim,
+								fontSize: 10.5,
+								fontWeight: active ? '700' : '600',
+							},
+						},
+						item.label,
+					),
+					h(
+						Text,
+						{
+							numberOfLines: 1,
+							allowFontScaling: false,
+							style: {
+								color: active ? palette.accent : palette.muted,
+								fontSize: 10,
+								fontVariant: ['tabular-nums'],
+								marginTop: 1,
+							},
+						},
+						String(counts[item.key] ?? 0),
+					),
+				)
+			}),
+		),
+		// On a narrow screen the row can still run past the edge: say so instead
+		// of leaving a tab looking absent.
+		overflow
+			? h(
+					View,
 					{
+						pointerEvents: 'none',
 						style: {
-							color: active ? palette.accent : palette.muted,
-							fontSize: 10,
-							fontVariant: ['tabular-nums'],
-							marginTop: 1,
+							alignItems: 'center',
+							backgroundColor: palette.cardSoft,
+							bottom: 0,
+							justifyContent: 'center',
+							opacity: 0.92,
+							paddingLeft: 4,
+							position: 'absolute',
+							right: 0,
+							top: 0,
+							width: 20,
 						},
 					},
-					String(counts[item.key] ?? 0),
-				),
-			)
-		}),
+					h(Text, { style: { color: palette.dim, fontSize: 12 } }, '›'),
+				)
+			: null,
 	)
 }
 
@@ -345,7 +386,7 @@ function Chips({ chip, onPick }: { chip: string; onPick: (key: string) => void }
 
 	return h(
 		View,
-		{ style: { flexDirection: 'row', marginBottom: 8, marginHorizontal: 10 } },
+		{ style: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8, marginHorizontal: 10 } },
 		...CHIPS.map(item => {
 			const active = item.key === chip
 			return h(
@@ -360,6 +401,7 @@ function Chips({ chip, onPick }: { chip: string; onPick: (key: string) => void }
 						borderColor: active ? palette.accent : palette.line,
 						borderRadius: 12,
 						borderWidth: 1,
+						marginBottom: 4,
 						marginRight: 8,
 						paddingHorizontal: 11,
 						paddingVertical: 4,
@@ -422,12 +464,15 @@ function ReactTab(): Any {
 			},
 			h(
 				Text,
-				{ style: { color: palette.strong, fontSize: 13, fontWeight: '600' } },
+				{
+					numberOfLines: 1,
+					style: { color: palette.strong, flexShrink: 1, fontSize: 13, fontWeight: '600', marginRight: 8 },
+				},
 				armed ? 'Picking: tap a component' : 'Pick a component',
 			),
 			h(
 				Text,
-				{ style: { color: armed ? palette.accent : palette.muted, fontSize: 11 } },
+				{ numberOfLines: 1, style: { color: armed ? palette.accent : palette.muted, flexShrink: 0, fontSize: 11 } },
 				armed ? 'Armed' : 'Off',
 			),
 		),
@@ -720,9 +765,14 @@ function ConsoleBody(props: Any): Any {
 			},
 			h(
 				Text,
-				{ style: { color: palette.muted, flex: 1, fontSize: 11, fontFamily: 'monospace' } },
+				{
+					numberOfLines: 1,
+					allowFontScaling: false,
+					style: { color: palette.muted, flexShrink: 1, fontSize: 11, fontFamily: 'monospace', marginRight: 8 },
+				},
 				`${visible.length} line${visible.length === 1 ? '' : 's'}${live ? '' : ' · paused'}`,
 			),
+			h(View, { style: { flex: 1 } }),
 			h(
 				Pressable,
 				{
@@ -733,9 +783,9 @@ function ConsoleBody(props: Any): Any {
 						} catch {}
 					},
 					accessibilityRole: 'button',
-					style: { paddingHorizontal: 12, paddingVertical: 6 },
+					style: { flexShrink: 0, paddingHorizontal: 12, paddingVertical: 6 },
 				},
-				h(Text, { style: { color: palette.dim, fontSize: 12, fontWeight: '600' } }, 'Clear'),
+				h(Text, { numberOfLines: 1, allowFontScaling: false, style: { color: palette.dim, fontSize: 12, fontWeight: '600' } }, 'Clear'),
 			),
 			h(
 				Pressable,
@@ -747,12 +797,13 @@ function ConsoleBody(props: Any): Any {
 						borderColor: palette.line,
 						borderRadius: 8,
 						borderWidth: 1,
+						flexShrink: 0,
 						marginLeft: 4,
 						paddingHorizontal: 12,
 						paddingVertical: 6,
 					},
 				},
-				h(Text, { style: { color: palette.strong, fontSize: 12, fontWeight: '600' } }, 'Copy log'),
+				h(Text, { numberOfLines: 1, allowFontScaling: false, style: { color: palette.strong, fontSize: 12, fontWeight: '600' } }, 'Copy log'),
 			),
 		),
 	)
