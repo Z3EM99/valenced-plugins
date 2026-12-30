@@ -6,6 +6,7 @@ import {
 	pinChannel,
 	pushChatToNative,
 	pushDmsToNative,
+	pushPickerLists,
 	resolveSendPath,
 	subscribeToMessages,
 } from './chat'
@@ -81,6 +82,11 @@ export default plugin({
 
 		let stopped = false
 		let lastPanel = false
+		// The native half bumps this when the picker opens and its lists are empty or stale. The
+		// lists are built on that ask only, and never on the chat poll: forty-five servers' worth of
+		// emoji is far too much work to do every three seconds for a picker nobody has opened.
+		let lastPickerRequest = 0
+		let pickerInFlight = false
 		let ticks = 0
 		let pickBridgeWarned = false
 
@@ -113,6 +119,16 @@ export default plugin({
 				ticks += 1
 				if (ticks % 10 === 0) void pushDmsToNative()
 				const state = await getState()
+				const wanted = state.pickerRequest ?? 0
+				if (wanted !== lastPickerRequest && !pickerInFlight) {
+					lastPickerRequest = wanted
+					pickerInFlight = true
+					void pushPickerLists()
+						.catch((error) => noteError('sending the picker its lists', error))
+						.then(() => {
+							pickerInFlight = false
+						})
+				}
 				const hide = await takeHideRequest()
 				if (hide === 'off') {
 					// The Hide setting says a hide means off, so the switch on the settings page follows.

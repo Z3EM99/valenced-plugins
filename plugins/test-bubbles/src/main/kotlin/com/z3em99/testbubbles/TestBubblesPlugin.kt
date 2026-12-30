@@ -81,6 +81,15 @@ private const val STATE_FILE = "state.txt"
 /** How many tiles the picker puts on one line. */
 private const val PICKER_COLUMNS = 6
 
+/**
+ * How long the picker's lists are reused before the script is asked again.
+ *
+ * The lists are the expensive part of this plugin - forty-five servers of emoji and stickers - so
+ * they are built when the picker opens, kept here, and reused on every later open until they are
+ * this old. Nothing about them runs on the chat poll.
+ */
+private const val PICKER_TTL_MS = 5 * 60_000L
+
 /** What a picture request looks like coming from a browser, which is what the file hosts expect. */
 private const val BROWSER_AGENT =
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
@@ -251,6 +260,8 @@ internal object Overlay {
     private var pickerEmojis: List<Expression> = emptyList()
     private var pickerStickers: List<Expression> = emptyList()
     private var pickerGuilds: List<Guild> = emptyList()
+    private var pickerRequest = 0
+    private var pickerAt = 0L
     private var sizeDp = BUBBLE_DP
     private var badge = true
     private var hideRequested = false
@@ -382,6 +393,21 @@ internal object Overlay {
         return snapshot()
     }
 
+    /**
+     * The picker has opened: ask the script for its lists if what is held is empty or stale.
+     *
+     * The script reads this number out of the state it already asks for every few seconds, so the
+     * ask costs nothing extra on the bridge, and the lists themselves are built only when a picker
+     * actually opens.
+     */
+    fun requestPicker() {
+        val stale = pickerAt == 0L || System.currentTimeMillis() - pickerAt > PICKER_TTL_MS
+        val empty = pickerEmojis.isEmpty() && pickerStickers.isEmpty()
+        if (!stale && !empty) return
+        pickerRequest += 1
+        note("the picker asked the script for its lists (request $pickerRequest)")
+    }
+
     // ------------------------------------------------------------------ chat data from the script
 
     fun pushChat(json: String?): Map<String, Any?> {
@@ -392,6 +418,32 @@ internal object Overlay {
             scriptGone = false
             note("the script is back; the bubble can show again")
             main.post { updateVisibility() }
+        }
+
+        // The picker's lists arrive on a push of their own, so the panel can fill the picker
+        // without the chat being touched or the rows being rebuilt.
+        val pickerOnly = try {
+            JSONObject(json).optBoolean("pickerOnly", false)
+        } catch (t: Throwable) {
+            false
+        }
+        if (pickerOnly) {
+            val root = try {
+                JSONObject(json)
+            } catch (t: Throwable) {
+                note("could not read the picker's lists: ${t.javaClass.simpleName}")
+                return snapshot()
+            }
+            pickerEmojis = expressionsOf(root.optJSONArray("emojis"))
+            pickerStickers = expressionsOf(root.optJSONArray("stickers"))
+            pickerGuilds = guildsOf(root.optJSONArray("guilds"))
+            pickerAt = System.currentTimeMillis()
+            note(
+                "the picker has ${pickerEmojis.size} emoji and ${pickerStickers.size} stickers " +
+                    "from ${pickerGuilds.size} servers",
+            )
+            main.post { panelView?.setExpressions(pickerEmojis, pickerStickers, pickerGuilds) }
+            return snapshot()
         }
 
         val parsed = try {
@@ -1913,6 +1965,7 @@ internal object Overlay {
                 onDrag = { dx, dy -> movePanel(dx, dy) },
                 onDragEnd = { rememberPanelNow() },
                 onPicture = { panelView?.show(chat, avatar, myAvatar) },
+                onPicker = { requestPicker() },
                 onFocus = { want -> panelFocus(want) },
                 style = panelStyle,
             )
@@ -2174,6 +2227,9 @@ internal object Overlay {
             "onlyUnread" to onlyUnread,
             "muted" to muted,
             "error" to lastError,
+            // Bumped when the picker opens and its lists are empty or stale: the script answers on
+            // the tick it already makes, and nothing is built until it does.
+            "pickerRequest" to pickerRequest,
         )
     }
 
@@ -2691,6 +2747,7 @@ internal class PanelView(
 	private val onDrag: (Int, Int) -> Unit = { _, _ -> },
 	private val onDragEnd: () -> Unit = {},
 	private val onPicture: () -> Unit = {},
+	private val onPicker: () -> Unit = {},
 	private val onFocus: (Boolean) -> Unit = {},
 	private var style: PanelStyle = PanelStyle(),
 ) : LinearLayout(context) {
@@ -2715,6 +2772,7 @@ internal class PanelView(
 	private var search: EditText? = null
 	private var chips: LinearLayout? = null
 	private var grid: LinearLayout? = null
+	private var gridScroll: ScrollView? = null
 	private var pillEmojis: TextView? = null
 	private var pillStickers: TextView? = null
 	private var smiley: TextView? = null
@@ -2724,6 +2782,7 @@ internal class PanelView(
 	private var pickerGuilds: List<Guild> = emptyList()
 	private var pickerGuild = ""
 	private var gridBuilt = false
+	private var listsArrived = false
 
 	init {
 		orientation = VERTICAL
@@ -3226,6 +3285,10 @@ internal class PanelView(
 		tiles.orientation = VERTICAL
 		scroller.addView(tiles)
 		grid = tiles
+		gridScroll = scroller
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+			scroller.setOnScrollChangeListener { _, _, _, _, _ -> loadVisibleTiles() }
+		}
 		// Two rows of tiles, the height the approved drawing gives the grid; the rest scroll.
 		val scrollerParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(72))
 		scrollerParams.topMargin = dp(8)
@@ -3275,6 +3338,7 @@ internal class PanelView(
 
 	/** A new list from the script, or the same one again. */
 	fun setExpressions(emojis: List<Expression>, stickers: List<Expression>, guilds: List<Guild>) {
+		listsArrived = true
 		if (emojis == pickerEmojis && stickers == pickerStickers && guilds == pickerGuilds) return
 		pickerEmojis = emojis
 		pickerStickers = stickers
@@ -3295,6 +3359,10 @@ internal class PanelView(
 			paintPills()
 			fillGrid()
 		}
+		// The lists are the script's to build: this asks for them, and they arrive on their own
+		// push if what is held is empty or stale. Asking is free - the script reads the number out
+		// of the state it already asks for.
+		onPicker()
 		// The keyboard would sit on top of the sheet, so it goes before the sheet comes up.
 		dropKeyboard()
 		sheet.visibility = View.VISIBLE
@@ -3359,6 +3427,7 @@ internal class PanelView(
 		if (shown.isEmpty()) {
 			val empty = TextView(context)
 			empty.text = when {
+				all.isEmpty() && !listsArrived -> "Loading from your servers\u2026"
 				all.isEmpty() -> "Nothing from your servers yet"
 				pickerGuild.isNotEmpty() -> "Nothing in this server"
 				else -> "Nothing matches"
@@ -3378,6 +3447,40 @@ internal class PanelView(
 				line = next
 			}
 			line?.addView(tile(item), LayoutParams(0, dp(34), 1f))
+		}
+		host.post { loadVisibleTiles() }
+	}
+
+	/**
+	 * Fetches the pictures for the rows on screen, and the row either side of them.
+	 *
+	 * Every tile keeps the url it wants in its tag, so a row that scrolls in asks for its pictures
+	 * then and a row that scrolls away costs nothing.
+	 */
+	private fun loadVisibleTiles() {
+		val host = grid ?: return
+		val scroller = gridScroll ?: return
+		val rowHeight = dp(34).coerceAtLeast(1)
+		val first = (scroller.scrollY / rowHeight - 1).coerceAtLeast(0)
+		val last = ((scroller.scrollY + scroller.height) / rowHeight + 1).coerceAtMost(host.childCount - 1)
+		for (index in first..last) {
+			val line = host.getChildAt(index) as? LinearLayout ?: continue
+			for (cell in 0 until line.childCount) {
+				val holder = line.getChildAt(cell) as? FrameLayout ?: continue
+				val picture = holder.getChildAt(0) as? ImageView ?: continue
+				val url = holder.tag as? String ?: continue
+				if (url.isEmpty() || picture.tag == "asked") continue
+				picture.tag = "asked"
+				val ready = Pictures.cached(url)
+				if (ready != null) {
+					picture.setImageBitmap(ready)
+					continue
+				}
+				Pictures.load(url) { bitmap ->
+					picture.setImageBitmap(bitmap)
+					picture.requestLayout()
+				}
+			}
 		}
 	}
 
@@ -3408,15 +3511,9 @@ internal class PanelView(
 			FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
 		)
 
-		val ready = Pictures.cached(item.picture)
-		if (ready != null) {
-			picture.setImageBitmap(ready)
-		} else if (item.picture.isNotEmpty()) {
-			Pictures.load(item.picture) { bitmap ->
-				picture.setImageBitmap(bitmap)
-				picture.requestLayout()
-			}
-		}
+		// The picture is fetched when the row scrolls into view, not when the grid is built: a
+		// server with two hundred emoji would otherwise ask the network for all of them at once.
+		holder.tag = item.picture
 
 		holder.setOnTouchListener { _, event ->
 			when (event.actionMasked) {

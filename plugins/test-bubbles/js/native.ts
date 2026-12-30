@@ -15,6 +15,8 @@ export interface Snapshot {
 	sizeDp: number
 	badge: boolean
 	error: string | null
+	/** Bumped by the native half when the picker opens and wants fresh lists. */
+	pickerRequest?: number
 }
 
 /**

@@ -60,8 +60,6 @@ Emojis / Stickers switch, a six-across grid of the server's own emoji and sticke
 The card takes its room from the message list above it, the way the approved drawing has it, and slides up into
 place when it opens. A tile sends at once, with no draft step, and the sheet closes on the way out.
 
-The list is not built in the native half: Discord's stores are only reachable from the script, so `chat.ts` reads
-`EmojiStore.getGuilds()` and the sticker store, and every push now carries `emojis` and `stickers` at the top level.
 Each tile is `{id, name, guild, picture, send}` - the picture to draw, and the exact text a tap sends, in the shape an
 account without Nitro has to use:
 
@@ -69,32 +67,51 @@ account without Nitro has to use:
 - sticker: `https://media.discordapp.net/stickers/<id>.<png|gif>?size=160`
 
 Those are the same two shapes `expressions.ts` reads back out of a message, so a tap sends exactly what the panel
-already knows how to draw and what Discord shows. Lottie stickers are left out (nothing still to draw), an
-unavailable sticker is left out, and the lists are capped at 240 emoji and 120 stickers, sorted by name.
+already knows how to draw and what Discord shows. Lottie stickers are left out (nothing still to draw) and an
+unavailable sticker is left out.
 
 ## 1.0.3: every server, stickers that answer, a close X, and a server filter
 
-- **Stickers.** His log said "120 emoji and 0 stickers": the store probe missed. The sticker store is now a chain -
-  StickersStore, StickerStore, GuildStickersStore, StickerPacksStore, each asked for getAllGuildStickers,
-  getGuildStickers, getAllStickers, getStickers - then each guild's own `stickers` list. Whatever answers is
-  flattened, because the answer may be a flat map, a map of guilds to maps, or an array; a map of guilds to maps is
-  what his build returns, which is why the flat-only reader found nothing. When nothing answers, the log names every
-  source it tried.
-- **Servers.** The filter list comes from GuildStore, not from the emoji store, so every server he is in is there with
-  a count, including the ones with no emoji. Emoji are filed under their guild from `EmojiStore.getGuilds()`; an emoji
-  whose guild GuildStore never mentioned keeps its own guild id rather than being dropped.
+- **Stickers.** His log said "0 stickers": the store probe missed. The sticker store is now a chain - StickersStore,
+  StickerStore, GuildStickersStore, StickerPacksStore, each asked for getAllGuildStickers, getGuildStickers,
+  getAllStickers, getStickers - then each guild's own `stickers` list. Whatever answers is flattened, because the
+  answer may be a flat map, a map of guilds to maps, or an array. When nothing answers, the log names every source
+  it tried.
+- **Servers.** The filter list comes from GuildStore, so every server he is in is there with a count, including the
+  ones with no emoji.
 - **Close X.** An X beside the search box closes the card, and a tap on the messages closes it too.
-- **Server filter.** A sideways-scrolling row under the pill: All, then one chip per server with its count. A chip
-  narrows the grid to that server; All goes back. A server with nothing in the tab keeps its chip and says "Nothing in
-  this server".
-- **Pictures.** His own avatar failed with "unexpected end of stream" on a link that answers fine: the loader decoded
-  straight off the socket. It now reads the whole body and decodes from memory, sends a browser User-Agent and
-  `Accept-Encoding: identity`, checks the response code and logs it, and waits 15s per read instead of 8s. The link
-  itself was checked and is healthy (HTTP 200, image/gif, 385,079 B).
+- **Server filter.** A sideways-scrolling row under the pill: All, then one chip per server with its count.
+- **Pictures.** Both picture loaders now read the whole body and decode from memory, send a browser User-Agent and
+  `Accept-Encoding: identity`, check the response code and log it, and wait 15s per read instead of 8s. That is what
+  his own avatar was failing on: decoding straight off the socket threw "unexpected end of stream" on a healthy link.
 
 The selection logic lives in `PickerLogic.kt`, apart from the Android classes, and `check/PickerLogicCheck.kt` runs it
-on a plain JVM: server narrowing, search, search inside a server, All, and the chip row including a server with
-nothing in it.
+on a plain JVM.
+
+## 1.0.4: the picker off the poll, and every server read properly
+
+**The lag.** 1.0.3 built the whole picker - 240 emoji and 120 stickers, each a picture and a send string, sorted -
+inside `pushChatToNative`, which runs on the three second chat poll, and then put all of it in the JSON handed over the
+bridge. Every three seconds the script rebuilt forty-five servers' worth of lists and pushed them across, for a picker
+nobody had opened, on a bridge whose handover takes seconds. The lists are now built only when the picker asks:
+
+- the native half keeps a `pickerRequest` counter and bumps it when the picker opens while its lists are empty or
+  older than five minutes (`PICKER_TTL_MS`);
+- the script reads that counter out of the `state` call it already makes every tick, so the ask costs nothing extra
+  on the bridge;
+- when the counter moves, the script builds the lists once and sends them on their own small push marked
+  `pickerOnly`, which the native half takes without touching the chat or rebuilding the rows;
+- the chat push carries no picker data at all any more, so the poll is back to what 1.0.1 pushed.
+
+**The missing emoji.** A guild's emoji and stickers are read from the guild object first (`guild.emojis`,
+`guild.stickers`), then from `EmojiStore.getGuilds()` and the sticker store. The store only holds the guilds whose data
+is already cached, which is why servers came back empty and the ones that filled were incomplete. Caps raised to 800
+emoji and 400 stickers, and the log prints the totals found rather than the totals kept. While the script has not
+answered yet the grid says "Loading from your servers…" instead of claiming the servers are empty.
+
+**Picture loading.** Tiles no longer fetch their picture when the grid is built - a server with two hundred emoji
+would ask the network for all of them at once. Each tile keeps the url it wants, and `loadVisibleTiles()` fetches the
+rows on screen (plus one either side) when the grid is filled and on every scroll.
 
 ## Building
 
