@@ -72,6 +72,15 @@ const TABS: Array<{ key: string; label: string }> = [
 	{ key: 'cmd', label: 'Command' },
 ]
 
+/** A read-only snippet that proves the box works: nothing is sent anywhere. */
+const EXAMPLE = [
+	'const req = webpackChunkdiscord_app.push([[Date()], 0, r => r])',
+	'const loaded = Object.keys(req.c).length',
+	'const me = getStore("UserStore")?.getCurrentUser?.()',
+	'const line = `${loaded} modules loaded, signed in as ${me?.username ?? "unknown"}`',
+	'line',
+].join('\n')
+
 const CHIPS: Array<{ key: string; label: string }> = [
 	{ key: 'all', label: 'All' },
 	{ key: 'warn', label: 'Warn' },
@@ -619,7 +628,33 @@ function CommandTab(): Any {
 		),
 		h(
 			View,
-			{ style: { flexDirection: 'row', justifyContent: 'flex-end', marginHorizontal: 10, marginTop: 8 } },
+			{ style: { flexDirection: 'row', justifyContent: 'space-between', marginHorizontal: 10, marginTop: 8 } },
+			h(
+				Pressable,
+				{
+					onPress: () => {
+						try {
+							setDraft(EXAMPLE)
+						} catch {}
+					},
+					accessibilityRole: 'button',
+					accessibilityLabel: 'Insert example',
+					style: {
+						backgroundColor: palette.card,
+						borderColor: palette.line,
+						borderRadius: 8,
+						borderWidth: 1,
+						flexShrink: 1,
+						paddingHorizontal: 12,
+						paddingVertical: 8,
+					},
+				},
+				h(
+					Text,
+					{ numberOfLines: 1, style: { color: palette.dim, fontSize: 12, fontWeight: '600' } },
+					'Insert example',
+				),
+			),
 			h(
 				Pressable,
 				{

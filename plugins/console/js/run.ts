@@ -18,6 +18,8 @@ import { describe } from './capture'
 import { redact } from './redact'
 import { installShims } from './shims'
 
+type Any = Record<string, any>
+
 export interface RunResult {
 	ok: boolean
 	text: string
@@ -75,13 +77,17 @@ function errorText(error: unknown): string {
 export function cleanSource(raw: string): string {
 	let text = String(raw ?? '').replace(/\r\n/g, '\n').trim()
 
-	if (text.startsWith('```')) {
+	// A pasted block arrives with its fences, and the first one usually carries
+	// the language tag: ```js ... ```. Both fences go, wherever the tag sits.
+	const isFence = (line: string) => /^\s*(```|~~~)\s*[A-Za-z]*\s*$/.test(line)
+	if (text.length > 0) {
 		const lines = text.split('\n')
-		lines.shift()
-		if (lines.length > 0 && lines[lines.length - 1].trim().startsWith('```')) lines.pop()
+		if (isFence(lines[0])) lines.shift()
+		if (lines.length > 0 && isFence(lines[lines.length - 1])) lines.pop()
 		text = lines.join('\n').trim()
 	}
 
+	// A bare tag on its own first line, without a fence around it.
 	const lines = text.split('\n')
 	if (lines.length > 0 && LANGUAGE_TAGS.has(lines[0].trim().toLowerCase())) {
 		text = lines.slice(1).join('\n').trim()
@@ -144,22 +150,60 @@ export async function runCommand(code: string): Promise<RunResult> {
 
 	let restoreShims: (() => void) | undefined
 
+	const isSyntaxError = (error: unknown) => {
+		try {
+			return (
+				(error as Any)?.name === 'SyntaxError' ||
+				/^SyntaxError\b/.test(String((error as Any)?.message ?? '')) ||
+				/SyntaxError/.test(String((error as Any)?.stack ?? ''))
+			)
+		} catch {
+			return false
+		}
+	}
+
 	try {
 		let raw: unknown
+		let plainError: unknown
 		try {
 			host.valenced = api
 			host.api = api
 			restoreShims = installShims()
 
-			if (host.valenced === api && host.api === api) {
-				// biome-ignore lint/security/noGlobalEval: this screen exists to evaluate what he types.
-				raw = (0, eval)(`${source}\n//# sourceURL=Valenced:Console`)
-			} else {
+			const globalsSet = host.valenced === api && host.api === api
+
+			const plain = () => {
+				if (globalsSet) {
+					// biome-ignore lint/security/noGlobalEval: this screen exists to evaluate what he types.
+					return (0, eval)(`${source}\n//# sourceURL=Valenced:Console`)
+				}
 				// The client would not let the names be set globally, so the code is
 				// wrapped in a function whose two parameters carry them instead.
 				// biome-ignore lint/security/noGlobalEval: this screen exists to evaluate what he types.
 				const body = (0, eval)(`(function (valenced, api) {\n${source}\n})`)
-				raw = typeof body === 'function' ? body(api, api) : body
+				return typeof body === 'function' ? body(api, api) : body
+			}
+
+			// A console accepts a top-level return; plain evaluation does not. It is
+			// tried first and always, so nothing that already worked changes.
+			const wrapped = () => {
+				// biome-ignore lint/security/noGlobalEval: this screen exists to evaluate what he types.
+				const body = (0, eval)(`(function (valenced, api) {\n${source}\n})`)
+				return typeof body === 'function' ? body(api, api) : body
+			}
+
+			try {
+				raw = plain()
+			} catch (error) {
+				plainError = error
+				if (!isSyntaxError(error)) throw error
+				try {
+					raw = wrapped()
+				} catch {
+					// Both forms failed: the plain attempt's error is the one that
+					// matches what he typed.
+					throw plainError
+				}
 			}
 		} finally {
 			try {
