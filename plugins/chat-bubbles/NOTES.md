@@ -1,5 +1,21 @@
 # Floating Bubbles (com.z3em99.chat-bubbles)
 
+## What 1.0.49 adds over 1.0.48
+
+The floating bubble now comes back where it was left. Until now its position lived only in the
+window: every launch, and every re-add after Hide or the switch, put it back at the right edge a
+third of the way down.
+
+- `bubble-position.txt` in the plugin's own storage dir, holding the place as two fractions of the
+  room the bubble has to move in, so a rotation or a screen of another size keeps the same relative
+  spot.
+- The fractions are written when the bubble is dropped after a drag (a drop on the dismiss target is
+  not saved), and read at start beside the panel's own position.
+- When the bubble window is added, a saved place is restored and clamped to the screen exactly as
+  the panel's is; with no saved place the old default stands.
+- Two log lines, "bubble position saved" and "bubble put back where it was left", so the next log
+  names it. Nothing in the script changed, and no new setting was added.
+
 ## What 1.0.48 changes against 1.0.47
 
 A user with a cut-out profile picture saw it drawn on a blue disc, in the panel and on the floating

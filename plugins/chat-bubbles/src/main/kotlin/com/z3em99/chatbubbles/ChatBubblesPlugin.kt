@@ -57,6 +57,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -295,6 +296,13 @@ internal object Overlay {
     private var rememberPanel = false
     private var savedPanelX = Int.MIN_VALUE
     private var savedPanelY = Int.MIN_VALUE
+
+    /**
+     * Where the bubble was left, as a fraction of the room it has to move in, so a rotation or a
+     * screen of another size keeps the same relative place. NaN until one is read.
+     */
+    private var savedBubbleX = Float.NaN
+    private var savedBubbleY = Float.NaN
     private var bubbleWanted = false
     private var confirmView: View? = null
     private var wheelView: View? = null
@@ -338,6 +346,7 @@ internal object Overlay {
 
         startWatchdog()
         readPanelPosition()
+        readBubblePosition()
         pluginScope.withAppContext { context ->
             appContext = context.applicationContext
             note("app context ready (${context.packageName})")
@@ -1074,6 +1083,13 @@ internal object Overlay {
             val metrics = context.resources.displayMetrics
             layout.x = (metrics.widthPixels - size - (16 * metrics.density).toInt()).coerceAtLeast(0)
             layout.y = metrics.heightPixels / 3
+            if (!savedBubbleX.isNaN() && !savedBubbleY.isNaN()) {
+                val roomX = (metrics.widthPixels - size).coerceAtLeast(0)
+                val roomY = (metrics.heightPixels - size).coerceAtLeast(0)
+                layout.x = (savedBubbleX * roomX).roundToInt().coerceIn(0, roomX)
+                layout.y = (savedBubbleY * roomY).roundToInt().coerceIn(0, roomY)
+                note("bubble put back where it was left: (${layout.x},${layout.y})")
+            }
 
             val view = BubbleView(context)
             view.setSize(sizeDp)
@@ -1506,6 +1522,15 @@ internal object Overlay {
                         } else {
                             closeDismissTarget()
                             note("bubble dragged to (${layout.x},${layout.y})")
+                            val metrics = touched.context.resources.displayMetrics
+                            saveBubblePosition(
+                                layout.x,
+                                layout.y,
+                                layout.width,
+                                layout.height,
+                                metrics.widthPixels,
+                                metrics.heightPixels,
+                            )
                         }
                     } else {
                         closeDismissTarget()
@@ -2282,6 +2307,55 @@ internal object Overlay {
     }
 
     private fun positionFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, "panel-position.txt")
+
+    private fun bubblePositionFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, "bubble-position.txt")
+
+    /** The bubble's last place, as two fractions of the room it can move in. */
+    private fun readBubblePosition() {
+        val pluginScope = scope ?: return
+        try {
+            val file = bubblePositionFile(pluginScope)
+            if (!file.isFile) return
+            val parts = file.readText().trim().split(",")
+            if (parts.size != 2) return
+            val x = parts[0].trim().toFloatOrNull()
+            val y = parts[1].trim().toFloatOrNull()
+            if (x == null || y == null || !x.isFinite() || !y.isFinite()) return
+            savedBubbleX = x.coerceIn(0f, 1f)
+            savedBubbleY = y.coerceIn(0f, 1f)
+            note("bubble position read: $savedBubbleX,$savedBubbleY of the room it has")
+        } catch (t: Throwable) {
+            note("could not read the bubble position: ${t.message}")
+        }
+    }
+
+    /**
+     * Saves where the bubble was dropped. Fractions rather than pixels: the same place on the screen
+     * after a rotation, and a spot that cannot fall off a smaller screen when it is restored.
+     */
+    private fun saveBubblePosition(
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        screenWidth: Int,
+        screenHeight: Int,
+    ) {
+        val pluginScope = scope ?: return
+        val roomX = (screenWidth - width).coerceAtLeast(1)
+        val roomY = (screenHeight - height).coerceAtLeast(1)
+        val fx = (x.toFloat() / roomX).coerceIn(0f, 1f)
+        val fy = (y.toFloat() / roomY).coerceIn(0f, 1f)
+        savedBubbleX = fx
+        savedBubbleY = fy
+        try {
+            pluginScope.storageDir.mkdirs()
+            bubblePositionFile(pluginScope).writeText("$fx,$fy")
+            note("bubble position saved: $fx,$fy of the room it has")
+        } catch (t: Throwable) {
+            note("could not save the bubble position: ${t.message}")
+        }
+    }
 
     private fun readPanelPosition() {
         val pluginScope = scope ?: return
