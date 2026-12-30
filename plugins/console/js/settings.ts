@@ -12,6 +12,7 @@ import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { ReactNavigationNative } from '@valenced/externals/react-navigation'
 import { copyLog } from './log'
+import { ROUTE } from './row'
 import { bind, update, useSettings } from './store'
 import type { Settings } from './store'
 
@@ -71,7 +72,7 @@ export default function SettingsComponent({ api }: { api: Any }): Any {
 							label: 'Open Console',
 							onPress: () => {
 								try {
-									navigation.navigate('Console')
+									navigation.navigate(ROUTE)
 								} catch {}
 							},
 						})

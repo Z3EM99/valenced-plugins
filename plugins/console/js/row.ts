@@ -23,7 +23,7 @@ import ConsoleScreen from './page'
 
 type Any = Record<string, any>
 
-const ROUTE = 'Console'
+export const ROUTE = 'Console Page'
 const ITEM = 'Console'
 const SECTION = 'VALENCED'
 const ANCHOR = 'ValencedThemes'
@@ -73,7 +73,13 @@ function place(): void {
 		})
 		log('console row added to settings')
 	} catch (error) {
-		noteError('settings section', error)
+		// The section is created by Valenced when its own settings screen loads,
+		// so before that there is nothing to add the row to. Say it once, not
+		// once every half second.
+		if (!complained) {
+			complained = true
+			noteError('settings section', error)
+		}
 	}
 }
 
@@ -124,11 +130,12 @@ export function installRow(cleanup: (fn: () => unknown) => unknown, wanted: () =
 	}
 
 	let tries = 0
+	let complained = false
 	let timer: ReturnType<typeof setInterval> | undefined
 	try {
 		timer = setInterval(() => {
 			try {
-				if (placed || !wanted() || ++tries > 20) {
+				if (placed || !wanted() || ++tries > 120) {
 					if (timer) clearInterval(timer)
 					timer = undefined
 					return

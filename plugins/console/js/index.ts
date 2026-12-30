@@ -30,7 +30,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	start({ cleanup, jsonStorage }) {
 		try {
 			bind(jsonStorage)
-			log('Console 1.0.7 started')
+			log('Console 1.0.8 started')
 
 			startCapture(cleanup)
 			installRow(cleanup, () => settings().row)
