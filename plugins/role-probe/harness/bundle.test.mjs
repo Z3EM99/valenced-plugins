@@ -48,6 +48,7 @@ function makeWorld({
 	const clipboard = []
 	const native = []
 	const cleanups = []
+	const rowManager = { prototype: { generate: (...args) => args?.[0] } }
 	const sandbox = {
 		valenced: undefined,
 		plugin: value => value,
@@ -121,11 +122,27 @@ function makeWorld({
 					return 'native ok'
 				},
 			},
+			finders: {
+				getModules: (filter, callback) =>
+					filter?.name === 'RowManager' ? callback(rowManager) : undefined,
+				filters: { withName: name => ({ name }) },
+			},
+		},
+		patcher: {
+			instead: (target, method, replacement) => {
+				const original = target[method]
+				target[method] = function (args) {
+					return replacement.call(this, args, (...params) => original.apply(this, params))
+				}
+				return () => {
+					target[method] = original
+				}
+			},
 		},
 		externals: { ReactNativeClipboard: { Clipboard: { setString: text => clipboard.push(text) } } },
 	}
 	exported?.start?.call({}, { cleanup: fn => cleanups.push(fn) })
-	return { exported, clipboard, completion, native, cleanups }
+	return { exported, clipboard, completion, native, cleanups, rowManager }
 }
 
 /** Draws a tree the way React would. */
@@ -193,7 +210,7 @@ check('the manifest is the shape the client installs', () => {
 	assert.equal(manifest.id, 'com.z3em99.role-probe')
 	assert.equal(manifest.name, 'Role Probe')
 	assert.equal(manifest.author, 'Z3EM_EGY')
-	assert.equal(manifest.version, '1.0.2')
+	assert.equal(manifest.version, '1.0.3')
 	assert.equal(manifest.dist.script, 'index.js')
 	// The jar is the native half, at the class its dex carries.
 	assert.equal(manifest.dist.android.path, 'plugin.jar')
@@ -277,22 +294,24 @@ check('the jar status is read at start and again half a minute later', () => {
 	assert.equal(copied.split('jar status').length - 1, 2, 'the status is not written exactly twice')
 })
 
-check('the probe row pushes the stops map through the jar', () => {
-	const guilds = {
-		g1: {
-			id: 'g1',
-			name: 'S',
-			roles: {
-				r1: { id: 'r1', position: 1, colorStrings: { primaryColor: '#aa0000', secondaryColor: '#bbbbbb' } },
-			},
+check('a row the chat list draws is what the jar is given', () => {
+	const world = makeWorld({ selected: 'g1' })
+	const row = {
+		type: 1,
+		message: {
+			id: 'm1',
+			authorId: 'u1',
+			guildId: 'g1',
+			roleColors: { primaryColor: '#aabbcc', secondaryColor: '#ddeeff' },
 		},
 	}
-	const member = { roles: ['r1'], colorStrings: { primaryColor: '#aa0000', secondaryColor: '#bbbbbb' } }
-	const world = makeWorld({ guilds, member, selected: 'g1' })
-	press(world, 'Role probe').props.onPress()
+	const out = world.rowManager.prototype.generate([row])
+	assert.equal(out, row, 'the row was not handed back as it was given')
 	const push = world.native.find(call => call.name === 'com.z3em99.role-probe.setStops')
 	assert.ok(push, 'setStops was not called')
-	assert.deepEqual(JSON.parse(push.args[0]), { me: ['#aa0000', '#bbbbbb'] })
+	assert.deepEqual(JSON.parse(push.args[0]), {
+		m1: { author: 'u1', stops: ['#aabbcc', '#ddeeff'] },
+	})
 })
 
 check('stopping the plugin takes the map back', () => {

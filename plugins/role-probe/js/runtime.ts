@@ -51,6 +51,9 @@ export const Clipboard: Any = lazy(['externals', 'ReactNativeClipboard', 'Clipbo
 export const ToastActionCreators: Any = lazy(['discord', 'actions', 'ToastActionCreators'])
 export const StyleSheet: Any = lazy(['react', 'ReactNative', 'StyleSheet'])
 export const callNativeMethodSync: Any = lazy(['modules', 'native', 'callNativeMethodSync'])
+export const getModules: Any = lazy(['modules', 'finders', 'getModules'])
+export const withName: Any = lazy(['modules', 'finders', 'filters', 'withName'])
+export const instead: Any = lazy(['patcher', 'instead'])
 
 /**
  * A component resolved when React renders it, not when this module loads, so the

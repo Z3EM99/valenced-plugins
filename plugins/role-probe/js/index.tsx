@@ -13,6 +13,7 @@ import SettingsComponent from './settings'
 import { log } from './log'
 import { logJarStatus } from './native'
 import { clearStops } from './stops'
+import { watchRows } from './rows'
 
 declare const plugin: any
 declare const __ROLE_PROBE_VERSION__: string
@@ -31,7 +32,12 @@ export default plugin({
 		logJarStatus('at start')
 		const again = setTimeout(() => logJarStatus('after 30s'), STATUS_AGAIN_MS)
 
+		// Every message row the chat list draws goes into the jar's map: the message id,
+		// its author, and the colours the row carries.
+		const stopRows = watchRows()
+
 		cleanup(() => {
+			stopRows()
 			clearTimeout(again)
 			clearStops()
 		})

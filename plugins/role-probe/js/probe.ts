@@ -12,7 +12,8 @@
 
 import { Stores } from './runtime.ts'
 import { log } from './log.ts'
-import { colourStops, dropAuthorStops, pushStops, setAuthorStops } from './stops.ts'
+import { pushStops } from './stops.ts'
+import { rowsSummary } from './rows.ts'
 
 const PROBE_KEYS = [
 	'color',
@@ -232,69 +233,6 @@ export function probeColours(role: any): string[] {
 	return out
 }
 
-/**
- * The members the guild record itself carries, in whichever shape this client keeps
- * them: a map, a collection, or a list.
- */
-export function guildMembers(guild: any): any[] {
-	const members = guild?.members
-	if (!members) return []
-	try {
-		if (Array.isArray(members)) return members
-		if (typeof members.values === 'function') return Array.from(members.values())
-		if (typeof members === 'object') return Object.values(members)
-	} catch {
-		return []
-	}
-	return []
-}
-
-/** A member's own user id, whichever field this client puts it in. */
-export function memberIdOf(member: any): string {
-	const id = member?.userId ?? member?.user?.id ?? member?.id ?? ''
-	return typeof id === 'string' ? id : ''
-}
-
-/** The highest role a member holds, by position. */
-export function topRoleOf(guildId: string, guild: any, member: any): any {
-	let best: any = null
-	let bestPosition = -Infinity
-	for (const roleId of memberRoleIds(member)) {
-		const role = roleById(guildId, guild, roleId)
-		if (!role) continue
-		const position = typeof role.position === 'number' ? role.position : 0
-		if (position > bestPosition) {
-			bestPosition = position
-			best = role
-		}
-	}
-	return best
-}
-
-/**
- * The authors the stops map can be built for: his own member first, then whatever
- * members the guild record carries. Each one's colours are its top role's, or its
- * own when the role carries none.
- */
-export function probeAuthors(
-	guildId: string,
-	guild: any,
-	member: any,
-	me: string,
-): Array<{ id: string; colors: any }> {
-	const authors: Array<{ id: string; colors: any }> = []
-	const seen = new Set<string>()
-	const add = (id: string, record: any) => {
-		if (!id || seen.has(id)) return
-		seen.add(id)
-		const top = topRoleOf(guildId, guild, record)
-		authors.push({ id, colors: top?.colorStrings ?? record?.colorStrings ?? null })
-	}
-	if (member) add(String(me ?? ''), member)
-	for (const record of guildMembers(guild)) add(memberIdOf(record), record)
-	return authors
-}
-
 /** Writes the server's roles, his own top role, and which roles carry more than one colour. */
 export function roleProbe(): void {
 	const started = Date.now()
@@ -374,22 +312,11 @@ export function roleProbe(): void {
 			)
 			log(`role probe: his member colours ${probeFields(member)}`)
 		}
-		// The same author-to-stops map Role Text Color pushes, through the jar's own
-		// method: one entry per author whose top role carries more than one colour.
-		const authors = probeAuthors(guildId, guild, member, me)
-		for (const author of authors) {
-			const stops = colourStops(author.colors)
-			if (stops.length > 1) setAuthorStops(author.id, stops)
-			else dropAuthorStops(author.id)
-		}
-		log(
-			`role probe: stops for ${authors.length} ${authors.length === 1 ? 'author' : 'authors'}`,
-		)
-		for (const author of authors.slice(0, 10)) {
-			const stops = colourStops(author.colors)
-			log(`stops author id=${author.id} colours=${stops.length ? stops.join(' ') : 'none'}`)
-		}
-		pushStops()
+		// What the screen has given the jar so far. The map is keyed by message id,
+		// because the jar cannot read an author off a row on this build.
+		log(`role probe: ${rowsSummary()}`)
+		// The tap is the moment to see the map itself, so this push writes the payload.
+		pushStops(true)
 
 		log(`role probe: roles with more than one colour: ${many.length ? many.join(', ') : 'none'}`)
 		log(`role probe: done in ${Date.now() - started}ms`)

@@ -11,7 +11,6 @@
 import assert from 'node:assert/strict'
 import { logText, log } from '../js/log.ts'
 import {
-	probeAuthors,
 	probeColours,
 	probeFields,
 	probeGuildId,
@@ -20,16 +19,14 @@ import {
 	roleProbe,
 } from '../js/probe.ts'
 import { CLEAR_STOPS, SET_STOPS, logJarStatus } from '../js/native.ts'
-import {
-	clearStops,
-	colourStops,
-	pushStops,
-	setAuthorStops,
-	stopsCount,
-} from '../js/stops.ts'
+import { clearStops, colourStops, messageStopsCount, pushStops } from '../js/stops.ts'
+import { collectRow, rowsSummary, watchRows } from '../js/rows.ts'
 
 /** Every native call the fake jar saw, reset with each client. */
 let nativeCalls = []
+
+/** The chat list's row manager, as the fake client hands it over. */
+let fakeRowManager = null
 
 let checks = 0
 function check(name, fn) {
@@ -62,6 +59,11 @@ function makeClient({
 		GuildMemberStore: { getMember: () => member },
 	}
 	nativeCalls = []
+	fakeRowManager = {
+		prototype: {
+			generate: (...args) => args?.[0],
+		},
+	}
 	globalThis.valenced = {
 		discord: { flux: { Stores } },
 		modules: {
@@ -70,6 +72,22 @@ function makeClient({
 					nativeCalls.push({ name, args })
 					return 'native ok'
 				},
+			},
+			finders: {
+				getModules: (filter, callback) =>
+					filter?.name === 'RowManager' ? callback(fakeRowManager) : undefined,
+				filters: { withName: name => ({ name }) },
+			},
+		},
+		patcher: {
+			instead: (target, method, replacement) => {
+				const original = target[method]
+				target[method] = function (args) {
+					return replacement.call(this, args, (...params) => original.apply(this, params))
+				}
+				return () => {
+					target[method] = original
+				}
 			},
 		},
 	}
@@ -233,43 +251,82 @@ check('the stops are the colours in order, with repeats and non-colours out', ()
 	assert.deepEqual(colourStops(null), [])
 })
 
-check('the probe pushes the map, with a one-colour author left out', () => {
-	const guilds = {
-		g1: {
-			id: 'g1',
-			name: 'S',
-			roles: {
-				r1: { id: 'r1', position: 1, colorStrings: { primaryColor: '#111111', secondaryColor: '#222222' } },
-				r2: { id: 'r2', position: 2, colorStrings: { primaryColor: '#333333', secondaryColor: null } },
-			},
-		},
-	}
-	const member = { roles: ['r1'], colorStrings: { primaryColor: '#111111', secondaryColor: '#222222' } }
-	makeClient({ guilds, member, selected: 'g1' })
+check('a row goes into the map by message id, with its author and stops', () => {
+	makeClient()
 	clearStops()
 	nativeCalls = []
-	roleProbe()
-	const push = nativeCalls.find(call => call.name === SET_STOPS)
+	collectRow({
+		type: 1,
+		message: {
+			id: 'm1',
+			authorId: 'u1',
+			guildId: 'g1',
+			roleColors: { primaryColor: '#AABBCC', secondaryColor: '#ddeeff' },
+		},
+	})
+	// The row asks for a push; the push itself is the same call the timer makes.
+	pushStops()
+	const push = nativeCalls.filter(call => call.name === SET_STOPS).pop()
 	assert.ok(push, 'setStops was not called')
-	assert.deepEqual(JSON.parse(push.args[0]), { me: ['#111111', '#222222'] })
-	assert.ok(logText().includes('setStops: 1 author, 2 colours'), 'the push is not in the log')
+	assert.deepEqual(JSON.parse(push.args[0]), {
+		m1: { author: 'u1', stops: ['#aabbcc', '#ddeeff'] },
+	})
+	assert.ok(logText().includes('setStops: 1 message, 2 colours'), 'the push is not in the log')
 })
 
-check('a member the guild carries is in the map too', () => {
-	const guild = {
-		id: 'g1',
-		name: 'S',
-		roles: { r1: { id: 'r1', position: 1, colorStrings: { primaryColor: '#aa0000', secondaryColor: '#bbbbbb' } } },
-		members: { u2: { userId: 'u2', roles: ['r1'] } },
-	}
-	makeClient({ guilds: { g1: guild }, member: { roles: ['r1'], colorStrings: { primaryColor: '#aa0000', secondaryColor: '#bbbbbb' } }, selected: 'g1' })
+check('the same row again sends nothing new', () => {
+	makeClient()
 	clearStops()
 	nativeCalls = []
-	roleProbe()
-	const push = nativeCalls.find(call => call.name === SET_STOPS)
-	assert.ok(push, 'setStops was not called')
-	assert.deepEqual(Object.keys(JSON.parse(push.args[0])).sort(), ['me', 'u2'])
-	assert.ok(logText().includes('role probe: stops for 2 authors'), 'the author count is wrong')
+	const row = { type: 1, message: { id: 'm2', authorId: 'u2', guildId: 'g1', roleColors: { primaryColor: '#111111', secondaryColor: '#222222' } } }
+	collectRow(row)
+	collectRow(row)
+	collectRow(row)
+	pushStops()
+	pushStops()
+	assert.equal(nativeCalls.filter(call => call.name === SET_STOPS).length, 1, 'the map was sent again')
+})
+
+check('the row hook reads what the chat list draws and changes none of it', () => {
+	makeClient({ guildRoles: { r1: { id: 'r1' } } })
+	clearStops()
+	nativeCalls = []
+	const stop = watchRows()
+	const row = {
+		type: 1,
+		message: {
+			id: 'm3',
+			authorId: 'u3',
+			guildId: 'g1',
+			roleColors: { primary_color: '#112233', secondary_color: '#445566' },
+		},
+	}
+	const out = fakeRowManager.prototype.generate([row])
+	assert.equal(out, row, 'the row was not handed back as it was given')
+	assert.equal(messageStopsCount(), 1, 'the row did not reach the map')
+	stop()
+	pushStops()
+	const push = nativeCalls.filter(call => call.name === SET_STOPS).pop()
+	assert.deepEqual(JSON.parse(push.args[0]), { m3: { author: 'u3', stops: ['#112233', '#445566'] } })
+})
+
+check('a row with no colours anywhere is left out of the map', () => {
+	makeClient()
+	clearStops()
+	nativeCalls = []
+	collectRow({ type: 1, message: { id: 'm4', authorId: 'u4', guildId: 'g1' } })
+	assert.equal(messageStopsCount(), 0, 'a row with no colours went into the map')
+	assert.equal(nativeCalls.length, 0, 'an empty map was sent')
+	assert.ok(logText().includes('a row with no colours to read'), 'the empty row is not in the log')
+})
+
+check('a row with no colours of its own takes the member record', () => {
+	const member = { roles: ['r1'], colorStrings: { primaryColor: '#00aa00', secondaryColor: '#0000aa' } }
+	makeClient({ guildRoles: { r1: { id: 'r1' } }, member })
+	clearStops()
+	nativeCalls = []
+	collectRow({ type: 1, message: { id: 'm5', authorId: 'u5', guildId: 'g1' } })
+	assert.equal(messageStopsCount(), 1, 'the member colours were not used')
 })
 
 check('the jar status is read, and a call that fails is written as a failure', () => {
@@ -288,14 +345,15 @@ check('the jar status is read, and a call that fails is written as a failure', (
 
 check('stopping takes the map back', () => {
 	makeClient()
-	setAuthorStops('me', ['#111111', '#222222'])
+	clearStops()
+	collectRow({ type: 1, message: { id: 'm6', authorId: 'u6', guildId: 'g1', roleColors: { primaryColor: '#111111', secondaryColor: '#222222' } } })
 	pushStops()
 	clearStops()
 	assert.ok(
 		nativeCalls.some(call => call.name === CLEAR_STOPS),
 		'clear was not called',
 	)
-	assert.equal(stopsCount(), 0, 'the map is not empty after a clear')
+	assert.equal(messageStopsCount(), 0, 'the map is not empty after a clear')
 })
 
 check('the log keeps the newest two hundred lines', () => {
