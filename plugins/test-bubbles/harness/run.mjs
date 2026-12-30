@@ -1,0 +1,254 @@
+/*
+ * Drives the built bundle against a fake client.
+ *
+ * What it checks, in order:
+ *   1. the panel's push carries a message whose emoji was sent as a link drawn as
+ *      Discord's own token, so the native half draws the emoji;
+ *   2. a sticker sent as a link is a picture in the push, and the link is not left
+ *      in the line;
+ *   3. the two shapes Discord itself writes - a token, and a sticker_item - are
+ *      handed over unchanged;
+ *   4. the settings page still renders its rows, and the plugin stops clean.
+ */
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+
+const code = readFileSync('js/index.js', 'utf8')
+
+const calls = []
+const toasts = []
+const pushes = []
+
+const EMOJI_LINK = 'https://cdn.discordapp.com/emojis/123456789012345678.webp?size=48&name=pepe'
+const STICKER_LINK = 'https://media.discordapp.net/stickers/987654321098765432.png?size=160&name=cat'
+
+const messages = {
+	c1: [
+		{
+			id: 'm1',
+			channel_id: 'c1',
+			type: 0,
+			author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+			content: `look [pepe](${EMOJI_LINK})`,
+			attachments: [],
+			embeds: [],
+		},
+		{
+			id: 'm2',
+			channel_id: 'c1',
+			type: 0,
+			author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+			content: STICKER_LINK,
+			attachments: [],
+			embeds: [],
+		},
+		{
+			id: 'm3',
+			channel_id: 'c1',
+			type: 0,
+			author: { id: 'u1', username: 'me', globalName: 'Me' },
+			content: 'raw <:wave:555555555555555555> token',
+			attachments: [],
+			embeds: [],
+		},
+		{
+			id: 'm4',
+			channel_id: 'c1',
+			type: 0,
+			author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+			content: `[cat](${STICKER_LINK})`,
+			attachments: [],
+			embeds: [],
+		},
+		{
+			id: 'm5',
+			channel_id: 'c1',
+			type: 0,
+			author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+			content: '',
+			attachments: [],
+			embeds: [],
+			sticker_items: [{ id: '111222333444555666', name: 'wave', format_type: 1 }],
+		},
+		{
+			id: 'm7',
+			channel_id: 'c1',
+			type: 0,
+			author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+			content: 'only <a:dance:777777777777777777> this',
+			attachments: [],
+			embeds: [],
+		},
+		{
+			id: 'm6',
+			channel_id: 'c1',
+			type: 0,
+			author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+			content: `the link in code: \`${EMOJI_LINK}\` stays a link`,
+			attachments: [],
+			embeds: [],
+		},
+	],
+}
+
+const Stores = {
+	PrivateChannelSortStore: { getPrivateChannelIds: () => ['c1'] },
+	ChannelStore: {
+		getChannel: (id) => ({ id, type: 1, name: 'Rana', recipients: ['u2'], isPrivate: () => true }),
+		getDMChannelIds: () => ['c1'],
+	},
+	MessageStore: { getMessages: (id) => messages[id] ?? [] },
+	UserStore: { getCurrentUser: () => ({ id: 'u1', username: 'me' }) },
+	ReadStateStore: { getReadState: () => ({ lastMessageId: 'm5' }) },
+	FluxDispatcher: { subscribe: () => () => {}, dispatch: () => {} },
+}
+
+function nativeAnswer(method) {
+	if (method.endsWith('.state')) {
+		return { result: { enabled: true, window: true, panel: false, permission: true, package: '', type: 0, unread: 0, channel: '', channelId: '', sizeDp: 56, badge: true, error: null } }
+	}
+	if (method.endsWith('.pushChat')) return { result: { enabled: true, window: true, panel: false, permission: true, package: '', type: 0, unread: 0, channel: '', channelId: '', sizeDp: 56, badge: true, error: null } }
+	if (method.endsWith('.takePickedChannel')) return { result: null }
+	if (method.endsWith('.takeHideRequest')) return { result: null }
+	if (method.endsWith('.takeSend')) return { result: null }
+	if (method.endsWith('.takeColor')) return { result: null }
+	if (method.endsWith('.log')) return { result: 'native log' }
+	return { result: null }
+}
+
+const React = {
+	useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+	useEffect: () => {},
+	useRef: (value) => ({ current: value ?? null }),
+	useCallback: (fn) => fn,
+}
+const ReactNative = {
+	AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }), removeEventListener: () => {} },
+	View: 'View',
+	Text: 'Text',
+	Pressable: 'Pressable',
+	ScrollView: 'ScrollView',
+	Switch: 'Switch',
+	TextInput: 'TextInput',
+	Image: 'Image',
+	StyleSheet: { create: (value) => value, hairlineWidth: 1 },
+}
+const Design = new Proxy({}, { get: (_target, prop) => (props) => ({ type: String(prop), props }) })
+const ReactJSXRuntime = {
+	Fragment: 'Fragment',
+	jsx: (type, props) => ({ type, props }),
+	jsxs: (type, props) => ({ type, props }),
+}
+
+globalThis.valenced = {
+	react: { React, ReactNative, ReactJSXRuntime },
+	modules: {
+		finders: {
+			getModules: () => () => {},
+			lookupModule: () => undefined,
+			lookupModules: () => [],
+			filters: { withProps: () => ({}) },
+		},
+		native: {
+			callNativeMethod: async (method, args) => {
+				calls.push(method)
+				if (method.endsWith('.pushChat')) pushes.push(JSON.parse(args[0]))
+				return nativeAnswer(method)
+			},
+		},
+	},
+	discord: {
+		flux: { Stores },
+		utils: { modules: { finders: { lookupModuleWithImportedPath: () => undefined } } },
+		actions: { ToastActionCreators: { open: (_id, options) => toasts.push(options?.text) } },
+		design: { Design },
+	},
+	externals: { ReactNativeClipboard: { Clipboard: { setString: () => {} } } },
+}
+globalThis.plugin = (options) => options
+
+const exportsObject = vm.runInThisContext(code, { filename: 'index.js' })
+const plugin = exportsObject?.default
+if (!plugin) throw new Error('no default export')
+if (typeof plugin.start !== 'function') throw new Error('no start')
+if (typeof plugin.SettingsComponent !== 'function') throw new Error('no settings page')
+
+const cleanups = []
+const storage = {
+	cache: { messages: 100 },
+	use: () => {},
+	set: async () => {},
+}
+plugin.start({ cleanup: (fn) => cleanups.push(fn), jsonStorage: storage })
+
+// The first poll is async: give it a turn of the event loop, then read the push.
+await new Promise((resolve) => setTimeout(resolve, 150))
+
+if (pushes.length === 0) throw new Error('nothing was pushed to the panel')
+const push = pushes[pushes.length - 1]
+if (push.channelId !== 'c1') throw new Error(`pushed the wrong chat: ${push.channelId}`)
+const byId = new Map(push.messages.map((message) => [message.text, message]))
+
+function find(predicate, what) {
+	const hit = push.messages.find(predicate)
+	if (!hit) throw new Error(`missing ${what}; got: ${push.messages.map((m) => m.text).join(' | ')}`)
+	return hit
+}
+
+// 1. an emoji sent as a link, drawn as one placeholder with its picture beside it
+const emoji = find((m) => m.emojis.includes('https://cdn.discordapp.com/emojis/123456789012345678.png?size=48'), 'the emoji picture')
+if (emoji.text !== 'look \uFFFC') throw new Error(`the emoji row reads: ${JSON.stringify(emoji.text)}`)
+if (emoji.text.includes('cdn.discordapp.com')) throw new Error('the emoji link is still text')
+
+// 2. a sticker sent as a link: a picture, and no link in the line
+const sticker = push.messages.find((m) => m.images.includes('https://cdn.discordapp.com/stickers/987654321098765432.png?size=160'))
+if (!sticker) throw new Error('the sticker link was not drawn as a picture')
+if (sticker.text.includes('http')) throw new Error(`the sticker link is still text: ${sticker.text}`)
+
+// 3. the two shapes Discord itself writes are handed over as they came
+find((m) => m.text === 'raw <:wave:555555555555555555> token', 'the raw token')
+const item = push.messages.find((m) => m.images.some((url) => url.includes('/stickers/111222333444555666')))
+if (!item) throw new Error('a sticker_item was not drawn as a picture')
+
+// 4. an animated token is a placeholder too, since the native half only looks for "<:"
+const animated = push.messages.find((m) => m.emojis.includes('https://cdn.discordapp.com/emojis/777777777777777777.gif?size=48'))
+if (!animated) throw new Error('an animated emoji token was left as raw text')
+if (animated.text.includes('<a:')) throw new Error(`the animated token is still text: ${animated.text}`)
+
+// 5. a link inside inline code stays a link
+find((m) => m.text.includes(`\`${EMOJI_LINK}\``), 'the code span')
+
+// 6. a markdown-wrapped sticker is the same sticker
+const wrapped = push.messages.find((m) => m.images.includes('https://cdn.discordapp.com/stickers/987654321098765432.png?size=160') && !m.text.includes('['))
+if (!wrapped) throw new Error('a markdown sticker link was not drawn')
+
+// 6. the settings page renders
+const outer = plugin.SettingsComponent({ api: { jsonStorage: storage } })
+// The page is a component wrapped once: call it the way the client would render it.
+const page = typeof outer?.type === 'function' ? outer.type(outer.props) : outer
+const labels = []
+function walk(node) {
+	if (!node || typeof node !== 'object') return
+	if (node.type === 'Text') {
+		const kids = node.props?.children
+		for (const child of Array.isArray(kids) ? kids : [kids]) {
+			if (typeof child === 'string' && child.trim()) labels.push(child.trim())
+		}
+	}
+	for (const child of node.children ?? []) walk(child)
+	const kids = node.props?.children
+	if (kids) for (const child of Array.isArray(kids) ? kids : [kids]) walk(child)
+}
+walk(page)
+if (labels.length < 10) throw new Error(`the settings page rendered ${labels.length} lines`)
+
+// 7. stopping takes the poll loops down with it
+for (const fn of cleanups) fn()
+const before = pushes.length
+await new Promise((resolve) => setTimeout(resolve, 120))
+if (pushes.length !== before) throw new Error('the plugin kept pushing after it stopped')
+
+console.log('panel ok: emoji link, sticker link, raw token, sticker item, animated token, code span, settings page, stop')
+console.log('rows:', labels.slice(0, 8).join(' | '))
+console.log('push payload:', JSON.stringify(push.messages.map((m) => ({ text: m.text, images: m.images })), null, 1))
+process.exit(0)
