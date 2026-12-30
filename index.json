@@ -910,30 +910,6 @@
         }
       }
     },
-    "com.z3em99.console-test": {
-      "name": "Console Test",
-      "description": "Test build of Console with the same six tabs and command box, for trying changes before they reach the real one. On this phone only.",
-      "author": "Z3EM_EGY",
-      "icon": "WrenchIcon",
-      "channels": {
-        "latest": "1.0.1"
-      },
-      "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.console-test@1.0.1.zip",
-          "sha256": "353b4c132f18eeba359d9d2052c7ce9dd8cdb79cc809c3c2b0099d2793825955",
-          "size": 12811,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.console": {
       "name": "Console",
       "description": "Console output, errors, Discord's event feed, the requests that pass through JavaScript, the component under a tap, and a command box that runs in the app's own context. On this phone only.",
@@ -6489,43 +6465,6 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.status-presets@1.0.1.zip",
           "sha256": "5e94e31d233a9a1b1c42bc8fe278fec9d9bbf8e62bf321ab8a4c5803ed5ba2ca",
           "size": 9289,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
-    "com.z3em99.test-message-bubbles": {
-      "name": "Test",
-      "description": "Message Bubbles, test build: a bubble behind each message, with the custom text colour kept to your own messages by default.",
-      "author": "Z3EM_EGY",
-      "icon": "PaintPaletteIcon",
-      "channels": {
-        "latest": "1.0.1"
-      },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-message-bubbles@1.0.0.zip",
-          "sha256": "bf42bd9fba1521f721b567c06c0f8aa7a0d76c5bf27729572c9c708a402181f8",
-          "size": 591354,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-message-bubbles@1.0.1.zip",
-          "sha256": "55dc7a1b05c66d7fcf4fdc7eb679780e6843c5aa70c4d309ee72917050cb2d07",
-          "size": 591434,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
