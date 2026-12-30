@@ -453,6 +453,9 @@
   function linking() {
     return read(["react", "ReactNative", "Linking"]);
   }
+  function native() {
+    return read(["react", "ReactNative"]);
+  }
   function appState() {
     return read(["react", "ReactNative", "AppState"]);
   }
@@ -934,12 +937,20 @@
   }
 
   // js/settings.tsx
+  var warn = {
+    color: "#f23f43",
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: "600",
+    paddingHorizontal: 4
+  };
   function SettingsComponent({ api }) {
     const React = react();
     const Design = design() ?? {};
     const Page = component("Page");
     const TableRowAssetIcon = component("TableRowAssetIcon");
     const { Button, Stack, TableRow, TableRowGroup, TextField } = Design;
+    const Text = native()?.Text;
     React.useEffect(() => {
       if (api?.jsonStorage) bind(api.jsonStorage);
     }, [api]);
@@ -956,7 +967,7 @@
         setBusy(false);
       }
     };
-    return /* @__PURE__ */ React.createElement(Page, null, /* @__PURE__ */ React.createElement(Stack, { spacing: 24 }, /* @__PURE__ */ React.createElement(TableRowGroup, null, /* @__PURE__ */ React.createElement(
+    return /* @__PURE__ */ React.createElement(Page, null, /* @__PURE__ */ React.createElement(Stack, { spacing: 24 }, /* @__PURE__ */ React.createElement(Text, { style: warn }, "If you close the plugin for 20 minutes, you will have to log in again."), /* @__PURE__ */ React.createElement(TableRowGroup, null, /* @__PURE__ */ React.createElement(
       TableRow,
       {
         icon: /* @__PURE__ */ React.createElement(TableRowAssetIcon, { name: "EyeIcon" }),
@@ -1017,7 +1028,7 @@
   function begin2(jsonStorage, cleanup) {
     {
       bind(jsonStorage);
-      log(`VR Status ${"1.1.7"} started`);
+      log(`VR Status ${"1.1.8"} started`);
       const storage2 = jsonStorage;
       const start = () => {
         const saved = settings();
