@@ -29,8 +29,8 @@ type Any = Record<string, any>
 
 let live = true
 let started = false
-/** Whether headers, bodies and responses are kept. On unless he turns it off. */
-let details = true
+/** Whether headers, bodies and responses are kept. Off until he asks for them. */
+let details = false
 
 export function setDetails(next: boolean): void {
 	details = !!next
@@ -287,10 +287,12 @@ function shapeOf(payload: unknown): string {
 	}
 }
 
-/** A body or a response, cut to something the buffer can hold. */
+/** A body, cut to something the buffer can hold. */
 const BODY_LIMIT = 4000
-/** Above this a body is not copied at all: it is not worth stalling the app for. */
-const BODY_SKIP = 120000
+/** Above this a request body is not copied at all. */
+const BODY_SKIP = 4000
+/** Above this a response is not copied at all: reading it costs more than the line is worth. */
+const RESPONSE_SKIP = 32000
 
 function clip(value: unknown, limit = BODY_LIMIT): string | undefined {
 	try {
@@ -329,6 +331,18 @@ function headerPairs(headers: unknown): Array<[string, string]> {
 		}
 	} catch {}
 	return pairs
+}
+
+/** The response text, but only when it is small enough to be worth reading. */
+function smallResponse(source: Any): string | undefined {
+	try {
+		const text = source?.responseText
+		if (typeof text !== 'string' || text.length === 0) return undefined
+		if (text.length > RESPONSE_SKIP) return `[${text.length} chars, not kept]`
+		return clip(text)
+	} catch {
+		return undefined
+	}
 }
 
 function requestBodyOf(body: unknown): string | undefined {
@@ -404,32 +418,39 @@ function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 								this.addEventListener('loadend', () => {
 									try {
 										if (!live) return
-										const status = Number(this.status) || 0
+										const target = this
+										const status = Number(target.status) || 0
 										const spent = now() - request.at
-										const detail: NetDetail | undefined = details
-											? {
-													method: request.method,
-													url: request.url,
-													requestHeaders: request.headers,
-													requestBody: request.body,
-													status: status || 'failed',
-													statusText: typeof this.statusText === 'string' ? this.statusText : undefined,
-													responseHeaders: headerPairs(
-														typeof this.getAllResponseHeaders === 'function'
-															? this.getAllResponseHeaders()
-															: undefined,
-													),
-													responseBody:
-														typeof this.responseText === 'string' && this.responseText.length > BODY_SKIP
-															? `[${this.responseText.length} chars, not kept]`
-															: clip(this.responseText),
-													ms: spent,
-												}
-											: undefined
-										push('net', 'net', request.label, {
-											detail: `${status || 'failed'} · ${spent} ms`,
-											net: detail,
-										})
+										// The line goes in at once; the body is read on the next
+										// turn of the loop, so a big response never holds up the
+										// request that just finished.
+										setTimeout(() => {
+											try {
+												if (!live) return
+												const net: NetDetail | undefined = details
+													? {
+															method: request.method,
+															url: request.url,
+															requestHeaders: request.headers,
+															requestBody: request.body,
+															status: status || 'failed',
+															statusText:
+																typeof target.statusText === 'string' ? target.statusText : undefined,
+															responseHeaders: headerPairs(
+																typeof target.getAllResponseHeaders === 'function'
+																	? target.getAllResponseHeaders()
+																	: undefined,
+															),
+															responseBody: smallResponse(target),
+															ms: spent,
+														}
+													: undefined
+												push('net', 'net', request.label, {
+													detail: `${status || 'failed'} · ${spent} ms`,
+													net,
+												})
+											} catch {}
+										}, 0)
 									} catch {}
 								})
 							}
@@ -466,22 +487,30 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 				}
 			} catch {}
 
-			const detailOf = (
-				status: unknown,
-				statusText: unknown,
-				responseHeaders: Array<[string, string]>,
-				responseBody?: string,
-			): NetDetail => ({
-				method,
-				url,
-				requestHeaders: headers,
-				requestBody: body,
-				status: Number(status) || (status === undefined ? 'failed' : String(status)),
-				statusText: typeof statusText === 'string' ? statusText : undefined,
-				responseHeaders,
-				responseBody,
-				ms: now() - at,
-			})
+			// The line is recorded off the promise's own path: nothing here reads
+			// the response, so a fetch call costs what it cost before.
+			const note = (status: unknown, statusText: unknown, responseHeaders: Array<[string, string]>) => {
+				try {
+					if (!live) return
+					const spent = now() - at
+					const net: NetDetail | undefined = details
+						? {
+								method,
+								url,
+								requestHeaders: headers,
+								requestBody: body,
+								status: Number(status) || (status === undefined ? 'failed' : String(status)),
+								statusText: typeof statusText === 'string' ? statusText : undefined,
+								responseHeaders,
+								ms: spent,
+							}
+						: undefined
+					push('net', 'net', label, {
+						detail: `${Number(status) || 'failed'} · ${spent} ms`,
+						net,
+					})
+				} catch {}
+			}
 
 			let result: Any
 			try {
@@ -489,10 +518,7 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 			} catch (error) {
 				try {
 					if (live) {
-						push('net', 'net', label, {
-							detail: `failed · ${describe(error)}`,
-							net: detailOf('failed', undefined, []),
-						})
+						setTimeout(() => note('failed', undefined, []), 0)
 					}
 				} catch {}
 				throw error
@@ -503,49 +529,16 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 					return result.then(
 						(response: Any) => {
 							try {
-								if (!live) return response
 								const responseHeaders = headerPairs(response?.headers)
-								const finish = (text?: string) => {
-									try {
-										push('net', 'net', label, {
-											detail: `${Number(response?.status) || 'ok'} · ${now() - at} ms`,
-											net: detailOf(response?.status, response?.statusText, responseHeaders, text),
-										})
-									} catch {}
-								}
-								try {
-									if (!details) {
-										finish(undefined)
-										return response
-									}
-									// Only text responses, and only small ones: reading every
-									// body would cost the app more than the line is worth.
-									const type = String(responseHeaders.find(([name]) => name.toLowerCase() === 'content-type')?.[1] ?? '')
-									const size = Number(responseHeaders.find(([name]) => name.toLowerCase() === 'content-length')?.[1] ?? 0)
-									const textual = type === '' || /json|text|javascript|xml|form-urlencoded/i.test(type)
-									const copy =
-										textual && (!size || size <= BODY_SKIP) && typeof response?.clone === 'function'
-											? response.clone()
-											: undefined
-									if (copy && typeof copy.text === 'function') {
-										copy
-											.text()
-											.then((text: string) => finish(clip(text)))
-											.catch(() => finish(undefined))
-										return response
-									}
-								} catch {}
-								finish(undefined)
+								setTimeout(() => note(response?.status, response?.statusText, responseHeaders), 0)
 							} catch {}
 							return response
 						},
 						(error: unknown) => {
 							try {
 								if (live) {
-									push('net', 'net', label, {
-										detail: `failed · ${describe(error)}`,
-										net: detailOf('failed', undefined, []),
-									})
+									const text = describe(error)
+									setTimeout(() => note(`failed: ${text}`, undefined, []), 0)
 								}
 							} catch {}
 							throw error

@@ -442,7 +442,22 @@ function NetRow({ entry, open, onToggle }: { entry: Entry; open: boolean; onTogg
 				entry.detail ?? '',
 			),
 		),
-		open && net
+		open && !net
+			? h(
+					View,
+					{ style: { backgroundColor: palette.cardSoft, paddingBottom: 10, paddingHorizontal: 12 } },
+					h(
+						Text,
+						{ style: { color: palette.dim, fontSize: 11, fontFamily: 'monospace', marginTop: 6 } },
+						'Request details are off.',
+					),
+					h(
+						Text,
+						{ style: { color: palette.muted, fontSize: 11, fontFamily: 'monospace', marginTop: 4 } },
+						'Turn on Capture request details in Console settings to keep headers, bodies and responses.',
+					),
+				)
+			: open && net
 			? h(
 					View,
 					{ style: { backgroundColor: palette.cardSoft, paddingBottom: 10, paddingHorizontal: 12 } },
