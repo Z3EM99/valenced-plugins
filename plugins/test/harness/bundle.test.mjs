@@ -791,21 +791,66 @@ check('the rest of the list arrives a chunk at a time', () => {
 	assert.ok(words.includes('Afghanistan'), 'the list lost its top on the way')
 })
 
-check('scrolling builds the rows at the far end and drops the ones above', () => {
+check('a scroll near the end builds the next rows and keeps the ones above', () => {
+	// The list only grows. Rows that have been built keep their key and their country,
+	// which is what makes the row under his finger the row that answers the tap.
 	const world = makeWorld()
 	pressRow(world, 'Country flags').props.onPress()
-	// 251 rows of 46, scrolled to the last of them.
-	scrollFlags(world, 251 * 46)
-	const words = texts(screen(world))
-	assert.ok(words.includes('Zimbabwe'), 'the end of the list did not build on a scroll')
-	assert.equal(words.includes('Afghanistan'), false, 'the top of the list is still built')
+	const before = flagImages(screen(world)).length
+	scrollFlags(world, 100000)
+	const tree = screen(world)
+	assert.ok(flagImages(tree).length > before, 'a scroll at the end built nothing')
+	assert.ok(texts(tree).includes('Afghanistan'), 'the rows above were thrown away')
+})
+
+check('every row picks the country it shows, wherever it sits in the list', () => {
+	// The row under his finger carries its own country, so a tap cannot land on another
+	// one - not at the top, not at the end of the built rows, not after a scroll.
+	const tryRow = (index, scroll) => {
+		const world = makeWorld()
+		pressRow(world, 'Country flags').props.onPress()
+		if (scroll) scrollFlags(world, 100000)
+		const rows = countryRows(screen(world))
+		assert.ok(rows[index], `row ${index} is not built`)
+		const name = texts(rows[index])[0]
+		rows[index].props.onPress()
+		const shown = texts(screen(world))
+		assert.ok(shown.includes(name), `row ${index} (${name}) picked a different country`)
+	}
+	for (const index of [0, 1, 2, 20, 23]) tryRow(index, false)
+	// The rows the second chunk built, after a scroll.
+	for (const index of [24, 30, 40]) tryRow(index, true)
+})
+
+check('the settings open on the main page after they have been closed', () => {
+	// The page is kept across the host's redraws, so a silence between two draws is what
+	// says the settings were closed and opened again.
+	const world = makeWorld()
+	pressRow(world, 'Country flags').props.onPress()
+	assert.ok(texts(screen(world)).includes('Afghanistan'), 'the picker did not open')
+
+	const real = Date.now
+	let now = real()
+	Date.now = () => now
+	try {
+		// A redraw straight away is the host redrawing, not a new open.
+		now += 100
+		assert.ok(texts(screen(world)).includes('Afghanistan'), 'a redraw closed the picker')
+		// He leaves the settings, and comes back later.
+		now += 5000
+		const after = texts(screen(world))
+		assert.ok(after.includes('Copy log'), 'the settings came back on the country list')
+		assert.equal(after.includes('Afghanistan'), false, 'the country list is still open')
+	} finally {
+		Date.now = real
+	}
 })
 
 check('the picker closes on a pick, and the pick reaches the jar', () => {
 	const world = makeWorld()
 	pressRow(world, 'Country flags').props.onPress()
 	// Egypt is far enough down the list that it is not built until the list is scrolled.
-	scrollFlags(world, 2800)
+	assert.ok(scrollToName(world, 'Egypt'), 'Egypt never appeared in the list')
 	const tree = screen(world)
 	assert.ok(texts(tree).includes('Selected') === false, 'a country is pinned when none is picked')
 	const egypt = hosts(tree).find(
@@ -2664,13 +2709,42 @@ function flagImages(tree) {
 	)
 }
 
+/** The country rows of the picker: a pressable with a flag drawn in it. */
+function countryRows(tree) {
+	return hosts(tree).filter(
+		node =>
+			node.type === 'Pressable' &&
+			hosts(node).some(
+				child =>
+					child.type === 'Image' &&
+					String(child.props?.source?.uri ?? '').startsWith('data:image/png'),
+			),
+	)
+}
+
+/** Scrolls the picker a chunk at a time until `name` is built. */
+function scrollToName(world, name) {
+	for (let i = 0; i < 20; i += 1) {
+		if (texts(screen(world)).includes(name)) return true
+		scrollFlags(world, 100000)
+	}
+	return texts(screen(world)).includes(name)
+}
+
 /** Scrolls the picker to a page offset, the way the client reports one. */
 function scrollFlags(world, y) {
 	const scroller = hosts(screen(world)).find(
 		node => node.type === 'ScrollView' && typeof node.props?.onScroll === 'function',
 	)
 	assert.ok(scroller, 'the picker has no scroll handler')
-	scroller.props.onScroll({ nativeEvent: { contentOffset: { y } } })
+	// At the end of the content, which is where the next chunk is asked for.
+	scroller.props.onScroll({
+		nativeEvent: {
+			contentOffset: { y },
+			layoutMeasurement: { height: 720 },
+			contentSize: { height: y + 720 },
+		},
+	})
 }
 
 /** The eight quick colours on the text colour page, in the order they are drawn. */
