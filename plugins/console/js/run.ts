@@ -50,7 +50,7 @@ function inspectValue(value: unknown): string {
 				colors: false,
 				showHidden: false,
 			})
-			return typeof text === 'string' ? text : String(text)
+			if (typeof text === 'string' && text.length > 0 && text !== '[object Object]') return text
 		}
 	} catch {}
 	return describe(value)
