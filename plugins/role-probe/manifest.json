@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "com.z3em99.role-probe",
+  "name": "Role Probe",
+  "description": "Writes what this client keeps on a role into the log.",
+  "author": "Z3EM_EGY",
+  "icon": "WrenchIcon",
+  "version": "1.0.2",
+  "dependencies": {
+    "valenced.api": {
+      "version": ">=1"
+    },
+    "discord": {
+      "version": ">=358.15"
+    }
+  },
+  "dist": {
+    "script": "index.js",
+    "android": {
+      "path": "plugin.jar",
+      "class": "com.z3em99.roleprobe.RoleProbe"
+    }
+  }
+}
