@@ -570,7 +570,6 @@ function CommandTab(): Any {
 	const run = async () => {
 		if (busy) return
 		const source = String(draft ?? '')
-		if (source.trim().length === 0) return
 		try {
 			setBusy(true)
 			await runCommand(source)

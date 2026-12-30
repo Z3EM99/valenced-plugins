@@ -5,6 +5,11 @@
  * The command box: the code he types runs in the app's own context, so it can
  * reach the modules Discord is using right now. The result is printed the way
  * a terminal prints it, and a throw is printed instead of being swallowed.
+ *
+ * The code sees the Valenced API as both `valenced` and `api`: `valenced` is
+ * the name every plugin and every doc uses, `api` is kept so anything already
+ * written against the box still runs. Both are put in place for the run and
+ * taken away after it, and the real `valenced` is put back exactly as it was.
  */
 
 import { nodeUtil } from '@valenced/externals/browserify'
@@ -16,6 +21,20 @@ export interface RunResult {
 	ok: boolean
 	text: string
 }
+
+/** A language tag a pasted block carries on its first line. */
+const LANGUAGE_TAGS = new Set([
+	'js',
+	'javascript',
+	'jsx',
+	'ts',
+	'typescript',
+	'tsx',
+	'json',
+	'node',
+	'sh',
+	'bash',
+])
 
 /** A value as a terminal shows it. */
 function inspectValue(value: unknown): string {
@@ -48,37 +67,103 @@ function errorText(error: unknown): string {
 }
 
 /**
- * Runs one command. The code is evaluated in the global scope, so it sees the
- * same globals the app does, `valenced` included.
+ * The code he pasted, without the markdown around it: a fenced block loses its
+ * fences, and a bare `js` or `ts` on the first line is dropped instead of being
+ * run as a variable.
  */
-export async function runCommand(code: string): Promise<RunResult> {
-	const source = String(code ?? '').trim()
-	if (source.length === 0) {
-		return { ok: false, text: 'Type something to run.' }
+export function cleanSource(raw: string): string {
+	let text = String(raw ?? '').replace(/\r\n/g, '\n').trim()
+
+	if (text.startsWith('```')) {
+		const lines = text.split('\n')
+		lines.shift()
+		if (lines.length > 0 && lines[lines.length - 1].trim().startsWith('```')) lines.pop()
+		text = lines.join('\n').trim()
 	}
 
-	let result: RunResult
+	const lines = text.split('\n')
+	if (lines.length > 0 && LANGUAGE_TAGS.has(lines[0].trim().toLowerCase())) {
+		text = lines.slice(1).join('\n').trim()
+	}
+
+	return text
+}
+
+/** True when there is nothing to run: empty, or only comments. */
+function isNothing(source: string): boolean {
 	try {
-		const key = `_consoleApi${Math.random().toString(36).slice(2, 10)}`
-		let raw: unknown
-		try {
-			;(globalThis as Record<string, any>)[key] = (valenced as unknown as Record<string, any>)?.unscoped ?? valenced
-			// biome-ignore lint/security/noGlobalEval: this screen exists to evaluate what he types.
-			raw = (0, eval)(`var api=${key};undefined;\n${source}\n//# sourceURL=Valenced:Console`)
-		} finally {
-			try {
-				delete (globalThis as Record<string, any>)[key]
-			} catch {}
-		}
-
-		const value = await (raw as Promise<unknown>)
-		result = { ok: true, text: inspectValue(value) }
-	} catch (error) {
-		result = { ok: false, text: errorText(error) }
+		const withoutComments = source
+			.replace(/\/\*[\s\S]*?\*\//g, '')
+			.replace(/^\s*\/\/.*$/gm, '')
+			.trim()
+		return withoutComments.length === 0
+	} catch {
+		return source.trim().length === 0
 	}
+}
 
+function finish(result: RunResult): RunResult {
 	try {
 		push('cmd', result.ok ? 'result' : 'error', redact(result.text))
 	} catch {}
 	return { ok: result.ok, text: redact(result.text) }
+}
+
+/**
+ * Runs one command in the global scope, with the Valenced API in reach under
+ * both names.
+ */
+export async function runCommand(code: string): Promise<RunResult> {
+	const source = cleanSource(code)
+
+	if (source.length === 0) {
+		return finish({ ok: false, text: 'Nothing to run: the box is empty.' })
+	}
+	if (isNothing(source)) {
+		return finish({ ok: false, text: 'Nothing to run: that is only a comment.' })
+	}
+
+	const api = (valenced as unknown as Record<string, any>)?.unscoped ?? (valenced as unknown as Record<string, any>)
+	const host = globalThis as Record<string, any>
+	const hadValenced = Object.prototype.hasOwnProperty.call(host, 'valenced')
+	const beforeValenced = hadValenced ? host.valenced : undefined
+	const hadApi = Object.prototype.hasOwnProperty.call(host, 'api')
+	const beforeApi = hadApi ? host.api : undefined
+
+	const restore = () => {
+		try {
+			if (hadValenced) host.valenced = beforeValenced
+			else delete host.valenced
+		} catch {}
+		try {
+			if (hadApi) host.api = beforeApi
+			else delete host.api
+		} catch {}
+	}
+
+	try {
+		let raw: unknown
+		try {
+			host.valenced = api
+			host.api = api
+
+			if (host.valenced === api && host.api === api) {
+				// biome-ignore lint/security/noGlobalEval: this screen exists to evaluate what he types.
+				raw = (0, eval)(`${source}\n//# sourceURL=Valenced:Console`)
+			} else {
+				// The client would not let the names be set globally, so the code is
+				// wrapped in a function whose two parameters carry them instead.
+				// biome-ignore lint/security/noGlobalEval: this screen exists to evaluate what he types.
+				const body = (0, eval)(`(function (valenced, api) {\n${source}\n})`)
+				raw = typeof body === 'function' ? body(api, api) : body
+			}
+		} finally {
+			restore()
+		}
+
+		const value = await (raw as Promise<unknown>)
+		return finish({ ok: true, text: inspectValue(value) })
+	} catch (error) {
+		return finish({ ok: false, text: errorText(error) })
+	}
 }
