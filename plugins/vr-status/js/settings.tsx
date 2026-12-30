@@ -5,21 +5,11 @@
  * The page: log in, paste the link back, see the state, stop it. Four things,
  * in the app's own settings rows, so it looks like the rest of Discord.
  */
-import { component, design, native, react } from './runtime'
+import { component, design, react } from './runtime'
 import { copyLog, log } from './log'
 import { beginLogin, connect, startSession, stop, useRuntime } from './session'
 import { bind, useSettings } from './store'
 import Tutorial from './tutorial'
-
-// The one line that says what a closed app costs: the badge goes away and the
-// login has to be made again. It sits above everything else on the page.
-const warn = {
-	color: '#f23f43',
-	fontSize: 14,
-	lineHeight: 19,
-	fontWeight: '600',
-	paddingHorizontal: 4,
-}
 
 export default function SettingsComponent({ api }: any) {
 	// Read from the client here, not at load: before the client's init phase
@@ -29,7 +19,6 @@ export default function SettingsComponent({ api }: any) {
 	const Page = component('Page')
 	const TableRowAssetIcon = component('TableRowAssetIcon')
 	const { Button, Stack, TableRow, TableRowGroup, TextField } = Design
-	const Text = native()?.Text
 	// Binding is a side effect, never part of a render: it can notify, and a
 	// notify during render is a render loop.
 	React.useEffect(() => {
@@ -55,9 +44,6 @@ export default function SettingsComponent({ api }: any) {
 	return (
 		<Page>
 			<Stack spacing={24}>
-				<Text style={warn}>
-					If you close the plugin for 20 minutes, you will have to log in again.
-				</Text>
 				<TableRowGroup>
 					<TableRow
 						icon={<TableRowAssetIcon name="EyeIcon" />}
