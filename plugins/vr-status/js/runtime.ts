@@ -35,6 +35,11 @@ export function linking(): any {
 	return read(['react', 'ReactNative', 'Linking'])
 }
 
+/** React Native itself, for the screens this plugin draws. */
+export function native(): any {
+	return read(['react', 'ReactNative'])
+}
+
 /** Foreground and background changes. */
 export function appState(): any {
 	return read(['react', 'ReactNative', 'AppState'])
