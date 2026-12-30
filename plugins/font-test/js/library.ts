@@ -1,3 +1,4 @@
+import { atPath } from './client'
 import { Fonts, LanguageTokens, fontById } from './fonts'
 import { previewFamilyOf } from './preview'
 import type { FontLanguage } from './fonts'
@@ -45,10 +46,15 @@ function themesStore(): StoreLike | undefined {
 		const root = (globalThis as any)?.valenced
 		const plugins = root?.hidden?.plugins?.internal?.pList
 		const plugin = plugins?.get?.(ThemesPluginId)
-		return plugin?.api?.themesInternal?.store
+		const store = plugin?.api?.themesInternal?.store
+		if (store) return store
 	} catch {
-		return undefined
+		// Fall through to the in-scope read below.
 	}
+	// The script runs inside the client's own function, so `valenced` is in scope even when it is
+	// not on the global object. Same path, read the other way.
+	return atPath(['hidden', 'plugins', 'internal', 'pList'])?.get?.(ThemesPluginId)?.api
+		?.themesInternal?.store
 }
 
 /** Families are drawn lazily: one native call each, on the row that needs it. */

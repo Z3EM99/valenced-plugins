@@ -1,30 +1,57 @@
-import { Component, useMemo, useState } from 'react'
-import {
-	Image,
-	Pressable,
-	ScrollView,
-	StyleSheet,
-	Text,
-	TextInput,
-	View,
-} from 'react-native'
-import RealPage from '@valenced/components/Page'
-import { Stores } from '@valenced/discord/flux'
+import { jsxRuntime, page, react, reactNative, stores } from './client'
 import { faceOf, fontEntries } from './library'
 import type { ReactNode } from 'react'
 import type { FontEntry } from './library'
 
-/** Page's props are typed as StackProps, which leaves children out even though it renders them. */
+/*
+ * Every client module below is read when it is needed, never when this file is loaded. The client
+ * evaluates the script before its own modules are up - react's jsx runtime is an `export let` that
+ * stays undefined until Discord's jsx runtime module is found - so a read at load time freezes
+ * undefined, and a throw there is a plugin the client disables and saves off.
+ */
+
+/** One element, drawn through the client's jsx runtime if it is there. */
+function element(type: any, props: any): any {
+	const runtime = jsxRuntime()
+	if (!runtime || typeof runtime.jsx !== 'function' || !type) return null
+	return runtime.jsx(type, props)
+}
+
+/** A component the client owns, drawn on demand. */
+function clientComponent(name: string, from: () => any) {
+	return (props: any) => element(from()?.[name], props)
+}
+
+const Image = clientComponent('Image', reactNative)
+const Pressable = clientComponent('Pressable', reactNative)
+const ScrollView = clientComponent('ScrollView', reactNative)
+const Text = clientComponent('Text', reactNative)
+const TextInput = clientComponent('TextInput', reactNative)
+const View = clientComponent('View', reactNative)
+const Page = (props: any) => element(page(), props)
+
+/** React's own hooks, read on demand, with a plain fallback while the module is not up. */
+function useState<T>(initial: T | (() => T)): [T, (next: T | ((previous: T) => T)) => void] {
+	const module = react()
+	if (typeof module?.useState === 'function') return module.useState(initial)
+	return [typeof initial === 'function' ? (initial as () => T)() : initial, () => {}]
+}
+
+function useMemo<T>(factory: () => T, deps: unknown[]): T {
+	const module = react()
+	if (typeof module?.useMemo === 'function') return module.useMemo(factory, deps)
+	return factory()
+}
+
 /** `StyleSheet` comes from the client too: without it the page still builds, just unstyled. */
 function makeStyles(value: any): any {
 	try {
-		return StyleSheet?.create ? StyleSheet.create(value) : value
+		const sheet = reactNative()?.StyleSheet
+		return typeof sheet?.create === 'function' ? sheet.create(value) : value
 	} catch {
 		return value
 	}
 }
-
-const Page = RealPage as unknown as (props: { children?: ReactNode }) => ReactNode
 
 /**
  * The palette the design was approved in, on Discord's dark base. Deliberately
@@ -79,43 +106,46 @@ type Route = { page: 'list' } | { page: 'font'; key: string }
  * a class: a try/catch around a component's return catches nothing, because the
  * component body runs later, inside React's own render.
  */
-/**
- * `Component` comes from the client's react module. If that module is not up when the script is
- * evaluated, this class still has to extend something: a throw here happens while the client is
- * evaluating the script, and the client disables the plugin and saves the switch off.
- */
-const BaseComponent = (
-	typeof Component === 'function'
-		? Component
-		: class {
-				props: any = {}
-				state: any = {}
-				setState() {}
+/** The error boundary's base: the client's Component, or a stand-in while that is not up. */
+function guardBase(): any {
+	const base = react()?.Component
+	if (typeof base === 'function') return base
+	return class {
+		props: any = {}
+		state: any = {}
+		setState() {}
+	}
+}
+
+let GuardBoundary: any = null
+
+function Guard(props: { children?: ReactNode }) {
+	if (!GuardBoundary) {
+		GuardBoundary = class extends guardBase() {
+			state: { message?: string } = {}
+
+			static getDerivedStateFromError(error: unknown) {
+				return { message: String(error) }
 			}
-) as unknown as typeof Component
 
-class Guard extends BaseComponent<{ children?: ReactNode }, { message?: string }> {
-	state: { message?: string } = {}
-
-	static getDerivedStateFromError(error: unknown) {
-		return { message: String(error) }
-	}
-
-	render() {
-		if (this.state.message !== undefined) {
-			return (
-				<Page>
-					<View style={styles.page}>
-						<Text style={styles.title}>Font Test</Text>
-						<Text style={styles.subtitle}>
-							The screen could not be drawn: {this.state.message}
-						</Text>
-					</View>
-				</Page>
-			)
+			render() {
+				if (this.state.message !== undefined) {
+					return (
+						<Page>
+							<View style={styles.page}>
+								<Text style={styles.title}>Font Test</Text>
+								<Text style={styles.subtitle}>
+									The screen could not be drawn: {this.state.message}
+								</Text>
+							</View>
+						</Page>
+					)
+				}
+				return this.props.children as ReactNode
+			}
 		}
-		return this.props.children as ReactNode
 	}
+	return <GuardBoundary {...props} />
 }
 
 export default function SettingsComponent() {
@@ -404,7 +434,7 @@ function faceStyle(entry: FontEntry) {
 function useAccount(): Account | undefined {
 	return useMemo(() => {
 		try {
-			const user = (Stores as any).UserStore?.getCurrentUser?.()
+			const user = (stores() as any)?.UserStore?.getCurrentUser?.()
 			if (!user) return undefined
 
 			const hash: string | null = user.avatar ?? null

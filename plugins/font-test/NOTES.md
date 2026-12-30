@@ -33,3 +33,25 @@ modules all throw on read, and with a client that has no modules at all.
 
     node build.mjs        # writes index.js
     node harness/run.mjs  # draws the page against a fake client
+
+## 1.0.7: the jsx runtime is read when a page is drawn, not when the script loads
+
+The client evaluates the script as one expression, and its jsx runtime is an `export let` in
+@valenced/react that stays undefined until Discord's own jsx runtime module is found. 1.0.6's bundle
+read `valenced.react.ReactJSXRuntime` at the top of the module, so the value it captured was frozen -
+undefined if the module was not up yet at that instant.
+
+Now nothing is read at load:
+
+- The bundle's only client read is `jsxRuntime()`, an arrow function that reads
+  `valenced.react.ReactJSXRuntime` when an element is drawn, inside a try.
+- `js/client.ts` reads react, ReactNative, Page, Stores, the native bridge and the plugin constants
+  on demand, through `atPath`, each read guarded.
+- The page's components (`Text`, `View`, `Pressable`, `ScrollView`, `TextInput`, `Image`, `Page`),
+  the hooks and the error boundary's base class are all resolved when the page renders.
+- `StyleSheet` is read when the styles are made; without it the styles are the plain object.
+
+The harness proves the order the client uses: the script loads while the jsx runtime is still
+undefined and reads it zero times during evaluation, the runtime then arrives, and the page draws its
+20 lines and asks the native side for its 6 font families. It also proves the script evaluates on a
+client whose modules all throw on read, and on a client with no modules at all.

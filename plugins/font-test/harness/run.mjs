@@ -1,10 +1,13 @@
 /*
  * Font Test, driven against a fake client.
  *
- * Two things are proven here: the page draws with a client that is up, and the script survives a
- * client that is not - a module missing, or throwing the moment it is read. A script that throws
- * while the client evaluates it, or in start, is a plugin the client disables and saves off, which
- * is the reload bug he reported.
+ * Three things are proven here:
+ *
+ *  1. the page draws with a client that is up, and still asks the native side for its font families;
+ *  2. nothing reads the client's modules while the script is being evaluated - the client loads the
+ *     script before its jsx runtime exists, so a read there freezes undefined for good;
+ *  3. a client whose modules throw on read, or that has no modules at all, does not take the script
+ *     down: a throw while the client is evaluating the script is a plugin it disables and saves off.
  */
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -12,8 +15,7 @@ import vm from 'node:vm'
 const code = readFileSync('index.js', 'utf8')
 const unhandled = []
 process.on('unhandledRejection', (reason) => unhandled.push(reason))
-
-const Design = new Proxy({}, { get: (_target, prop) => (props) => ({ type: String(prop), props }) })
+globalThis.plugin = (options) => options
 
 class Component {
 	constructor(props) {
@@ -30,7 +32,6 @@ const ReactNative = {
 	Image: 'Image',
 	Pressable: 'Pressable',
 	ScrollView: 'ScrollView',
-	Switch: 'Switch',
 	Text: 'Text',
 	TextInput: 'TextInput',
 	View: 'View',
@@ -39,12 +40,21 @@ const ReactNative = {
 const ReactJSXRuntime = { Fragment: 'Fragment', jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }
 const Page = (props) => props?.children ?? null
 
-globalThis.plugin = (options) => options
-
 const nativeCalls = []
-function client(overrides = {}) {
+let runtimeReads = 0
+let runtimeValue
+
+/** A client that is up, with the jsx runtime behind a getter that counts every read. */
+function client() {
+	const react = { React, ReactNative }
+	Object.defineProperty(react, 'ReactJSXRuntime', {
+		get() {
+			runtimeReads += 1
+			return runtimeValue
+		},
+	})
 	return {
-		react: { React, ReactNative, ReactJSXRuntime },
+		react,
 		components: { Page },
 		discord: { flux: { Stores: { UserStore: { getCurrentUser: () => ({ username: 'me' }) } } } },
 		modules: {
@@ -56,7 +66,6 @@ function client(overrides = {}) {
 			},
 		},
 		plugins: { constants: { pluginDistDirFor: (id) => `/data/${id}` } },
-		...overrides,
 	}
 }
 
@@ -100,62 +109,74 @@ function walk(node, onText) {
 	if (kids) for (const child of Array.isArray(kids) ? kids : [kids]) walk(child, onText)
 }
 
-// 1. a client that is up: the page draws
+function drawPage(plugin) {
+	let page = null
+	try {
+		page = plugin.SettingsComponent({ api: { jsonStorage: { cache: {}, use: () => {}, set: async () => {} } } })
+	} catch (error) {
+		throw new Error(`the settings page threw: ${error?.message}`)
+	}
+	const labels = []
+	walk(page, (text) => labels.push(text))
+	return labels
+}
+
+// 1. the script loads before the jsx runtime exists, which is how the client does it
 globalThis.valenced = client()
 const exported = evaluate('being evaluated')
 const plugin = exported?.default
 if (!plugin) throw new Error('no default export')
 if (typeof plugin.SettingsComponent !== 'function') throw new Error('no SettingsComponent')
+if (runtimeReads !== 0) throw new Error(`the jsx runtime was read ${runtimeReads} time(s) while the script was loading`)
 
-let page = null
-try {
-	page = plugin.SettingsComponent({ api: { jsonStorage: { cache: {}, use: () => {}, set: async () => {} } } })
-} catch (error) {
-	throw new Error(`the settings page threw on a healthy client: ${error?.message}`)
-}
-const labels = []
-walk(page, (text) => labels.push(text))
+// 2. the runtime arrives, and the page draws
+runtimeValue = ReactJSXRuntime
+const labels = drawPage(plugin)
+if (runtimeReads === 0) throw new Error('the page never read the jsx runtime')
 if (labels.length === 0) throw new Error('the settings page rendered nothing')
 if (!labels.some((line) => line.includes('Font'))) throw new Error(`the page does not name itself: ${labels.slice(0, 5).join(' | ')}`)
 if (nativeCalls.length === 0) throw new Error('the page never asked the native side for a font family')
 
-// 2. a client that is not up: every module missing, or throwing the moment it is read
+// 3. a client whose modules all throw the moment they are read
 const angry = () => {
 	throw new Error('not up yet')
 }
 globalThis.valenced = {
 	get react() {
-		throw new Error('react is not up yet')
+		throw angry()
 	},
 	get components() {
-		throw new Error('the components are not up yet')
+		throw angry()
 	},
 	discord: {
 		get flux() {
-			throw new Error('the stores are not up yet')
+			throw angry()
 		},
 	},
 	modules: {
 		get native() {
-			throw new Error('the bridge is not up yet')
+			throw angry()
 		},
 	},
 	plugins: {
 		get constants() {
-			throw new Error('the constants are not up yet')
+			throw angry()
 		},
 	},
 }
 const hostile = evaluate('being evaluated on a hostile client')
-const hostilePlugin = hostile?.default
-if (!hostilePlugin) throw new Error('no default export on a hostile client')
-if (typeof hostilePlugin.SettingsComponent !== 'function') throw new Error('no SettingsComponent on a hostile client')
+if (!hostile?.default) throw new Error('no default export on a hostile client')
+if (typeof hostile.default.SettingsComponent !== 'function') throw new Error('no SettingsComponent on a hostile client')
 
-// 3. a client with no modules at all
+// 4. a client with no modules at all: the page still has to build, plain
 globalThis.valenced = {}
 const empty = evaluate('being evaluated with no modules')
 if (!empty?.default) throw new Error('no default export with no modules')
+const emptyLabels = drawPage(empty.default)
+if (emptyLabels.length !== 0) throw new Error(`a page with no client drew ${emptyLabels.length} lines`)
 
 if (unhandled.length > 0) throw new Error(`${unhandled.length} unhandled rejection(s): ${String(unhandled[0])}`)
-console.log(`font-test ok: the page drew ${labels.length} lines and asked for a font family ${nativeCalls.length} time(s); it survives a client whose modules throw or are missing`)
+console.log(
+	`font-test ok: the script loaded with no jsx runtime and drew ${labels.length} lines once it arrived, asking for a font family ${nativeCalls.length} time(s); it survives a client whose modules throw and one with no modules at all`,
+)
 process.exit(0)

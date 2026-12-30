@@ -1,5 +1,4 @@
-import { callNativeMethodSync } from '@valenced/modules/native'
-import { pluginDistDirFor } from '@valenced/plugins/constants'
+import { bridge, constants } from './client'
 import type { FontDefinition } from './fonts'
 
 /** The native side of the Themes API, which any plugin can call while it runs. */
@@ -35,7 +34,11 @@ export function previewFamilyOf(font: FontDefinition): string | undefined {
 	if (known) return known
 
 	try {
-		const root = pluginDistDirFor(PluginId)
+		// Read now, not at load: the client's modules are not up when the script is evaluated.
+		const call = bridge()?.callNativeMethodSync
+		const distDir = constants()?.pluginDistDirFor
+		if (typeof call !== 'function' || typeof distDir !== 'function') return undefined
+		const root = distDir(PluginId)
 		const variants = font.files.map(file => ({
 			path: `${root}/${file.path}`,
 			weight: file.weight,
@@ -44,9 +47,7 @@ export function previewFamilyOf(font: FontDefinition): string | undefined {
 		}))
 		const name = nameFor(font)
 
-		callNativeMethodSync('valenced.themes.previewFont', [
-			JSON.stringify({ name, variants }),
-		])
+		call('valenced.themes.previewFont', [JSON.stringify({ name, variants })])
 		registered.set(font.id, name)
 		return name
 	} catch {

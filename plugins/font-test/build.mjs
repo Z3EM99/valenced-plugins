@@ -32,38 +32,39 @@ async function loadEsbuild() {
 	throw new Error(`esbuild not found\n${problems.join('\n')}`)
 }
 
-const CLIENT_MODULES = {
-	react: { from: 'valenced.react.React', names: ['Component', 'useMemo', 'useState'] },
-	'react/jsx-runtime': { from: 'valenced.react.ReactJSXRuntime', names: ['Fragment', 'jsx', 'jsxs'] },
-	'react-native': {
-		from: 'valenced.react.ReactNative',
-		names: ['Image', 'Pressable', 'ScrollView', 'StyleSheet', 'Text', 'TextInput', 'View'],
-	},
-	'@valenced/components/Page': { from: 'valenced.components.Page', default: true, names: [] },
-	'@valenced/discord/flux': { from: 'valenced.discord.flux', names: ['Stores'] },
-	'@valenced/modules/native': { from: 'valenced.modules.native', names: ['callNativeMethodSync'] },
-	'@valenced/plugins/constants': { from: 'valenced.plugins.constants', names: ['pluginDistDirFor'] },
-}
-
+/*
+ * The one client module the bundle imports by name is the JSX runtime, and it is read when an
+ * element is drawn, never when the script is loaded: the client evaluates the script before its
+ * jsx runtime exists (`export let` in @valenced/react, undefined until Discord's own jsx runtime
+ * module is found), so a read at load time would freeze undefined for the life of the plugin.
+ */
 function clientModules() {
 	return {
 		name: 'valenced-client-modules',
 		setup(build) {
-			build.onResolve({ filter: /.*/ }, (args) => {
-				if (CLIENT_MODULES[args.path]) return { path: args.path, namespace: 'valenced' }
-				return null
-			})
-			build.onLoad({ filter: /.*/, namespace: 'valenced' }, (args) => {
-				const entry = CLIENT_MODULES[args.path]
-				const lines = entry.names.map(
-					(name) =>
-						`export const ${name} = (() => { try { return ${entry.from}.${name} } catch { return undefined } })();`,
-				)
-				if (entry.default) {
-					lines.push(`const fallback = (() => { try { return ${entry.from} } catch { return undefined } })();`)
-					lines.push('export default fallback;')
-				}
-				return { contents: lines.join('\n'), loader: 'js' }
+			build.onResolve({ filter: /^react\/jsx-runtime$/ }, (args) => ({ path: args.path, namespace: 'valenced' }))
+			build.onLoad({ filter: /.*/, namespace: 'valenced' }, () => {
+				const source = `
+const runtime = () => {
+	try {
+		return valenced.react.ReactJSXRuntime
+	} catch {
+		return undefined
+	}
+}
+export const Fragment = Symbol.for('valenced.fragment')
+export const jsx = (type, props, key) => {
+	const r = runtime()
+	if (!r || typeof r.jsx !== 'function') return null
+	return r.jsx(type === Fragment ? r.Fragment : type, props, key)
+}
+export const jsxs = (type, props, key) => {
+	const r = runtime()
+	if (!r || typeof r.jsxs !== 'function') return null
+	return r.jsxs(type === Fragment ? r.Fragment : type, props, key)
+}
+`
+				return { contents: source, loader: 'js' }
 			})
 		},
 	}
