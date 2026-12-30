@@ -886,6 +886,30 @@
         }
       }
     },
+    "com.z3em99.console": {
+      "name": "Console",
+      "description": "Console output, errors, Discord's event feed, the requests that pass through JavaScript, the component under a tap, and a command box that runs in the app's own context. On this phone only.",
+      "author": "Z3EM_EGY",
+      "icon": "WrenchIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.console@1.0.0.zip",
+          "sha256": "d8b2cafdb4eda6bb6372b9fc82e3055017cb88505e4632911cb0c3e90ef9fa9e",
+          "size": 8679,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.copy-look": {
       "name": "Copy Look",
       "description": "Copies the look of the profile you are viewing - avatar, banner, colour, decoration, effect, nameplate, server tag and frame - after a preview.",
