@@ -44,6 +44,7 @@ import { copyLog, log, once } from './log'
 import { logStatus, pushCost, pushStyle, resetPushCost } from './native'
 import { DEFAULTS, settings, update } from './store'
 import type { Chats, Mode, Settings, Side, Width } from './store'
+import { EAGLE_HEIGHT, EAGLE_URI, EAGLE_WIDTH } from './eagle'
 import { WHEEL_URI } from './wheel'
 
 const C = {
@@ -146,10 +147,15 @@ function Segmented<T extends string>({
 	)
 }
 
-/** The two sides a bubble can sit on. The rows show them in this order. */
+/**
+ * The two sides a bubble can sit on.
+ *
+ * The cells sit on the screen the way the words do: Left is the left-hand cell and
+ * Right the right-hand one, so the control reads as the place the bubble goes.
+ */
 const SIDES = [
-	{ key: 'right' as const, label: 'Right' },
 	{ key: 'left' as const, label: 'Left' },
+	{ key: 'right' as const, label: 'Right' },
 ]
 
 /** The three ways to choose which chats get a bubble. */
@@ -574,13 +580,59 @@ function GradientFill({
 	)
 }
 
+/**
+ * A flag, drawn as the jar draws it: equal horizontal bands down the shape, in the
+ * flag's own order, with its emblem centred in the middle band.
+ *
+ * The emblem is the official artwork at the size of that band, not a stand-in shape:
+ * it is drawn at 88 percent of the band's height with its own aspect kept, so it is the
+ * same emblem the jar paints on the bubble.
+ */
+function FlagFill({ preset, emblemHeight }: { preset: Preset; emblemHeight: number }) {
+	const middle = Math.floor(preset.stops.length / 2)
+	// A size in dp rather than a percentage: a percentage of a band that is itself a
+	// flex share is not a number every layout engine agrees on, and a wrong one draws
+	// the artwork at its own 304 by 410 pixels.
+	const emblemWidth = Math.max(3, Math.round((emblemHeight * EAGLE_WIDTH) / EAGLE_HEIGHT))
+	return React.createElement(
+		View,
+		{ style: st.flagFill },
+		...preset.stops.map((colour, index) =>
+			React.createElement(
+				View,
+				{
+					key: `flag-${index}`,
+					style: {
+						flex: 1,
+						backgroundColor: colour,
+						alignItems: 'center',
+						justifyContent: 'center',
+					},
+				},
+				index === middle
+					? React.createElement(Image, {
+							source: { uri: EAGLE_URI },
+							fadeDuration: 0,
+							resizeMode: 'contain',
+							style: { height: emblemHeight, width: emblemWidth },
+						})
+					: null,
+			),
+		),
+	)
+}
+
 function StyleSwatch({ preset }: { preset: Preset }) {
 	const stops = gradientStops(preset)
 	const shapes = patternShapes(preset.pattern)
 	const accent = preset.accent ?? '#FFFFFF'
 
-	const fill =
-		stops.length > 0
+	const fill = preset.flag
+		? React.createElement(FlagFill, {
+				preset,
+				emblemHeight: Math.max(3, Math.round((40 / preset.stops.length) * 0.88)),
+			})
+		: stops.length > 0
 			? React.createElement(GradientFill, { stops, steps: SWATCH_STEPS })
 			: React.createElement(View, {
 					style: [st.swatchFlat, { backgroundColor: preset.stops[0] }],
@@ -671,10 +723,9 @@ function BubblePreview({ current }: { current: Settings }) {
 		preset?.accent ?? '#FFFFFF',
 		100 - Math.round((PATTERN_ALPHA / 255) * 100),
 	)
-	// A flag style: the first colour fills the pill, the rest are thin bands along its
-	// foot with a small shape over them, so the words sit on one colour and stay readable.
-	const bands = preset?.bands ? preset.stops.slice(1) : []
-	const bandColours = bands.map(colour => withTransparency(colour, current.fill))
+	// A flag fills the pill with its own bands, top to bottom, with the emblem centred in
+	// the middle one - the same drawing the tile shows and the jar paints.
+	const flag = preset?.flag ? preset : null
 	// A picture he gave, drawn inside the pill instead of the colour. If it will not
 	// load, the colour stays: a broken link must never leave a message with no bubble.
 	const picture = typeof current.imageUrl === 'string' ? current.imageUrl.trim() : ''
@@ -736,18 +787,7 @@ function BubblePreview({ current }: { current: Settings }) {
 						onError: () => setBrokenPicture(picture),
 					})
 				: null,
-			bands.length > 0
-				? React.createElement(
-						View,
-						{ key: 'bands', style: st.bandFoot },
-						bandColours.map((colour, index) =>
-							React.createElement(View, {
-								key: `band-${index}`,
-								style: { flex: 1, backgroundColor: colour },
-							}),
-						),
-					)
-				: null,
+			null,
 			// The fill layers: the gradient and the drawn style, faded as one.
 			//
 			// The bands overlap on purpose, so that no card background can show between
@@ -768,7 +808,7 @@ function BubblePreview({ current }: { current: Settings }) {
 			//
 			// A picture is the fill, so the style's layers are not drawn over it: they
 			// are what hid the picture before Set took the style off.
-			(stops.length > 0 || shapes.length > 0) && !showPicture
+			(flag || stops.length > 0 || shapes.length > 0) && !showPicture
 				? [
 						React.createElement(
 							View,
@@ -779,13 +819,26 @@ function BubblePreview({ current }: { current: Settings }) {
 									{ opacity: 1 - Math.min(100, Math.max(0, current.fill)) / 100 },
 								],
 							},
-							stops.length > 0
-								? React.createElement(GradientFill, {
-										key: 'gradient',
-										stops,
-										steps: GRADIENT_STEPS,
+							flag
+								? React.createElement(FlagFill, {
+										key: 'flag',
+										preset: flag,
+										emblemHeight: Math.max(
+											3,
+											Math.round(
+												((PREVIEW_TEXT_SIZE * 1.4 + 2 * paddingYDp(current.padding)) /
+													flag.stops.length) *
+													0.88,
+											),
+										),
 									})
-								: null,
+								: stops.length > 0
+									? React.createElement(GradientFill, {
+											key: 'gradient',
+											stops,
+											steps: GRADIENT_STEPS,
+										})
+									: null,
 							shapes.length > 0
 								? React.createElement(
 										View,
@@ -1995,6 +2048,8 @@ const st = styles({
 	swatchFlat: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
 	swatchPattern: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
 	presetName: { color: C.muted, fontSize: 9.5 },
+	// A flag: equal bands down the shape, with its emblem centred in the middle band.
+	flagFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
 	bandFoot: {
 		position: 'absolute',
 		left: 0,

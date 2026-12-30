@@ -23,10 +23,12 @@ import {
 } from '../js/bubble.ts'
 import { bind, DEFAULTS, flushStorage, settings, update } from '../js/store.ts'
 import { nativeStyle, paddingYDp } from '../js/style.ts'
+import { EAGLE_HEIGHT, EAGLE_URI, EAGLE_WIDTH } from '../js/eagle.ts'
 import { checkPicture, MAX_PICTURE_BYTES, pictureProblem } from '../js/picture.ts'
 import {
 	FAMILIES,
 	PRESETS,
+	STYLE_PRESETS,
 	firstStop,
 	presetsIn,
 	gradientStops,
@@ -465,12 +467,51 @@ check('the strip has forty-four styles in three families', () => {
 	])
 })
 
+check('the emblem travels with the script, whole', () => {
+	// The client draws no image it is not handed, so the artwork is a data URI in the
+	// bundle. A run of quoted chunks with no + between them is a list of statements
+	// rather than one string, and only the first chunk would reach the bundle, so the
+	// length and the PNG header are checked rather than assumed.
+	assert.ok(EAGLE_URI.startsWith('data:image/png;base64,'), 'the emblem is not a PNG data URI')
+	const base64 = EAGLE_URI.slice('data:image/png;base64,'.length)
+	assert.ok(base64.length > 70_000, `the emblem is ${base64.length} characters, not the whole file`)
+	const head = Buffer.from(base64.slice(0, 40), 'base64')
+	assert.deepEqual(
+		[...head.subarray(0, 8)],
+		[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+		'the emblem does not start with the PNG signature',
+	)
+	// Width and height sit in the IHDR chunk, big endian, right after the signature.
+	assert.equal(head.readUInt32BE(16), EAGLE_WIDTH, 'the emblem is not the artwork width')
+	assert.equal(head.readUInt32BE(20), EAGLE_HEIGHT, 'the emblem is not the artwork height')
+})
+
+check('the Egypt flag is a style of its own, and the jar is told which flag', () => {
+	// The jar draws the flag itself, so this side offers the tile and sends the id it
+	// draws under: a flag has no drawn shape of ours, and its id is what names it.
+	const egypt = presetById('egypt')
+	assert.ok(egypt, 'Egypt is not a style')
+	assert.equal(egypt.name, 'Egypt')
+	assert.deepEqual(egypt.stops, ['#CE1126', '#FFFFFF', '#000000'], 'the flag colours are not the flag')
+	assert.equal(egypt.flag, true, 'the flag is not marked as a flag')
+	// Horizontal bands, top to bottom: red, white, black, with the eagle gold between.
+	assert.equal(egypt.stops.length, 3, 'the flag is not three bands')
+	assert.ok(STYLE_PRESETS.some(one => one.id === 'egypt'), 'Egypt is not in the styles grid')
+
+	const style = JSON.parse(nativeStyle(styled({ preset: 'egypt' })))
+	assert.equal(style.pattern, 'egypt', 'the jar is not told which flag to draw')
+	assert.equal(style.color, '#CE1126', 'the pill does not fill with the first colour')
+	assert.deepEqual(style.othersGradient, ['#CE1126', '#FFFFFF', '#000000'], 'the bands are not sent')
+})
+
 check('a style that was removed falls back to the default, never to an empty bubble', () => {
 	// His install may have one of the sixteen country styles picked when this build
 	// arrives. The id stays in storage, so it has to load without a crash and the pill
 	// has to come up on the default style rather than on nothing.
+	// Egypt is not on this list any more: it is a style again, with the jar drawing the
+	// flag. The other fifteen are still gone.
 	const removed = [
-		'egypt', 'saudi', 'algeria', 'morocco', 'tunisia', 'jordan', 'qatar', 'japan',
+		'saudi', 'algeria', 'morocco', 'tunisia', 'jordan', 'qatar', 'japan',
 		'england', 'spain', 'argentina', 'brazil', 'france', 'germany', 'italy', 'turkiye',
 	]
 	for (const id of removed) {

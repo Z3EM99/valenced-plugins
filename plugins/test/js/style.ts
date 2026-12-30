@@ -122,7 +122,9 @@ export function nativeStyle(current: Settings, initial = false): string {
 		// The drawn style, by the id the jar draws it under, and the colour of its shape.
 		// The jar paints by style id, so this is the id and not the shape kind: it is what
 		// decides which of the sixteen drawings goes on the pill.
-		pattern: preset?.pattern ? preset.id : '',
+		// The id the jar draws under. A drawn style and a flag both go by id: the jar
+		// paints its own shapes for one and the flag for the other, so both are named.
+		pattern: preset && (preset.pattern || preset.flag) ? preset.id : '',
 		patternColor: preset?.pattern ? colourOf(preset.accent ?? '#FFFFFF', '#FFFFFF') : '#FFFFFF',
 		radius,
 		strokeColor: width > 0 ? colourOf(current.borderColour, '#FFFFFF') : '#00000000',

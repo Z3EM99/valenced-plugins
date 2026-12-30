@@ -800,7 +800,8 @@ check('the two sides and the chats scope are on the screen and reach the jar', (
 	assert.ok(threeWay, 'the chats row has no three-way control')
 
 	const labels = control => Array.from(control.props.options).map(one => String(one.label))
-	for (const control of twoWay) assert.deepEqual(labels(control), ['Right', 'Left'])
+	// The cells sit the way the words do: Left on the left, Right on the right.
+	for (const control of twoWay) assert.deepEqual(labels(control), ['Left', 'Right'])
 	assert.deepEqual(labels(threeWay), ['DMs only', 'Servers only', 'Both'])
 
 	const pick = (control, key) => {
@@ -1149,8 +1150,8 @@ check('the colour styles sit under the colour row, the drawn ones under Styles',
 		assert.ok(at > stylesHeading, `"${drawn}" is not in the Styles section`)
 	}
 
-	// Forty-four styles, each reachable once: thirteen in the colour strip, thirty-one
-	// in the Styles grid.
+	// Forty-five styles, each reachable once: thirteen in the colour strip, thirty-two
+	// in the Styles grid, the Egypt flag among them.
 	const names = flat
 		.filter(node => node.type === 'Pressable')
 		.flatMap(node => texts(node))
@@ -1160,10 +1161,11 @@ check('the colour styles sit under the colour row, the drawn ones under Styles',
 	const presetNames = [...counts.keys()].filter(name => counts.get(name) === 1)
 	assert.ok(
 		presetNames.length >= 44,
-		`only ${presetNames.length} styles are on the screen once each, not forty-four`,
+		`only ${presetNames.length} styles are on the screen once each, not forty-five`,
 	)
-	// And nothing of the country styles is left to press.
-	for (const gone of ['Egypt', 'Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
+	// Egypt is back as a flag; the rest of the country styles are still gone.
+	assert.ok(counts.has('Egypt'), 'the Egypt flag is not on the screen')
+	for (const gone of ['Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
 		assert.equal(counts.has(gone), false, `"${gone}" is still a chip on the screen`)
 	}
 })
@@ -1537,13 +1539,52 @@ check('the preview draws a drawn style as shapes over its colour', () => {
 	assert.equal(shapesOf('mango').length, 0, 'a plain style drew shapes')
 })
 
-check('two sections hold all forty-four styles: Colour, then Styles', () => {
+check('the Egypt tile draws the real emblem, not a stand-in shape', () => {
+	// The tile is the flag with the official Eagle of Saladin in its white band, so the
+	// bands have to be there in the flag's order and the artwork has to be drawn inside
+	// the middle one, at the band's own height.
+	const world = makeWorld()
+	const tree = render(world.exported.SettingsComponent({}))
+	const nodes = hosts(tree)
+
+	// The flag fill: the one container whose children are three equal bands of the
+	// flag's colours.
+	let bands = null
+	for (const node of nodes) {
+		const kids = hosts(node).filter(
+			one => styleOf(one).flex === 1 && typeof styleOf(one).backgroundColor === 'string',
+		)
+		if (kids.length === 3 && styleOf(kids[0]).backgroundColor === '#CE1126') {
+			bands = kids
+			break
+		}
+	}
+	assert.ok(bands, 'the flag is not drawn as three bands on the screen')
+	assert.deepEqual(
+		bands.map(one => styleOf(one).backgroundColor),
+		['#CE1126', '#FFFFFF', '#000000'],
+		'the bands are not the flag, top to bottom',
+	)
+
+	const emblem = hosts(bands[1]).filter(one => one.type === 'Image')
+	assert.equal(emblem.length, 1, 'the emblem is not drawn in the white band')
+	const source = String(emblem[0].props?.source?.uri ?? '')
+	assert.ok(source.startsWith('data:image/png;base64,'), 'the emblem is not the artwork')
+	assert.ok(source.length > 70_000, `the emblem in the bundle is only ${source.length} characters`)
+	// A tile is 40 dp over three bands, so the emblem is 88 percent of one band: 12 dp
+	// tall and the artwork's width for that height, in numbers rather than percentages.
+	const size = styleOf(emblem[0])
+	assert.equal(size.height, 12, `the emblem is ${size.height} dp tall, not 12`)
+	assert.equal(size.width, Math.round((12 * 304) / 410), 'the emblem does not keep the artwork aspect')
+})
+
+check('two sections hold all forty-five styles: Colour, then Styles', () => {
 	const world = makeWorld()
 	const tree = render(world.exported.SettingsComponent({}))
 	const chips = hosts(tree).filter(
 		node => typeof node.props?.onPress === 'function' && node.props?.style?.width === 60,
 	)
-	assert.equal(chips.length, 44, `the screen has ${chips.length} style chips`)
+	assert.equal(chips.length, 45, `the screen has ${chips.length} style chips`)
 	const lines = texts(tree)
 	assert.ok(lines.includes('Colour'), 'the Colour heading is missing')
 	assert.ok(lines.includes('Styles'), 'the Styles heading is missing')
@@ -1552,7 +1593,8 @@ check('two sections hold all forty-four styles: Colour, then Styles', () => {
 	for (const family of ['Animals and shapes', 'Countries', 'Seasonal']) {
 		assert.equal(lines.includes(family), false, `the "${family}" heading is still there`)
 	}
-	for (const gone of ['Egypt', 'Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
+	assert.ok(lines.includes('Egypt'), 'the Egypt flag is not on the screen')
+	for (const gone of ['Saudi Arabia', 'Japan', 'Brazil', 'Turkiye']) {
 		assert.equal(lines.includes(gone), false, `the "${gone}" style is still on the screen`)
 	}
 })
@@ -1561,7 +1603,7 @@ check('a storage that names a removed style loads on the default, with nothing m
 	// His install may still have one of the sixteen country styles picked. The screen
 	// has to draw, the pill has to come up in the default colour, and nothing of the
 	// old style may survive: no bands along its foot, no shape, no gradient.
-	const world = makeWorld({ saved: { preset: 'egypt', colour: '#CE1126', fill: 0 } })
+	const world = makeWorld({ saved: { preset: 'saudi', colour: '#CE1126', fill: 0 } })
 	const style = JSON.parse(callsTo(world.nativeCalls, SET_STYLE).at(-1).args[0])
 	assert.equal(style.color, '#2B7FFF', 'the removed style did not fall back to the default')
 	assert.equal(style.mineColor, '#2B7FFF', 'the two colours came apart')

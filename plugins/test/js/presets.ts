@@ -32,11 +32,12 @@ export interface Preset {
 	/** Which group of the strip this style sits in. */
 	family: Family
 	/**
-	 * A flag style: the first stop fills the pill and the rest are thin bands along
-	 * its foot, with a small shape over them. Text sits on the first colour, which is
-	 * what keeps a flag readable instead of striping the words.
+	 * A flag style: the stops are drawn as equal horizontal bands down the pill, top to
+	 * bottom, in the order the flag runs, with a small emblem centred in the middle band.
+	 * The jar draws the flag itself under this style's id; this side draws the tile and
+	 * the preview the same way so the two never disagree about what he picked.
 	 */
-	bands?: boolean
+	flag?: boolean
 }
 
 export const PRESETS: Preset[] = [
@@ -103,16 +104,40 @@ export function presetsIn(family: Family): Preset[] {
 }
 
 /**
- * Everything drawn: the animals and shapes and the seasonal styles in one list, which
- * is the "Styles" section on the screen. He asked for one section rather than a heading
- * per family, and he had the country styles taken out.
+ * The flag styles, drawn by the jar under their own id.
+ *
+ * A flag is equal horizontal bands down the pill, top to bottom, with its emblem centred
+ * in the middle band - not a ramp and not a band along the foot. The jar paints the flag
+ * itself under the style's id, so all this side does is draw the tile the same way and
+ * send that id.
  */
-export const STYLE_PRESETS: Preset[] = PRESETS.filter(preset => preset.family !== 'Colour')
+export const FLAGS: Preset[] = [
+	{
+		id: 'egypt',
+		name: 'Egypt',
+		// Top to bottom, as the flag runs: red, white, black.
+		stops: ['#CE1126', '#FFFFFF', '#000000'],
+		flag: true,
+		// The Eagle of Saladin, gold, centred in the white band.
+		accent: '#C09300',
+		family: 'Seasonal',
+	},
+]
+
+/**
+ * Everything drawn: the animals and shapes and the seasonal styles in one list, which
+ * is the "Styles" section on the screen, with the flags beside them. He asked for one
+ * section rather than a heading per family.
+ */
+export const STYLE_PRESETS: Preset[] = [
+	...PRESETS.filter(preset => preset.family !== 'Colour'),
+	...FLAGS,
+]
 
 /** The preset with this id, or nothing when storage names one that is not here. */
 export function presetById(id: string | undefined | null): Preset | undefined {
 	if (!id) return undefined
-	return PRESETS.find(preset => preset.id === id)
+	return PRESETS.find(preset => preset.id === id) ?? FLAGS.find(preset => preset.id === id)
 }
 
 /** Whether a preset is drawn as a gradient rather than one colour. */
