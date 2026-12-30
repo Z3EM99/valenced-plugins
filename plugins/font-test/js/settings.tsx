@@ -15,6 +15,15 @@ import type { ReactNode } from 'react'
 import type { FontEntry } from './library'
 
 /** Page's props are typed as StackProps, which leaves children out even though it renders them. */
+/** `StyleSheet` comes from the client too: without it the page still builds, just unstyled. */
+function makeStyles(value: any): any {
+	try {
+		return StyleSheet?.create ? StyleSheet.create(value) : value
+	} catch {
+		return value
+	}
+}
+
 const Page = RealPage as unknown as (props: { children?: ReactNode }) => ReactNode
 
 /**
@@ -70,7 +79,22 @@ type Route = { page: 'list' } | { page: 'font'; key: string }
  * a class: a try/catch around a component's return catches nothing, because the
  * component body runs later, inside React's own render.
  */
-class Guard extends Component<{ children?: ReactNode }, { message?: string }> {
+/**
+ * `Component` comes from the client's react module. If that module is not up when the script is
+ * evaluated, this class still has to extend something: a throw here happens while the client is
+ * evaluating the script, and the client disables the plugin and saves the switch off.
+ */
+const BaseComponent = (
+	typeof Component === 'function'
+		? Component
+		: class {
+				props: any = {}
+				state: any = {}
+				setState() {}
+			}
+) as unknown as typeof Component
+
+class Guard extends BaseComponent<{ children?: ReactNode }, { message?: string }> {
 	state: { message?: string } = {}
 
 	static getDerivedStateFromError(error: unknown) {
@@ -407,7 +431,7 @@ function isRtl(text: string): boolean {
 	return /[\u0590-\u08ff]/.test(text)
 }
 
-const styles = StyleSheet.create({
+const styles = makeStyles({
 	page: {
 		paddingHorizontal: 16,
 		paddingBottom: 32,

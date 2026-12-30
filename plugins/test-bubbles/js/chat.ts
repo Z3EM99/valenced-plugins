@@ -1557,11 +1557,19 @@ function firstMatch(filter: unknown): Any | undefined {
 export function resolveSendPath(): void {
 	if (pathResolved) return
 	pathResolved = true
+	try {
+		lookUpSendPath()
+	} catch (error) {
+		// Called from start(), where a throw is a plugin the client disables: it is caught here.
+		noteError('looking up the send path', error)
+	}
+}
 
+function lookUpSendPath(): void {
 	// What the plugin surface actually offers, so one log line lists it instead of one guess at a
 	// time. The app's action exports are a dead end (they carry only sheets, alerts and toasts).
-	log(`the finders offer: ${Object.keys(Finders).join(', ')}`)
-	log(`the discord finders offer: ${Object.keys(DiscordFinders).join(', ')}`)
+	log(`the finders offer: ${Object.keys(Finders ?? {}).join(', ')}`)
+	log(`the discord finders offer: ${Object.keys(DiscordFinders ?? {}).join(', ')}`)
 
 	// Every module in the bundle that carries a send, not just the first match.
 	// The recipe from Valenced's own community plugin (split-large-messages): the message actions

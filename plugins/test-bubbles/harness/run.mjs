@@ -17,6 +17,8 @@ const code = readFileSync('js/index.js', 'utf8')
 
 const logs = []
 const clipboard = []
+const unhandled = []
+process.on('unhandledRejection', (reason) => unhandled.push(reason))
 const calls = []
 const toasts = []
 const pushes = []
@@ -605,6 +607,111 @@ const before = pushes.length
 await new Promise((resolve) => setTimeout(resolve, 120))
 if (pushes.length !== before) throw new Error('the plugin kept pushing after it stopped')
 
+// 15. a hostile start: a client whose modules are missing, not up yet, or throwing on read. The
+// script must evaluate, start, and keep running without letting anything escape - a throw there is
+// a plugin the client disables and saves off, which is the reload bug he reported.
+const hostileAnswer = nativeAnswer
+globalThis.valenced = {
+	react: {
+		get React() {
+			throw new Error('react is not up yet')
+		},
+		ReactNative: {
+			AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }), removeEventListener: () => {} },
+			View: 'View',
+			Text: 'Text',
+			Pressable: 'Pressable',
+			ScrollView: 'ScrollView',
+			Switch: 'Switch',
+			TextInput: 'TextInput',
+			Image: 'Image',
+			StyleSheet: { create: (value) => value, hairlineWidth: 1 },
+		},
+		ReactJSXRuntime: { Fragment: 'Fragment', jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+	},
+	modules: {
+		finders: {
+			getModules: () => {
+				throw new Error('the finders are not up yet')
+			},
+			lookupModule: () => {
+				throw new Error('no modules yet')
+			},
+			lookupModules: () => {
+				throw new Error('no modules yet')
+			},
+			filters: {
+				withProps: () => {
+					throw new Error('no filters yet')
+				},
+			},
+		},
+		native: { callNativeMethod: async (method, args) => hostileAnswer(method, args) },
+	},
+	discord: {
+		flux: {
+			get Stores() {
+				throw new Error('the stores are not up yet')
+			},
+		},
+		actions: {
+			get ToastActionCreators() {
+				throw new Error('the actions are not up yet')
+			},
+		},
+		design: { Design },
+		// discord.utils is missing outright, which is what an older build looks like.
+	},
+	externals: {},
+}
+
+let hostileThrew = null
+let hostileModule = null
+try {
+	hostileModule = vm.runInThisContext(code, { filename: 'index-hostile.js' })
+} catch (error) {
+	hostileThrew = error
+}
+if (hostileThrew) throw new Error(`the script threw while the client was evaluating it: ${hostileThrew?.message}`)
+const hostilePlugin = hostileModule?.default
+if (!hostilePlugin || typeof hostilePlugin.start !== 'function') throw new Error('the hostile module has no start')
+
+const hostileCleanups = []
+try {
+	hostilePlugin.start({ cleanup: (fn) => hostileCleanups.push(fn), jsonStorage: storage })
+} catch (error) {
+	hostileThrew = error
+}
+if (hostileThrew) throw new Error(`start threw on a hostile client: ${hostileThrew?.message}`)
+
+await new Promise((resolve) => setTimeout(resolve, 900))
+for (const fn of hostileCleanups) {
+	try {
+		fn()
+	} catch (error) {
+		throw new Error(`cleanup threw on a hostile client: ${error?.message}`)
+	}
+}
+if (unhandled.length > 0) throw new Error(`a hostile start left ${unhandled.length} unhandled rejection(s): ${String(unhandled[0])}`)
+
+// A start whose own body throws must not propagate either: it logs and tries again.
+let cleanupCalls = 0
+let startPropagated = null
+try {
+	hostilePlugin.start({
+		cleanup: () => {
+			cleanupCalls += 1
+			throw new Error('the client refused the cleanup')
+		},
+		jsonStorage: storage,
+	})
+} catch (error) {
+	startPropagated = error
+}
+if (startPropagated) throw new Error(`start propagated a throw: ${startPropagated?.message}`)
+if (cleanupCalls === 0) throw new Error('the throwing start never ran')
+
+console.log('hostile start ok: missing and throwing modules, start survived')
 console.log('panel ok: emoji link, sticker link, raw token, sticker item, animated token, code span, picker tiles, settings page, stop')
 console.log(`picker: ${emojiBatches.length} emoji batches in ${firstTiles}ms, ${stickerBatches.length} sticker batches`)
 console.log(

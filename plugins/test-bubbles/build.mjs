@@ -77,8 +77,15 @@ function clientModules() {
 			})
 			build.onLoad({ filter: /.*/, namespace: 'valenced' }, (args) => {
 				const entry = CLIENT_MODULES[args.path]
+				// Every binding is read inside its own try, so a client module that is not up yet,
+				// is missing, or throws on read leaves the name undefined instead of taking the
+				// whole script down while the client is evaluating it. A script that throws there
+				// is a plugin the client disables and saves off, which is what he was seeing.
 				const source = entry.names
-					.map((name) => `export const ${name} = ${entry.from}?.${name};`)
+					.map(
+						(name) =>
+							`export const ${name} = (() => { try { return ${entry.from}.${name} } catch { return undefined } })();`,
+					)
 					.join('\n')
 				return { contents: source, loader: 'js' }
 			})

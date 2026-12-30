@@ -52,8 +52,29 @@ function stopLoops(): void {
 	sendTimer = null
 }
 
-export default plugin({
-	start({ cleanup }) {
+/**
+ * A throw out of start is a plugin the client disables and saves off until he turns it on by hand:
+ * the client catches the throw, calls the plugin's disable(), and writes ENABLED out of the active
+ * slot. So nothing here throws. Every lookup, every tick and every handler is guarded, and a start
+ * that fails is tried again a few times while the client's own modules are still coming up.
+ */
+const START_TRIES = 5
+const START_RETRY_MS = 1200
+
+/** Runs something that may throw or reject, and lets neither escape. */
+function guard(what: string, run: () => unknown): void {
+	try {
+		const result = run()
+		if (result && typeof (result as Promise<unknown>).catch === 'function') {
+			;(result as Promise<unknown>).catch((error) => noteError(what, error))
+		}
+	} catch (error) {
+		noteError(what, error)
+	}
+}
+
+function startOnce(options: any): void {
+	const cleanup = typeof options?.cleanup === 'function' ? options.cleanup : () => {}
 		// A start without a stop would stack another pair of timers on top of the old ones.
 		if (chatTimer || sendTimer) {
 			stopLoops()
@@ -76,9 +97,10 @@ export default plugin({
 			noteError('watching the app state', error)
 		}
 
-		// The finders only answer during start, so the send path is looked up here and kept.
-		resolveSendPath()
-		setSendAvailable(canSend()).catch((error) => noteError('telling the panel about sending', error))
+		// The finders only answer during start, so the send path is looked up here and kept. Both of
+		// these read client modules, so neither may throw out of start.
+		guard('looking up the send path', () => resolveSendPath())
+		guard('telling the panel about sending', () => setSendAvailable(canSend()))
 
 		let stopped = false
 		let lastPanel = false
@@ -175,39 +197,68 @@ export default plugin({
 			}
 		}
 
-		void applyOptions()
-		void chatTick()
-		void pushDmsToNative()
+		guard('applying the options', applyOptions)
+		guard('the first chat tick', chatTick)
+		guard('the DM list', pushDmsToNative)
 
 		// Discord's own message events: the count has to move while Discord is in the background,
 		// where a timer is slowed down. The timer stays as the slow safety net underneath.
-		const unsubscribeEvents = subscribeToMessages(() => {
-			void chatTick()
-		})
+		let unsubscribeEvents: () => void = () => {}
+		try {
+			unsubscribeEvents = subscribeToMessages(() => guard('a message event', chatTick))
+		} catch (error) {
+			noteError('listening to message events', error)
+		}
 
-		chatTimer = setInterval(() => void chatTick(), CHAT_POLL_MS)
-		sendTimer = setInterval(() => void sendTick(), SEND_POLL_MS)
+		chatTimer = setInterval(() => guard('chat tick', chatTick), CHAT_POLL_MS)
+		sendTimer = setInterval(() => guard('send tick', sendTick), SEND_POLL_MS)
 		loops += 1
 		log(`poll loops running: ${loops} (chat every ${CHAT_POLL_MS}ms, send every ${SEND_POLL_MS}ms)`)
 
-		cleanup(() => {
-			stopped = true
-			unsubscribeEvents()
-			try {
-				if (appStateSubscription?.remove) {
-					appStateSubscription.remove()
-				} else {
-					// Older React Native builds answer with removeEventListener instead.
-					;(AppState as unknown as { removeEventListener?: (type: string, handler: unknown) => void })
-						.removeEventListener?.('change', sendAppState)
+		cleanup(() =>
+			guard('stopping', () => {
+				stopped = true
+				unsubscribeEvents()
+				try {
+					if (appStateSubscription?.remove) {
+						appStateSubscription.remove()
+					} else {
+						// Older React Native builds answer with removeEventListener instead.
+						;(AppState as unknown as { removeEventListener?: (type: string, handler: unknown) => void })
+							.removeEventListener?.('change', sendAppState)
+					}
+				} catch (error) {
+					noteError('letting go of the app state listener', error)
 				}
+				stopLoops()
+				loops = Math.max(0, loops - 1)
+				log(`plugin stopped; poll loops running: ${loops}`)
+			}),
+		)
+}
+
+export default plugin({
+	start(options: any) {
+		let tries = START_TRIES
+		const attempt = (): void => {
+			try {
+				startOnce(options)
 			} catch (error) {
-				noteError('letting go of the app state listener', error)
+				noteError('starting', error)
+				tries -= 1
+				if (tries <= 0) {
+					log('the plugin could not start; the next reload tries again')
+					return
+				}
+				log(`starting again in ${START_RETRY_MS}ms (${tries} left)`)
+				try {
+					setTimeout(attempt, START_RETRY_MS)
+				} catch (error) {
+					noteError('scheduling another start', error)
+				}
 			}
-			stopLoops()
-			loops = Math.max(0, loops - 1)
-			log(`plugin stopped; poll loops running: ${loops}`)
-		})
+		}
+		attempt()
 	},
 
 	SettingsComponent({ api }: any) {

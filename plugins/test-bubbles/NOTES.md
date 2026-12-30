@@ -215,3 +215,28 @@ enumerable keys at all, so walking it found no guilds; `store[guildId]` still ha
 The harness proves a store whose guild entries are only reachable by id draws (three emoji, two
 guilds), that a cold store draws nothing at once and is picked up by the next open in under a
 second, and that the 1.0.5 fixture still gives 2480 emoji and 886 stickers over 45 servers.
+
+## 1.0.9: nothing throws while the client is loading us
+
+The client catches a throw out of a plugin's script while it is being evaluated, or in
+preInit/init/start, and calls the plugin's own disable(): that writes ENABLED out of the active slot,
+so the plugin is off on every reload and cold start until he turns it on by hand. That is the
+"switched off after reload" he reported, and it is why it worked when he enabled it mid-session.
+
+Nothing in the script can throw there now:
+
+- Every client module binding is read inside its own try in the build (`build.mjs`), so a module
+  that is missing, not up yet, or throwing on read leaves the name undefined instead of taking the
+  script down while the client evaluates it.
+- `start()` is a wrapper around `startOnce()`: a throw is logged and the start is tried again five
+  times, 1.2s apart, and never propagates.
+- `resolveSendPath()` and `subscribeToMessages()` are wrapped, and `resolveSendPath` reads the
+  finders through `?? {}` so a missing namespace is a log line, not a throw.
+- Every timer, every message event and the cleanup callback run through `guard()`, which catches a
+  throw and a rejected promise and logs it.
+- The settings page keeps its own error boundary.
+
+The harness proves it: a hostile client whose `react`, `stores`, `actions`, `components` and
+`bridge` throw on read and whose `discord.utils` is missing entirely, the script still evaluates,
+starts, runs its ticks and cleans up, with no throw out of start and no unhandled rejection. A start
+whose own body throws is logged and retried, not propagated. Everything from 1.0.8 is unchanged.
