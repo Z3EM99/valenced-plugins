@@ -4,6 +4,17 @@ import * as Finders from '@valenced/modules/finders'
 import * as DiscordFinders from '@valenced/discord/utils/modules/finders'
 import { lookupModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
+import type { Drawn } from './expressions'
+import {
+	draw,
+	emojiPicture,
+	emojiSendLink,
+	stickerPicture,
+	stickerSendLink,
+	signatureText,
+	stickerPictures,
+} from './expressions'
+import type { PickerItem } from './expressions'
 import { log, noteError } from './log'
 import { call, restoreDraft, setPanelNote } from './native'
 import { settings } from './store'
@@ -317,20 +328,7 @@ function readable(text: string, message?: Any): string {
  * as the same message when Discord's echo arrives.
  */
 function emojiSignature(text: string): string {
-	return text
-		.replace(/<(a?):([\w~]+):(\d+)>/g, (_match, _animated: string, name: string) => `:${name}:`)
-		.replace(/:([\w~]+):/g, (_match, name: string) => `:${name}:`)
-		.replace(/\s+/g, ' ')
-		.trim()
-}
-
-/** The pictures a message carries: custom emoji, in the order they appear in the text. */
-function emojiUrls(text: string): string[] {
-	const urls: string[] = []
-	for (const match of text.matchAll(/<(a?):([\w~]+):(\d+)>/g)) {
-		urls.push(`https://cdn.discordapp.com/emojis/${match[3]}.${match[1] ? 'gif' : 'png'}`)
-	}
-	return urls
+	return signatureText(text)
 }
 
 /**
@@ -338,17 +336,10 @@ function emojiUrls(text: string): string[] {
  *
  * A sticker link is how Fake Nitro sends and renders a sticker on an account without Nitro, so the
  * panel treats one as the sticker it is: the picture is drawn and the link is not left in the text.
+ * Both shapes count - a bare link, and the markdown link a sender wraps it in.
  */
 function stickerLinksIn(content: unknown): string[] {
-	if (typeof content !== 'string' || content.length === 0) return []
-	const urls: string[] = []
-	const pattern = /https?:\/\/(?:media|cdn)\.discordapp\.(?:net|com)\/stickers\/(\d+)\.(png|gif|webp)/g
-	for (const match of content.matchAll(pattern)) {
-		const id = match[1]
-		const format = match[2]
-		if (id && format) urls.push(`https://cdn.discordapp.com/stickers/${id}.${format}?size=160`)
-	}
-	return urls
+	return typeof content === 'string' ? stickerPictures(content) : []
 }
 
 /** Attachments, stickers and embed pictures: everything the panel can draw as an image. */
@@ -451,19 +442,28 @@ function systemLine(message: Any): string {
 }
 
 /** What a message with no text still carries, so it never reaches the panel as a blank row. */
-function bodyOf(message: Any, mine: boolean): string {
-	const text =
+/**
+ * A message as the panel draws it: its line, and the pictures that line needs.
+ *
+ * The mentions and channel links are already readable by this point; what is left is the two
+ * expression shapes. An emoji, written as Discord's token or sent as a link, becomes one placeholder
+ * with its picture in `emojis`, which is what the native half draws. A sticker link leaves the line
+ * and becomes a picture under the row.
+ */
+function panelBody(message: Any, mine: boolean): Drawn {
+	const drawn =
 		typeof message?.content === 'string'
-			? readable(message.content, message)
-					.replace(
-						/https?:\/\/(?:media|cdn)\.discordapp\.(?:net|com)\/stickers\/\d+\.(?:png|gif|webp)(?:\?\S*)?/g,
-						'',
-					)
-					.replace(/\s+/g, ' ')
-					.trim()
-			: ''
-	if (text) return text
-	// A sticker that came as a link has its picture drawn above this row: the row keeps its place
+			? draw(readable(message.content, message))
+			: { text: '', emojis: [] as string[], stickers: [] as string[] }
+	drawn.text = drawn.text.replace(/\s+/g, ' ').trim()
+	if (drawn.text) return drawn
+	drawn.text = emptyLine(message, mine)
+	return drawn
+}
+
+/** The line a message with no text of its own gets, so it never reaches the panel blank. */
+function emptyLine(message: Any, mine: boolean): string {
+	// A sticker that came as a link has its picture drawn under this row: the row keeps its place
 	// without the link written out as text.
 	if (stickerLinksIn(message?.content).length > 0) return ' '
 	if (Array.isArray(message?.attachments) && message.attachments.length > 0) return ' '
@@ -723,6 +723,374 @@ function pinnedChat(): { id: string; messages: Any[]; stamp: string } | null {
 }
 
 /**
+ * The picker's lists, built when the panel asks for them and sent as they are ready.
+ *
+ * Two rules keep the card quick, because the whole set is thousands of items:
+ *
+ * - one tab at a time. The Emojis tab asks for emoji, the Stickers tab for stickers, and a tab that
+ *   is never opened is never built.
+ * - sent in batches, per server, as each is read. The first batch goes over at once so the card has
+ *   real tiles in it, and the rest fill in behind, with the panel showing a loading row until the
+ *   last one lands.
+ *
+ * A tile is a tuple - server, id, name, and one flag - and the native half builds the picture url
+ * and the send text when it draws or taps the tile. Building those strings for every emoji in every
+ * server was most of the payload, and none of it was needed for a tile nobody had scrolled to.
+ */
+const EMOJI_PER_GUILD = 80
+const STICKER_PER_GUILD = 40
+const CHUNK_ITEMS = 400
+
+function storeNamed(name: string): Any | null {
+	try {
+		return (Stores as Any)?.[name] ?? null
+	} catch {
+		return null
+	}
+}
+
+/**
+ * Anything list-shaped, as a plain array.
+ *
+ * Discord's own collections are Maps, or Map-like objects with `values()`; a store may answer with a
+ * plain object keyed by id; a guild may carry its emoji as a plain array. All of those are the same
+ * list here, and anything else is empty. Reading arrays only is how a tab came back with nothing
+ * drawn on a build whose stores answered in a collection.
+ */
+function toList(value: unknown): Any[] {
+	if (!value || typeof value !== 'object') return []
+	if (Array.isArray(value)) return value as Any[]
+	const anyValue = value as Any
+	const out: Any[] = []
+	try {
+		if (typeof anyValue.forEach === 'function' && typeof anyValue.values === 'function') {
+			anyValue.forEach((item: Any) => out.push(item))
+			if (out.length > 0) return out
+		}
+	} catch {
+		out.length = 0
+	}
+	try {
+		if (typeof anyValue.values === 'function') return Array.from(anyValue.values() as Iterable<Any>)
+	} catch {
+		// Not an iterator after all; fall through to the plain-object read.
+	}
+	try {
+		return Object.values(anyValue) as Any[]
+	} catch {
+		return []
+	}
+}
+
+/** What a value looks like, for the log, so an empty tab says why it is empty. */
+function shapeOf(value: unknown): string {
+	if (value === null || value === undefined) return 'none'
+	if (Array.isArray(value)) return `array(${value.length})`
+	if (typeof value !== 'object') return typeof value
+	const anyValue = value as Any
+	const size = typeof anyValue.size === 'number' ? `,size=${anyValue.size}` : ''
+	const values = typeof anyValue.values === 'function' ? ',values()' : ''
+	let keys = '?'
+	try {
+		keys = Object.keys(anyValue).slice(0, 3).join('|')
+	} catch {
+		keys = '?'
+	}
+	return `object(${keys}${size}${values})`
+}
+
+/** Every guild object the client holds, in the order the client lists them. */
+function guildObjects(): Any[] {
+	try {
+		const guilds = storeNamed('GuildStore')?.getGuilds?.() ?? {}
+		return Array.isArray(guilds) ? guilds : (Object.values(guilds) as Any[])
+	} catch (error) {
+		noteError('reading the guild store', error)
+		return []
+	}
+}
+
+/** A store's answer as a record keyed by guild id, whichever of the shapes it came in. */
+function toRecord(value: unknown): Any {
+	const out: Any = {}
+	if (!value || typeof value !== 'object') return out
+	const anyValue = value as Any
+	try {
+		if (typeof anyValue.forEach === 'function' && typeof anyValue.values === 'function') {
+			anyValue.forEach((item: Any, key: unknown) => {
+				out[String(key)] = item
+			})
+			return out
+		}
+		for (const [key, item] of Object.entries(anyValue)) out[key] = item
+	} catch (error) {
+		noteError('reading a store by key', error)
+	}
+	return out
+}
+
+const EMOJI_STORES = ['EmojiStore', 'GuildEmojiStore', 'ExpressionStore']
+
+/** How many emoji a store's answer holds for these guilds, looked up by id and through a walked record. */
+function emojiCountFor(store: Any, byGuild: Any, guilds: Any[]): number {
+	let count = 0
+	for (const guild of guilds) {
+		const guildId = String(guild?.id ?? '')
+		if (!guildId) continue
+		const entry = store?.[guildId] ?? byGuild?.[guildId]
+		count += toList(entry?.emojis ?? entry).length
+	}
+	return count
+}
+
+/**
+ * The emoji store, read the way 1.0.5 read it: by guild id, straight off the object the store hands
+ * back.
+ *
+ * That is the path that drew 2480 emoji on his phone, and it is the primary one here, because his
+ * store answers with an object that enumerates nothing: `Object.keys` on it is empty and walking it
+ * finds no guilds at all, while `store[guildId]` hands back that guild's `{ emojis: [...] }`. A
+ * record walked out of the store is kept beside it for the builds that do enumerate, and the log
+ * prints both counts, so a store that answers only one way says which.
+ */
+function pickEmojiStore(guilds: Any[]): { store: Any; byGuild: Any; from: string } {
+	let first: { store: Any; byGuild: Any; from: string } | null = null
+	for (const storeName of EMOJI_STORES) {
+		const named = storeNamed(storeName)
+		if (!named || typeof (named as Any).getGuilds !== 'function') continue
+		let raw: Any = null
+		try {
+			raw = (named as Any).getGuilds() ?? null
+		} catch (error) {
+			noteError(`${storeName}.getGuilds`, error)
+			continue
+		}
+		if (!raw) continue
+		const answer = { store: raw, byGuild: toRecord(raw), from: `${storeName}.getGuilds` }
+		if (emojiCountFor(answer.store, answer.byGuild, guilds) > 0) return answer
+		first = first ?? answer
+	}
+	return first ?? { store: null, byGuild: {}, from: 'no emoji store answered' }
+}
+
+/**
+ * A guild's emoji: its own list, whatever the emoji store has for it, and both when both answer.
+ *
+ * Read as a union and de-duplicated by id, because a build may put a guild's emoji on the guild, in
+ * the store, or in both, and an emoji that exists in either place should be drawn.
+ */
+function emojisOfGuild(guild: Any, emojiStore: { store: Any; byGuild: Any }): Any[] {
+	const guildId = String(guild?.id ?? '')
+	const entry = emojiStore?.store?.[guildId] ?? emojiStore?.byGuild?.[guildId]
+	const out: Any[] = []
+	const seen = new Set<string>()
+	for (const emoji of [...toList(guild?.emojis), ...toList(entry?.emojis ?? entry)]) {
+		const id = String(emoji?.id ?? '')
+		const name = String(emoji?.name ?? '')
+		if (!id || !name || seen.has(id)) continue
+		seen.add(id)
+		out.push(emoji)
+	}
+	return out
+}
+
+/** Whether an object is a sticker, in any of the shapes Discord has used for one. */
+function looksLikeSticker(value: Any): boolean {
+	if (!value?.id || !value?.name) return false
+	return (
+		value.format_type !== undefined ||
+		value.formatType !== undefined ||
+		value.available !== undefined ||
+		value.tags !== undefined ||
+		value.guild_id !== undefined ||
+		value.guildId !== undefined ||
+		value.description !== undefined
+	)
+}
+
+/**
+ * Everything that looks like a sticker, out of whatever shape a store answers with: an array, a Map,
+ * a collection, a plain object of stickers, or a map of guilds to any of those.
+ */
+function flattenStickers(value: unknown, out: Any[], depth = 0): void {
+	if (!value || depth > 3 || out.length > 4000) return
+	if (typeof value !== 'object') return
+	if (looksLikeSticker(value as Any)) {
+		out.push(value as Any)
+		return
+	}
+	for (const item of toList(value)) flattenStickers(item, out, depth + 1)
+}
+
+const STICKER_STORES = ['StickersStore', 'StickerStore', 'GuildStickersStore', 'StickerPacksStore']
+const STICKER_METHODS = ['getAllGuildStickers', 'getGuildStickers', 'getAllStickers', 'getStickers']
+
+/** Every sticker the client holds, and which store answered with how many. */
+function allStickers(): { list: Any[]; from: string } {
+	const found: Any[] = []
+	const tried: string[] = []
+	for (const storeName of STICKER_STORES) {
+		const store = storeNamed(storeName)
+		if (!store) {
+			tried.push(`${storeName} (no such store)`)
+			continue
+		}
+		for (const method of STICKER_METHODS) {
+			if (typeof (store as Any)[method] !== 'function') continue
+			const before = found.length
+			let answered = 'threw'
+			try {
+				flattenStickers((store as Any)[method](), found)
+				answered = String(found.length - before)
+			} catch (error) {
+				noteError(`${storeName}.${method}`, error)
+			}
+			tried.push(`${storeName}.${method}=${answered}`)
+			if (found.length > 0) break
+		}
+		if (found.length > 0) break
+	}
+	const from = found.length > 0 ? tried[tried.length - 1] : `nothing found: ${tried.join(', ')}`
+	return { list: found, from }
+}
+
+/**
+ * A server's own picture, built from the icon hash Discord keeps on the guild.
+ *
+ * The hash is `icon` on every build so far, and `iconHash` on a few: both are read, because a
+ * server with a picture that falls back to its initial is the one thing that looks broken. A server
+ * with no hash at all has no picture, and the panel draws its initial.
+ */
+function guildIcon(guildId: string, guild: Any): string {
+	const hash = String(guild?.icon ?? guild?.iconHash ?? '')
+	if (!hash) return ''
+	return `https://cdn.discordapp.com/icons/${guildId}/${hash}.${hash.startsWith('a_') ? 'gif' : 'png'}?size=64`
+}
+
+/**
+ * One tab's items, a batch at a time, as they are read.
+ *
+ * `replace` marks the first batch, so the panel clears what it had and starts this list; `done`
+ * marks the last, so it knows to stop showing the loading row.
+ *
+ * A session's first read can come back empty while the client's stores are still filling, so a tab
+ * that draws nothing is read once more before the panel is told it is empty. Every read logs how
+ * many items each source gave and what shape it answered in, so a tab that draws nothing says why
+ * in the log instead of going quiet.
+ */
+export async function pushPickerTab(tab: string): Promise<void> {
+	const started = Date.now()
+	const wantStickers = tab === 'stickers'
+
+	const run = async (): Promise<{
+		sent: number
+		servers: number
+		withIcon: number
+		withoutIcon: number
+		sources: string
+	}> => {
+		const guilds = guildObjects()
+		const emojiStore = wantStickers
+			? { store: null as Any, byGuild: {} as Any, from: '' }
+			: pickEmojiStore(guilds)
+		const stickers = wantStickers ? allStickers() : { list: [] as Any[], from: '' }
+		const stickersByGuild = new Map<string, Any[]>()
+		for (const sticker of stickers.list) {
+			const id = String(sticker?.guild_id ?? sticker?.guildId ?? '')
+			if (!id) continue
+			const list = stickersByGuild.get(id) ?? []
+			list.push(sticker)
+			stickersByGuild.set(id, list)
+		}
+
+		const guildRows = guilds
+			.map((guild) => String(guild?.id ?? ''))
+			.map((id, index) => ({ id, name: String(guilds[index]?.name ?? '') || 'Server', icon: guildIcon(id, guilds[index]) }))
+			.filter((guild) => guild.id.length > 0)
+
+		let batch: unknown[][] = []
+		let first = true
+		let sent = 0
+		const flush = async (done: boolean): Promise<void> => {
+			await call('pushChat', [
+				JSON.stringify({
+					pickerOnly: true,
+					tab,
+					replace: first,
+					done,
+					...(first ? { guilds: guildRows } : {}),
+					items: batch,
+				}),
+			])
+			sent += batch.length
+			first = false
+			batch = []
+		}
+
+		let onGuild = 0
+		let byId = 0
+		let inRecord = 0
+		for (const guild of guilds) {
+			const guildId = String(guild?.id ?? '')
+			if (!guildId) continue
+			let kept = 0
+			if (!wantStickers) {
+				onGuild += toList(guild?.emojis).length
+				byId += toList(emojiStore.store?.[guildId]?.emojis ?? emojiStore.store?.[guildId]).length
+				inRecord += toList(emojiStore.byGuild?.[guildId]?.emojis ?? emojiStore.byGuild?.[guildId]).length
+				for (const emoji of emojisOfGuild(guild, emojiStore)) {
+					const id = String(emoji?.id ?? '')
+					const name = String(emoji?.name ?? '')
+					if (!id || !name || kept >= EMOJI_PER_GUILD) continue
+					kept += 1
+					batch.push([guildId, id, name, emoji?.animated === true ? 1 : 0])
+					if (batch.length >= CHUNK_ITEMS) await flush(false)
+				}
+			} else {
+				for (const sticker of [...toList(guild?.stickers), ...(stickersByGuild.get(guildId) ?? [])]) {
+					const id = String(sticker?.id ?? '')
+					const name = String(sticker?.name ?? '')
+					const raw = sticker?.format_type ?? sticker?.formatType
+					const format = typeof raw === 'number' ? raw : 1
+					if (!id || !name || kept >= STICKER_PER_GUILD) continue
+					// 3 is a Lottie sticker: nothing still to draw in a tile.
+					if (format === 3 || sticker?.available === false) continue
+					kept += 1
+					batch.push([guildId, id, name, format === 4 ? 'gif' : 'png'])
+					if (batch.length >= CHUNK_ITEMS) await flush(false)
+				}
+			}
+		}
+		await flush(true)
+
+		let withIcon = 0
+		let withoutIcon = 0
+		for (const guild of guildRows) {
+			if (guild.icon) withIcon += 1
+			else withoutIcon += 1
+		}
+		const sources = wantStickers
+			? `stickers: ${stickers.from}`
+			: `emoji: on the guild ${onGuild}, by guild id ${byId}, walked record ${inRecord}, store ${emojiStore.from} ${shapeOf(emojiStore.store)}`
+		return { sent, servers: guildRows.length, withIcon, withoutIcon, sources }
+	}
+
+	const outcome = await run()
+	log(
+		`the ${tab} tab sent ${outcome.sent} tiles from ${outcome.servers} servers in ${Date.now() - started}ms ` +
+			`(${outcome.withIcon} servers with a picture, ${outcome.withoutIcon} with no picture hash) (${outcome.sources})`,
+	)
+	if (outcome.sent === 0) {
+		const first = guildObjects()[0]
+		log(
+			`the ${tab} tab is empty: guilds ${shapeOf(storeNamed('GuildStore')?.getGuilds?.())}, ` +
+				`first guild emojis ${shapeOf(first?.emojis)} stickers ${shapeOf(first?.stickers)}; ` +
+				'the next open reads the stores again',
+		)
+	}
+}
+
+/**
  * The DM list the panel offers: every one-to-one DM, newest activity first, with the picture, the
  * name and the unread count. Group channels are left out, the same as the picker itself.
  */
@@ -965,35 +1333,39 @@ export async function pushChatToNative(): Promise<void> {
 				const type = typeof message.type === 'number' ? message.type : 0
 				describeType(message)
 				const system = SYSTEM_TYPES.has(type)
-				let text = system ? systemLine(message) : bodyOf(message, mine)
+				const body = system
+					? { text: systemLine(message), emojis: [] as string[] }
+					: panelBody(message, mine)
 				// Anything that is not an ordinary message and has nothing readable still gets a line, so
 				// an entry can never vanish from the panel; the type in it is the clue for the next build.
-				if (!text && !ORDINARY_TYPES.has(type)) text = `System message (type ${type})`
+				if (!body.text && !ORDINARY_TYPES.has(type)) body.text = `System message (type ${type})`
 				return {
 					author: message.author?.globalName ?? message.author?.username ?? '',
 					avatarUrl: mine ? '' : (senderAvatars.get(String(message.author?.id ?? '')) ?? ''),
-					text: text.slice(0, 300),
+					text: body.text.slice(0, 300),
 					mine,
 					system,
 					images: system ? [] : imageUrls(message).slice(0, 3),
-					emojis: system
-						? []
-						: emojiUrls(typeof message.content === 'string' ? message.content : '').slice(0, 8),
+					// One picture per placeholder, in order: the native half draws them by position.
+					emojis: system ? [] : body.emojis.slice(0, 32),
 				}
 			})
 			// A message with nothing readable at all is dropped rather than drawn as an empty row.
 			.filter((message) => message.text.length > 0)
 			// His own replies from here go last, so one sent a moment ago is in the list at once.
 			.concat(
-				unsent.map((sent) => ({
-					author: 'You',
-					avatarUrl: '',
-					text: readable(sent.text).slice(0, 300),
-					mine: true,
-					system: false,
-					images: [],
-					emojis: emojiUrls(sent.text).slice(0, 8),
-				})),
+				unsent.map((sent) => {
+					const drawn = draw(readable(sent.text))
+					return {
+						author: 'You',
+						avatarUrl: '',
+						text: drawn.text.replace(/\s+/g, ' ').trim().slice(0, 300),
+						mine: true,
+						system: false,
+						images: drawn.stickers.slice(0, 3),
+						emojis: drawn.emojis.slice(0, 32),
+					}
+				}),
 			),
 		}),
 		]),
@@ -1185,11 +1557,19 @@ function firstMatch(filter: unknown): Any | undefined {
 export function resolveSendPath(): void {
 	if (pathResolved) return
 	pathResolved = true
+	try {
+		lookUpSendPath()
+	} catch (error) {
+		// Called from start(), where a throw is a plugin the client disables: it is caught here.
+		noteError('looking up the send path', error)
+	}
+}
 
+function lookUpSendPath(): void {
 	// What the plugin surface actually offers, so one log line lists it instead of one guess at a
 	// time. The app's action exports are a dead end (they carry only sheets, alerts and toasts).
-	log(`the finders offer: ${Object.keys(Finders).join(', ')}`)
-	log(`the discord finders offer: ${Object.keys(DiscordFinders).join(', ')}`)
+	log(`the finders offer: ${Object.keys(Finders ?? {}).join(', ')}`)
+	log(`the discord finders offer: ${Object.keys(DiscordFinders ?? {}).join(', ')}`)
 
 	// Every module in the bundle that carries a send, not just the first match.
 	// The recipe from Valenced's own community plugin (split-large-messages): the message actions

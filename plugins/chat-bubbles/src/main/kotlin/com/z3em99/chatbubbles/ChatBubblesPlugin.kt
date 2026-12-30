@@ -45,6 +45,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -76,6 +77,48 @@ private const val BUBBLE_DP = 56f
 private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
 private const val STATE_FILE = "state.txt"
+
+/** How many tiles the picker puts on one line. */
+private const val PICKER_COLUMNS = 6
+
+/**
+ * How long the picker's lists are reused before the script is asked again.
+ *
+ * The lists are the expensive part of this plugin - forty-five servers of emoji and stickers - so
+ * they are built when the picker opens, kept here, and reused on every later open until they are
+ * this old. Nothing about them runs on the chat poll.
+ */
+private const val PICKER_TTL_MS = 5 * 60_000L
+
+/** What the grid keeps for each tab, after the script has sent everything it has. */
+private const val PICKER_EMOJI_CAP = 2000
+private const val PICKER_STICKER_CAP = 1000
+
+/** What a picture request looks like coming from a browser, which is what the file hosts expect. */
+private const val BROWSER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+
+/** The host of a url, for a log line that does not print the whole link. */
+private fun hostOf(url: String): String = try {
+    java.net.URI(url).host ?: url
+} catch (t: Throwable) {
+    url
+}
+
+/** A whole response body, up to a limit, so it can be decoded from memory rather than off the wire. */
+private fun readAll(stream: java.io.InputStream, limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val read = stream.read(buffer)
+        if (read <= 0) break
+        total += read
+        if (total > limit) break
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
 
 /**
  * How long the native half waits for a word from the script before it closes the bubble.
@@ -213,6 +256,14 @@ internal object Overlay {
     private var avatarFor: String = ""
     private var pendingSend: String? = null
     private var panelOpen = false
+    private var pickerEmojis: List<Expression> = emptyList()
+    private var pickerStickers: List<Expression> = emptyList()
+    private var pickerGuilds: List<Guild> = emptyList()
+    private var pickerRequest = 0
+    private var pickerTabWanted = "emojis"
+    private var pickerEmojisAt = 0L
+    private var pickerStickersAt = 0L
+    private var pickerLoading = false
     private var sizeDp = BUBBLE_DP
     private var badge = true
     private var hideRequested = false
@@ -344,6 +395,24 @@ internal object Overlay {
         return snapshot()
     }
 
+    /**
+     * The picker has opened: ask the script for its lists if what is held is empty or stale.
+     *
+     * The script reads this number out of the state it already asks for every few seconds, so the
+     * ask costs nothing extra on the bridge, and the lists themselves are built only when a picker
+     * actually opens.
+     */
+    fun requestPicker(tab: String) {
+        val wanted = if (tab == "stickers") "stickers" else "emojis"
+        pickerTabWanted = wanted
+        val held = if (wanted == "stickers") pickerStickers else pickerEmojis
+        val builtAt = if (wanted == "stickers") pickerStickersAt else pickerEmojisAt
+        val stale = builtAt == 0L || System.currentTimeMillis() - builtAt > PICKER_TTL_MS
+        if (held.isNotEmpty() && !stale) return
+        pickerRequest += 1
+        note("the picker asked the script for its $wanted (request $pickerRequest)")
+    }
+
     // ------------------------------------------------------------------ chat data from the script
 
     fun pushChat(json: String?): Map<String, Any?> {
@@ -354,6 +423,52 @@ internal object Overlay {
             scriptGone = false
             note("the script is back; the bubble can show again")
             main.post { updateVisibility() }
+        }
+
+        // The picker's lists arrive on a push of their own, so the panel can fill the picker
+        // without the chat being touched or the rows being rebuilt.
+        val pickerOnly = try {
+            JSONObject(json).optBoolean("pickerOnly", false)
+        } catch (t: Throwable) {
+            false
+        }
+        if (pickerOnly) {
+            val root = try {
+                JSONObject(json)
+            } catch (t: Throwable) {
+                note("could not read the picker's lists: ${t.javaClass.simpleName}")
+                return snapshot()
+            }
+            val stickers = root.optString("tab", "emojis") == "stickers"
+            if (root.optBoolean("replace", false)) {
+                // The first batch of a list: what was held for this tab goes, and the servers come
+                // with it.
+                if (stickers) pickerStickers = emptyList() else pickerEmojis = emptyList()
+                val guilds = guildsOf(root.optJSONArray("guilds"))
+                if (guilds.isNotEmpty()) pickerGuilds = guilds
+                pickerLoading = true
+            }
+            val incoming = expressionsOf(root.optJSONArray("items"), stickers)
+            if (stickers) {
+                pickerStickers = (pickerStickers + incoming).take(PICKER_STICKER_CAP)
+                pickerStickersAt = System.currentTimeMillis()
+            } else {
+                pickerEmojis = (pickerEmojis + incoming).take(PICKER_EMOJI_CAP)
+                pickerEmojisAt = System.currentTimeMillis()
+            }
+            if (root.optBoolean("done", false)) {
+                pickerLoading = false
+                note(
+                    "the picker has ${pickerEmojis.size} emoji and ${pickerStickers.size} stickers " +
+                        "from ${pickerGuilds.size} servers",
+                )
+            }
+            val emojis = pickerEmojis
+            val stickersHeld = pickerStickers
+            val guildsHeld = pickerGuilds
+            val loading = pickerLoading
+            main.post { panelView?.setExpressions(emojis, stickersHeld, guildsHeld, loading) }
+            return snapshot()
         }
 
         val parsed = try {
@@ -398,6 +513,7 @@ internal object Overlay {
             bubbleView?.setUnread(parsed.unread)
             bubbleView?.invalidate()
             if (panelOpen && changed) panelView?.show(parsed, avatar, myAvatar)
+            panelView?.setExpressions(pickerEmojis, pickerStickers, pickerGuilds, pickerLoading)
             updateVisibility()
         }
 
@@ -841,12 +957,39 @@ internal object Overlay {
             try {
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 8000
-                    readTimeout = 8000
+                    // A 385KB gif on a phone connection is not an eight second download; the read
+                    // timeout is what cut one short on his build.
+                    readTimeout = 15000
                     instanceFollowRedirects = true
                     setRequestProperty("Accept", "image/*")
+                    // A file host answers a bare Java client with a body it will not finish, and an
+                    // animated gif is exactly the case that showed up: a browser-shaped request gets
+                    // the whole picture, and no compressed transfer to cut short.
+                    setRequestProperty("User-Agent", BROWSER_AGENT)
+                    setRequestProperty("Accept-Encoding", "identity")
                 }
                 val bitmap = try {
-                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                    val code = connection.responseCode
+                    if (code !in 200..299) {
+                        last = java.io.IOException("the picture answered HTTP $code")
+                        note("picture ${hostOf(url)} answered HTTP $code")
+                        null
+                    } else {
+                        // The bytes are read into memory first and decoded from there. Decoding
+                        // straight off the socket is what threw "unexpected end of stream" on a link
+                        // that was fine: the stream closes as Skia is still reading it.
+                        val bytes = connection.inputStream.use { readAll(it, 8 * 1024 * 1024) }
+                        if (bytes.isEmpty()) {
+                            last = java.io.IOException("the picture came back empty")
+                            null
+                        } else {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size).also { decoded ->
+                                if (decoded == null) {
+                                    last = java.io.IOException("the picture decoded to nothing (${bytes.size} bytes)")
+                                }
+                            }
+                        }
+                    }
                 } finally {
                     connection.disconnect()
                 }
@@ -854,8 +997,6 @@ internal object Overlay {
                     if (attempt > 1) note("a picture came through on try $attempt")
                     return bitmap
                 }
-                // A cut-off stream decodes to nothing rather than throwing: that is a failed try too.
-                last = java.io.IOException("the picture decoded to nothing")
             } catch (t: Throwable) {
                 last = t
             }
@@ -1841,6 +1982,7 @@ internal object Overlay {
                 onDrag = { dx, dy -> movePanel(dx, dy) },
                 onDragEnd = { rememberPanelNow() },
                 onPicture = { panelView?.show(chat, avatar, myAvatar) },
+                onPicker = { tab -> requestPicker(tab) },
                 onFocus = { want -> panelFocus(want) },
                 style = panelStyle,
             )
@@ -1849,6 +1991,7 @@ internal object Overlay {
             // The look is sent by the script at start now, and its background picture with it; a panel
             // opened after a restart used to come up without either until the settings page was opened.
             view.setPicture(panelPicture)
+            view.setExpressions(pickerEmojis, pickerStickers, pickerGuilds, pickerLoading)
             view.setNote(panelNote)
             view.show(chat, avatar, myAvatar)
 
@@ -2101,6 +2244,10 @@ internal object Overlay {
             "onlyUnread" to onlyUnread,
             "muted" to muted,
             "error" to lastError,
+            // Bumped when the picker opens and its lists are empty or stale: the script answers on
+            // the tick it already makes, and nothing is built until it does.
+            "pickerRequest" to pickerRequest,
+            "pickerTab" to pickerTabWanted,
         )
     }
 
@@ -2492,40 +2639,96 @@ internal fun stringsOf(array: JSONArray?): List<String> {
     return values
 }
 
+/**
+ * The picker's tiles, as the script sends them: one tuple per tile, [server, id, name, flag].
+ *
+ * The flag is the animated marker for an emoji and the format for a sticker, which is why the caller
+ * says which tab these are for.
+ */
+internal fun expressionsOf(array: JSONArray?, sticker: Boolean): List<Expression> {
+    if (array == null) return emptyList()
+    val out = ArrayList<Expression>(array.length())
+    for (index in 0 until array.length()) {
+        val item = array.optJSONArray(index) ?: continue
+        val guild = item.optString(0, "")
+        val id = item.optString(1, "")
+        val name = item.optString(2, "")
+        if (id.isEmpty() || name.isEmpty()) continue
+        val flag = item.optString(3, "")
+        out.add(
+            Expression(
+                id = id,
+                name = name,
+                guild = guild,
+                sticker = sticker,
+                animated = !sticker && flag == "1",
+                extension = if (sticker && flag == "gif") "gif" else "png",
+            ),
+        )
+    }
+    return out
+}
+
+/** Every server the script says he is in, in the order it sent them. */
+internal fun guildsOf(array: JSONArray?): List<Guild> {
+    if (array == null) return emptyList()
+    val out = ArrayList<Guild>(array.length())
+    for (index in 0 until array.length()) {
+        val item = array.optJSONObject(index) ?: continue
+        val id = item.optString("id", "")
+        if (id.isEmpty()) continue
+        out.add(
+            Guild(
+                id = id,
+                name = item.optString("name", "").ifEmpty { "Server" },
+                icon = item.optString("icon", ""),
+            ),
+        )
+    }
+    return out
+}
+
 /** Pictures the panel draws: fetched once, kept, and handed back on the main thread. */
 internal object Pictures {
-    // Keyed by url with a byte budget rather than a count: a chat with pictures in it throws away
-    // more than a twenty-four slot ring can hold, and a ring dropped what it had just fetched every
-    // time a message came in, which on mobile data is a lot of downloading for nothing.
-    private val cache = object : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
+    // Kept by url with a byte budget: a scroll back up, a tab switch or a second open draws what is
+    // already in hand instead of asking the network again. Twenty-four megabytes holds a full grid
+    // of emoji and the server icons beside them, which is what he actually looks at.
+    private val cache = LruStore<Bitmap>(24 * 1024 * 1024) { it.byteCount }
     private val loading = java.util.Collections.synchronizedSet(HashSet<String>())
-    private val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+    // Six at a time: enough that a screenful arrives together, few enough that the phone's
+    // connection is not flooded and the panel stays responsive.
+    private val pool = BoundedPool(6)
     private val main = Handler(Looper.getMainLooper())
+    // A url that just failed is not asked again for a minute: a broken picture would otherwise be
+    // retried three times every time a row scrolled back into view.
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    fun cached(url: String): Bitmap? = try {
-        cache.get(url)
-    } catch (t: Throwable) {
-        null
-    }
+    fun cached(url: String): Bitmap? = cache.get(url)
 
-    fun load(url: String, ready: (Bitmap) -> Unit) {
+    /** The most downloads that ever ran at once, for the log. */
+    val peakDownloads: Int get() = pool.highest
+
+    fun load(url: String, failedNow: (() -> Unit)? = null, ready: (Bitmap) -> Unit) {
         cached(url)?.let {
             ready(it)
             return
         }
+        val failedAt = failed[url]
+        if (failedAt != null && System.currentTimeMillis() - failedAt < 60_000L) {
+            failedNow?.invoke()
+            return
+        }
         if (!loading.add(url)) return
-        pool.execute {
+        pool.submit {
             val bitmap = fetch(url)
             loading.remove(url)
             if (bitmap != null) {
-                try {
-                    cache.put(url, bitmap)
-                } catch (t: Throwable) {
-                    // A cache that refuses is no reason to lose the picture.
-                }
+                cache.put(url, bitmap)
+                failed.remove(url)
                 main.post { ready(bitmap) }
+            } else {
+                failed[url] = System.currentTimeMillis()
+                main.post { failedNow?.invoke() }
             }
         }
     }
@@ -2537,12 +2740,23 @@ internal object Pictures {
             try {
                 val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                     connectTimeout = 8000
-                    readTimeout = 8000
+                    // A 385KB gif on a phone connection is not an eight second download; the read
+                    // timeout is what cut one short on his build.
+                    readTimeout = 15000
                     instanceFollowRedirects = true
                     setRequestProperty("Accept", "image/*")
+                    setRequestProperty("User-Agent", BROWSER_AGENT)
+                    setRequestProperty("Accept-Encoding", "identity")
                 }
                 val bitmap = try {
-                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                    if (connection.responseCode !in 200..299) {
+                        null
+                    } else {
+                        // Read it all, then decode: a stream decoded as it arrives is what turns a
+                        // slow or chunked response into "unexpected end of stream".
+                        val bytes = connection.inputStream.use { readAll(it, 8 * 1024 * 1024) }
+                        if (bytes.isEmpty()) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }
                 } finally {
                     connection.disconnect()
                 }
@@ -2573,6 +2787,7 @@ internal class PanelView(
 	private val onDrag: (Int, Int) -> Unit = { _, _ -> },
 	private val onDragEnd: () -> Unit = {},
 	private val onPicture: () -> Unit = {},
+	private val onPicker: (String) -> Unit = {},
 	private val onFocus: (Boolean) -> Unit = {},
 	private var style: PanelStyle = PanelStyle(),
 ) : LinearLayout(context) {
@@ -2591,6 +2806,26 @@ internal class PanelView(
 	private var warning: TextView? = null
 	private var sendReady = true
 	private var decorating = false
+	// The picker: a card above the field, opened from the smiley button, with a search box, the
+	// Emojis / Stickers switch and a six-across grid of the server's own emoji and stickers.
+	private var picker: LinearLayout? = null
+	private var search: EditText? = null
+	private var chips: LinearLayout? = null
+	private var grid: LinearLayout? = null
+	private var gridScroll: ScrollView? = null
+	private var pillEmojis: TextView? = null
+	private var pillStickers: TextView? = null
+	private var smiley: TextView? = null
+	private var pickerTab = "emojis"
+	private var pickerEmojis: List<Expression> = emptyList()
+	private var pickerStickers: List<Expression> = emptyList()
+	private var pickerGuilds: List<Guild> = emptyList()
+	private var pickerGuild = ""
+	private var gridBuilt = false
+	private var listsArrived = false
+	private var loading = false
+	private var refreshPending = false
+	private val iconFailures = HashSet<String>()
 
 	init {
 		orientation = VERTICAL
@@ -2756,9 +2991,20 @@ internal class PanelView(
 		scroller.addView(messages)
 		scroller.isFillViewport = true
 		scroll = scroller
+		// A tap on the messages is a tap outside the picker: it puts the card away.
+		scroller.setOnClickListener { closePicker() }
 		val scrollParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
 		scrollParams.topMargin = (8 * density).toInt()
 		addView(scroller, scrollParams)
+
+		// The picker sits between the messages and the field, the way the approved drawing has it:
+		// it takes its room from the message list above it, so nothing is covered up.
+		val sheet = buildPicker()
+		picker = sheet
+		gridBuilt = false
+		val sheetParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+		sheetParams.topMargin = (6 * density).toInt()
+		addView(sheet, sheetParams)
 
 		val row = LinearLayout(context)
 		row.orientation = HORIZONTAL
@@ -2809,8 +3055,24 @@ internal class PanelView(
 		})
 		field = input
 
-		// The field takes the width the Send button leaves, with nothing between them.
+		// The field takes the width the buttons leave: the smiley opens the picker, Send sends.
 		row.addView(input, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+		val faces = TextView(context)
+		faces.text = "\u263A"
+		faces.gravity = Gravity.CENTER
+		faces.setTextColor(style.text)
+		faces.textSize = 19f
+		faces.background = GradientDrawable().apply {
+			cornerRadius = 14f * density
+			setColor(0xFF35407A.toInt())
+		}
+		faces.setOnClickListener { togglePicker() }
+		smiley = faces
+		val facesParams = LayoutParams((38 * density).toInt(), (36 * density).toInt())
+		facesParams.leftMargin = (6 * density).toInt()
+		facesParams.rightMargin = (6 * density).toInt()
+		row.addView(faces, facesParams)
 
 		val button = TextView(context)
 		button.text = "Send"
@@ -2950,6 +3212,461 @@ internal class PanelView(
 	fun setSendAvailable(value: Boolean) {
 		sendReady = value
 		warning?.visibility = if (value) View.GONE else View.VISIBLE
+	}
+
+	/** A dp value in pixels. */
+	private fun dp(value: Number): Int = (value.toFloat() * density).toInt()
+
+	/**
+	 * The picker: a search box, the Emojis / Stickers switch, and a six-across grid of tiles.
+	 *
+	 * Nothing in it is filled in until the sheet is opened, and the grid is rebuilt only when it is
+	 * opened, when the tab or the search changes, or when the script sends a new list - so a hundred
+	 * pictures are not rebuilt every time a message arrives.
+	 */
+	private fun buildPicker(): LinearLayout {
+		val sheet = LinearLayout(context)
+		sheet.orientation = VERTICAL
+		sheet.visibility = View.GONE
+
+		val card = LinearLayout(context)
+		card.orientation = VERTICAL
+		card.background = GradientDrawable().apply {
+			cornerRadius = 18f * density
+			setColor(0xF21A1B1F.toInt())
+			setStroke(dp(1), 0x33FFFFFF)
+		}
+		card.setPadding(dp(8), dp(8), dp(8), dp(6))
+
+		val box = EditText(context)
+		box.hint = "Search"
+		box.setTextColor(style.text)
+		box.setHintTextColor(0x77FFFFFF)
+		box.textSize = 12f
+		box.inputType = InputType.TYPE_CLASS_TEXT
+		box.background = GradientDrawable().apply {
+			cornerRadius = 12f * density
+			setColor(0x1FFFFFFF)
+		}
+		box.setPadding(dp(10), dp(4), dp(10), dp(4))
+		box.addTextChangedListener(object : TextWatcher {
+			override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
+
+			override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {}
+
+			override fun afterTextChanged(text: Editable?) {
+				fillGrid()
+			}
+		})
+		box.setOnTouchListener { _, event ->
+			if (event.actionMasked == MotionEvent.ACTION_DOWN) onFocus(true)
+			false
+		}
+		box.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+			if (!hasFocus) onFocus(false)
+		}
+		search = box
+
+		// The search box and the X share a line: the X closes the card, the same as tapping outside.
+		val top = LinearLayout(context)
+		top.orientation = HORIZONTAL
+		top.gravity = Gravity.CENTER_VERTICAL
+		top.addView(box, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+		val shut = TextView(context)
+		shut.text = "\u2715"
+		shut.gravity = Gravity.CENTER
+		shut.setTextColor(0xCCFFFFFF.toInt())
+		shut.textSize = 14f
+		shut.setPadding(dp(8), dp(6), dp(4), dp(6))
+		shut.setOnClickListener { closePicker() }
+		val shutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+		shutParams.leftMargin = dp(4)
+		top.addView(shut, shutParams)
+		card.addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+		// The switch: one pill, two halves, the chosen half lit.
+		val holder = LinearLayout(context)
+		holder.orientation = HORIZONTAL
+		holder.background = GradientDrawable().apply {
+			cornerRadius = 999f
+			setColor(0x22FFFFFF)
+		}
+		val emojis = pillButton("Emojis")
+		val stickers = pillButton("Stickers")
+		emojis.setOnClickListener {
+			pickerTab = "emojis"
+			paintPills()
+			fillGrid()
+			onPicker("emojis")
+		}
+		stickers.setOnClickListener {
+			pickerTab = "stickers"
+			paintPills()
+			fillGrid()
+			// The sticker list is only ever built when this tab is opened.
+			onPicker("stickers")
+		}
+		pillEmojis = emojis
+		pillStickers = stickers
+		holder.addView(emojis, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+		holder.addView(stickers, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+		val holderParams = LayoutParams(dp(136), LayoutParams.WRAP_CONTENT)
+		holderParams.gravity = Gravity.CENTER_HORIZONTAL
+		holderParams.topMargin = dp(5)
+		card.addView(holder, holderParams)
+
+		// The server filter: All, then every server he is in, scrolling sideways.
+		val filters = HorizontalScrollView(context)
+		filters.isHorizontalScrollBarEnabled = false
+		val row = LinearLayout(context)
+		row.orientation = HORIZONTAL
+		filters.addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+		chips = row
+		val filtersParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+		filtersParams.topMargin = dp(5)
+		card.addView(filters, filtersParams)
+
+		val scroller = ScrollView(context)
+		val tiles = LinearLayout(context)
+		tiles.orientation = VERTICAL
+		scroller.addView(tiles)
+		grid = tiles
+		gridScroll = scroller
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+			scroller.setOnScrollChangeListener { _, _, _, _, _ -> loadVisibleTiles() }
+		}
+		// Two rows of tiles, the height the approved drawing gives the grid; the rest scroll.
+		val scrollerParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(68))
+		scrollerParams.topMargin = dp(5)
+		card.addView(scroller, scrollerParams)
+
+		val caption = TextView(context)
+		caption.text = "tap to send"
+		caption.gravity = Gravity.CENTER
+		caption.setTextColor(0x77FFFFFF)
+		caption.textSize = 11f
+		val captionParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+		captionParams.topMargin = dp(3)
+		card.addView(caption, captionParams)
+
+		sheet.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+		paintPills()
+		return sheet
+	}
+
+	private fun pillButton(label: String): TextView {
+		val view = TextView(context)
+		view.text = label
+		view.gravity = Gravity.CENTER
+		view.textSize = 12f
+		view.typeface = Typeface.DEFAULT_BOLD
+		view.setPadding(0, dp(5), 0, dp(5))
+		return view
+	}
+
+	private fun paintPills() {
+		val emojis = pickerTab == "emojis"
+		pillEmojis?.let {
+			it.background = GradientDrawable().apply {
+				cornerRadius = 999f
+				setColor(if (emojis) 0x4DFFFFFF else 0x00000000)
+			}
+			it.setTextColor(if (emojis) 0xFFFFFFFF.toInt() else 0x99FFFFFF.toInt())
+		}
+		pillStickers?.let {
+			it.background = GradientDrawable().apply {
+				cornerRadius = 999f
+				setColor(if (emojis) 0x00000000 else 0x4DFFFFFF)
+			}
+			it.setTextColor(if (emojis) 0x99FFFFFF.toInt() else 0xFFFFFFFF.toInt())
+		}
+	}
+
+	/** A new list from the script, or the same one again. */
+	fun setExpressions(
+		emojis: List<Expression>,
+		stickers: List<Expression>,
+		guilds: List<Guild>,
+		loadingNow: Boolean = false,
+	) {
+		listsArrived = true
+		if (emojis == pickerEmojis && stickers == pickerStickers && guilds == pickerGuilds && loadingNow == loading) return
+		pickerEmojis = emojis
+		pickerStickers = stickers
+		pickerGuilds = guilds
+		loading = loadingNow
+		if (pickerGuild.isNotEmpty() && guilds.none { it.id == pickerGuild }) pickerGuild = ""
+		// The lists arrive in batches, so a rebuild per batch would rebuild the grid a dozen times
+		// in a row: one rebuild at a time is enough to watch them fill in.
+		if (gridBuilt && !refreshPending) {
+			refreshPending = true
+			postDelayed({
+				refreshPending = false
+				fillGrid()
+			}, 200)
+		}
+	}
+
+	private fun togglePicker() {
+		val sheet = picker ?: return
+		if (sheet.visibility == View.VISIBLE) closePicker() else openPicker()
+	}
+
+	private fun openPicker() {
+		val sheet = picker ?: return
+		if (!gridBuilt) {
+			gridBuilt = true
+			paintPills()
+			fillGrid()
+		}
+		// The lists are the script's to build: this asks for the tab on screen, and they arrive in
+		// batches on their own push if what is held is empty or stale. Asking is free - the script
+		// reads the number out of the state it already asks for.
+		onPicker(pickerTab)
+		// The keyboard would sit on top of the sheet, so it goes before the sheet comes up.
+		dropKeyboard()
+		sheet.visibility = View.VISIBLE
+		sheet.post {
+			sheet.translationY = sheet.height.toFloat()
+			sheet.alpha = 0.6f
+			sheet.animate().translationY(0f).alpha(1f).setDuration(170).start()
+		}
+	}
+
+	private fun closePicker() {
+		val sheet = picker ?: return
+		if (sheet.visibility != View.VISIBLE) return
+		sheet.animate()
+			.translationY(sheet.height.toFloat())
+			.alpha(0.4f)
+			.setDuration(130)
+			.withEndAction {
+				sheet.visibility = View.GONE
+				sheet.translationY = 0f
+				sheet.alpha = 1f
+			}
+			.start()
+	}
+
+	/** The filter row for the tab on screen: All, then every server, with how much each holds. */
+	private fun paintChips() {
+		val row = chips ?: return
+		row.removeAllViews()
+		val all = if (pickerTab == "stickers") pickerStickers else pickerEmojis
+		for (choice in guildChips(all, pickerGuilds)) {
+			val picked = choice.id == pickerGuild
+			val chip = LinearLayout(context)
+			chip.orientation = HORIZONTAL
+			chip.gravity = Gravity.CENTER_VERTICAL
+			chip.setPadding(dp(5), dp(2), dp(9), dp(2))
+			chip.background = GradientDrawable().apply {
+				cornerRadius = 999f
+				setColor(if (picked) 0x66FFFFFF else 0x22FFFFFF)
+			}
+
+			// The server's own picture, or its initial in the same circle, so the row does not jump.
+			val face = AvatarView(context)
+			face.setLabel(initialsOf(choice.name))
+			loadGuildIcon(choice.icon, face)
+			chip.addView(face, LayoutParams(dp(14), dp(14)))
+
+			val label = TextView(context)
+			label.text = if (choice.id.isEmpty()) choice.name else "${choice.name}  ${choice.count}"
+			label.textSize = 11f
+			label.maxLines = 1
+			label.setTextColor(if (picked) 0xFFFFFFFF.toInt() else 0xCCFFFFFF.toInt())
+			val labelParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+			labelParams.leftMargin = dp(5)
+			chip.addView(label, labelParams)
+
+			chip.setOnClickListener {
+				pickerGuild = choice.id
+				paintChips()
+				fillGrid()
+			}
+			val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+			params.rightMargin = dp(6)
+			row.addView(chip, params)
+		}
+	}
+
+	/** The grid for the tab, the server and the search as they are right now. */
+	private fun fillGrid() {
+		val host = grid ?: return
+		host.removeAllViews()
+		paintChips()
+		val query = search?.text?.toString()?.trim().orEmpty()
+		val all = if (pickerTab == "stickers") pickerStickers else pickerEmojis
+		val shown = shownExpressions(all, pickerGuild, query)
+		if (shown.isEmpty()) {
+			val empty = TextView(context)
+			empty.text = when {
+				all.isEmpty() && !listsArrived -> "Loading from your servers\u2026"
+				all.isEmpty() -> "Nothing from your servers yet"
+				pickerGuild.isNotEmpty() -> "Nothing in this server"
+				else -> "Nothing matches"
+			}
+			empty.setTextColor(0x88FFFFFF.toInt())
+			empty.textSize = 12f
+			empty.gravity = Gravity.CENTER
+			host.addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, dp(60)))
+			return
+		}
+		// Grouped by server in the All view, so a tile says where it comes from; a server he has
+		// narrowed to needs no header, because every tile in the grid is that server's.
+		for (group in pickerGroups(all, pickerGuilds, pickerGuild, query)) {
+			if (pickerGuild.isEmpty()) {
+				host.addView(groupHeader(group), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+			}
+			var line: LinearLayout? = null
+			for ((index, item) in group.tiles.withIndex()) {
+				if (index % PICKER_COLUMNS == 0) {
+					val next = LinearLayout(context)
+					next.orientation = HORIZONTAL
+					host.addView(next, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+					line = next
+				}
+				line?.addView(tile(item), LayoutParams(0, dp(34), 1f))
+			}
+		}
+		if (loading) {
+			val more = TextView(context)
+			more.text = "Loading the rest\u2026"
+			more.gravity = Gravity.CENTER
+			more.setTextColor(0x77FFFFFF.toInt())
+			more.textSize = 11f
+			host.addView(more, LayoutParams(LayoutParams.MATCH_PARENT, dp(26)))
+		}
+		host.post { loadVisibleTiles() }
+	}
+
+	/** A server's picture, fetched once and kept. */
+	private fun loadGuildIcon(url: String, view: AvatarView) {
+		if (url.isEmpty()) return
+		val ready = Pictures.cached(url)
+		if (ready != null) {
+			view.setPicture(ready)
+			return
+		}
+		Pictures.load(
+			url,
+			failedNow = {
+				// The circle keeps its initial, and the log says which picture did not come.
+				if (iconFailures.add(url)) Overlay.note("a server icon did not load: ${hostOf(url)}")
+			},
+		) { bitmap -> view.setPicture(bitmap) }
+	}
+
+	/** The line above a server's run of tiles in the All view: its picture, its name, its count. */
+	private fun groupHeader(group: PickerGroup): View {
+		val row = LinearLayout(context)
+		row.orientation = HORIZONTAL
+		row.gravity = Gravity.CENTER_VERTICAL
+		row.setPadding(dp(2), dp(5), dp(2), dp(1))
+
+		val face = AvatarView(context)
+		face.setLabel(initialsOf(group.name))
+		loadGuildIcon(group.icon, face)
+		row.addView(face, LayoutParams(dp(16), dp(16)))
+
+		val name = TextView(context)
+		name.text = group.name
+		name.setTextColor(0xAAFFFFFF.toInt())
+		name.textSize = 11f
+		name.typeface = Typeface.DEFAULT_BOLD
+		name.maxLines = 1
+		val nameParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+		nameParams.leftMargin = dp(6)
+		row.addView(name, nameParams)
+
+		val count = TextView(context)
+		count.text = group.count.toString()
+		count.setTextColor(0x77FFFFFF.toInt())
+		count.textSize = 11f
+		row.addView(count, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+		return row
+	}
+
+	/**
+	 * Fetches the pictures for the rows on screen, and the row either side of them.
+	 *
+	 * Every tile keeps the url it wants in its tag, so a row that scrolls in asks for its pictures
+	 * then and a row that scrolls away costs nothing.
+	 */
+	private fun loadVisibleTiles() {
+		val host = grid ?: return
+		val scroller = gridScroll ?: return
+		val top = scroller.scrollY
+		val bottom = top + scroller.height
+		for (index in 0 until host.childCount) {
+			val child = host.getChildAt(index)
+			if (child.bottom < top - child.height || child.top > bottom + child.height) continue
+			val line = child as? LinearLayout ?: continue
+			for (cell in 0 until line.childCount) {
+				val holder = line.getChildAt(cell) as? FrameLayout ?: continue
+				val picture = holder.getChildAt(0) as? ImageView ?: continue
+				val url = holder.tag as? String ?: continue
+				if (url.isEmpty() || picture.tag == "asked") continue
+				picture.tag = "asked"
+				val ready = Pictures.cached(url)
+				if (ready != null) {
+					picture.setImageBitmap(ready)
+					continue
+				}
+				Pictures.load(url) { bitmap ->
+					picture.setImageBitmap(bitmap)
+					picture.requestLayout()
+				}
+			}
+		}
+	}
+
+	/**
+	 * One tile: the picture, a ring while the finger is on it, and the tap that sends it.
+	 *
+	 * A tile sends at once, with no draft step, so the ring is only the finger's answer and the
+	 * sheet closes on the way out.
+	 */
+	private fun tile(item: Expression): View {
+		val holder = FrameLayout(context)
+		val plain = GradientDrawable().apply {
+			cornerRadius = 12f * density
+			// A quiet square, so a tile whose picture is still coming looks like a tile and not
+			// like a hole in the grid.
+			setColor(0x14FFFFFF)
+		}
+		val ring = GradientDrawable().apply {
+			cornerRadius = 12f * density
+			setColor(0x33FFFFFF)
+			setStroke(dp(2), 0xFF5865F2.toInt())
+		}
+		holder.background = plain
+
+		val picture = ImageView(context)
+		picture.scaleType = ImageView.ScaleType.FIT_CENTER
+		picture.setPadding(dp(6), dp(6), dp(6), dp(6))
+		holder.addView(
+			picture,
+			FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+		)
+
+		// The picture is fetched when the row scrolls into view, not when the grid is built: a
+		// server with two hundred emoji would otherwise ask the network for all of them at once.
+		holder.tag = item.picture
+
+		holder.setOnTouchListener { _, event ->
+			when (event.actionMasked) {
+				MotionEvent.ACTION_DOWN -> holder.background = ring
+				MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> holder.background = plain
+			}
+			false
+		}
+		holder.setOnClickListener {
+			// The send text is made here, on the tap, rather than for every tile in every server.
+			closePicker()
+			onSend(item.sendText())
+		}
+		return holder
 	}
 
 	private fun submit() {
@@ -3277,9 +3994,20 @@ internal class AvatarView(context: Context) : View(context) {
     private val rect = RectF()
     private val clip = Path()
     private var picture: Bitmap? = null
+    private var label: String = ""
+    private val letter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        textAlign = Paint.Align.CENTER
+    }
 
     fun setPicture(bitmap: Bitmap?) {
         picture = bitmap
+        invalidate()
+    }
+
+    /** One letter to stand for a server that has no picture, so the circle is never blank. */
+    fun setLabel(text: String) {
+        label = text
         invalidate()
     }
 
@@ -3297,6 +4025,10 @@ internal class AvatarView(context: Context) : View(context) {
         if (current != null) {
             val source = Rect(0, 0, current.width, current.height)
             canvas.drawBitmap(current, source, rect, paint)
+        } else if (label.isNotEmpty()) {
+            letter.textSize = height * 0.46f
+            val baseline = height / 2f - (letter.descent() + letter.ascent()) / 2f
+            canvas.drawText(label, width / 2f, baseline, letter)
         } else {
             canvas.drawCircle(width / 2f, height * 0.38f, width * 0.16f, fallbackMark)
             canvas.drawOval(RectF(width * 0.24f, height * 0.60f, width * 0.76f, height * 0.95f), fallbackMark)

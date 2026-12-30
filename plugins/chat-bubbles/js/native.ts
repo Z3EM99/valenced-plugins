@@ -15,6 +15,10 @@ export interface Snapshot {
 	sizeDp: number
 	badge: boolean
 	error: string | null
+	/** Bumped by the native half when the picker opens and wants fresh lists. */
+	pickerRequest?: number
+	/** The tab it wants: "emojis" or "stickers". A tab is only ever built when it is asked for. */
+	pickerTab?: string
 }
 
 /**
