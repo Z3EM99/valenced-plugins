@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "com.z3em99.test",
+  "name": "test",
+  "description": "Draws a bubble behind each message, in the colour, corner radius and border you pick.",
+  "author": "Z3EM_EGY",
+  "icon": "PaintPaletteIcon",
+  "version": "1.0.0",
+  "dependencies": {
+    "valenced.api": {
+      "version": ">=1"
+    },
+    "discord": {
+      "version": ">=358.15"
+    }
+  },
+  "dist": {
+    "script": "index.js",
+    "android": {
+      "path": "plugin.jar",
+      "class": "com.z3em99.test.TestPlugin"
+    }
+  }
+}
