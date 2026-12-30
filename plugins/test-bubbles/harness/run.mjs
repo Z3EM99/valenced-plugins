@@ -154,6 +154,7 @@ const Stores = {
 				g3: {
 					id: 'g3',
 					name: 'Empty Server',
+					icon: 'a_animatedhash',
 					emojis: [],
 					stickers: [{ id: '999999999999999999', name: 'guildcat', format_type: 1, available: true }],
 				},
@@ -310,8 +311,16 @@ const firstBatch = emojiBatches[0]
 if (firstBatch.replace !== true) throw new Error('the first batch does not start a new list')
 if (!Array.isArray(firstBatch.items) || firstBatch.items.length === 0) throw new Error('the first batch carries no tiles')
 if (!Array.isArray(firstBatch.guilds) || firstBatch.guilds.length !== 3) throw new Error('the servers did not come with the first batch')
-if (firstBatch.guilds.find((guild) => guild.id === 'g1')?.icon?.includes('/icons/g1/') !== true) {
-	throw new Error('a server did not come with its picture')
+// a server's picture is built from its icon hash; one with no hash sends nothing and draws its initial
+const g1Icon = firstBatch.guilds.find((guild) => guild.id === 'g1')?.icon
+if (g1Icon !== 'https://cdn.discordapp.com/icons/g1/abc123.png?size=64') {
+	throw new Error(`a server with an icon hash sent: ${g1Icon}`)
+}
+const g2Icon = firstBatch.guilds.find((guild) => guild.id === 'g2')?.icon
+if (g2Icon !== '') throw new Error(`a server with no icon hash sent: ${g2Icon}`)
+const g3Icon = firstBatch.guilds.find((guild) => guild.id === 'g3')?.icon
+if (g3Icon !== 'https://cdn.discordapp.com/icons/g3/a_animatedhash.gif?size=64') {
+	throw new Error(`an animated server icon sent: ${g3Icon}`)
 }
 // a tile is a tuple: server, id, name, flag - the urls are the native half's to build
 const tuple = firstBatch.items.find((item) => item[2] === 'catjam')

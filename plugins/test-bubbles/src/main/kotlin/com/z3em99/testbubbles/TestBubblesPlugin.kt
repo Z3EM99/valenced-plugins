@@ -2690,38 +2690,45 @@ internal fun guildsOf(array: JSONArray?): List<Guild> {
 
 /** Pictures the panel draws: fetched once, kept, and handed back on the main thread. */
 internal object Pictures {
-    // Keyed by url with a byte budget rather than a count: a chat with pictures in it throws away
-    // more than a twenty-four slot ring can hold, and a ring dropped what it had just fetched every
-    // time a message came in, which on mobile data is a lot of downloading for nothing.
-    private val cache = object : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
+    // Kept by url with a byte budget: a scroll back up, a tab switch or a second open draws what is
+    // already in hand instead of asking the network again. Twenty-four megabytes holds a full grid
+    // of emoji and the server icons beside them, which is what he actually looks at.
+    private val cache = LruStore<Bitmap>(24 * 1024 * 1024) { it.byteCount }
     private val loading = java.util.Collections.synchronizedSet(HashSet<String>())
-    private val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+    // Six at a time: enough that a screenful arrives together, few enough that the phone's
+    // connection is not flooded and the panel stays responsive.
+    private val pool = BoundedPool(6)
     private val main = Handler(Looper.getMainLooper())
+    // A url that just failed is not asked again for a minute: a broken picture would otherwise be
+    // retried three times every time a row scrolled back into view.
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    fun cached(url: String): Bitmap? = try {
-        cache.get(url)
-    } catch (t: Throwable) {
-        null
-    }
+    fun cached(url: String): Bitmap? = cache.get(url)
 
-    fun load(url: String, ready: (Bitmap) -> Unit) {
+    /** The most downloads that ever ran at once, for the log. */
+    val peakDownloads: Int get() = pool.highest
+
+    fun load(url: String, failedNow: (() -> Unit)? = null, ready: (Bitmap) -> Unit) {
         cached(url)?.let {
             ready(it)
             return
         }
+        val failedAt = failed[url]
+        if (failedAt != null && System.currentTimeMillis() - failedAt < 60_000L) {
+            failedNow?.invoke()
+            return
+        }
         if (!loading.add(url)) return
-        pool.execute {
+        pool.submit {
             val bitmap = fetch(url)
             loading.remove(url)
             if (bitmap != null) {
-                try {
-                    cache.put(url, bitmap)
-                } catch (t: Throwable) {
-                    // A cache that refuses is no reason to lose the picture.
-                }
+                cache.put(url, bitmap)
+                failed.remove(url)
                 main.post { ready(bitmap) }
+            } else {
+                failed[url] = System.currentTimeMillis()
+                main.post { failedNow?.invoke() }
             }
         }
     }
@@ -2818,6 +2825,7 @@ internal class PanelView(
 	private var listsArrived = false
 	private var loading = false
 	private var refreshPending = false
+	private val iconFailures = HashSet<String>()
 
 	init {
 		orientation = VERTICAL
@@ -3540,7 +3548,13 @@ internal class PanelView(
 			view.setPicture(ready)
 			return
 		}
-		Pictures.load(url) { bitmap -> view.setPicture(bitmap) }
+		Pictures.load(
+			url,
+			failedNow = {
+				// The circle keeps its initial, and the log says which picture did not come.
+				if (iconFailures.add(url)) Overlay.note("a server icon did not load: ${hostOf(url)}")
+			},
+		) { bitmap -> view.setPicture(bitmap) }
 	}
 
 	/** The line above a server's run of tiles in the All view: its picture, its name, its count. */
@@ -3617,7 +3631,9 @@ internal class PanelView(
 		val holder = FrameLayout(context)
 		val plain = GradientDrawable().apply {
 			cornerRadius = 12f * density
-			setColor(0x00000000)
+			// A quiet square, so a tile whose picture is still coming looks like a tile and not
+			// like a hole in the grid.
+			setColor(0x14FFFFFF)
 		}
 		val ring = GradientDrawable().apply {
 			cornerRadius = 12f * density

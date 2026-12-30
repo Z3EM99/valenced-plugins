@@ -146,3 +146,90 @@ internal fun pickerGroups(
 	byGuild[""]?.let { out.add(PickerGroup("", "No server", "", it.size, it)) }
 	return out
 }
+
+/**
+ * A fixed set of workers for picture downloads.
+ *
+ * A grid of tiles can want two hundred pictures at once, and two hundred connections at once is
+ * slower than six and much worse for the phone. The pool keeps the number in flight at [limit], and
+ * remembers the highest it ever reached so the harness can prove the limit holds.
+ */
+internal class BoundedPool(val limit: Int) {
+	// Daemon threads: a pool that is idle must never be the reason a process stays up.
+	private val workers = java.util.concurrent.Executors.newFixedThreadPool(limit) { task ->
+		Thread(task, "pictures").apply { isDaemon = true }
+	}
+	private val inFlight = java.util.concurrent.atomic.AtomicInteger(0)
+	private val peak = java.util.concurrent.atomic.AtomicInteger(0)
+
+	/** How many are running right now. */
+	val running: Int get() = inFlight.get()
+
+	/** The most that ever ran at once. */
+	val highest: Int get() = peak.get()
+
+	/** How many are waiting for a worker. */
+	private val waiting = java.util.concurrent.atomic.AtomicInteger(0)
+
+	val queued: Int get() = waiting.get()
+
+	fun submit(task: () -> Unit) {
+		waiting.incrementAndGet()
+		workers.execute {
+			waiting.decrementAndGet()
+			// Counted here, when a worker actually starts: counting at submit would count the queue
+			// and the limit would never look held.
+			val now = inFlight.incrementAndGet()
+			peak.updateAndGet { if (now > it) now else it }
+			try {
+				task()
+			} finally {
+				inFlight.decrementAndGet()
+			}
+		}
+	}
+}
+
+/**
+ * A least-recently-used store with a size budget.
+ *
+ * Pictures are kept by url, so a scroll back up, a tab switch or a second open draws what is already
+ * in hand instead of asking the network again. The budget is what stops a long browse from holding
+ * every picture the phone has seen.
+ */
+internal class LruStore<V>(private val budget: Int, private val weigh: (V) -> Int = { 1 }) {
+	private val entries = LinkedHashMap<String, V>(64, 0.75f, true)
+	private var held = 0
+
+	val weight: Int get() = synchronized(this) { held }
+	val size: Int get() = synchronized(this) { entries.size }
+
+	fun get(key: String): V? = synchronized(this) {
+		try {
+			entries[key]
+		} catch (t: Throwable) {
+			null
+		}
+	}
+
+	fun put(key: String, value: V) {
+		synchronized(this) {
+			entries.remove(key)?.let { held -= weigh(it) }
+			entries[key] = value
+			held += weigh(value)
+			val iterator = entries.entries.iterator()
+			while (held > budget && iterator.hasNext()) {
+				val oldest = iterator.next()
+				held -= weigh(oldest.value)
+				iterator.remove()
+			}
+		}
+	}
+
+	fun clear() {
+		synchronized(this) {
+			entries.clear()
+			held = 0
+		}
+	}
+}

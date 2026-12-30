@@ -102,6 +102,43 @@ fun main() {
 	check("search can empty the grid", pickerGroups(emojis, guilds, "", "zzz").isEmpty())
 	check("a picked server with a search keeps only matches", pickerGroups(emojis, guilds, "g1", "pep").first().tiles.map { it.id } == listOf("1"))
 
+	// ---- the picture loader: a bounded pool, and a store that answers a second pass
+	val pool = BoundedPool(6)
+	val done = java.util.concurrent.atomic.AtomicInteger(0)
+	for (i in 0 until 60) {
+		pool.submit {
+			Thread.sleep(5)
+			done.incrementAndGet()
+		}
+	}
+	val until = System.currentTimeMillis() + 5000
+	while (done.get() < 60 && System.currentTimeMillis() < until) Thread.sleep(5)
+	check("every queued download ran", done.get() == 60)
+	check("the pool never went past its limit", pool.highest <= 6)
+	check("the pool did use its limit", pool.highest >= 2)
+
+	val store = LruStore<String>(budget = 10_000) { it.length }
+	var downloads = 0
+	fun picture(url: String): String {
+		store.get(url)?.let { return it }
+		downloads += 1
+		val value = "picture:$url"
+		store.put(url, value)
+		return value
+	}
+	val urls = (1..40).map { "https://cdn.example/$it.png" }
+	for (url in urls) picture(url)
+	val firstPass = downloads
+	for (url in urls) picture(url)
+	check("the first pass downloaded each picture once", firstPass == 40)
+	check("a second pass downloads nothing", downloads == firstPass)
+	check("the store kept every picture", store.size == 40)
+
+	val small = LruStore<String>(budget = 10) { it.length }
+	for (i in 1..40) small.put("key$i", "0123456789")
+	check("the store evicts past its budget", small.weight <= 10 && small.size < 40)
+	check("the store keeps the newest and drops the oldest", small.get("key40") != null && small.get("key1") == null)
+
 	println(if (failures == 0) "picker logic: all checks passed" else "picker logic: $failures failed")
-	if (failures != 0) kotlin.system.exitProcess(1)
+	kotlin.system.exitProcess(if (failures == 0) 0 else 1)
 }

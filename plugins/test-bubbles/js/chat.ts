@@ -819,9 +819,15 @@ function allStickers(): { list: Any[]; from: string } {
 	return { list: found, from: found.length > 0 ? tried[tried.length - 1] : `nothing answered: ${tried.join(', ')}` }
 }
 
-/** A server's own picture, built from the icon hash Discord keeps on the guild. */
+/**
+ * A server's own picture, built from the icon hash Discord keeps on the guild.
+ *
+ * The hash is `icon` on every build so far, and `iconHash` on a few: both are read, because a
+ * server with a picture that falls back to its initial is the one thing that looks broken. A server
+ * with no hash at all has no picture, and the panel draws its initial.
+ */
 function guildIcon(guildId: string, guild: Any): string {
-	const hash = String(guild?.icon ?? '')
+	const hash = String(guild?.icon ?? guild?.iconHash ?? '')
 	if (!hash) return ''
 	return `https://cdn.discordapp.com/icons/${guildId}/${hash}.${hash.startsWith('a_') ? 'gif' : 'png'}?size=64`
 }
@@ -864,6 +870,8 @@ export async function pushPickerTab(tab: string): Promise<void> {
 	let batch: unknown[][] = []
 	let first = true
 	let sent = 0
+	let withIcon = 0
+	let withoutIcon = 0
 	const flush = async (done: boolean): Promise<void> => {
 		await call('pushChat', [
 			JSON.stringify({
@@ -909,8 +917,13 @@ export async function pushPickerTab(tab: string): Promise<void> {
 		}
 	}
 	await flush(true)
+	for (const guild of guildRows) {
+		if (guild.icon) withIcon += 1
+		else withoutIcon += 1
+	}
 	log(
-		`the ${tab} tab sent ${sent} tiles from ${guildRows.length} servers in ${Date.now() - started}ms` +
+		`the ${tab} tab sent ${sent} tiles from ${guildRows.length} servers in ${Date.now() - started}ms ` +
+			`(${withIcon} servers with a picture, ${withoutIcon} with no picture hash)` +
 			(wantStickers ? ` (stickers: ${stickers.from})` : ''),
 	)
 }

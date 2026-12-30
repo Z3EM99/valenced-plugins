@@ -136,6 +136,27 @@ rows on screen (plus one either side) when the grid is filled and on every scrol
 - The card is trimmed a little (smaller paddings, a 68dp grid window) to leave the message list room
   above it, since the panel is a fixed height.
 
+## 1.0.6: pictures that arrive, and server icons that load
+
+- **The loader** is a bounded pool of six workers (`BoundedPool`), so a screenful of tiles arrives
+  together and two hundred of them never open two hundred connections. It counts what is running,
+  not what is queued, and remembers the highest it ever reached.
+- **The cache** is an LRU store with a 24MB budget (`LruStore`), keyed by url, so a scroll back up, a
+  tab switch or a second open draws what is already in hand. Emoji and server icons share it.
+- **A failed url is remembered for a minute**, so a broken picture is not retried three times every
+  time its row scrolls back into view.
+- **A tile is never blank**: it draws a quiet rounded square at once, and the picture swaps in when it
+  lands.
+- **Server icons** are fetched the moment the card opens, before the tiles, because the chip row is
+  the first thing he sees. `loadGuildIcon` now reports a failure once per url into the log, and the
+  script reads the icon hash from `guild.icon` or `guild.iconHash`, builds the cdn url (`.gif` when
+  the hash starts `a_`), and logs how many servers came with a picture and how many had no hash at
+  all.
+
+`BoundedPool` and `LruStore` are plain Kotlin with no Android in them, and `check/PickerLogicCheck.kt`
+proves the pool never runs more than its limit, that a second pass over the same urls downloads
+nothing, and that the store evicts past its budget.
+
 ## Building
 
     npm install esbuild
