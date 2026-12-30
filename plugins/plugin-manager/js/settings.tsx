@@ -5,9 +5,11 @@
 import Page from '@valenced/components/Page'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
+import { ScrollView } from 'react-native'
 import { check, openRemove, openUpdates } from './flow'
 import { iconName } from './icons'
 import { copyLog, log } from './log'
+import { usable } from './live'
 import { bind, update, useSettings } from './store'
 import type { PluginApi } from '@valenced/plugins/types'
 import type { Settings } from './store'
@@ -69,62 +71,93 @@ const SWITCHES: Array<{
 	},
 ]
 
+/** Room under the last row, so it clears the navigation bar and the gesture area. */
+const BOTTOM_ROOM = 72
+
+/**
+ * The plugin's page.
+ *
+ * The app's page does not scroll by itself, so the rows sit in a scroll view of their own, with
+ * room under them: without it the rows past the fold cannot be reached at all. Everything the page
+ * needs from the app is read while it is being drawn, never while the script loads, and nothing the
+ * app does not actually have is drawn.
+ */
 export default function SettingsComponent({
 	api,
 }: {
 	api: PluginApi<{ jsonStorage: Settings }>
 }) {
 	if (api?.jsonStorage) bind(api.jsonStorage)
-	// Read here, not while the script loads: a client that is not ready yet must not break it.
-	const { Stack, TableRow, TableRowGroup, TableSwitchRow } = (Design ?? {}) as any
-	if (!Stack || !TableRowGroup || !TableSwitchRow || !TableRow) {
-		log('the settings page could not find the settings rows, so it draws nothing')
-		return null
-	}
 	const current = useSettings()
 
-	return (
-		<Page>
-			<Stack spacing={24}>
-				<TableRowGroup>
-					{SWITCHES.map(row => {
-						const name = iconName(row.icon)
-						return (
-						<TableSwitchRow
-							key={row.key}
-							icon={name ? <TableRowAssetIcon name={name} /> : undefined}
-							label={row.title}
-							subLabel={row.description}
-							value={Boolean(current[row.key])}
-							onValueChange={value =>
-								update({ [row.key]: value } as Partial<Settings>)
-							}
-						/>
-						)
-					})}
-				</TableRowGroup>
+	const design = (Design ?? {}) as Record<string, unknown>
+	const PageView = usable(Page)
+	const Icon = usable(TableRowAssetIcon)
+	const Scroll = usable(ScrollView)
+	const Stack = usable(design.Stack)
+	const TableRow = usable(design.TableRow)
+	const TableRowGroup = usable(design.TableRowGroup)
+	const TableSwitchRow = usable(design.TableSwitchRow)
 
-				<TableRowGroup>
-					<TableRow
-						icon={<TableRowAssetIcon name="RetryIcon" />}
-						label="Check now"
-						subLabel="Looks through every plugin you have"
-						onPress={() => void check(true)}
+	if (!PageView || !Stack || !TableRow || !TableRowGroup || !TableSwitchRow) {
+		log('the settings page could not find the app rows, so it draws nothing')
+		return null
+	}
+
+	const icon = (names: string[]) => {
+		const name = iconName(names)
+		return name && Icon ? <Icon name={name} /> : undefined
+	}
+
+	const rows = (
+		<Stack spacing={24}>
+			<TableRowGroup>
+				{SWITCHES.map(row => (
+					<TableSwitchRow
+						key={row.key}
+						icon={icon(row.icon)}
+						label={row.title}
+						subLabel={row.description}
+						value={Boolean(current[row.key])}
+						onValueChange={value =>
+							update({ [row.key]: value } as Partial<Settings>)
+						}
 					/>
-					<TableRow
-						icon={<TableRowAssetIcon name="DownloadIcon" />}
-						label="Update what is waiting"
-						subLabel="Opens the list of updates"
-						onPress={() => openUpdates()}
-					/>
-					<TableRow
-						icon={<TableRowAssetIcon name="CopyIcon" />}
-						label="Copy log"
-						subLabel="Puts the plugin's recent lines on the clipboard"
-						onPress={copyLog}
-					/>
-				</TableRowGroup>
-			</Stack>
-		</Page>
+				))}
+			</TableRowGroup>
+
+			<TableRowGroup title="Tools">
+				<TableRow
+					icon={icon(['RetryIcon', 'RefreshIcon'])}
+					label="Check now"
+					subLabel="Looks through every plugin you have"
+					onPress={() => void check(true)}
+				/>
+				<TableRow
+					icon={icon(['DownloadIcon'])}
+					label="Update what is waiting"
+					subLabel="Opens the list of updates"
+					onPress={() => openUpdates()}
+				/>
+				<TableRow
+					icon={icon(['CopyIcon'])}
+					label="Copy log"
+					subLabel="Puts the plugin's recent lines on the clipboard"
+					onPress={copyLog}
+				/>
+			</TableRowGroup>
+		</Stack>
+	)
+
+	return (
+		<PageView>
+			{Scroll ? (
+				<Scroll contentContainerStyle={{ paddingBottom: BOTTOM_ROOM }}>
+					{rows}
+				</Scroll>
+			) : (
+				rows
+			)}
+		</PageView>
 	)
 }
