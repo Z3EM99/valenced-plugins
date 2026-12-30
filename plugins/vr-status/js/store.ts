@@ -31,6 +31,10 @@ export interface Settings {
 	paused: boolean
 	/** The code that was already exchanged, so it is never sent twice. */
 	usedCode: string
+	/** The platform string the session is created with. */
+	platform: string
+	/** Whether the platform probe has run on this install. */
+	probeDone: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -44,6 +48,8 @@ export const DEFAULTS: Settings = {
 	pendingAt: 0,
 	paused: false,
 	usedCode: '',
+	platform: 'vr',
+	probeDone: false,
 }
 
 const KEYS = Object.keys(DEFAULTS) as Array<keyof Settings>

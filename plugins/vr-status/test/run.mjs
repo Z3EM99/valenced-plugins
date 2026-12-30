@@ -182,11 +182,31 @@ check(
 	})(),
 )
 
+function logHas(text) {
+	return logTextAll().includes(text)
+}
+let logTextAll = () => ''
+
 // ---- the flow ------------------------------------------------------------------
+// The app's own stores, stubbed: what the diagnostic lines read.
+globalThis.valenced.discord.flux = {
+	Stores: {
+		SessionsStore: {
+			getSessions: () => ({
+				'ph-1': { clientInfo: { client: 'mobile' }, status: 'online' },
+				'h:9': { clientInfo: { client: 'vr' }, status: 'online' },
+			}),
+		},
+		UserStore: { getCurrentUser: () => ({ id: 'me' }) },
+		PresenceStore: { getClientStatus: () => ({ mobile: 'online', vr: 'online' }) },
+	},
+}
+
 const t = await build('test/entry.ts', 'test/entry.cjs')
 const flowFetch = globalThis.fetch
 const store = makeStore()
 t.bind(store)
+t.update({ probeDone: true, platform: 'meta_quest' })
 
 t.session.beginLogin()
 await new Promise(r => setTimeout(r, 10))
@@ -214,6 +234,7 @@ check('refuses a stale state', wrong === false && calls.length === 0)
 check('says why', t.session.currentPhase() === 'error')
 
 // the real one
+logTextAll = () => t.logText()
 const good = await t.session.completeLogin(
 	`https://oculus.com/oauth_account_linking/login_redirect?code=THE-CODE&state=${pending.state}`,
 )
@@ -237,6 +258,10 @@ check('activity is the headset', body.activities[0].platform === 'meta_quest' &&
 check('session sent as bearer', sessionCall.init.headers.Authorization === 'Bearer access-1')
 check('session token stored', t.settings().sessionToken === 'session-1')
 check('phase is live', t.session.currentPhase() === 'live')
+
+// what Discord says about the sessions
+check('log names the sessions', logHas('sessions: mobile:online, headless:online'))
+check('log names the platforms', logHas('own presence: mobile, vr'))
 
 // the log must not carry the token or the code
 const logText = t.logText()
@@ -337,6 +362,7 @@ copyFileSync('test/entry.cjs', 'test/entry2.cjs')
 const t2 = await import('./entry2.cjs')
 const store2 = makeStore()
 t2.bind(store2)
+t2.update({ probeDone: true, platform: 'meta_quest' })
 t2.session.beginLogin()
 const pending2 = { ...t2.settings() }
 clipboard.getString = () =>
@@ -355,6 +381,7 @@ copyFileSync('test/entry.cjs', 'test/entry3.cjs')
 const t3 = await import('./entry3.cjs')
 const store3 = makeStore()
 t3.bind(store3)
+t3.update({ probeDone: true, platform: 'meta_quest' })
 t3.session.beginLogin()
 clipboard.getString = () => 'some other text he copied'
 const ignored = await t3.session.resumeFromClipboard()
@@ -365,6 +392,44 @@ clipboard.getString = () =>
 const stale = await t3.session.resumeFromClipboard()
 check('a link from another login is ignored', stale === false && t3.session.currentPhase() === 'waiting')
 clipboard.getString = () => ''
+
+// ---- the platform probe --------------------------------------------------------
+// A client that only reports vr once the session was created with meta_quest.
+let lastPlatform = ''
+const probeCalls = []
+globalThis.fetch = async (url, init) => {
+	probeCalls.push({ url: String(url), init })
+	const reply = body => ({ ok: true, status: 200, text: async () => JSON.stringify(body) })
+	if (String(url).endsWith('/users/@me/headless-sessions')) {
+		lastPlatform = JSON.parse(init.body).activities[0].platform
+		return reply({ token: `probe-${lastPlatform}` })
+	}
+	if (String(url).endsWith('/headless-sessions/delete')) return reply({})
+	if (String(url).endsWith('/oauth2/token')) {
+		return reply({ access_token: 'a', refresh_token: 'r', expires_in: 604800 })
+	}
+	return reply({})
+}
+globalThis.valenced.discord.flux.Stores.PresenceStore = {
+	getClientStatus: () => (lastPlatform === 'meta_quest' ? { mobile: 'online', vr: 'online' } : { mobile: 'online' }),
+}
+
+copyFileSync('test/entry.cjs', 'test/entry4.cjs')
+const t4 = await import('./entry4.cjs')
+const store4 = makeStore()
+t4.bind(store4)
+t4.update({ accessToken: 'access-probe', refreshToken: 'refresh-probe', expiresAt: Date.now() + 3600000 })
+await t4.session.begin()
+check('probe found the value that reads back as vr', t4.settings().platform === 'meta_quest', t4.settings().platform)
+check('probe is marked done', t4.settings().probeDone === true)
+check(
+	'probe tried vr first',
+	probeCalls.some(c => c.url.endsWith('/headless-sessions') && String(c.init.body).includes('"platform":"vr"')),
+)
+check('the log names each platform it sent', t4.logText().includes('probe: sending platform vr') && t4.logText().includes('probe: sending platform meta_quest'))
+check('the log names the kept value', t4.logText().includes('probe: keeping meta_quest'))
+globalThis.fetch = flowFetch
+globalThis.valenced.discord.flux.Stores.PresenceStore = { getClientStatus: () => ({ mobile: 'online', vr: 'online' }) }
 
 // ---- the bundle the client loads -----------------------------------------------
 calls.length = 0

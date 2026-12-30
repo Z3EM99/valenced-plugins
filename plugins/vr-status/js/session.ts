@@ -28,9 +28,16 @@ import {
 	refreshToken,
 } from './api'
 import { log, noteError, readClipboard } from './log'
+import { presenceLine, sessionLine } from './diagnose'
 import { settings, update } from './store'
 
 export type Phase = 'off' | 'waiting' | 'connecting' | 'live' | 'error'
+
+const DEFAULT_PLATFORM = 'vr'
+/** What the platform field is tried as, in order. The first that reads back as
+ * vr wins; if none does, the plugin keeps "vr". */
+const PLATFORM_CANDIDATES = ['vr', 'meta_quest', 'quest']
+const PROBE_WAIT_MS = 3000
 
 const KEEPALIVE_MS = 60000
 const REFRESH_SKEW_MS = 5 * 60000
@@ -93,6 +100,74 @@ function short(failure: unknown): string {
 	return message.length > 90 ? `${message.slice(0, 87)}...` : message
 }
 
+function wait(ms: number): Promise<void> {
+	return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+/** Whether what the app holds for this account now names vr. */
+function showsVr(): boolean {
+	try {
+		return /(^|[^a-z])vr([^a-z]|$)/i.test(presenceLine()) || /(^|[^a-z])vr([^a-z]|$)/i.test(sessionLine())
+	} catch {
+		return false
+	}
+}
+
+/**
+ * Tries the platform values once per install and keeps the one Discord reads
+ * back as vr. The headless-session endpoint has no other field that can say a
+ * session is a VR client, so if the value is the problem, this finds it; if no
+ * value reads back, the log says that too, and the route is closed at Discord's
+ * end rather than misconfigured here.
+ */
+async function probePlatforms(accessToken: string): Promise<string> {
+	let previous = ''
+	let winner = ''
+
+	for (const candidate of PLATFORM_CANDIDATES) {
+		if (previous) {
+			try {
+				await deleteSession(accessToken, previous)
+			} catch (error) {
+				noteError(`probe: could not clear ${previous.slice(0, 4)}...`, error)
+			}
+			previous = ''
+		}
+
+		try {
+			log(`probe: sending platform ${candidate}`)
+			const token = await createSession(accessToken, '', candidate)
+			previous = token
+			if (token) update({ sessionToken: token })
+			await wait(PROBE_WAIT_MS)
+			log(`probe ${candidate}: ${sessionLine()}`)
+			log(`probe ${candidate}: ${presenceLine()}`)
+			if (showsVr()) {
+				winner = candidate
+				break
+			}
+		} catch (error) {
+			const failure = error as ApiError
+			log(`probe ${candidate}: failed, ${failure?.message ?? String(error)}`)
+		}
+	}
+
+	const chosen = winner || DEFAULT_PLATFORM
+	if (!winner) {
+		try {
+			if (previous) await deleteSession(accessToken, previous)
+			const token = await createSession(accessToken, '', chosen)
+			if (token) update({ sessionToken: token })
+		} catch (error) {
+			noteError('probe: could not leave one on the kept value', error)
+		}
+	}
+
+	update({ platform: chosen, probeDone: true })
+	log(`probe: keeping ${chosen}`)
+	return chosen
+}
+
 /** One pass: refresh if needed, then create or renew the session. */
 async function tick(): Promise<boolean> {
 	if (busy) return phase === 'live'
@@ -125,20 +200,33 @@ async function tick(): Promise<boolean> {
 			log('token: refreshed')
 		}
 
+		if (!saved.probeDone) {
+			await probePlatforms(saved.accessToken)
+			saved = settings()
+		}
+		const platform = saved.platform || DEFAULT_PLATFORM
+
 		const first = phase !== 'live'
-		if (first) log('session: creating')
+		if (first) {
+			log('session: creating')
+			log(`session: platform ${platform}`)
+		}
 
 		let token: string
 		try {
-			token = await createSession(saved.accessToken, saved.sessionToken)
+			token = await createSession(saved.accessToken, saved.sessionToken, platform)
 		} catch (error) {
 			if (!saved.sessionToken) throw error
 			log('session: the stored one is gone, making a new one')
-			token = await createSession(saved.accessToken, '')
+			token = await createSession(saved.accessToken, '', platform)
 		}
 
 		if (token && token !== saved.sessionToken) update({ sessionToken: token })
-		if (first) log('session: live')
+		if (first) {
+			log('session: live')
+			log(sessionLine())
+			log(presenceLine())
+		}
 		publish('live', 'Live')
 		return true
 	} catch (error) {

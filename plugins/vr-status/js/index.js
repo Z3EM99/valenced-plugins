@@ -34,6 +34,7 @@
   var TableRowAssetIcon = v.components?.TableRowAssetIcon;
   var ToastActionCreators = v.discord?.actions?.ToastActionCreators;
   var Clipboard = v.externals?.ReactNativeClipboard?.Clipboard;
+  var Flux = v.discord?.flux;
   var Linking = v.react?.ReactNative?.Linking;
 
   // js/log.ts
@@ -263,12 +264,15 @@
   var SESSION_URL = `${API}/users/@me/headless-sessions`;
   var DELETE_URL = `${SESSION_URL}/delete`;
   var TIMEOUT_MS = 15e3;
-  var ACTIVITY = {
-    application_id: CLIENT_ID,
-    name: "~~",
-    type: 6,
-    platform: "meta_quest"
-  };
+  function activity(platform) {
+    return {
+      application_id: CLIENT_ID,
+      name: "~~",
+      // HANG, so the session does not replace a custom status.
+      type: 6,
+      platform
+    };
+  }
   var ApiError = class extends Error {
     constructor(message, status = 0, code = null) {
       super(message);
@@ -419,8 +423,8 @@
       scope: body.scope ?? ""
     };
   }
-  async function createSession(accessToken, sessionToken) {
-    const payload = { activities: [ACTIVITY] };
+  async function createSession(accessToken, sessionToken, platform) {
+    const payload = { activities: [activity(platform)] };
     if (sessionToken) payload.token = sessionToken;
     const body = await request(
       SESSION_URL,
@@ -454,6 +458,51 @@
     );
   }
 
+  // js/diagnose.ts
+  function stores() {
+    try {
+      return Flux?.Stores ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function sessionLine() {
+    const all = stores();
+    if (!all) return "sessions: this client does not expose its stores";
+    let sessions = null;
+    try {
+      sessions = all.SessionsStore?.getSessions?.();
+    } catch (error) {
+      return `sessions: could not be read, ${String(error)}`;
+    }
+    if (!sessions || typeof sessions !== "object") {
+      return "sessions: this client does not expose its session list";
+    }
+    const parts = [];
+    for (const id of Object.keys(sessions)) {
+      const session = sessions[id];
+      const client = session?.clientInfo?.client ?? "unknown";
+      const status = session?.status ?? "?";
+      parts.push(`${String(id).startsWith("h:") ? "headless" : client}:${status}`);
+    }
+    return `sessions: ${parts.length > 0 ? parts.join(", ") : "none"}`;
+  }
+  function presenceLine() {
+    const all = stores();
+    if (!all) return "own presence: this client does not expose its stores";
+    try {
+      const me = all.UserStore?.getCurrentUser?.();
+      const id = me?.id;
+      if (!id) return "own presence: not signed in yet";
+      const status = all.PresenceStore?.getClientStatus?.(id);
+      if (!status || typeof status !== "object") return "own presence: not held by this client";
+      const platforms = Object.keys(status);
+      return `own presence: ${platforms.length > 0 ? platforms.join(", ") : "none"}`;
+    } catch (error) {
+      return `own presence: could not be read, ${String(error)}`;
+    }
+  }
+
   // js/store.ts
   var DEFAULTS = {
     accessToken: "",
@@ -465,7 +514,9 @@
     state: "",
     pendingAt: 0,
     paused: false,
-    usedCode: ""
+    usedCode: "",
+    platform: "vr",
+    probeDone: false
   };
   var KEYS = Object.keys(DEFAULTS);
   var storage = null;
@@ -549,6 +600,9 @@
   }
 
   // js/session.ts
+  var DEFAULT_PLATFORM = "vr";
+  var PLATFORM_CANDIDATES = ["vr", "meta_quest", "quest"];
+  var PROBE_WAIT_MS = 3e3;
   var KEEPALIVE_MS = 6e4;
   var REFRESH_SKEW_MS = 5 * 6e4;
   var PENDING_TTL_MS = 10 * 6e4;
@@ -596,6 +650,59 @@
     if (failure?.code === "timeout") return "Discord did not answer. Retrying.";
     return message.length > 90 ? `${message.slice(0, 87)}...` : message;
   }
+  function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  function showsVr() {
+    try {
+      return /(^|[^a-z])vr([^a-z]|$)/i.test(presenceLine()) || /(^|[^a-z])vr([^a-z]|$)/i.test(sessionLine());
+    } catch {
+      return false;
+    }
+  }
+  async function probePlatforms(accessToken) {
+    let previous = "";
+    let winner = "";
+    for (const candidate of PLATFORM_CANDIDATES) {
+      if (previous) {
+        try {
+          await deleteSession(accessToken, previous);
+        } catch (error) {
+          noteError(`probe: could not clear ${previous.slice(0, 4)}...`, error);
+        }
+        previous = "";
+      }
+      try {
+        log(`probe: sending platform ${candidate}`);
+        const token = await createSession(accessToken, "", candidate);
+        previous = token;
+        if (token) update({ sessionToken: token });
+        await wait(PROBE_WAIT_MS);
+        log(`probe ${candidate}: ${sessionLine()}`);
+        log(`probe ${candidate}: ${presenceLine()}`);
+        if (showsVr()) {
+          winner = candidate;
+          break;
+        }
+      } catch (error) {
+        const failure = error;
+        log(`probe ${candidate}: failed, ${failure?.message ?? String(error)}`);
+      }
+    }
+    const chosen = winner || DEFAULT_PLATFORM;
+    if (!winner) {
+      try {
+        if (previous) await deleteSession(accessToken, previous);
+        const token = await createSession(accessToken, "", chosen);
+        if (token) update({ sessionToken: token });
+      } catch (error) {
+        noteError("probe: could not leave one on the kept value", error);
+      }
+    }
+    update({ platform: chosen, probeDone: true });
+    log(`probe: keeping ${chosen}`);
+    return chosen;
+  }
   async function tick() {
     if (busy) return phase === "live";
     busy = true;
@@ -622,18 +729,30 @@
         saved = settings();
         log("token: refreshed");
       }
+      if (!saved.probeDone) {
+        await probePlatforms(saved.accessToken);
+        saved = settings();
+      }
+      const platform = saved.platform || DEFAULT_PLATFORM;
       const first = phase !== "live";
-      if (first) log("session: creating");
+      if (first) {
+        log("session: creating");
+        log(`session: platform ${platform}`);
+      }
       let token;
       try {
-        token = await createSession(saved.accessToken, saved.sessionToken);
+        token = await createSession(saved.accessToken, saved.sessionToken, platform);
       } catch (error) {
         if (!saved.sessionToken) throw error;
         log("session: the stored one is gone, making a new one");
-        token = await createSession(saved.accessToken, "");
+        token = await createSession(saved.accessToken, "", platform);
       }
       if (token && token !== saved.sessionToken) update({ sessionToken: token });
-      if (first) log("session: live");
+      if (first) {
+        log("session: live");
+        log(sessionLine());
+        log(presenceLine());
+      }
       publish("live", "Live");
       return true;
     } catch (error) {
@@ -875,7 +994,7 @@
     },
     start({ cleanup, jsonStorage }) {
       bind(jsonStorage);
-      log(`VR Status ${"1.1.3"} started`);
+      log(`VR Status ${"1.1.5"} started`);
       const storage2 = jsonStorage;
       const start = () => {
         const saved = settings();

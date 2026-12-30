@@ -25,12 +25,21 @@ const DELETE_URL = `${SESSION_URL}/delete`
 
 const TIMEOUT_MS = 15000
 
-/** The activity Discord stores for the session: the headset, not a game. */
-const ACTIVITY = {
-	application_id: CLIENT_ID,
-	name: '~~',
-	type: 6,
-	platform: 'meta_quest',
+/**
+ * The activity Discord stores for the session: the headset, not a game.
+ *
+ * The platform is the whole point of it, and it is the only field that can say
+ * "this session is a VR client": the headless-session endpoint has no other
+ * platform field. Which value Discord accepts is what the probe is for.
+ */
+export function activity(platform: string): Record<string, unknown> {
+	return {
+		application_id: CLIENT_ID,
+		name: '~~',
+		// HANG, so the session does not replace a custom status.
+		type: 6,
+		platform,
+	}
 }
 
 export class ApiError extends Error {
@@ -231,8 +240,9 @@ export async function refreshToken(current: {
 export async function createSession(
 	accessToken: string,
 	sessionToken: string,
+	platform: string,
 ): Promise<string> {
-	const payload: any = { activities: [ACTIVITY] }
+	const payload: any = { activities: [activity(platform)] }
 	if (sessionToken) payload.token = sessionToken
 
 	const body = await request(

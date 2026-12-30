@@ -15,6 +15,7 @@ export const Page: any = v.components?.Page
 export const TableRowAssetIcon: any = v.components?.TableRowAssetIcon
 export const ToastActionCreators: any = v.discord?.actions?.ToastActionCreators
 export const Clipboard: any = v.externals?.ReactNativeClipboard?.Clipboard
+export const Flux: any = v.discord?.flux
 
 /** The system browser, through the app's own React Native module. */
 export const Linking: any = v.react?.ReactNative?.Linking
