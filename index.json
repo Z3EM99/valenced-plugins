@@ -5700,69 +5700,6 @@
         }
       }
     },
-    "com.z3em99.role-probe": {
-      "name": "Role Probe",
-      "description": "Writes what this client keeps on a role into the log.",
-      "author": "Z3EM_EGY",
-      "icon": "WrenchIcon",
-      "channels": {
-        "latest": "1.0.3"
-      },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-probe@1.0.0.zip",
-          "sha256": "877cd01a014007394359e4ca5e66a14fdedd6a5147a440944845b57d915f1ec2",
-          "size": 2799,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-probe@1.0.1.zip",
-          "sha256": "7ccae45786d8e8f53cd3b2d7539a75b605859787a815cf7cf3979df2010cc6fa",
-          "size": 3202,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-probe@1.0.2.zip",
-          "sha256": "db1fdde90bc5dfe63c7665a1f58925096b2cf3ae56dafa01d3617610accae5cf",
-          "size": 25944,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.3": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.role-probe@1.0.3.zip",
-          "sha256": "39d3c0d7769516b379994dab63da476643855f54fa0f5e4f4d2d51ce9dc38690",
-          "size": 28425,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.role-text-color": {
       "name": "Role Text Color",
       "description": "Draws each message in the colour of its author's top role.",
