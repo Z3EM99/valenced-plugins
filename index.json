@@ -5981,6 +5981,30 @@
         }
       }
     },
+    "com.z3em99.plugin-manager": {
+      "name": "Plugin Manager",
+      "description": "Checks every installed plugin for updates from the plugins list, and does the rest in place.",
+      "author": "Z3EM_EGY",
+      "icon": "WrenchIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.plugin-manager@1.0.0.zip",
+          "sha256": "790fead9b1ec75dcd604f987493cf6fa2c94d7c2d96cb047d3115144a762cf41",
+          "size": 6115,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.profile-actions": {
       "name": "Profile Actions",
       "description": "Five extra rows in the profile menu: save the picture or the banner, copy the banner colour, and copy the two profile theme colours.",
@@ -6350,17 +6374,30 @@
     },
     "com.z3em99.silent": {
       "name": "Silent",
-      "description": "Edit, leave, type, mention, send and call without anyone being told.",
+      "description": "Edit, leave, type, mention, send, call and delete without anyone being told.",
       "author": "Z3EM_EGY",
       "icon": "BellSlashIcon",
       "channels": {
-        "latest": "1.0.12"
+        "latest": "1.0.13"
       },
       "versions": {
         "1.0.12": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.12.zip",
           "sha256": "c6f57e66a0d906b05ac4a551d7c21df9763dea4ad1ea231e5a38671a87a9a04a",
           "size": 3715,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.0.13": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.silent@1.0.13.zip",
+          "sha256": "a9a5525e13104e43b02b852b9694470bbd627e1b6844b4f64934981d4d4f1fe2",
+          "size": 5266,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
