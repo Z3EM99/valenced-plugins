@@ -30,7 +30,7 @@ export default plugin<{ jsonStorage: Settings }>({
 	start({ cleanup, jsonStorage }) {
 		try {
 			bind(jsonStorage)
-			log('Console 1.0.11 started (bisect build)')
+			log('Console 1.0.12 started (bisect build)')
 
 			startCapture(cleanup)
 			setDetails(settings().details)

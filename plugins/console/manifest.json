@@ -5,7 +5,7 @@
 	"description": "Console output, errors, Discord's event feed, the requests that pass through JavaScript, the component under a tap, and a command box that runs in the app's own context. On this phone only.",
 	"author": "Z3EM_EGY",
 	"icon": "WrenchIcon",
-	"version": "1.0.11",
+	"version": "1.0.12",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

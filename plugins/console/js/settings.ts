@@ -5,13 +5,19 @@
  * The plugin's own page: the switch that puts Console in Discord's settings
  * list, the way into the Console itself, and the log he sends back when
  * something does not work on his build.
+ *
+ * The Console opens here, on this page, without asking the settings navigator
+ * for a screen. The plugin's own page is the one screen that always opens on
+ * his phone, so this is the way in that cannot be broken by the settings list.
  */
 
 import Page from '@valenced/components/Page'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { ReactNavigationNative } from '@valenced/externals/react-navigation'
+import { Pressable, Text, View } from 'react-native'
 import { copyLog } from './log'
+import ConsoleScreen from './page'
 import { ROUTE } from './row'
 import { bind, update, useSettings } from './store'
 import type { Settings } from './store'
@@ -43,9 +49,35 @@ function useNavigation(): Any {
 
 export default function SettingsComponent({ api }: { api: Any }): Any {
 	if (api?.jsonStorage) bind(api.jsonStorage)
+	const R = react()
+	const [view, setView] = R.useState('settings')
 	const current = useSettings()
-	const navigation = useNavigation()
+	useNavigation()
 	const { Stack, TableRow, TableRowGroup, TableSwitchRow } = Design
+
+	if (view === 'console') {
+		return h(
+			View,
+			{ style: { flex: 1 } },
+			h(
+				Pressable,
+				{
+					onPress: () => setView('settings'),
+					accessibilityRole: 'button',
+					style: {
+						alignItems: 'center',
+						borderBottomColor: 'rgba(128, 128, 128, 0.25)',
+						borderBottomWidth: 1,
+						flexDirection: 'row',
+						paddingHorizontal: 12,
+						paddingVertical: 10,
+					},
+				},
+				h(Text, { style: { fontSize: 15, fontWeight: '600' } }, '‹ Settings'),
+			),
+			h(ConsoleScreen, {}),
+		)
+	}
 
 	return h(
 		Page,
@@ -53,6 +85,16 @@ export default function SettingsComponent({ api }: { api: Any }): Any {
 		h(
 			Stack,
 			{ spacing: 16 },
+			h(
+				TableRowGroup,
+				{},
+				h(TableRow, {
+					icon: h(TableRowAssetIcon, { name: 'WrenchIcon' }),
+					label: 'Console',
+					subLabel: 'The log, errors, events, network and a command line.',
+					onPress: () => setView('console'),
+				}),
+			),
 			h(
 				TableRowGroup,
 				{},
@@ -76,17 +118,6 @@ export default function SettingsComponent({ api }: { api: Any }): Any {
 			h(
 				TableRowGroup,
 				{},
-				navigation
-					? h(TableRow, {
-							icon: h(TableRowAssetIcon, { name: 'WrenchIcon' }),
-							label: 'Open Console',
-							onPress: () => {
-								try {
-									navigation.navigate(ROUTE)
-								} catch {}
-							},
-						})
-					: null,
 				h(TableRow, {
 					icon: h(TableRowAssetIcon, { name: 'CopyIcon' }),
 					label: 'Copy log',
