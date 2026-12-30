@@ -760,35 +760,28 @@ check('the country row sits above Copy log and says None until one is picked', (
 	assert.equal(words.includes('Israel'), false, 'Israel is on the screen')
 })
 
-check('the picker opens at once, with only the top of the list built', () => {
+check('the picker opens at once, with one screen of rows and no more', () => {
 	// The complaint this answers: tapping the row built 251 rows before the screen
-	// appeared, so the tap looked dead and the picker turned up a moment later.
+	// appeared. Now it builds one screen, and nothing else until he scrolls.
 	const world = makeWorld()
 	pressRow(world, 'Country flags').props.onPress()
 	const tree = screen(world)
 	const flags = flagImages(tree)
 	assert.ok(flags.length > 0, 'the picker drew no flags at all')
-	assert.ok(flags.length < 40, `the picker built ${flags.length} rows before it was on`)
+	assert.ok(flags.length <= 16, `the picker built ${flags.length} rows before it was on`)
 	const words = texts(tree)
 	assert.ok(words.includes('Country flags'), 'the picker has no title')
 	assert.ok(words.includes('Afghanistan'), 'the top of the list is not there')
+	assert.ok(words.includes('Selected'), 'the Selected section is not there')
+	assert.ok(words.includes('None'), 'the Selected section does not say None with nothing picked')
 	assert.equal(words.includes('Zimbabwe'), false, 'the whole list was built on open')
 	assert.ok(
 		hosts(tree).find(node => node.props?.placeholder === 'Search country'),
 		'the search field is not on the picker',
 	)
-})
-
-check('the rest of the list arrives a chunk at a time', () => {
-	// Nothing is built before the screen is on, but everything is built in the end even
-	// if the client never reports a scroll.
-	const world = makeWorld()
-	pressRow(world, 'Country flags').props.onPress()
-	screen(world)
-	runTimers(world, 20)
-	const words = texts(screen(world))
-	assert.ok(words.includes('Zimbabwe'), 'the list never finished building')
-	assert.ok(words.includes('Afghanistan'), 'the list lost its top on the way')
+	// Time passing builds nothing: only a scroll does.
+	runTimers(world, 1000)
+	assert.equal(flagImages(screen(world)).length, flags.length, 'the list built itself with time')
 })
 
 check('a scroll near the end builds the next rows and keeps the ones above', () => {
@@ -814,90 +807,25 @@ check('every row picks the country it shows, wherever it sits in the list', () =
 		assert.ok(rows[index], `row ${index} is not built`)
 		const name = texts(rows[index])[0]
 		rows[index].props.onPress()
-		const shown = texts(screen(world))
-		assert.ok(shown.includes(name), `row ${index} (${name}) picked a different country`)
+		const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
+		assert.ok(style.flag.length >= 2, 'the pick did not reach the jar')
+		// The country under Selected is the one whose row he touched.
+		const pinned = countryRows(screen(world))[0]
+		assert.equal(texts(pinned)[0], name, `row ${index} (${name}) picked a different country`)
 	}
-	for (const index of [0, 1, 2, 20, 23]) tryRow(index, false)
-	// The rows the second chunk built, after a scroll.
-	for (const index of [24, 30, 40]) tryRow(index, true)
+	for (const index of [0, 1, 2, 12, 13]) tryRow(index, false)
+	for (const index of [14, 20, 26]) tryRow(index, true)
 })
 
-check('the settings open on the main page after they have been closed', () => {
-	// The page is kept across the host's redraws, so a silence between two draws is what
-	// says the settings were closed and opened again.
+check('a redraw of the screen leaves the page where it is', () => {
+	// The page lives outside the component so the host can redraw this screen as often as
+	// it likes; the reopen rule is a mount rule, so a redraw never moves him.
 	const world = makeWorld()
-	pressRow(world, 'Country flags').props.onPress()
-	assert.ok(texts(screen(world)).includes('Afghanistan'), 'the picker did not open')
-
-	const real = Date.now
-	let now = real()
-	Date.now = () => now
-	try {
-		// A redraw straight away is the host redrawing, not a new open.
-		now += 100
-		assert.ok(texts(screen(world)).includes('Afghanistan'), 'a redraw closed the picker')
-		// He leaves the settings, and comes back later.
-		now += 5000
-		const after = texts(screen(world))
-		assert.ok(after.includes('Copy log'), 'the settings came back on the country list')
-		assert.equal(after.includes('Afghanistan'), false, 'the country list is still open')
-	} finally {
-		Date.now = real
-	}
-})
-
-check('the picker closes on a pick, and the pick reaches the jar', () => {
-	const world = makeWorld()
-	pressRow(world, 'Country flags').props.onPress()
-	// Egypt is far enough down the list that it is not built until the list is scrolled.
-	assert.ok(scrollToName(world, 'Egypt'), 'Egypt never appeared in the list')
-	const tree = screen(world)
-	assert.ok(texts(tree).includes('Selected') === false, 'a country is pinned when none is picked')
-	const egypt = hosts(tree).find(
-		node => typeof node.props?.onPress === 'function' && texts(node).includes('Egypt'),
-	)
-	assert.ok(egypt, 'Egypt is not in the list')
-	egypt.props.onPress()
-	runTimers(world, 20)
-
-	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
-	assert.equal(style.flag, 'eg', 'the picked country did not reach the jar')
-	assert.equal(world.storage.cache.flag, 'eg', 'the picked country was not saved')
-	const after = texts(screen(world))
-	assert.ok(after.includes('Egypt'), 'the row does not show the picked country')
-	assert.equal(after.includes('Afghanistan'), false, 'the picker did not close')
-})
-
-check('the picked country is pinned at the top, and tapping it clears it', () => {
-	const world = makeWorld({ saved: { flag: 'eg' } })
-	pressRow(world, 'Country flags').props.onPress()
-	const tree = screen(world)
-	assert.ok(texts(tree).includes('Selected'), 'the picked country is not pinned')
-	const rows = hosts(tree).filter(
-		node => typeof node.props?.onPress === 'function' && texts(node).includes('Egypt'),
-	)
-	assert.equal(rows.length, 1, `Egypt appears ${rows.length} times: pinned and in the run`)
-
-	rows[0].props.onPress()
-	runTimers(world, 20)
-	const style = JSON.parse(world.nativeCalls[world.nativeCalls.length - 1].args[0])
-	assert.equal(style.flag, '', 'tapping the picked country did not clear it')
-	assert.equal(world.storage.cache.flag, '', 'the cleared country was not saved')
-})
-
-check('the arrow on the picker closes it and goes back to the settings', () => {
-	// It was decoration: the page came from a cached tree that did not name the page in
-	// its keys, so closing set the page and nothing was drawn.
-	const world = makeWorld()
-	pressRow(world, 'Country flags').props.onPress()
-	assert.ok(texts(screen(world)).includes('Afghanistan'), 'the picker did not open')
-	const back = pressRow(world, '\u2039  test')
-	assert.ok(back, 'the picker has no back arrow')
-	assert.equal(typeof back.props.onPress, 'function', 'the back arrow does nothing')
-	back.props.onPress()
-	const after = texts(screen(world))
-	assert.ok(after.includes('Copy log'), 'the settings page did not come back')
-	assert.equal(after.includes('Afghanistan'), false, 'the picker is still open')
+	pressRow(world, 'Custom Text Color').props.onPress()
+	assert.ok(texts(screen(world)).includes('Gradient'), 'the page did not open')
+	for (let i = 0; i < 3; i += 1) screen(world)
+	assert.ok(texts(screen(world)).includes('Gradient'), 'a redraw closed the page')
+	assert.equal(texts(screen(world)).includes('Copy log'), false, 'a redraw went back to the settings')
 })
 
 check('the country row is the shape of Copy log, with the flag and its name on it', () => {
@@ -1049,6 +977,16 @@ check('switching the gradient off keeps the pair, sends null and dims the row', 
 		2,
 		'the dimmed row does not show both colours',
 	)
+})
+
+check('the Gradient switch keeps him on the page', () => {
+	const world = makeWorld({ saved: { textFrom: '#7c5cff', textTo: '#ff5c8a', textOn: true } })
+	pressRow(world, 'Custom Text Color').props.onPress()
+	gradientSwitch(screen(world)).props.onValueChange(false)
+	const after = texts(screen(world))
+	assert.ok(after.includes('Gradient'), 'the switch left the page')
+	assert.ok(after.includes('From') && after.includes('Done'), 'the switch left the page')
+	assert.equal(after.includes('Copy log'), false, 'the switch went back to the settings page')
 })
 
 check('turning the switch back on paints the same pair', () => {

@@ -922,93 +922,66 @@ function CountryRow({
 	)
 }
 
-/** Rows built in one pass. The picker opens with this many, not with 251. */
-const FLAG_CHUNK = 24
+/**
+ * Rows built in one pass: a little more than one screen of them.
+ *
+ * The list opens with this many and no more. Everything else is built as he scrolls,
+ * because building is the expensive half and the tap must not wait for it.
+ */
+const FLAG_CHUNK = 14
 
 /**
  * How far down the list has been built.
  *
  * The list only ever grows: a row that has been built keeps its key and its country, so
- * the row under his finger is the row that answers the tap. Building is what made this
- * list slow in the first place, and rebuilding it while he scrolled is what made a tap
- * land on a country he did not touch.
+ * the row under his finger is the row that answers the tap.
  */
 let flagBuilt = FLAG_CHUNK
-let flagFill: any = null
 
-/** Stops building the list, which happens when he leaves the picker. */
-function stopFlagFill() {
-	if (flagFill) {
-		clearTimeout(flagFill)
-		flagFill = null
-	}
-}
-
-/** Builds one more chunk of the list, then the next, until it is all there. */
-function fillFlags(len: number) {
-	flagFill = null
-	if (flagBuilt >= len) return
-	flagBuilt += FLAG_CHUNK
-	redrawNow()
-	if (flagBuilt < len) flagFill = setTimeout(() => fillFlags(len), 16)
-}
-
-function startFlagFill(len: number) {
-	if (flagFill || flagBuilt >= len) return
-	flagFill = setTimeout(() => fillFlags(len), 16)
-}
-
-/** Opens the picker at the top of the list, with only the first chunk built. */
+/** Opens the picker at the top of the list, with only the first screen built. */
 function openFlagPicker() {
-	stopFlagFill()
 	flagBuilt = FLAG_CHUNK
 	goPage('flags')
 }
 
-/** Back to the settings, from the arrow or from a pick. */
+/** Back to the settings, from the arrow. A pick no longer leaves the list. */
 function closeFlagPicker() {
-	stopFlagFill()
 	goPage('main')
 }
 
 /**
- * The country flag picker: a search field, the chosen country pinned above the A to Z
- * run, and the countries below it.
+ * The country flag picker: the chosen country, then the list.
  *
- * The list opens at once with the first rows and the rest arrive a chunk at a time, a
- * little ahead of his scroll; nothing is built before the screen is on. Tapping a
- * country picks it and closes; tapping the one already chosen clears it, which is how he
- * gets back to the normal style.
+ * The list opens at once with one screen of rows and the rest arrive as he scrolls.
+ * Tapping a country marks it and stays: the list is where he is, and the arrow is how he
+ * leaves. Tapping the one already chosen clears it, which is how he gets back to the
+ * normal style.
  */
 function FlagPicker({ selected, onBack }: { selected: string; onBack: () => void }) {
 	const [query, setQuery] = React.useState('')
 	const scroller = React.useRef<any>(null)
 	const chosen = countryOf(selected)
-	// Filtering is by name only, and the pinned country is not repeated in the run below.
 	const matches = countryMatches(query)
-	const rest = chosen ? matches.filter(country => country.code !== chosen.code) : matches
-
 	// What has been built, and no more. Each row carries its own country, so the tap can
 	// only ever pick the country whose name and flag are under his finger.
-	const built = Math.min(flagBuilt, rest.length)
-	// One element per country, built once and kept: a redraw while the list grows hands
-	// React the same row objects it already has, so nothing above the new chunk is made
-	// again, and a row that has been drawn keeps its country and its flag.
-	const rows = rest.slice(0, built).map((country, index) =>
-		unit(`country|${country.code}|${index === 0 ? 'first' : ''}`, () =>
+	const built = Math.min(flagBuilt, matches.length)
+	const rows = matches.slice(0, built).map((country, index) => {
+		const on = chosen ? country.code === chosen.code : false
+		// One element per country, built once and kept: a redraw while the list grows
+		// hands React the row objects it already has, so nothing above the new chunk is
+		// made again, and a row that has been drawn keeps its country and its flag.
+		return unit(`country|${country.code}|${index === 0 ? 'first' : ''}|${on ? 'on' : ''}`, () =>
 			React.createElement(CountryRow, {
 				key: country.code,
 				country,
-				selected: false,
+				selected: on,
 				first: index === 0,
-				onPress: () => pickCountryNow(country.code),
+				// Tapping the country that is already chosen clears it, wherever it is
+				// tapped: the marked row and the row under Selected are the same answer.
+				onPress: () => pickCountryNow(on ? '' : country.code),
 			}),
-		),
-	)
-
-	// The rest of the list, a chunk a frame. This is what makes the screen appear at once
-	// instead of after 251 rows have been made.
-	startFlagFill(rest.length)
+		)
+	})
 
 	return React.createElement(
 		ScrollView,
@@ -1017,7 +990,7 @@ function FlagPicker({ selected, onBack }: { selected: string; onBack: () => void
 			style: st.page,
 			contentContainerStyle: st.pageContent,
 			scrollEventThrottle: 16,
-			// Building the next chunk as he comes near the end of what is built: the list
+			// Building the next rows as he comes near the end of what is built: the list
 			// grows under him, and nothing he has already seen is ever rebuilt.
 			onScroll: (event: any) => {
 				const y = Number(event?.nativeEvent?.contentOffset?.y)
@@ -1026,8 +999,8 @@ function FlagPicker({ selected, onBack }: { selected: string; onBack: () => void
 				if (!Number.isFinite(y) || !Number.isFinite(height) || !Number.isFinite(total)) {
 					return
 				}
-				if (flagBuilt >= rest.length) return
-				// One screen from the end of what is built, and a chunk more appears.
+				if (flagBuilt >= matches.length) return
+				// One screen from the end of what is built, and more rows appear.
 				if (total - (y + height) > height) return
 				flagBuilt += FLAG_CHUNK
 				redrawNow()
@@ -1055,21 +1028,26 @@ function FlagPicker({ selected, onBack }: { selected: string; onBack: () => void
 			placeholderTextColor: C.muted,
 			style: st.search,
 		}),
-		chosen ? React.createElement(Section, { label: 'Selected' }) : null,
-		chosen
-			? React.createElement(
-					Card,
-					null,
-					unit(`countryPinned|${chosen.code}`, () =>
+		// Always here, so a pick does not push the list down under his finger.
+		React.createElement(Section, { label: 'Selected' }),
+		React.createElement(
+			Card,
+			null,
+			chosen
+				? unit(`countryPinned|${chosen.code}`, () =>
 						React.createElement(CountryRow, {
 							country: chosen,
 							selected: true,
 							first: true,
 							onPress: () => pickCountryNow(''),
 						}),
+					)
+				: React.createElement(
+						View,
+						{ style: [st.row, st.rowFirst] },
+						React.createElement(Text, { style: st.flagNone }, 'None'),
 					),
-				)
-			: null,
+		),
 		React.createElement(Section, { label: 'All countries' }),
 		React.createElement(
 			Card,
@@ -1199,8 +1177,12 @@ function TextColourPage({ onBack }: { onBack: () => void }) {
 				React.createElement(Switch, {
 					value: textOnEdit,
 					onValueChange: (next: boolean) => {
-						textOnEdit = next === true
-						textOffByHand = !textOnEdit
+						const on = next === true
+						// A client that reports the switch's own value back on a redraw is
+						// not a change, and must not redraw anything.
+						if (on === textOnEdit) return
+						textOnEdit = on
+						textOffByHand = !on
 						redrawNow()
 					},
 				}),
@@ -1424,14 +1406,17 @@ let pickCountry: ((code: string) => void) | null = null
 const pickCountryNow = (code: string) => pickCountry?.(code)
 
 /**
- * When the screen was last drawn, and how long a silence means the settings were closed.
+ * How many instances of this screen are on display, and when the last one went away.
  *
- * The host redraws this screen many times while it is open, and those draws come close
- * together. A draw after a silence is the settings being opened again, and that always
- * lands on the main page - not on the country list he left open last time.
+ * The client unmounts the screen when the settings are closed and mounts it again when
+ * they are opened; a redraw of the host swaps one instance for the next in the same
+ * breath. So a mount that follows a real gap is the settings being opened again, and
+ * that always lands on the main page - never on the page he left open last time. A
+ * redraw has no gap, and leaves the page exactly where it is.
  */
-let lastDrawAt = 0
-const OPEN_GAP_MS = 2000
+let liveInstances = 0
+let lastGoneAt = 0
+const REOPEN_GAP_MS = 400
 
 let reportedMissing = false
 /** Draws in one open before the screen says it is drawing itself in a loop. */
@@ -1649,13 +1634,18 @@ export default function SettingsScreen() {
 			log('settings: could not check the runtime')
 		}
 	}
-	// A draw that follows a silence is the settings opened again: land on the main page.
-	const drawnAt = Date.now()
-	if (lastDrawAt > 0 && drawnAt - lastDrawAt > OPEN_GAP_MS) {
-		pageNow = 'main'
-		stopFlagFill()
-	}
-	lastDrawAt = drawnAt
+	// The settings were closed and opened again: land on the main page, and draw it.
+	React.useEffect(() => {
+		liveInstances += 1
+		if (liveInstances === 1 && lastGoneAt > 0 && Date.now() - lastGoneAt > REOPEN_GAP_MS) {
+			pageNow = 'main'
+			redrawNow()
+		}
+		return () => {
+			liveInstances -= 1
+			if (liveInstances === 0) lastGoneAt = Date.now()
+		}
+	}, [])
 
 	// Which page is open. It lives outside the component because the host redraws this
 	// screen with a fresh instance whenever it likes, and a page he opened must not snap
@@ -1672,8 +1662,8 @@ export default function SettingsScreen() {
 	// A country is applied and the list closes in one go: the tap must not wait for a
 	// second pass to reach the jar or to leave the page.
 	pickCountry = (code: string) => {
+		// Marks the country and stays in the list: the arrow is how he leaves.
 		applyNow({ flag: code })
-		closeFlagPicker()
 	}
 	// One counter that redraws this instance when the list builds another chunk.
 	const [, bumpTick] = React.useState(0)
@@ -2577,6 +2567,7 @@ const st = styles({
 	swatchPair: { flexDirection: 'row', gap: 6, marginLeft: 'auto' },
 	// A pair that is stored but not painted.
 	swatchOff: { opacity: 0.35 },
+	flagNone: { color: C.muted, fontSize: 15 },
 	swatchSmall: {
 		width: 18,
 		height: 18,
