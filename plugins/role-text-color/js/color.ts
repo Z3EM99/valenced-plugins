@@ -261,9 +261,11 @@ export function roleText(
 	const gradient =
 		hasGradient(role?.colorStrings) || hasGradient(memberColors)
 
-	// The role's own colours, or the member's when the role carries none.
-	const roleColors = colorsOf(role?.colorStrings)
-	const colors = roleColors.length > 0 ? roleColors : colorsOf(memberColors)
+	// The stops come from what the row itself carries first: this client puts the
+	// author's colours on the message, and half the rows in a busy server have no
+	// member record behind them. The member record is the fallback, not the source.
+	const rowStops = colorsOf(rowColors)
+	const colors = rowStops.length > 0 ? rowStops : colorsOf(member?.colorStrings)
 
 	const sources: Array<[string, unknown]> = [
 		// Discord's own role colour for this message's author.

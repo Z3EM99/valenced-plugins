@@ -3,7 +3,7 @@
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 import { Stores } from '@valenced/discord/flux'
-import { callNativeMethodSync } from '@valenced/modules/native'
+import { CLEAR_ROLES, SET_ROLES, callNative, describe } from './native'
 import { roleText } from './color'
 import { log, noteError } from './log'
 import { isBlocked, settings } from './store'
@@ -36,55 +36,103 @@ interface Row {
 }
 
 /**
- * The stops the jar draws each author's text with, by author id.
+ * The map the jar matches a row by: message id to the author and the stops to draw
+ * that message's text with.
  *
- * The row still carries the primary colour, so a message reads even when the jar
- * is not there; this map is what turns that colour into the whole gradient on the
- * Android side. It is pushed whole whenever it changes, because the jar keeps
- * nothing but the last map it was given.
+ * Keyed by message id because the jar cannot read an author off a row on this build.
+ * The author goes in each entry too, so a jar that can read either one matches. The
+ * row still carries the primary colour, so a message reads even when the jar is not
+ * there; this map is what turns that colour into the whole gradient on the Android
+ * side. It is pushed whole whenever it changes, because the jar keeps nothing but the
+ * last map it was given.
  */
-const stopsByAuthor = new Map<string, string[]>()
+const byMessage = new Map<string, { author: string; stops: string[] }>()
+
+/** How many messages the map will hold before the oldest are dropped. */
+const MAX_MESSAGES = 500
 
 /** The last map sent, so an unchanged map is never sent twice. */
 let pushedRoles = ''
 
+/** How long a burst of rows is gathered before the map goes out. */
+const PUSH_DELAY_MS = 300
+
+/** A push already waiting, so a screenful of rows is one push and not fifty. */
+let waiting: ReturnType<typeof setTimeout> | null = null
+
+/** Records what one message should be drawn with. Returns whether it changed. */
+function setMessageStops(messageId: string, author: string, stops: string[]): boolean {
+	const before = byMessage.get(messageId)
+	if (
+		before &&
+		before.author === author &&
+		before.stops.length === stops.length &&
+		before.stops.every((stop, index) => stop === stops[index])
+	) {
+		return false
+	}
+	byMessage.delete(messageId)
+	byMessage.set(messageId, { author, stops: stops.slice() })
+	while (byMessage.size > MAX_MESSAGES) {
+		const oldest = byMessage.keys().next()
+		if (oldest.done) break
+		byMessage.delete(oldest.value)
+	}
+	return true
+}
+
+/** Takes one message out of the map. */
+function dropMessage(messageId: string): void {
+	if (byMessage.delete(messageId)) schedulePush()
+}
+
+/** Takes every message of one author out of the map: a blocked author. */
+function dropAuthor(authorId: string): void {
+	let changed = false
+	for (const [messageId, entry] of Array.from(byMessage)) {
+		if (entry.author === authorId) {
+			byMessage.delete(messageId)
+			changed = true
+		}
+	}
+	if (changed) schedulePush()
+}
+
 /** Sends the whole map, or nothing when it has not changed. */
 function pushRoles(): void {
-	const payload: Record<string, string[]> = {}
-	for (const [authorId, stops] of stopsByAuthor) {
-		if (stops.length > 1) payload[authorId] = stops
+	const payload: Record<string, { author: string; stops: string[] }> = {}
+	for (const [messageId, entry] of byMessage) {
+		if (entry.stops.length > 1) payload[messageId] = entry
 	}
 	const json = JSON.stringify(payload)
 	if (json === pushedRoles) return
 	pushedRoles = json
-	const authors = Object.keys(payload).length
-	const colours = Object.values(payload).reduce((sum, stops) => sum + stops.length, 0)
-	log(`setRoles: ${authors} ${authors === 1 ? 'author' : 'authors'}, ${colours} colours`)
+	const messages = Object.keys(payload).length
+	let colours = 0
+	for (const entry of Object.values(payload)) colours += entry.stops.length
+	log(
+		`setRoles: ${messages} ${messages === 1 ? 'message' : 'messages'}, ${colours} colours`,
+	)
+	const result = callNative(SET_ROLES, [json])
+	log(
+		`setRoles: ${SET_ROLES} ${result.ok ? 'returned' : 'failed:'} ${describe(result.value)}`,
+	)
+}
+
+/**
+ * Sends the map soon. Every row that changes it asks for this, and a burst of rows
+ * becomes one push, so the log stays readable enough to answer a question about it.
+ */
+function schedulePush(): void {
+	if (waiting != null) return
 	try {
-		callNativeMethodSync('com.z3em99.role-text-color.setRoles', [json])
-	} catch (error) {
-		noteError('setRoles', error)
+		waiting = setTimeout(() => {
+			waiting = null
+			pushRoles()
+		}, PUSH_DELAY_MS)
+	} catch {
+		pushRoles()
 	}
-}
-
-/** Gives one author their stops, and sends the map when that changed anything. */
-function setAuthorStops(authorId: string, stops: string[]): void {
-	const before = stopsByAuthor.get(authorId)
-	if (
-		before &&
-		before.length === stops.length &&
-		before.every((stop, index) => stop === stops[index])
-	) {
-		return
-	}
-	stopsByAuthor.set(authorId, stops)
-	pushRoles()
-}
-
-/** Takes an author out of the map: a blocked author, or a role that is one colour. */
-function dropAuthor(authorId: string): void {
-	if (!stopsByAuthor.delete(authorId)) return
-	pushRoles()
 }
 
 /**
@@ -92,13 +140,20 @@ function dropAuthor(authorId: string): void {
  * Called when the plugin stops, so a stopped plugin paints no gradient.
  */
 export function clearRoles(): void {
-	stopsByAuthor.clear()
-	pushedRoles = ''
-	try {
-		callNativeMethodSync('com.z3em99.role-text-color.clear', [])
-	} catch (error) {
-		noteError('clear', error)
+	if (waiting != null) {
+		try {
+			clearTimeout(waiting)
+		} catch {
+			// Nothing to cancel.
+		}
+		waiting = null
 	}
+	byMessage.clear()
+	pushedRoles = ''
+	const result = callNative(CLEAR_ROLES, [])
+	log(
+		`clearRoles: ${CLEAR_ROLES} ${result.ok ? 'returned' : 'failed:'} ${describe(result.value)}`,
+	)
 }
 
 /**
@@ -243,8 +298,8 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 	}
 
 	if (text.color == null) {
-		// Nothing to draw, so nothing for the jar to hold for this author either.
-		dropAuthor(message.authorId)
+		// Nothing to draw, so nothing for the jar to hold for this message either.
+		if (message.id) dropMessage(message.id)
 		if (text.member) noColour++
 		else {
 			noMember++
@@ -263,10 +318,12 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 	if (text.colors.length > 1) {
 		// The jar draws the whole gradient; the row keeps the primary colour under it,
 		// so a build without the jar still shows a readable message.
-		setAuthorStops(message.authorId, text.colors)
-	} else {
+		if (message.id && setMessageStops(message.id, message.authorId, text.colors)) {
+			schedulePush()
+		}
+	} else if (message.id) {
 		// One colour is a plain colour, and a plain colour is the row's own field.
-		dropAuthor(message.authorId)
+		dropMessage(message.id)
 	}
 
 	coloured++
@@ -282,7 +339,15 @@ export function styleRow(row: Row | undefined, args: unknown): Row | undefined {
 
 /** A new chat view starts with a fresh set of notes. */
 export function forgetNoted(): void {
-	stopsByAuthor.clear()
+	if (waiting != null) {
+		try {
+			clearTimeout(waiting)
+		} catch {
+			// Nothing to cancel.
+		}
+		waiting = null
+	}
+	byMessage.clear()
 	pushedRoles = ''
 	seen = 0
 	coloured = 0

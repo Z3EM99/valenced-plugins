@@ -7,9 +7,13 @@ import { withName } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
 import { log, noteError } from './log'
 import { clearRoles, forgetNoted, styleRow } from './rows'
+import { logJarStatus } from './native'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS } from './store'
 import type { Settings } from './store'
+
+/** How long after start the jar's status is read a second time. */
+const STATUS_AGAIN_MS = 30_000
 
 interface RowManager {
 	prototype: {
@@ -24,9 +28,15 @@ export default plugin<{ jsonStorage: Settings }>({
 	},
 	start({ cleanup, jsonStorage }) {
 		bind(jsonStorage)
-		log('Role Text Color 1.0.6 started')
+		log('Role Text Color 1.0.8 started')
+
+		// Twice, so his log shows whether the native half answers at start and whether
+		// it is still there half a minute later.
+		logJarStatus('at start')
+		const again = setTimeout(() => logJarStatus('after 30s'), STATUS_AGAIN_MS)
 
 		cleanup(() => {
+			clearTimeout(again)
 			bind(null)
 			// The jar holds the last map it was given, so a stopped plugin has to take it
 			// away: a gradient left behind would paint text for a plugin that is gone.
