@@ -968,7 +968,7 @@
       "author": "Z3EM_EGY",
       "icon": "WrenchIcon",
       "channels": {
-        "latest": "1.0.14"
+        "latest": "1.0.16"
       },
       "versions": {
         "1.0.0": {
@@ -1040,6 +1040,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.console@1.0.14.zip",
           "sha256": "137dc60bd692ffc1dd407d97dba698943af45ff31b491bc4c4d12fb28e4abc07",
           "size": 11923,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.16": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.console@1.0.16.zip",
+          "sha256": "558948531a825f00e5b0539d875daa49d3877716b8e72e1fb2b5e0b67b3aef45",
+          "size": 11989,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
