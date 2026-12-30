@@ -16,6 +16,7 @@ import { onAnyFluxEventDispatched } from '@valenced/discord/flux'
 import { instead } from '@valenced/patcher'
 import { push as pushEntry } from './buffer'
 import type { NetDetail } from './buffer'
+import { log } from './log'
 
 let captured = 0
 
@@ -29,11 +30,56 @@ type Any = Record<string, any>
 
 let live = true
 let started = false
-/** Whether headers, bodies and responses are kept. Off until he asks for them. */
+/** Whether the request wrappers exist at all. Off until he asks for them. */
 let details = false
+/** Takes the request wrappers back out, when they are in. */
+let networkOff: (() => void) | null = null
+let skippedVoice = 0
 
+/**
+ * Puts the XHR and fetch wrappers in. Nothing on the request path is touched
+ * while this has not run: with the switch off the app's own fetch and
+ * XMLHttpRequest are the ones it started with.
+ */
+function installNetwork(): void {
+	if (networkOff) return
+	const undos: Array<() => unknown> = []
+	const record = (undo: () => unknown) => {
+		undos.push(undo)
+		return undo
+	}
+	try {
+		patchXhr(record)
+	} catch {}
+	try {
+		patchFetch(record)
+	} catch {}
+	networkOff = () => {
+		for (const undo of undos.reverse()) {
+			try {
+				undo()
+			} catch {}
+		}
+		undos.length = 0
+	}
+	log('capture: request details on, voice and RTC requests left alone')
+}
+
+/** Takes the wrappers back out, leaving the app's own request functions. */
+export function removeNetwork(): void {
+	try {
+		networkOff?.()
+	} catch {}
+	networkOff = null
+}
+
+/** The switch: on installs the request wrappers, off takes them out again. */
 export function setDetails(next: boolean): void {
-	details = !!next
+	const wanted = !!next
+	if (wanted === details) return
+	details = wanted
+	if (details) installNetwork()
+	else removeNetwork()
 }
 const liveListeners = new Set<() => void>()
 
@@ -345,6 +391,34 @@ function smallResponse(source: Any): string | undefined {
 	}
 }
 
+/**
+ * Voice and RTC traffic is left completely alone. A join goes through the RTC
+ * gateway and its signalling, and anything sitting in that path - a wrapped
+ * socket, a promise of ours, a body read - can hold the join on loading. The
+ * console shows nothing for these requests, and that is the point.
+ */
+function offLimits(url: string): boolean {
+	try {
+		const text = String(url).toLowerCase()
+		return (
+			text.startsWith('ws://') ||
+			text.startsWith('wss://') ||
+			text.includes('/voice/') ||
+			text.includes('rtc') ||
+			text.includes('discord.media') ||
+			text.includes('gateway.discord.gg')
+		)
+	} catch {
+		return false
+	}
+}
+
+/** Says once that the voice path was skipped, so the page never looks empty for no reason. */
+function noteVoiceSkip(): void {
+	skippedVoice++
+	if (skippedVoice === 1) log('capture: a voice or RTC request was left alone')
+}
+
 function requestBodyOf(body: unknown): string | undefined {
 	try {
 		if (body === undefined || body === null) return undefined
@@ -355,13 +429,6 @@ function requestBodyOf(body: unknown): string | undefined {
 	}
 }
 
-/** Requests that pass through JavaScript. */
-function patchNetwork(cleanup: (fn: () => unknown) => unknown): void {
-	patchXhr(cleanup)
-	patchFetch(cleanup)
-	patchWebSocket(cleanup)
-}
-
 function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 	try {
 		const host = globalThis as Any
@@ -370,7 +437,15 @@ function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 		const proto = Xhr.prototype
 		const info = new WeakMap<
 			object,
-			{ label: string; at: number; method: string; url: string; headers: Array<[string, string]>; body?: string }
+			{
+				label: string
+				at: number
+				method: string
+				url: string
+				raw: string
+				headers: Array<[string, string]>
+				body?: string
+			}
 		>()
 
 		if (typeof proto.open === 'function') {
@@ -384,6 +459,7 @@ function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 							at: now(),
 							method,
 							url: redactUrl(url),
+							raw: url,
 							headers: [],
 						})
 					} catch {}
@@ -412,7 +488,9 @@ function patchXhr(cleanup: (fn: () => unknown) => unknown): void {
 				instead(proto, 'send', function (this: Any, args: unknown[], original: (...params: unknown[]) => unknown) {
 					try {
 						const request = info.get(this)
-						if (request) {
+						if (request && offLimits(request.raw)) {
+							noteVoiceSkip()
+						} else if (request) {
 							request.body = requestBodyOf(args?.[0])
 							if (typeof this.addEventListener === 'function') {
 								this.addEventListener('loadend', () => {
@@ -474,125 +552,72 @@ function patchFetch(cleanup: (fn: () => unknown) => unknown): void {
 			const at = now()
 			let method = 'GET'
 			let url = ''
+			let raw = ''
 			let headers: Array<[string, string]> = []
 			let body: string | undefined
 
 			try {
 				method = String(init?.method ?? input?.method ?? 'GET').toUpperCase()
-				url = redactUrl(typeof input === 'string' ? input : String(input?.url ?? ''))
+				raw = typeof input === 'string' ? input : String(input?.url ?? '')
+				url = redactUrl(raw)
 				label = `${method} ${url}`
-				if (details) {
+				if (details && !offLimits(raw)) {
 					headers = headerPairs(init?.headers ?? input?.headers)
 					body = requestBodyOf(init?.body)
 				}
 			} catch {}
 
-			// The line is recorded off the promise's own path: nothing here reads
-			// the response, so a fetch call costs what it cost before.
-			const note = (status: unknown, statusText: unknown, responseHeaders: Array<[string, string]>) => {
-				try {
-					if (!live) return
-					const spent = now() - at
-					const net: NetDetail | undefined = details
-						? {
-								method,
-								url,
-								requestHeaders: headers,
-								requestBody: body,
-								status: Number(status) || (status === undefined ? 'failed' : String(status)),
-								statusText: typeof statusText === 'string' ? statusText : undefined,
-								responseHeaders,
-								ms: spent,
-							}
-						: undefined
-					push('net', 'net', label, {
-						detail: `${Number(status) || 'failed'} · ${spent} ms`,
-						net,
-					})
-				} catch {}
-			}
-
-			let result: Any
-			try {
-				result = Reflect.apply(original, this, arguments as unknown as unknown[])
-			} catch (error) {
-				try {
-					if (live) {
-						setTimeout(() => note('failed', undefined, []), 0)
-					}
-				} catch {}
-				throw error
-			}
+			// The app gets back exactly what fetch gave us: the same promise, the
+			// same response. Our line is written beside it, on a timer, and only
+			// for requests that are not on the voice path.
+			const result = Reflect.apply(original, this, arguments as unknown as unknown[])
 
 			try {
-				if (result && typeof result.then === 'function') {
-					return result.then(
+				if (offLimits(raw)) noteVoiceSkip()
+				if (!offLimits(raw) && result && typeof result.then === 'function') {
+					result.then(
 						(response: Any) => {
 							try {
-								const responseHeaders = headerPairs(response?.headers)
-								setTimeout(() => note(response?.status, response?.statusText, responseHeaders), 0)
+								const status = response?.status
+								const statusText = response?.statusText
+								const responseHeaders = details ? headerPairs(response?.headers) : []
+								setTimeout(() => {
+									try {
+										if (!live) return
+										const spent = now() - at
+										const net: NetDetail | undefined = details
+											? {
+													method,
+													url,
+													requestHeaders: headers,
+													requestBody: body,
+													status: Number(status) || (status === undefined ? 'failed' : String(status)),
+													statusText: typeof statusText === 'string' ? statusText : undefined,
+													responseHeaders,
+													ms: spent,
+												}
+											: undefined
+										push('net', 'net', label, {
+											detail: `${Number(status) || 'failed'} · ${spent} ms`,
+											net,
+										})
+									} catch {}
+								}, 0)
 							} catch {}
-							return response
 						},
-						(error: unknown) => {
-							try {
-								if (live) {
-									const text = describe(error)
-									setTimeout(() => note(`failed: ${text}`, undefined, []), 0)
-								}
-							} catch {}
-							throw error
+						() => {
+							// A failed fetch is the app's business, not ours.
 						},
 					)
 				}
 			} catch {}
+
 			return result
 		}
 
 		cleanup(() => {
 			try {
 				host.fetch = original
-			} catch {}
-		})
-	} catch {}
-}
-
-function patchWebSocket(cleanup: (fn: () => unknown) => unknown): void {
-	try {
-		const host = globalThis as Any
-		const Original = host.WebSocket
-		if (typeof Original !== 'function') return
-
-		const Wrapped = function (this: Any, url: unknown, protocols?: unknown) {
-			const socket =
-				protocols === undefined ? new Original(url) : new Original(url, protocols)
-			try {
-				const label = `WS ${redactUrl(String(url))}`
-				if (live) push('net', 'net', label, { detail: 'opening' })
-				if (typeof socket?.addEventListener === 'function') {
-					socket.addEventListener('open', () => {
-						try {
-							if (live) push('net', 'net', label, { detail: 'open' })
-						} catch {}
-					})
-					socket.addEventListener('close', () => {
-						try {
-							if (live) push('net', 'net', label, { detail: 'closed' })
-						} catch {}
-					})
-				}
-			} catch {}
-			return socket
-		}
-		Wrapped.prototype = Original.prototype
-		try {
-			Object.setPrototypeOf(Wrapped, Original)
-		} catch {}
-
-		host.WebSocket = Wrapped
-		cleanup(() => {
-			try {
-				host.WebSocket = Original
 			} catch {}
 		})
 	} catch {}
@@ -607,5 +632,4 @@ export function startCapture(cleanup: (fn: () => unknown) => unknown): void {
 	patchRejections(cleanup)
 	patchErrorHandler(cleanup)
 	patchFlux(cleanup)
-	patchNetwork(cleanup)
 }

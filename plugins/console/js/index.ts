@@ -13,7 +13,7 @@
  * console at all.
  */
 
-import { setDetails, startCapture } from './capture'
+import { removeNetwork, setDetails, startCapture } from './capture'
 import { log, noteError } from './log'
 import ConsoleScreen from './page'
 import { installRow, setRowVisible } from './row'
@@ -30,9 +30,10 @@ export default plugin<{ jsonStorage: Settings }>({
 	start({ cleanup, jsonStorage }) {
 		try {
 			bind(jsonStorage)
-			log('Console 1.0.14 started')
+			log('Console 1.0.16 started')
 
 			startCapture(cleanup)
+			cleanup(removeNetwork)
 			setDetails(settings().details)
 			installRow(cleanup, () => settings().row)
 
