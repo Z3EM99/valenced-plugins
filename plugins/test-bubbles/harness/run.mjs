@@ -225,7 +225,8 @@ const ReactJSXRuntime = {
 	jsxs: (type, props) => ({ type, props }),
 }
 
-globalThis.valenced = {
+const clientReads = []
+globalThis.valenced = new Proxy({
 	react: { React, ReactNative, ReactJSXRuntime },
 	modules: {
 		finders: {
@@ -250,10 +251,13 @@ globalThis.valenced = {
 		design: { Design },
 	},
 	externals: { ReactNativeClipboard: { Clipboard: { setString: (value) => clipboard.push(String(value)) } } },
-}
+}, { get(target, key) { clientReads.push(`${String(key)} @ ${new Error().stack.split('\n').slice(2,5).map((l)=>l.trim()).join(' <- ') ?? ''}`); return target[key] } })
 globalThis.plugin = (options) => options
 
 const exportsObject = vm.runInThisContext(code, { filename: 'index.js' })
+if (clientReads.length !== 0) {
+	throw new Error(`the script read the client while it was loading: ${clientReads.join(', ')}`)
+}
 const plugin = exportsObject?.default
 if (!plugin) throw new Error('no default export')
 if (typeof plugin.start !== 'function') throw new Error('no start')

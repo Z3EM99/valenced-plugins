@@ -240,3 +240,25 @@ The harness proves it: a hostile client whose `react`, `stores`, `actions`, `com
 `bridge` throw on read and whose `discord.utils` is missing entirely, the script still evaluates,
 starts, runs its ticks and cleans up, with no throw out of start and no unhandled rejection. A start
 whose own body throws is logged and retried, not propagated. Everything from 1.0.8 is unchanged.
+
+## 1.0.10: client modules are read when they are used, not when the script loads
+
+1.0.9 stopped anything from throwing at load, but the module bindings were still read once, at load,
+into consts. The client evaluates the script before its own modules are up - react's jsx runtime is
+an `export let` that stays undefined until Discord's jsx runtime module is found - so each of those
+consts froze whatever was there at that instant: undefined, for the life of the plugin. That is what
+would leave the settings page or the picker drawing nothing while the plugin itself looked enabled.
+
+- Every client export is now a lazy token (`build.mjs`, `lazyExport`): a function-shaped proxy that
+  forwards calls, construction and property reads to whatever the client has at that moment, and
+  binds a method it hands out to its owner once and caches it, so a component keeps its identity
+  between renders.
+- The jsx runtime is read when an element is drawn, and a lazy token used as an element type is
+  resolved there, because a client component is a plain object (a forwardRef) on some builds and a
+  function on others, and React has to get the real one.
+- The settings page's styles are built on the first draw instead of at load, including
+  `StyleSheet.hairlineWidth`, which is read at that point.
+
+The harness proves it with a counting getter on the client object: zero reads while the script is
+being evaluated, then the page and the picker work as before. Everything from 1.0.9 - the retrying
+start, the guarded ticks, the picker fix - is unchanged.

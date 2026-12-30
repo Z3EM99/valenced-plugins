@@ -67,6 +67,87 @@ const CLIENT_MODULES = {
 	},
 }
 
+/**
+ * One export, read from the client when it is used rather than when the script is loaded.
+ *
+ * The client evaluates the script before its own modules are up - react's jsx runtime is an
+ * `export let` that stays undefined until Discord's jsx runtime module is found - so a read at load
+ * time freezes undefined for the life of the plugin, and the page or the picker then draws nothing.
+ * A function-shaped proxy forwards calls, property reads and construction to whatever the client
+ * has at that moment; a function taken off it is bound to its owner once and cached, so a component
+ * keeps the same identity between renders.
+ */
+function lazyExport(from, name) {
+	const live = `(() => { try { return ${from} } catch { return undefined } })()`
+	return `const ${name}$live = () => ${live}
+const ${name}$pick = () => { const m = ${name}$live(); return m == null ? undefined : m.${name} }
+const ${name}$bound = new Map()
+export const ${name} = new Proxy(function () {}, {
+	apply(_target, _this, args) {
+		const f = ${name}$pick()
+		if (typeof f !== 'function') return undefined
+		return f(...args)
+	},
+	construct(_target, args) {
+		const f = ${name}$pick()
+		if (typeof f !== 'function') return {}
+		return new f(...args)
+	},
+	get(_target, key) {
+		if (key === LIVE) return ${name}$pick
+		const owner = ${name}$pick()
+		if (owner == null) return undefined
+		const value = owner[key]
+		if (typeof value !== 'function') return value
+		const cached = ${name}$bound.get(key)
+		if (cached && cached.owner === owner && cached.value === value) return cached.fn
+		const fn = value.bind(owner)
+		${name}$bound.set(key, { owner, value, fn })
+		return fn
+	},
+})`
+}
+
+/**
+ * The jsx runtime, read when an element is drawn; a fragment is swapped for the real one there.
+ *
+ * A component imported from the client arrives as a lazy token, so the type handed to React is
+ * resolved here, at draw time: a client component is an object (a forwardRef) on some builds and a
+ * function on others, and either has to reach React as itself.
+ */
+const JSX_RUNTIME = `
+const runtime = () => {
+	try {
+		return valenced.react.ReactJSXRuntime
+	} catch {
+		return undefined
+	}
+}
+const LIVE = Symbol.for('valenced.live')
+const resolve = (type) => {
+	try {
+		if (type == null) return type
+		const live = type[LIVE]
+		return typeof live === 'function' ? (live() ?? type) : type
+	} catch {
+		return type
+	}
+}
+export const Fragment = Symbol.for('valenced.fragment')
+export const jsx = (type, props, key) => {
+	const r = runtime()
+	if (!r || typeof r.jsx !== 'function') return null
+	const real = resolve(type)
+	return r.jsx(real === Fragment ? r.Fragment : real, props, key)
+}
+export const jsxs = (type, props, key) => {
+	const r = runtime()
+	if (!r || typeof r.jsxs !== 'function') return null
+	const real = resolve(type)
+	return r.jsxs(real === Fragment ? r.Fragment : real, props, key)
+}
+`
+
 function clientModules() {
 	return {
 		name: 'valenced-client-modules',
@@ -77,16 +158,10 @@ function clientModules() {
 			})
 			build.onLoad({ filter: /.*/, namespace: 'valenced' }, (args) => {
 				const entry = CLIENT_MODULES[args.path]
-				// Every binding is read inside its own try, so a client module that is not up yet,
-				// is missing, or throws on read leaves the name undefined instead of taking the
-				// whole script down while the client is evaluating it. A script that throws there
-				// is a plugin the client disables and saves off, which is what he was seeing.
-				const source = entry.names
-					.map(
-						(name) =>
-							`export const ${name} = (() => { try { return ${entry.from}.${name} } catch { return undefined } })();`,
-					)
-					.join('\n')
+				if (args.path === 'react/jsx-runtime') return { contents: JSX_RUNTIME, loader: 'js' }
+				const source =
+					"const LIVE = Symbol.for('valenced.live')\n" +
+					entry.names.map((name) => lazyExport(entry.from, name)).join('\n')
 				return { contents: source, loader: 'js' }
 			})
 		},

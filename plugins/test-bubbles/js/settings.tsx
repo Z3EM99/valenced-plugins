@@ -992,7 +992,14 @@ export default function SettingsPage({ api }: { api: any }) {
 	)
 }
 
-const styles = StyleSheet.create({
+/**
+ * The page's styles, built the first time it draws.
+ *
+ * The client evaluates this file before its own modules are up, so StyleSheet.create cannot run
+ * here: it would freeze whatever StyleSheet was at that instant. The values are plain, and the
+ * page reads them through a proxy that builds them once, on the first row that needs one.
+ */
+const buildStyleValues = () => ({
 	wheelButton: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: '#ffffff', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
 	wheelButtonOn: { borderColor: BLUE },
 	wheelThumb: { width: 34, height: 34, borderRadius: 17 },
@@ -1036,7 +1043,7 @@ const styles = StyleSheet.create({
 		paddingVertical: 12,
 		gap: 12,
 	},
-	rowDivided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: DIVIDER },
+	rowDivided: { borderTopWidth: hairline(), borderTopColor: DIVIDER },
 	rowText: { flex: 1, gap: 2 },
 	label: { color: TEXT, fontSize: 15 },
 	hint: { color: MUTED, fontSize: 12 },
@@ -1154,4 +1161,30 @@ const styles = StyleSheet.create({
 	buttonText: { color: TEXT, fontSize: 14, fontWeight: '600' },
 	note: { color: MUTED, fontSize: 12, lineHeight: 17 },
 	error: { color: RED, fontSize: 12, lineHeight: 17 },
+})
+
+/** One device pixel, read when the styles are built rather than when this file loads. */
+function hairline(): number {
+	try {
+		const width = StyleSheet?.hairlineWidth
+		return typeof width === 'number' && width > 0 ? width : 1
+	} catch {
+		return 1
+	}
+}
+
+let builtStyles: any = null
+
+const styles = new Proxy({} as Record<string, any>, {
+	get(_target, key) {
+		if (!builtStyles) {
+			try {
+				const values = buildStyleValues()
+				builtStyles = StyleSheet?.create ? StyleSheet.create(values) : values
+			} catch {
+				builtStyles = styleValues
+			}
+		}
+		return builtStyles[key]
+	},
 })
