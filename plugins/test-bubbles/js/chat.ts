@@ -740,6 +740,8 @@ function pinnedChat(): { id: string; messages: Any[]; stamp: string } | null {
 const EMOJI_PER_GUILD = 80
 const STICKER_PER_GUILD = 40
 const CHUNK_ITEMS = 400
+/** How long to wait before reading the stores again when a tab came back empty. */
+const PICKER_RETRY_MS = 1500
 
 function storeNamed(name: string): Any | null {
 	try {
@@ -747,6 +749,56 @@ function storeNamed(name: string): Any | null {
 	} catch {
 		return null
 	}
+}
+
+/**
+ * Anything list-shaped, as a plain array.
+ *
+ * Discord's own collections are Maps, or Map-like objects with `values()`; a store may answer with a
+ * plain object keyed by id; a guild may carry its emoji as a plain array. All of those are the same
+ * list here, and anything else is empty. Reading arrays only is how a tab came back with nothing
+ * drawn on a build whose stores answered in a collection.
+ */
+function toList(value: unknown): Any[] {
+	if (!value || typeof value !== 'object') return []
+	if (Array.isArray(value)) return value as Any[]
+	const anyValue = value as Any
+	const out: Any[] = []
+	try {
+		if (typeof anyValue.forEach === 'function' && typeof anyValue.values === 'function') {
+			anyValue.forEach((item: Any) => out.push(item))
+			if (out.length > 0) return out
+		}
+	} catch {
+		out.length = 0
+	}
+	try {
+		if (typeof anyValue.values === 'function') return Array.from(anyValue.values() as Iterable<Any>)
+	} catch {
+		// Not an iterator after all; fall through to the plain-object read.
+	}
+	try {
+		return Object.values(anyValue) as Any[]
+	} catch {
+		return []
+	}
+}
+
+/** What a value looks like, for the log, so an empty tab says why it is empty. */
+function shapeOf(value: unknown): string {
+	if (value === null || value === undefined) return 'none'
+	if (Array.isArray(value)) return `array(${value.length})`
+	if (typeof value !== 'object') return typeof value
+	const anyValue = value as Any
+	const size = typeof anyValue.size === 'number' ? `,size=${anyValue.size}` : ''
+	const values = typeof anyValue.values === 'function' ? ',values()' : ''
+	let keys = '?'
+	try {
+		keys = Object.keys(anyValue).slice(0, 3).join('|')
+	} catch {
+		keys = '?'
+	}
+	return `object(${keys}${size}${values})`
 }
 
 /** Every guild object the client holds, in the order the client lists them. */
@@ -760,41 +812,107 @@ function guildObjects(): Any[] {
 	}
 }
 
-/** A guild's own emoji: its own list first, then whatever the emoji store has cached for it. */
-function emojisOfGuild(guild: Any, cached: Any): Any[] {
-	const own = Array.isArray(guild?.emojis) ? guild.emojis : []
-	if (own.length > 0) return own
-	const fromStore = cached?.[String(guild?.id ?? '')]?.emojis
-	return Array.isArray(fromStore) ? fromStore : []
+/** A store's answer as a record keyed by guild id, whichever of the shapes it came in. */
+function toRecord(value: unknown): Any {
+	const out: Any = {}
+	if (!value || typeof value !== 'object') return out
+	const anyValue = value as Any
+	try {
+		if (typeof anyValue.forEach === 'function' && typeof anyValue.values === 'function') {
+			anyValue.forEach((item: Any, key: unknown) => {
+				out[String(key)] = item
+			})
+			return out
+		}
+		for (const [key, item] of Object.entries(anyValue)) out[key] = item
+	} catch (error) {
+		noteError('reading a store by key', error)
+	}
+	return out
+}
+
+const EMOJI_STORES = ['EmojiStore', 'GuildEmojiStore', 'ExpressionStore']
+
+/**
+ * Every emoji the client holds per guild, keyed by guild id, and which store answered.
+ *
+ * The store answers with a plain object of guilds on every build so far and with a Map on a few, so
+ * both are read into one record keyed by guild id before anything looks a guild up in it. `raw` is
+ * kept for the log, which prints the shape the store actually answered in, and the name of the store
+ * that answered is printed too, so a build that names it differently says so instead of going quiet.
+ */
+function readEmojiStore(): { byGuild: Any; raw: unknown; from: string } {
+	let empty: { byGuild: Any; raw: unknown; from: string } | null = null
+	for (const storeName of EMOJI_STORES) {
+		const store = storeNamed(storeName)
+		if (!store || typeof (store as Any).getGuilds !== 'function') continue
+		let raw: Any = null
+		try {
+			raw = (store as Any).getGuilds() ?? {}
+		} catch (error) {
+			noteError(`${storeName}.getGuilds`, error)
+			continue
+		}
+		const answer = { byGuild: toRecord(raw), raw, from: `${storeName}.getGuilds` }
+		if (Object.keys(answer.byGuild).length > 0) return answer
+		empty = answer
+	}
+	return empty ?? { byGuild: {}, raw: null, from: 'no emoji store answered' }
 }
 
 /**
- * Everything that looks like a sticker, out of whatever shape a store answers with: an array, a
- * Map, a plain object of stickers, or a map of guilds to any of those.
+ * A guild's emoji: its own list, whatever the emoji store has for it, and both when both answer.
+ *
+ * Read as a union and de-duplicated by id, because a build may put a guild's emoji on the guild, in
+ * the store, or in both, and an emoji that exists in either place should be drawn.
+ */
+function emojisOfGuild(guild: Any, cached: Any): Any[] {
+	const guildId = String(guild?.id ?? '')
+	const entry = cached?.[guildId]
+	const out: Any[] = []
+	const seen = new Set<string>()
+	for (const emoji of [...toList(guild?.emojis), ...toList(entry?.emojis ?? entry)]) {
+		const id = String(emoji?.id ?? '')
+		const name = String(emoji?.name ?? '')
+		if (!id || !name || seen.has(id)) continue
+		seen.add(id)
+		out.push(emoji)
+	}
+	return out
+}
+
+/** Whether an object is a sticker, in any of the shapes Discord has used for one. */
+function looksLikeSticker(value: Any): boolean {
+	if (!value?.id || !value?.name) return false
+	return (
+		value.format_type !== undefined ||
+		value.formatType !== undefined ||
+		value.available !== undefined ||
+		value.tags !== undefined ||
+		value.guild_id !== undefined ||
+		value.guildId !== undefined ||
+		value.description !== undefined
+	)
+}
+
+/**
+ * Everything that looks like a sticker, out of whatever shape a store answers with: an array, a Map,
+ * a collection, a plain object of stickers, or a map of guilds to any of those.
  */
 function flattenStickers(value: unknown, out: Any[], depth = 0): void {
 	if (!value || depth > 3 || out.length > 4000) return
-	if (Array.isArray(value)) {
-		for (const item of value) flattenStickers(item, out, depth + 1)
-		return
-	}
-	if (value instanceof Map) {
-		for (const item of (value as Map<unknown, unknown>).values()) flattenStickers(item, out, depth + 1)
-		return
-	}
 	if (typeof value !== 'object') return
-	const record = value as Any
-	if (record.id && record.name && (record.format_type !== undefined || record.available !== undefined || record.tags !== undefined)) {
-		out.push(record)
+	if (looksLikeSticker(value as Any)) {
+		out.push(value as Any)
 		return
 	}
-	for (const item of Object.values(record)) flattenStickers(item, out, depth + 1)
+	for (const item of toList(value)) flattenStickers(item, out, depth + 1)
 }
 
 const STICKER_STORES = ['StickersStore', 'StickerStore', 'GuildStickersStore', 'StickerPacksStore']
 const STICKER_METHODS = ['getAllGuildStickers', 'getGuildStickers', 'getAllStickers', 'getStickers']
 
-/** Every sticker the client holds, and the source that answered. */
+/** Every sticker the client holds, and which store answered with how many. */
 function allStickers(): { list: Any[]; from: string } {
 	const found: Any[] = []
 	const tried: string[] = []
@@ -806,17 +924,21 @@ function allStickers(): { list: Any[]; from: string } {
 		}
 		for (const method of STICKER_METHODS) {
 			if (typeof (store as Any)[method] !== 'function') continue
-			tried.push(`${storeName}.${method}`)
+			const before = found.length
+			let answered = 'threw'
 			try {
 				flattenStickers((store as Any)[method](), found)
+				answered = String(found.length - before)
 			} catch (error) {
 				noteError(`${storeName}.${method}`, error)
 			}
+			tried.push(`${storeName}.${method}=${answered}`)
 			if (found.length > 0) break
 		}
 		if (found.length > 0) break
 	}
-	return { list: found, from: found.length > 0 ? tried[tried.length - 1] : `nothing answered: ${tried.join(', ')}` }
+	const from = found.length > 0 ? tried[tried.length - 1] : `nothing found: ${tried.join(', ')}`
+	return { list: found, from }
 }
 
 /**
@@ -837,95 +959,124 @@ function guildIcon(guildId: string, guild: Any): string {
  *
  * `replace` marks the first batch, so the panel clears what it had and starts this list; `done`
  * marks the last, so it knows to stop showing the loading row.
+ *
+ * A session's first read can come back empty while the client's stores are still filling, so a tab
+ * that draws nothing is read once more before the panel is told it is empty. Every read logs how
+ * many items each source gave and what shape it answered in, so a tab that draws nothing says why
+ * in the log instead of going quiet.
  */
 export async function pushPickerTab(tab: string): Promise<void> {
 	const started = Date.now()
 	const wantStickers = tab === 'stickers'
-	const guilds = guildObjects()
-	const cached = wantStickers
-		? {}
-		: (() => {
-				try {
-					return storeNamed('EmojiStore')?.getGuilds?.() ?? {}
-				} catch (error) {
-					noteError('reading the emoji store', error)
-					return {}
+
+	const run = async (): Promise<{
+		sent: number
+		servers: number
+		withIcon: number
+		withoutIcon: number
+		sources: string
+	}> => {
+		const guilds = guildObjects()
+		const emojiStore = wantStickers ? { byGuild: {} as Any, raw: null, from: '' } : readEmojiStore()
+		const cached = emojiStore.byGuild
+		const stickers = wantStickers ? allStickers() : { list: [] as Any[], from: '' }
+		const stickersByGuild = new Map<string, Any[]>()
+		for (const sticker of stickers.list) {
+			const id = String(sticker?.guild_id ?? sticker?.guildId ?? '')
+			if (!id) continue
+			const list = stickersByGuild.get(id) ?? []
+			list.push(sticker)
+			stickersByGuild.set(id, list)
+		}
+
+		const guildRows = guilds
+			.map((guild) => String(guild?.id ?? ''))
+			.map((id, index) => ({ id, name: String(guilds[index]?.name ?? '') || 'Server', icon: guildIcon(id, guilds[index]) }))
+			.filter((guild) => guild.id.length > 0)
+
+		let batch: unknown[][] = []
+		let first = true
+		let sent = 0
+		const flush = async (done: boolean): Promise<void> => {
+			await call('pushChat', [
+				JSON.stringify({
+					pickerOnly: true,
+					tab,
+					replace: first,
+					done,
+					...(first ? { guilds: guildRows } : {}),
+					items: batch,
+				}),
+			])
+			sent += batch.length
+			first = false
+			batch = []
+		}
+
+		let onGuild = 0
+		let inStore = 0
+		for (const guild of guilds) {
+			const guildId = String(guild?.id ?? '')
+			if (!guildId) continue
+			let kept = 0
+			if (!wantStickers) {
+				onGuild += toList(guild?.emojis).length
+				inStore += toList(cached?.[guildId]?.emojis ?? cached?.[guildId]).length
+				for (const emoji of emojisOfGuild(guild, cached)) {
+					const id = String(emoji?.id ?? '')
+					const name = String(emoji?.name ?? '')
+					if (!id || !name || kept >= EMOJI_PER_GUILD) continue
+					kept += 1
+					batch.push([guildId, id, name, emoji?.animated === true ? 1 : 0])
+					if (batch.length >= CHUNK_ITEMS) await flush(false)
 				}
-			})()
-	const stickers = wantStickers ? allStickers() : { list: [] as Any[], from: '' }
-	const stickersByGuild = new Map<string, Any[]>()
-	for (const sticker of stickers.list) {
-		const id = String(sticker?.guild_id ?? sticker?.guildId ?? '')
-		if (!id) continue
-		const list = stickersByGuild.get(id) ?? []
-		list.push(sticker)
-		stickersByGuild.set(id, list)
-	}
-
-	const guildRows = guilds
-		.map((guild) => String(guild?.id ?? ''))
-		.map((id, index) => ({ id, name: String(guilds[index]?.name ?? '') || 'Server', icon: guildIcon(id, guilds[index]) }))
-		.filter((guild) => guild.id.length > 0)
-
-	let batch: unknown[][] = []
-	let first = true
-	let sent = 0
-	let withIcon = 0
-	let withoutIcon = 0
-	const flush = async (done: boolean): Promise<void> => {
-		await call('pushChat', [
-			JSON.stringify({
-				pickerOnly: true,
-				tab,
-				replace: first,
-				done,
-				...(first ? { guilds: guildRows } : {}),
-				items: batch,
-			}),
-		])
-		sent += batch.length
-		first = false
-		batch = []
-	}
-
-	for (const guild of guilds) {
-		const guildId = String(guild?.id ?? '')
-		if (!guildId) continue
-		let kept = 0
-		if (!wantStickers) {
-			for (const emoji of emojisOfGuild(guild, cached)) {
-				const id = String(emoji?.id ?? '')
-				const name = String(emoji?.name ?? '')
-				if (!id || !name || kept >= EMOJI_PER_GUILD) continue
-				kept += 1
-				batch.push([guildId, id, name, emoji?.animated === true ? 1 : 0])
-				if (batch.length >= CHUNK_ITEMS) await flush(false)
-			}
-		} else {
-			const own = Array.isArray(guild?.stickers) ? guild.stickers : []
-			for (const sticker of [...own, ...(stickersByGuild.get(guildId) ?? [])]) {
-				const id = String(sticker?.id ?? '')
-				const name = String(sticker?.name ?? '')
-				const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
-				if (!id || !name || kept >= STICKER_PER_GUILD) continue
-				// 3 is a Lottie sticker: nothing still to draw in a tile.
-				if (format === 3 || sticker?.available === false) continue
-				kept += 1
-				batch.push([guildId, id, name, format === 4 ? 'gif' : 'png'])
-				if (batch.length >= CHUNK_ITEMS) await flush(false)
+			} else {
+				for (const sticker of [...toList(guild?.stickers), ...(stickersByGuild.get(guildId) ?? [])]) {
+					const id = String(sticker?.id ?? '')
+					const name = String(sticker?.name ?? '')
+					const raw = sticker?.format_type ?? sticker?.formatType
+					const format = typeof raw === 'number' ? raw : 1
+					if (!id || !name || kept >= STICKER_PER_GUILD) continue
+					// 3 is a Lottie sticker: nothing still to draw in a tile.
+					if (format === 3 || sticker?.available === false) continue
+					kept += 1
+					batch.push([guildId, id, name, format === 4 ? 'gif' : 'png'])
+					if (batch.length >= CHUNK_ITEMS) await flush(false)
+				}
 			}
 		}
+		await flush(true)
+
+		let withIcon = 0
+		let withoutIcon = 0
+		for (const guild of guildRows) {
+			if (guild.icon) withIcon += 1
+			else withoutIcon += 1
+		}
+		const sources = wantStickers
+			? `stickers: ${stickers.from}`
+			: `emoji: on the guild ${onGuild}, in the store ${inStore}, store ${emojiStore.from} ${shapeOf(emojiStore.raw)}`
+		return { sent, servers: guildRows.length, withIcon, withoutIcon, sources }
 	}
-	await flush(true)
-	for (const guild of guildRows) {
-		if (guild.icon) withIcon += 1
-		else withoutIcon += 1
+
+	let outcome = await run()
+	if (outcome.sent === 0) {
+		// The stores may still be filling on the first read of a session; read them once more.
+		await new Promise<void>((resolve) => setTimeout(() => resolve(), PICKER_RETRY_MS))
+		log(`the ${tab} tab drew nothing on the first read (${outcome.sources}); read again`)
+		outcome = await run()
 	}
 	log(
-		`the ${tab} tab sent ${sent} tiles from ${guildRows.length} servers in ${Date.now() - started}ms ` +
-			`(${withIcon} servers with a picture, ${withoutIcon} with no picture hash)` +
-			(wantStickers ? ` (stickers: ${stickers.from})` : ''),
+		`the ${tab} tab sent ${outcome.sent} tiles from ${outcome.servers} servers in ${Date.now() - started}ms ` +
+			`(${outcome.withIcon} servers with a picture, ${outcome.withoutIcon} with no picture hash) (${outcome.sources})`,
 	)
+	if (outcome.sent === 0) {
+		const first = guildObjects()[0]
+		log(
+			`the ${tab} tab is empty: guilds ${shapeOf(storeNamed('GuildStore')?.getGuilds?.())}, ` +
+				`first guild emojis ${shapeOf(first?.emojis)} stickers ${shapeOf(first?.stickers)}`,
+		)
+	}
 }
 
 /**

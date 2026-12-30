@@ -162,3 +162,38 @@ nothing, and that the store evicts past its budget.
     npm install esbuild
     node build.mjs        # writes js/index.js
     node harness/run.mjs  # drives the bundle against a fake client
+
+## 1.0.7: why the tabs came up empty, and what now stops that
+
+1.0.6 drew 0 tiles on both tabs from the same 45 servers that gave 1.0.5 2480 emoji and 886
+stickers. The collection code is byte-identical between the two builds except the icon-hash line and
+the counters (diff the two `js/chat.ts` and only `guildIcon` and the log line differ), so the code
+was not doing anything new with the data: the stores answered in a shape the reads rejected, or they
+were still empty when the tab was built.
+
+Every read now takes any shape a store can answer in:
+
+- `toList` reads an array, a Map, a collection (`values()` / `forEach`), or a plain object keyed by
+  id. A guild's own `emojis` and `stickers` go through it, so a collection is a list instead of
+  nothing.
+- `readEmojiStore` tries `EmojiStore`, `GuildEmojiStore` and `ExpressionStore`, folds whichever
+  answers into one record keyed by guild id (so a Map store is looked up like an object one), and
+  logs which store answered and what shape it answered in.
+- `emojisOfGuild` returns the union of the guild's own emoji and the store's, de-duplicated by id,
+  instead of the first non-empty one.
+- `looksLikeSticker` accepts `format_type` or `formatType`, `guild_id` or `guildId`, and a sticker
+  with only `tags`, `available` or `description`, so a camelCase build is not thrown away.
+- A tab that draws nothing is read once more after 1.5s before the panel is told it is empty, which
+  covers the first read of a session while the stores are still filling.
+- Every read logs what each source gave: `emoji: on the guild N, in the store M, store
+  EmojiStore.getGuilds object(...)`, or `stickers: StickersStore.getAllGuildStickers=886`. An empty
+  tab then logs `the emojis tab is empty: guilds object(...), first guild emojis ...`, so a zero can
+  never be silent again.
+
+The harness now proves, against the fake client:
+
+- the 1.0.5 numbers still come out: 2480 emoji and 886 stickers over 45 servers, both tabs;
+- a collection-shaped guild `emojis`, a Map-shaped emoji store and camelCase sticker records all draw;
+- a store that answers empty on the first read fills on the retry, and the log says it read again;
+- an empty tab pushes one build and says why in the log he copies from the page;
+- a tab that draws nothing while its store answered with data fails the run.

@@ -15,6 +15,8 @@ import vm from 'node:vm'
 
 const code = readFileSync('js/index.js', 'utf8')
 
+const logs = []
+const clipboard = []
 const calls = []
 const toasts = []
 const pushes = []
@@ -97,6 +99,55 @@ const messages = {
 	],
 }
 
+// The stores the picker reads, behind a switch, so a later phase can hand the plugin the shapes a
+// real build answers with: collections instead of arrays, camelCase sticker fields, and stores that
+// are still filling on the first read of a session.
+const smallGuilds = () => ({
+	g1: { id: 'g1', name: 'Alpha', icon: 'abc123', emojis: [] },
+	g2: {
+		id: 'g2',
+		name: 'Beta',
+		emojis: [{ id: '333333333333333333', name: 'wave', animated: false }],
+	},
+	g3: {
+		id: 'g3',
+		name: 'Empty Server',
+		icon: 'a_animatedhash',
+		emojis: [],
+		stickers: [{ id: '999999999999999999', name: 'guildcat', format_type: 1, available: true }],
+	},
+})
+
+// His build answered the sticker store with a map of guilds to maps of stickers, so that is the
+// shape the fake gives: the flattener has to find the stickers inside it.
+const smallStickers = () => ({
+	g1: {
+		'444444444444444444': { id: '444444444444444444', name: 'cat', format_type: 1, available: true, guild_id: 'g1' },
+		'555555555555555555': { id: '555555555555555555', name: 'party', format_type: 4, available: true, guild_id: 'g1' },
+	},
+	g2: {
+		'666666666666666666': { id: '666666666666666666', name: 'lottie', format_type: 3, available: true, guild_id: 'g2' },
+		'777777777777777777': { id: '777777777777777777', name: 'gone', format_type: 1, available: false, guild_id: 'g2' },
+	},
+})
+
+const smallEmoji = () => ({
+	g1: {
+		emojis: [
+			{ id: '111111111111111111', name: 'pepe', animated: false },
+			{ id: '222222222222222222', name: 'catjam', animated: true },
+		],
+	},
+	g2: { emojis: [{ id: '333333333333333333', name: 'wave', animated: false }] },
+})
+
+let guildWorld = smallGuilds
+let stickerWorld = smallStickers
+let emojiWorld = smallEmoji
+// How many more times a store answers empty before it answers with its world: the cold-start case.
+let emojiColdReads = 0
+let stickerColdReads = 0
+
 const Stores = {
 	PrivateChannelSortStore: { getPrivateChannelIds: () => ['c1'] },
 	ChannelStore: {
@@ -107,58 +158,30 @@ const Stores = {
 	UserStore: { getCurrentUser: () => ({ id: 'u1', username: 'me' }) },
 	ReadStateStore: { getReadState: () => ({ lastMessageId: 'm5' }) },
 	FluxDispatcher: { subscribe: () => () => {}, dispatch: () => {} },
-	// What the picker reads: every guild's emoji, and every guild sticker.
 	EmojiStore: {
 		getGuilds: () => {
 			emojiStoreReads += 1
-			return {
-				g1: {
-					emojis: [
-						{ id: '111111111111111111', name: 'pepe', animated: false },
-						{ id: '222222222222222222', name: 'catjam', animated: true },
-					],
-				},
-				g2: { emojis: [{ id: '333333333333333333', name: 'wave', animated: false }] },
+			if (emojiColdReads > 0) {
+				emojiColdReads -= 1
+				return {}
 			}
+			return emojiWorld()
 		},
 	},
-	// His build answered the sticker store with a map of guilds to maps of stickers, so that is the
-	// shape the fake gives: the flattener has to find the stickers inside it.
 	StickersStore: {
 		getAllGuildStickers: () => {
 			stickerStoreReads += 1
-			return {
-			g1: {
-				'444444444444444444': { id: '444444444444444444', name: 'cat', format_type: 1, available: true, guild_id: 'g1' },
-				'555555555555555555': { id: '555555555555555555', name: 'party', format_type: 4, available: true, guild_id: 'g1' },
-			},
-				g2: {
-					'666666666666666666': { id: '666666666666666666', name: 'lottie', format_type: 3, available: true, guild_id: 'g2' },
-					'777777777777777777': { id: '777777777777777777', name: 'gone', format_type: 1, available: false, guild_id: 'g2' },
-				},
+			if (stickerColdReads > 0) {
+				stickerColdReads -= 1
+				return {}
 			}
+			return stickerWorld()
 		},
 	},
-	// Three servers. Beta's emoji are on the guild itself and NOT in the emoji store, which is the
-	// case that used to come back empty; Empty Server has no emoji but one sticker of its own.
 	GuildStore: {
 		getGuilds: () => {
 			guildStoreReads += 1
-			return {
-				g1: { id: 'g1', name: 'Alpha', icon: 'abc123', emojis: [] },
-				g2: {
-					id: 'g2',
-					name: 'Beta',
-					emojis: [{ id: '333333333333333333', name: 'wave', animated: false }],
-				},
-				g3: {
-					id: 'g3',
-					name: 'Empty Server',
-					icon: 'a_animatedhash',
-					emojis: [],
-					stickers: [{ id: '999999999999999999', name: 'guildcat', format_type: 1, available: true }],
-				},
-			}
+			return guildWorld()
 		},
 	},
 }
@@ -212,6 +235,7 @@ globalThis.valenced = {
 		native: {
 			callNativeMethod: async (method, args) => {
 				calls.push(method)
+				if (method.endsWith('.log')) logs.push(String(args?.[0] ?? ''))
 				if (method.endsWith('.pushChat')) pushes.push(JSON.parse(args[0]))
 				return nativeAnswer(method)
 			},
@@ -223,7 +247,7 @@ globalThis.valenced = {
 		actions: { ToastActionCreators: { open: (_id, options) => toasts.push(options?.text) } },
 		design: { Design },
 	},
-	externals: { ReactNativeClipboard: { Clipboard: { setString: () => {} } } },
+	externals: { ReactNativeClipboard: { Clipboard: { setString: (value) => clipboard.push(String(value)) } } },
 }
 globalThis.plugin = (options) => options
 
@@ -357,6 +381,155 @@ if (stickerItems.some((item) => item[2] === 'lottie')) throw new Error('a Lottie
 if (stickerItems.some((item) => item[2] === 'gone')) throw new Error('an unavailable sticker should not be offered')
 if (stickerStoreReads === 0) throw new Error('the sticker tab never read the sticker store')
 
+// 11. the shapes a real build answers with: a store that is a Map, guild emoji held in a
+// collection, and sticker records in camelCase. 1.0.6 read arrays only and drew nothing.
+const collection = (entries) => ({
+	size: entries.length,
+	values: () => entries[Symbol.iterator](),
+	forEach: (fn) => {
+		for (const [key, value] of entries) fn(value, key)
+	},
+})
+guildWorld = () => ({
+	c1: {
+		id: 'c1',
+		name: 'Collection Server',
+		emojis: collection([
+			{ id: 'aaa1', name: 'own1' },
+			{ id: 'aaa2', name: 'own2' },
+		]),
+	},
+	c2: { id: 'c2', name: 'Store Server', emojis: collection([]) },
+})
+emojiWorld = () => collection([['c2', { emojis: collection([{ id: 'bbb1', name: 'store1' }]) }]])
+stickerWorld = () =>
+	collection([
+		[
+			'c1',
+			collection([
+				{ id: 'ccc1', name: 'cam', formatType: 4, guildId: 'c1' },
+				{ id: 'ccc2', name: 'still', guildId: 'c1' },
+			]),
+		],
+	])
+
+const lastBuildOf = (all) => {
+	// A build that came back empty is read again; only the last build is what the panel shows.
+	let start = 0
+	all.forEach((batch, index) => {
+		if (batch.replace === true) start = index
+	})
+	return all.slice(start)
+}
+
+const collectTab = async (tab, budget = 8000, wantItems = false) => {
+	const from = pickerPushes().length
+	nativeState.pickerRequest += 1
+	nativeState.pickerTab = tab
+	const finished = () =>
+		waitFor(() => {
+			const all = pickerPushes().slice(from).filter((entry) => entry.tab === tab)
+			if (all.length === 0 || all[all.length - 1].done !== true) return false
+			if (!wantItems) return true
+			return lastBuildOf(all).some((batch) => (batch.items ?? []).length > 0)
+		}, budget)
+	if (!(await finished())) throw new Error(`the ${tab} tab never finished a build`)
+	const all = pickerPushes().slice(from).filter((entry) => entry.tab === tab)
+	const build = lastBuildOf(all)
+	return { build, items: build.flatMap((batch) => batch.items ?? []), servers: build[0]?.guilds?.length ?? 0 }
+}
+
+const emojiShapes = await collectTab('emojis')
+if (emojiShapes.items.length === 0) throw new Error('a collection-shaped emoji store drew nothing')
+for (const name of ['own1', 'own2', 'store1']) {
+	if (!emojiShapes.items.some((item) => item[2] === name)) throw new Error(`a collection-shaped emoji is missing: ${name}`)
+}
+const stickerShapes = await collectTab('stickers')
+const cam = stickerShapes.items.find((item) => item[2] === 'cam')
+if (!cam) throw new Error('a camelCase sticker was not read')
+if (cam[3] !== 'gif') throw new Error(`a camelCase gif sticker reads: ${JSON.stringify(cam)}`)
+if (stickerShapes.items.find((item) => item[2] === 'still')?.[3] !== 'png') throw new Error('a camelCase png sticker reads wrong')
+
+// 12. a store that is still filling on the first read of a session: the tab reads it again and fills.
+// The emoji here live only in the store, so the first read really is empty.
+guildWorld = () => ({ c2: { id: 'c2', name: 'Store Server', emojis: collection([]) } })
+emojiWorld = () => collection([['c2', { emojis: collection([{ id: 'bbb1', name: 'store1' }]) }]])
+emojiColdReads = 1
+const beforeCold = logs.length
+const cold = await collectTab('emojis', 8000, true)
+if (cold.items.length === 0) throw new Error('a cold store left the tab empty')
+if (emojiColdReads !== 0) throw new Error('the store was not read again after the empty first read')
+if (cold.build.length === 0) throw new Error('the retry pushed no build')
+if (cold.build[0].replace !== true) throw new Error('the retry did not start a new list')
+
+// 13. the size his phone reports: 45 servers, 2480 emoji, 886 stickers
+const guildCount = 45
+const emojiCount = 2480
+const stickerCount = 886
+const bigGuilds = {}
+const bigEmoji = {}
+const bigStickers = {}
+for (let index = 0; index < guildCount; index += 1) {
+	bigGuilds[`big${index}`] = { id: `big${index}`, name: `Server ${index}`, icon: `hash${index}`, emojis: [] }
+	bigEmoji[`big${index}`] = { emojis: [] }
+	bigStickers[`big${index}`] = {}
+}
+let madeEmoji = 0
+for (let index = 0; madeEmoji < emojiCount; index += 1) {
+	const guildId = `big${index % guildCount}`
+	if (bigEmoji[guildId].emojis.length >= 80) continue
+	madeEmoji += 1
+	bigEmoji[guildId].emojis.push({ id: `e${madeEmoji}`, name: `emoji${madeEmoji}`, animated: false })
+}
+let madeStickers = 0
+for (let index = 0; madeStickers < stickerCount; index += 1) {
+	const guildId = `big${index % guildCount}`
+	if (Object.keys(bigStickers[guildId]).length >= 40) continue
+	madeStickers += 1
+	bigStickers[guildId][`s${madeStickers}`] = {
+		id: `s${madeStickers}`,
+		name: `sticker${madeStickers}`,
+		format_type: 1,
+		available: true,
+		guild_id: guildId,
+	}
+}
+guildWorld = () => bigGuilds
+emojiWorld = () => bigEmoji
+stickerWorld = () => bigStickers
+
+const bigEmojiTab = await collectTab('emojis', 12000)
+if (bigEmojiTab.servers !== guildCount) throw new Error(`the big fixture sent ${bigEmojiTab.servers} servers`)
+if (bigEmojiTab.items.length !== emojiCount) {
+	throw new Error(`the emoji tab drew ${bigEmojiTab.items.length} tiles of ${emojiCount}`)
+}
+const bigStickerTab = await collectTab('stickers', 12000)
+if (bigStickerTab.items.length !== stickerCount) {
+	throw new Error(`the sticker tab drew ${bigStickerTab.items.length} tiles of ${stickerCount}`)
+}
+// A tab that draws nothing while the stores answer with data is the 1.0.6 bug; it must never pass
+// quietly again.
+for (const tab of [bigEmojiTab, bigStickerTab]) {
+	if (tab.items.length === 0) throw new Error('a tab drew nothing while its store answered with data')
+}
+
+// 14. a build where nothing answers at all says so, and says which store answered with what
+guildWorld = () => ({ n1: { id: 'n1', name: 'No Emoji', emojis: [] } })
+emojiWorld = () => ({})
+const emptyLogs = logs.length
+const buildsBeforeEmpty = pickerPushes().filter((entry) => entry.tab === 'emojis' && entry.replace === true).length
+const empty = await collectTab('emojis')
+if (empty.items.length !== 0) throw new Error('an empty store drew tiles')
+// It reads once, says it drew nothing, reads again, and only then says the tab is empty.
+if (
+	!(await waitFor(
+		() => pickerPushes().filter((entry) => entry.tab === 'emojis' && entry.replace === true).length >= buildsBeforeEmpty + 2,
+		5000,
+	))
+) {
+	throw new Error('an empty tab was not read again')
+}
+
 // 11. the settings page renders
 const outer = plugin.SettingsComponent({ api: { jsonStorage: storage } })
 // The page is a component wrapped once: call it the way the client would render it.
@@ -377,6 +550,33 @@ function walk(node) {
 walk(page)
 if (labels.length < 10) throw new Error(`the settings page rendered ${labels.length} lines`)
 
+// The log he copies from the page is where an empty tab has to explain itself.
+const findCopyLog = (node) => {
+	if (!node || typeof node !== 'object') return null
+	if (node.props?.accessibilityLabel === 'Copy log' && typeof node.props.onPress === 'function') return node.props.onPress
+	for (const child of node.children ?? []) {
+		const hit = findCopyLog(child)
+		if (hit) return hit
+	}
+	const kids = node.props?.children
+	if (kids) {
+		for (const child of Array.isArray(kids) ? kids : [kids]) {
+			const hit = findCopyLog(child)
+			if (hit) return hit
+		}
+	}
+	return null
+}
+const copyLogButton = findCopyLog(page)
+if (!copyLogButton) throw new Error('the settings page has no Copy log button')
+await copyLogButton()
+await new Promise((resolve) => setTimeout(resolve, 200))
+const copied = clipboard.join('\n')
+if (!copied.includes('drew nothing on the first read')) {
+	throw new Error(`the empty first read is not in the log he copies: ${copied.slice(-400)}`)
+}
+if (!copied.includes('is empty')) throw new Error('an empty tab does not say why in the log he copies')
+
 // 7. stopping takes the poll loops down with it
 for (const fn of cleanups) fn()
 const before = pushes.length
@@ -385,6 +585,9 @@ if (pushes.length !== before) throw new Error('the plugin kept pushing after it 
 
 console.log('panel ok: emoji link, sticker link, raw token, sticker item, animated token, code span, picker tiles, settings page, stop')
 console.log(`picker: ${emojiBatches.length} emoji batches in ${firstTiles}ms, ${stickerBatches.length} sticker batches`)
+console.log(
+	`picker shapes ok: collections, camelCase stickers, a cold store read again; big fixture ${bigEmojiTab.items.length} emoji + ${bigStickerTab.items.length} stickers over ${bigEmojiTab.servers} servers`,
+)
 console.log('rows:', labels.slice(0, 8).join(' | '))
 console.log('push payload:', JSON.stringify(push.messages.map((m) => ({ text: m.text, images: m.images })), null, 1))
 process.exit(0)

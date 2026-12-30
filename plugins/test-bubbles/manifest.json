@@ -5,7 +5,7 @@
   "description": "Floating Bubbles, test build: the same bubble and glass panel, with server stickers and emojis drawn inside the panel.",
   "author": "Z3EM_EGY",
   "icon": "SparklesIcon",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "dependencies": {
     "valenced.api": {
       "version": ">=1"
