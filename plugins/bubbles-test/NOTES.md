@@ -1,5 +1,18 @@
 # Bubbles Test (com.z3em99.bubbles-test)
 
+## 1.0.3: the floating bubble keeps a cut-out picture's transparency too
+
+1.0.2 took the blurple disc out from under a picture in `AvatarView`, which is every avatar slot in
+the panel (header, message rows, DM rows, guild chips, group rows). He still saw blue, and the
+reason is the second disc: `BubbleView`, the floating bubble, painted its own blurple skin under the
+chat's picture and clipped the picture to the same oval.
+
+- `BubbleView.onDraw` now draws the skin only when there is no avatar, exactly as `AvatarView` does.
+- The ring still draws, so the bubble keeps its edge; the transparent parts of a cut-out profile
+  picture now show the app behind it.
+- Trade-off, deliberate: a cut-out pfp makes the bubble see-through. Keeping the skin under a
+  picture is what painted the blue in the first place.
+
 ## 1.0.2: a profile picture keeps its transparency
 
 A user with a cut-out profile picture saw it drawn on a blue disc in the panel: the transparent
