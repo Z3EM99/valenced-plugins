@@ -51,6 +51,12 @@ interface MessageLike {
 /** The colour to draw, where it came from, and whether the role has more than one. */
 export interface RoleText {
 	color: number
+	/**
+	 * The role's colours in order, primary then secondary then tertiary, with the
+	 * ones it does not have left out. The jar draws the text with these when there
+	 * is more than one.
+	 */
+	colors: string[]
 	gradient: boolean
 	source: string
 }
@@ -102,6 +108,26 @@ function primaryOf(role: RoleLike | undefined): string | number | null {
 function hasGradient(colors: ColorStrings | null | undefined): boolean {
 	if (!colors) return false
 	return Boolean(colors.secondaryColor || colors.tertiaryColor)
+}
+
+/**
+ * A role's colours in the order it holds them, with nulls and values that are not
+ * a colour left out and the same colour counted once.
+ */
+function colorsOf(colors: ColorStrings | null | undefined): string[] {
+	if (!colors) return []
+	const out: string[] = []
+	for (const value of [
+		colors.primaryColor,
+		colors.secondaryColor,
+		colors.tertiaryColor,
+	]) {
+		if (typeof value !== 'string') continue
+		const hex = value.trim().toLowerCase()
+		if (!/^#[0-9a-f]{6}$/.test(hex)) continue
+		if (!out.includes(hex)) out.push(hex)
+	}
+	return out
 }
 
 function roleById(
@@ -209,6 +235,10 @@ export function roleText(
 	const gradient =
 		hasGradient(role?.colorStrings) || hasGradient(member?.colorStrings)
 
+	// The role's own colours, or the member's when the role carries none.
+	const roleColors = colorsOf(role?.colorStrings)
+	const colors = roleColors.length > 0 ? roleColors : colorsOf(member?.colorStrings)
+
 	const sources: Array<[string, unknown]> = [
 		// Discord's own role colour for this message's author.
 		['row roleColor', message.roleColor],
@@ -220,7 +250,7 @@ export function roleText(
 
 	for (const [source, value] of sources) {
 		const color = firstInt(value)
-		if (color != null) return { color, gradient, source }
+		if (color != null) return { color, colors, gradient, source }
 	}
 
 	// Last: the colour the name is drawn in, which is the role colour on builds
@@ -236,7 +266,7 @@ export function roleText(
 	if (nameColor != null) {
 		const plain = firstInt(message.textColor) ?? defaultTextColor()
 		if (plain == null || nameColor !== plain) {
-			return { color: nameColor, gradient, source: 'name colour' }
+			return { color: nameColor, colors, gradient, source: 'name colour' }
 		}
 	}
 

@@ -5,7 +5,7 @@
 	"description": "Draws each message in the colour of its author's top role.",
 	"author": "Z3EM_EGY",
 	"icon": "PaintPaletteIcon",
-	"version": "1.0.4",
+	"version": "1.0.5",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
@@ -15,6 +15,10 @@
 		}
 	},
 	"dist": {
-		"script": "index.js"
+		"script": "index.js",
+		"android": {
+			"path": "plugin.jar",
+			"class": "com.z3em99.roletextcolor.RoleTextColor"
+		}
 	}
 }

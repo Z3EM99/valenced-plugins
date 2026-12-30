@@ -6,7 +6,7 @@ import { getModules } from '@valenced/modules/finders'
 import { withName } from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
 import { log, noteError } from './log'
-import { forgetNoted, styleRow } from './rows'
+import { clearRoles, forgetNoted, styleRow } from './rows'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS } from './store'
 import type { Settings } from './store'
@@ -28,6 +28,9 @@ export default plugin<{ jsonStorage: Settings }>({
 
 		cleanup(() => {
 			bind(null)
+			// The jar holds the last map it was given, so a stopped plugin has to take it
+			// away: a gradient left behind would paint text for a plugin that is gone.
+			clearRoles()
 			forgetNoted()
 		})
 
