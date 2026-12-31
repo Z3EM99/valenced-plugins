@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.7'
+const VERSION = '1.0.8'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -518,21 +518,102 @@ function typeNameOf(node) {
 	}
 }
 
-let probeCount = 0
+let shapeCount = 0
+let allLabelledCount = 0
 const touched = new WeakSet()
+
+function childLine(child, index) {
+	const labelled = child && typeof child === 'object' && child.props && typeof child.props.label === 'string' ? 'yes' : 'no'
+	const key = child && typeof child === 'object' && typeof child.key === 'string' ? child.key : 'none'
+	return '  child ' + index + ': type=' + typeNameOf(child) + ' labelled=' + labelled + ' key=' + key
+}
+
+function describeChildren(element, kids) {
+	const max = Math.min(kids.length, 12)
+	for (let index = 0; index < max; index += 1) log(childLine(kids[index], index))
+	if (kids.length > max) log('  ... ' + (kids.length - max) + ' more child(ren)')
+}
 
 /** What the jsx hook is actually seeing while settings are open. */
 function probe(element) {
 	try {
 		if (!settingsOpen()) return
-		if (probeCount >= 20) return
-		probeCount += 1
+		if (!isElement(element)) return
 		const kids = childrenOf(element)
-		const labelled = kids.filter(child => child && typeof child === 'object' && child.props && typeof child.props.label === 'string').length
-		const first = kids.length > 0 ? typeNameOf(kids[0]) : 'none'
-		log('probe ' + probeCount + ': type=' + typeNameOf(element) + ' kids=' + kids.length + ' labelled=' + labelled + ' first=' + first)
+		if (kids.length < 2) return
+		if (shapeCount < 60) {
+			shapeCount += 1
+			log('shape ' + shapeCount + ': type=' + typeNameOf(element) + ' kids=' + kids.length)
+			describeChildren(element, kids)
+		}
+		const allLabelled = kids.every(child => child && typeof child === 'object' && child.props && typeof child.props.label === 'string')
+		if (allLabelled && allLabelledCount < 3) {
+			allLabelledCount += 1
+			log('all-labelled ' + allLabelledCount + ': type=' + typeNameOf(element) + ' kids=' + kids.length)
+			describeChildren(element, kids)
+		}
 	} catch (error) {
 		noteError('probe', error)
+	}
+}
+
+/** A group is an element whose children are all rows. */
+function isGroupElement(node) {
+	try {
+		if (!isElement(node)) return false
+		const kids = childrenOf(node)
+		return kids.length > 0 && kids.every(isRow)
+	} catch {
+		return false
+	}
+}
+
+/** Delete Server goes below every group, on its own. */
+function maybeAddDeleteGroup(element) {
+	try {
+		if (!settingsOpen()) return element
+		if (!isElement(element)) return element
+		const kids = childrenOf(element)
+		if (kids.length < 2) return element
+		if (kids.some(child => child.key === ROW_PREFIX + 'group')) return element
+		const groups = kids.filter(isGroupElement)
+		if (groups.length < 2) return element
+		const looksLikeSettings = groups.some(group =>
+			childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'),
+		)
+		if (!looksLikeSettings) return element
+		const source = groups[0]
+		const rows = childrenOf(source)
+		const Group = source.type
+		const Row = rows[0] ? rows[0].type : null
+		if (!Group || !Row) return element
+		const row = makeRow(Row, DELETE_ROW, pickIconComponent(rows))
+		if (!row) return element
+		const v = V()
+		const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [row])
+		const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
+		const next = kids.slice()
+		next.splice(at, 0, group)
+		injected += 1
+		log('Delete Server added below every group')
+		return v.react.React.cloneElement(element, {}, next)
+	} catch (error) {
+		noteError('placing Delete Server', error)
+		return element
+	}
+}
+
+/** The name of an element's type, for the log. */
+function typeNameOf(node) {
+	try {
+		if (!node || typeof node !== 'object') return String(node)
+		const type = node.type
+		if (typeof type === 'string') return type
+		if (typeof type === 'function') return type.displayName || type.name || 'anonymous'
+		if (type && typeof type === 'object') return 'memo/object'
+		return String(type)
+	} catch {
+		return 'unknown'
 	}
 }
 

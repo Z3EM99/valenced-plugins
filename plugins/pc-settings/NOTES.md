@@ -188,3 +188,12 @@ on the function the app calls. 1.0.7 logs the target and what the hook sees:
 Both targets are patched when the finder result is not the React runtime, and a
 WeakSet makes sure an element is only ever injected once, so patching both
 cannot double the rows.
+
+## 1.0.8 what the settings list is made of
+
+Logging only. While a server's settings are open, every element with two or more
+children is logged as `shape N: type=... kids=N` with one line per child
+(`child i: type=... labelled=yes|no key=...`), up to 60 of them, and the first
+three elements whose children are all labelled are logged the same way. That
+shows whether rows are memo-wrapped, where the label sits, and what the group
+element's type is called in this build.
