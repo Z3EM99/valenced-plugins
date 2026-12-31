@@ -296,3 +296,17 @@ The log is for one open-and-press session, not for every render.
 - The buffer keeps the last 60 lines.
 
 A session of start + open + four renders + two presses comes to 16 lines.
+
+## 1.0.17 the community rows always, and a prompt he can see
+
+The duplicate guard is gone from Community Overview and Server Insights: both
+rows are added to the Community group whatever the app already draws there, so a
+missing row can no longer be the outcome.
+
+The reload prompt no longer relies on a toast - this client does not show plugin
+toasts. It tries, in order, the system alert (`ReactNative.Alert.alert`), the
+client's own alert (`AlertActionCreators.openAlert`), and only then the toast,
+and logs which one it used: `reload prompt via the system alert` /
+`via the client alert` / `via the toast`. On top of that a row stays in the
+Overview group until the app is reloaded - `Reload to show Community rows` -
+and pressing it shows the alert again.

@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.16'
+const VERSION = '1.0.17'
 const LOG_LIMIT = 60
 const ROW_PREFIX = 'pc-settings:'
 
@@ -120,7 +120,6 @@ const ROWS = [
 		icon: 'TreehouseIcon',
 		community: true,
 		match: () => true,
-		skipKeys: ['community-overview'],
 		section: 'COMMUNITY',
 	},
 	{
@@ -129,7 +128,6 @@ const ROWS = [
 		icon: 'AnalyticsIcon',
 		community: true,
 		match: () => true,
-		skipKeys: ['analytics'],
 		section: 'ANALYTICS',
 	},
 	{
@@ -450,6 +448,24 @@ function addToGroup(group, guildId) {
 			noteError('group row ' + spec.id, error)
 		}
 	}
+	// A row that stays in the list until the app is reloaded, for the case the
+	// alert is missed.
+	if (reloadNotice && isOverview && !children.some(child => child.key === ROW_PREFIX + 'reload')) {
+		try {
+			const notice = v.react.React.createElement(Row, {
+				key: ROW_PREFIX + 'reload',
+				label: 'Reload to show Community rows',
+				arrow: false,
+				onPress: () => promptReload(),
+			})
+			let at = children.length
+			if (at > 0 && children[at - 1].key === ROW_PREFIX + 'delete') at -= 1
+			children.splice(at, 0, notice)
+			added += 1
+		} catch (error) {
+			noteError('reload row', error)
+		}
+	}
 	if (added === 0) return group
 	injected += added
 	const firstRender = renderCount <= 1
@@ -548,6 +564,41 @@ let pushScreenLogged = false
 let communityOn = null
 let communityValue = null
 let pendingPrompt = false
+let reloadNotice = false
+
+const RELOAD_TEXT = 'Community is now on. Reload the app to show the Community rows.'
+
+/**
+ * Says it where he will see it. The toast is not shown by this client for a
+ * plugin, so the system alert comes first, the client alert second, and the
+ * toast only if neither exists. The row in the settings list stays either way.
+ */
+function promptReload() {
+	const v = V()
+	try {
+		const RN = v && v.react && v.react.ReactNative
+		if (RN && RN.Alert && typeof RN.Alert.alert === 'function') {
+			RN.Alert.alert('PC Settings', RELOAD_TEXT)
+			log('reload prompt via the system alert')
+			return
+		}
+	} catch (error) {
+		noteError('system alert', error)
+	}
+	try {
+		const creators = v && v.discord && v.discord.actions && v.discord.actions.AlertActionCreators
+		const Text = v && v.discord && v.discord.design && v.discord.design.Design && v.discord.design.Design.Text
+		if (creators && typeof creators.openAlert === 'function' && Text) {
+			creators.openAlert(ID + '.reload', v.react.React.createElement(Text, {}, RELOAD_TEXT))
+			log('reload prompt via the client alert')
+			return
+		}
+	} catch (error) {
+		noteError('client alert', error)
+	}
+	toast(RELOAD_TEXT)
+	log('reload prompt via the toast')
+}
 
 /**
  * The app builds its own Community group when it starts, so a server that
@@ -559,8 +610,9 @@ function scheduleReloadPrompt() {
 	try {
 		setTimeout(() => {
 			pendingPrompt = false
+			reloadNotice = true
 			log('Community is on; asking for a reload')
-			toast('Reload the app to show the Community rows')
+			promptReload()
 		}, 1500)
 	} catch {
 		// No timers: the rows will turn up on the next start anyway.
