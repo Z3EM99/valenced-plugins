@@ -310,3 +310,23 @@ and logs which one it used: `reload prompt via the system alert` /
 `via the client alert` / `via the toast`. On top of that a row stays in the
 Overview group until the app is reloaded - `Reload to show Community rows` -
 and pressing it shows the alert again.
+
+## 1.0.18 five rows and nothing that depends on Community
+
+Final row set: Soundboard (SOUNDBOARD, Expressions), Access (SECURITY, People),
+App Directory (INTEGRATIONS, Settings), Safety Setup (MODERATION, Moderation),
+Onboarding (COMMUNITY_INTRO, Community), Server Web Page (GUILD_SPACE,
+Settings), and Delete Server last at the bottom of the Community group.
+
+Onboarding does not depend on the Community feature: it sits in the Community
+group whenever the app draws one, and at the end of Overview when it does not.
+Delete Server follows the same rule: bottom of Community when the server has the
+feature, end of Overview when it does not.
+
+Community Overview and Server Insights are gone, and with them the reload
+prompt, the alert fallbacks and the reload row. The browser fallback (openWeb)
+went too: no row uses it now.
+
+What is left is the same navigation as before: `pushScreen` for the four screen
+rows, `deleteGuild` for the delete row, one line per press, and the reduced log
+from 1.0.16. A session of start + open + four renders + two presses is 16 lines.

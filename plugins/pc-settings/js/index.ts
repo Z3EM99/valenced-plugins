@@ -4,16 +4,12 @@
  * Puts the server settings pages the mobile app leaves out into the category
  * they belong to, on the app's own server settings page.
  *
- * Three of them are real mobile screens that the app registers but does not
- * list: Soundboard, Community Overview and Server Insights. They open inside
- * the app. Delete Server is not a screen of its own - it is the danger row
- * inside Overview - so its row opens Overview.
- *
- * Access, App Directory and Onboarding have no mobile screen at all. They open
- * the server's settings page in the browser instead.
- *
- * Server Web Page is not here on purpose: the app has no screen for it and
- * there is no settings page to send anyone to.
+ * Four of them are real mobile screens that the app registers but does not
+ * list: Soundboard, Access, App Directory and Server Web Page. They open inside
+ * the app through the settings navigator. Safety Setup opens Moderation.
+ * Delete Server is not a screen of its own - it is the danger row from
+ * Overview, placed at the bottom of the Community group, or at the bottom of
+ * Overview on a server with no Community.
  *
  * Nothing here reads the client at module scope. Every module lookup is lazy
  * and inside a try, and every row handler is guarded: a plugin that throws
@@ -21,7 +17,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.17'
+const VERSION = '1.0.19'
 const LOG_LIMIT = 60
 const ROW_PREFIX = 'pc-settings:'
 
@@ -115,20 +111,14 @@ const ROWS = [
 		section: 'MODERATION',
 	},
 	{
-		id: 'community-overview',
-		label: 'Community Overview',
-		icon: 'TreehouseIcon',
-		community: true,
+		id: 'onboarding',
+		label: 'Onboarding',
+		icon: 'SparklesIcon',
+		// The Community group, whatever the server's features are; the end of
+		// Overview when the app draws no Community group at all.
+		communityGroup: true,
 		match: () => true,
-		section: 'COMMUNITY',
-	},
-	{
-		id: 'analytics',
-		label: 'Server Insights',
-		icon: 'AnalyticsIcon',
-		community: true,
-		match: () => true,
-		section: 'ANALYTICS',
+		section: 'COMMUNITY_INTRO',
 	},
 	{
 		id: 'web-page',
@@ -253,22 +243,6 @@ function openSection(section) {
 	}
 }
 
-function openWeb(part) {
-	const guildId = currentGuildId()
-	if (!guildId) {
-		toast('Could not tell which server this is')
-		return
-	}
-	const url = 'https://discord.com/channels/' + guildId + '/settings/' + part
-	try {
-		const v = V()
-		v.react.ReactNative.Linking.openURL(url)
-		log('opened ' + part + ' in the browser')
-	} catch (error) {
-		noteError('browser ' + part, error)
-		toast('Could not open the browser')
-	}
-}
 
 function press(spec) {
 	try {
@@ -419,12 +393,10 @@ function addToGroup(group, guildId) {
 			if (spec.delete) {
 				const home = communityOn ? isCommunity : isOverview
 				if (!home) continue
-			} else if (spec.community) {
-				// A community row belongs to the Community group by the group's own
-				// name, not by the keys of the rows it happens to hold.
-				if (!communityOn || !isCommunity) continue
+			} else if (spec.communityGroup) {
+				const home = communityOn ? isCommunity : isOverview
+				if (!home) continue
 			} else if (!spec.match(keys)) continue
-			if (spec.community && !communityOn) continue
 			if (spec.section && !hasScreen(spec.section)) {
 				log('no screen for ' + spec.section + '; that row is left out')
 				continue
@@ -446,24 +418,6 @@ function addToGroup(group, guildId) {
 			added += 1
 		} catch (error) {
 			noteError('group row ' + spec.id, error)
-		}
-	}
-	// A row that stays in the list until the app is reloaded, for the case the
-	// alert is missed.
-	if (reloadNotice && isOverview && !children.some(child => child.key === ROW_PREFIX + 'reload')) {
-		try {
-			const notice = v.react.React.createElement(Row, {
-				key: ROW_PREFIX + 'reload',
-				label: 'Reload to show Community rows',
-				arrow: false,
-				onPress: () => promptReload(),
-			})
-			let at = children.length
-			if (at > 0 && children[at - 1].key === ROW_PREFIX + 'delete') at -= 1
-			children.splice(at, 0, notice)
-			added += 1
-		} catch (error) {
-			noteError('reload row', error)
 		}
 	}
 	if (added === 0) return group
@@ -562,62 +516,7 @@ let registered = null
 let pushScreen = null
 let pushScreenLogged = false
 let communityOn = null
-let communityValue = null
-let pendingPrompt = false
-let reloadNotice = false
-
-const RELOAD_TEXT = 'Community is now on. Reload the app to show the Community rows.'
-
-/**
- * Says it where he will see it. The toast is not shown by this client for a
- * plugin, so the system alert comes first, the client alert second, and the
- * toast only if neither exists. The row in the settings list stays either way.
- */
-function promptReload() {
-	const v = V()
-	try {
-		const RN = v && v.react && v.react.ReactNative
-		if (RN && RN.Alert && typeof RN.Alert.alert === 'function') {
-			RN.Alert.alert('PC Settings', RELOAD_TEXT)
-			log('reload prompt via the system alert')
-			return
-		}
-	} catch (error) {
-		noteError('system alert', error)
-	}
-	try {
-		const creators = v && v.discord && v.discord.actions && v.discord.actions.AlertActionCreators
-		const Text = v && v.discord && v.discord.design && v.discord.design.Design && v.discord.design.Design.Text
-		if (creators && typeof creators.openAlert === 'function' && Text) {
-			creators.openAlert(ID + '.reload', v.react.React.createElement(Text, {}, RELOAD_TEXT))
-			log('reload prompt via the client alert')
-			return
-		}
-	} catch (error) {
-		noteError('client alert', error)
-	}
-	toast(RELOAD_TEXT)
-	log('reload prompt via the toast')
-}
-
-/**
- * The app builds its own Community group when it starts, so a server that
- * switches Community on can leave the rows out until the app reloads. If the
- * rows have not turned up shortly after the change, say so.
- */
-function scheduleReloadPrompt() {
-	pendingPrompt = true
-	try {
-		setTimeout(() => {
-			pendingPrompt = false
-			reloadNotice = true
-			log('Community is on; asking for a reload')
-			promptReload()
-		}, 1500)
-	} catch {
-		// No timers: the rows will turn up on the next start anyway.
-	}
-}
+let communityLogged = false
 
 /** The screens the client actually registers, straight from the modal. */
 let screensLogged = false
@@ -628,7 +527,7 @@ function readScreens(screens) {
 		registered = keys
 		if (screensLogged) return
 		screensLogged = true
-		const mine = ['SOUNDBOARD', 'SECURITY', 'INTEGRATIONS', 'MODERATION', 'COMMUNITY', 'ANALYTICS', 'GUILD_SPACE', 'OVERVIEW']
+		const mine = ['SOUNDBOARD', 'SECURITY', 'INTEGRATIONS', 'MODERATION', 'COMMUNITY_INTRO', 'GUILD_SPACE', 'OVERVIEW']
 		log('screens: ' + keys.length + ' registered, of the ones used here: ' + mine.filter(key => keys.indexOf(key) !== -1).join(', '))
 	} catch (error) {
 		noteError('reading screens', error)
@@ -670,16 +569,9 @@ function readCommunity(guildId) {
 			has = typeof features.has === 'function' ? features.has('COMMUNITY') : String(features).indexOf('COMMUNITY') !== -1
 		}
 		communityOn = has
-		if (communityValue === null) {
-			communityValue = has
+		if (!communityLogged) {
+			communityLogged = true
 			log('community: ' + (has ? 'yes' : 'no'))
-		} else if (communityValue !== has) {
-			communityValue = has
-			log('community: ' + (has ? 'yes' : 'no'))
-			// The app builds its own Community group at start. If it does not turn
-			// up on the next render, the rows need a reload to appear at all.
-			if (has) scheduleReloadPrompt()
-			else pendingPrompt = false
 		}
 		return has
 	} catch (error) {
