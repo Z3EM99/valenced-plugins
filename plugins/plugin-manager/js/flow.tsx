@@ -11,6 +11,7 @@ import { Design } from '@valenced/discord/design'
 import { createElement, Fragment } from 'react'
 import * as api from './api'
 import { closeDialog, dialogAvailable, openDialog } from './dialog'
+import { makeLive } from './late'
 import { log, noteError, toast } from './log'
 import { settings } from './store'
 
@@ -218,9 +219,36 @@ async function runUpdates(items: api.Update[], map: Map<string, string>): Promis
 
 	// The files are on disk; only a reload makes them run.
 	set({ items: state.items.filter(item => !done.some(other => other.id === item.id)) })
-	afterUpdate(done, map)
+	log('update: on disk, trying to start them without a reload')
+	void started(done, map)
 	// Read the state again straight away, so what is left to update is what is really left.
 	void check(false)
+}
+
+/**
+ * The updates are on disk. Start them now if the app lets us, so nothing has to be reloaded;
+ * if any of them cannot be started, say what was installed and fall back to the reload.
+ */
+async function started(done: api.Update[], map: Map<string, string>): Promise<void> {
+	let outcome: Awaited<ReturnType<typeof makeLive>>
+	try {
+		// The app registers a plugin on its own install event, which lands just after the install
+		// call returns. Without this the late start can look for a plugin that is not there yet.
+		await new Promise(resolve => setTimeout(resolve, 300))
+		outcome = await makeLive(done.map(update => update.id))
+	} catch (error) {
+		noteError('late start after an update', error)
+		afterUpdate(done, map)
+		return
+	}
+
+	if (!outcome.failed.length) {
+		toast(done.length === 1 ? 'Installed, running now' : `Installed ${done.length}, running now`)
+		log(`updates: ${done.length} started with no reload`)
+		return
+	}
+
+	afterUpdate(done, map)
 }
 
 function afterUpdate(done: api.Update[], map: Map<string, string>): void {
@@ -231,6 +259,7 @@ function afterUpdate(done: api.Update[], map: Map<string, string>): void {
 	const note = 'The new versions are on disk and start after a reload.'
 
 	if (current.reloadAfterUpdate && !current.askBeforeReload) {
+		log(`reload: ${done.length} update(s) on disk, reloading the app so they start`)
 		toast(`Installed ${done.length}, restarting`)
 		api.reload()
 		return

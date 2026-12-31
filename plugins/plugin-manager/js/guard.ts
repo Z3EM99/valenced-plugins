@@ -2,18 +2,22 @@
  * Part of Plugin Manager, which is free software under the GNU General Public
  * License, version 3 or later. See the LICENSE file at the repository root.
  *
- * The reload guard: while this plugin runs, a prompt that only asks for a reload is not shown.
- * It is replaced with a toast that says so.
+ * The reload guard: while this plugin runs, the app's "a plugin changed, reload to apply it"
+ * prompt is not shown. Instead of asking, the app is reloaded right away, which is the same
+ * thing the app's own Reload row does - so the change still lands, it just lands without a
+ * question first.
  *
- * What is patched is one plain function on one plain object - AlertActionCreators.openAlert -
- * not a React component, not a screen, and not anything in the settings config. Every prompt is
- * read first and passed straight through to the app unless its title or its text says reload, so
- * every other dialog in the app is untouched. Anything that goes wrong is caught and the prompt
- * is shown as the app meant it to be.
+ * What is patched is one plain function on one plain object - openAlert - not a React component,
+ * not a screen, and not anything in the settings config. Every prompt is read first and passed
+ * straight through to the app unless it is the app's own plugin-change prompt, so every other
+ * dialog in the app is untouched. Anything that goes wrong is caught and the prompt is shown as
+ * the app meant it to be.
  */
 import { AlertActionCreators, ToastActionCreators } from '@valenced/discord/actions'
+import { reload } from './api'
 import { live } from './live'
 import { log, noteError } from './log'
+import { settings } from './store'
 
 type Any = Record<string, any>
 
@@ -25,28 +29,17 @@ type Any = Record<string, any>
  */
 const APP_RELOAD_KEY = 'plugins-require-reload'
 const APP_RELOAD_BODY = /require a reload to apply changes/i
-/** The words on the toast that takes its place. */
+/** The words on the toast, when the switch says this plugin must not reload by itself. */
 const SKIPPED = 'Reload Skipped By Plugin Manager'
+/**
+ * How long the install gets to finish writing before the reload. The prompt is raised while the
+ * new files are still being written, and a reload in the middle of that leaves a half-written
+ * plugin behind.
+ */
+const RELOAD_DELAY_MS = 800
 
-/** The one line, for the log, out of a prompt. */
-let lastText = ''
-/** How many prompts have been written to the log, so a chatty app cannot flood it. */
-let traced = 0
-/** The most prompts to write to the log. */
-const TRACE_LIMIT = 20
-
-/** One line per prompt that reaches us, with its key and its title. */
-function trace(key: Any, element: Any): void {
-	if (traced >= TRACE_LIMIT) return
-	traced += 1
-	let title = ''
-	try {
-		title = String((element as Any)?.props?.title ?? '').slice(0, 60)
-	} catch {
-		title = '(no title)'
-	}
-	log(`trace: openAlert key=${String(key).slice(0, 40)} title="${title}"`)
-}
+/** Reloads that are waiting for the install to settle, so a stop can call them off. */
+const pending = new Set<ReturnType<typeof setTimeout>>()
 
 /** Everything an alert element says in its title and its body, to a few levels down. */
 function textOf(value: any, depth = 0): string {
@@ -65,7 +58,7 @@ function textOf(value: any, depth = 0): string {
 		.join(' ')
 }
 
-/** Says, through the app's own toast, that the reload was skipped. */
+/** Says, through the app's own toast, that a reload is needed and this plugin did not do it. */
 function saySkipped(): void {
 	// Exactly the call the Copy log row makes, which is the one toast that works on his phone:
 	// the same function, the same argument shape, a plain string in text, a key of our own.
@@ -79,13 +72,37 @@ function saySkipped(): void {
 	}
 }
 
+/**
+ * Reloads once the install has settled, or says so instead when the "Reload after updating"
+ * switch is off. The switch is read when the timer fires, not when the prompt arrives, because
+ * it can be changed in between.
+ */
+function reloadInsteadOfAsking(): void {
+	try {
+		const timer = setTimeout(() => {
+			pending.delete(timer)
+			try {
+				if (!settings().reloadAfterUpdate) {
+					log('guard: a reload is needed and the automatic reload is off, saying so')
+					saySkipped()
+					return
+				}
+				log('guard: reloading the app now')
+				reload()
+			} catch (error) {
+				noteError('guard: reloading', error)
+				saySkipped()
+			}
+		}, RELOAD_DELAY_MS)
+		pending.add(timer)
+	} catch (error) {
+		noteError('guard: scheduling the reload', error)
+		saySkipped()
+	}
+}
+
 /** What is put back when the plugin stops. */
 let restore: (() => void) | null = null
-
-/** The last prompt that was replaced, for the log and for anyone who asks. */
-export function lastIntercepted(): string {
-	return lastText
-}
 
 /**
  * Every module in the app that carries an openAlert, found by shape.
@@ -104,14 +121,6 @@ function alertModules(): Any[] {
 		const found = lookup(filters.withProps('openAlert'))
 		const list = Array.isArray(found) ? found : found ? [found] : []
 		const usable = list.filter((item: Any) => item && typeof item.openAlert === 'function')
-		log(`trace: ${list.length} module(s) carry openAlert, ${usable.length} can be patched`)
-		usable.slice(0, 8).forEach((item: Any, index: number) => {
-			try {
-				log(`trace: module[${index}] exports ${Object.keys(item).join(' ')}`)
-			} catch {
-				log(`trace: module[${index}] exports could not be listed`)
-			}
-		})
 		return usable.slice(0, 8)
 	} catch (error) {
 		noteError('guard: looking for the alert modules', error)
@@ -124,22 +133,22 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 	putBack()
 	cleanup(() => {
 		putBack()
+		for (const timer of pending) clearTimeout(timer)
+		pending.clear()
 		log('guard: reload prompts are the app\'s again')
 	})
 
 	const patchedFor = (target: Any) => {
 		const original = target.openAlert
 		const patched = (key: Any, element: Any) => {
-			trace(key, element)
 			try {
 				const props = (element as Any)?.props
 				const title = textOf(props?.title)
 				const body = `${textOf(props?.content)} ${textOf(props?.children)}`
 				const fromApp = String(key) === APP_RELOAD_KEY || APP_RELOAD_BODY.test(body)
 				if (fromApp) {
-					lastText = `${title} ${body}`.replace(/\s+/g, ' ').trim().slice(0, 200)
-					log(`guard: a reload prompt was intercepted and replaced: ${lastText}`)
-					saySkipped()
+					log('guard: reload required, reloading now instead of asking')
+					reloadInsteadOfAsking()
 					return undefined
 				}
 			} catch (error) {
@@ -173,10 +182,11 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 	try {
 		const entry = live(AlertActionCreators) ?? (AlertActionCreators as Any)
 		const same = undos.length > 0 && alertModules().some((module) => module === entry)
-		log(`trace: the plugin-level entry is ${same ? 'the same object as' : 'a different object from'} the patched module(s)`)
 		if (!same) undos.push(patchedFor(entry))
-	} catch (error) {
-		noteError('guard: patching the plugin-level alert entry', error)
+	} catch {
+		// Expected: that entry is a lazy proxy and takes no property. The modules above are the
+		// ones the app's own dialogs travel through, so this is not a failure worth a line.
+		log('guard: the plugin-level entry is a lazy proxy, covered through the modules instead')
 	}
 
 	restore = () => {
