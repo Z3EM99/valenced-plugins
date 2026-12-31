@@ -17,7 +17,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.19'
+const VERSION = '1.0.20'
 const LOG_LIMIT = 60
 const ROW_PREFIX = 'pc-settings:'
 
@@ -109,16 +109,6 @@ const ROWS = [
 		icon: 'ShieldUserIcon',
 		match: keys => has(keys, 'moderation') || has(keys, 'automod') || has(keys, 'security'),
 		section: 'MODERATION',
-	},
-	{
-		id: 'onboarding',
-		label: 'Onboarding',
-		icon: 'SparklesIcon',
-		// The Community group, whatever the server's features are; the end of
-		// Overview when the app draws no Community group at all.
-		communityGroup: true,
-		match: () => true,
-		section: 'COMMUNITY_INTRO',
 	},
 	{
 		id: 'web-page',
@@ -393,9 +383,6 @@ function addToGroup(group, guildId) {
 			if (spec.delete) {
 				const home = communityOn ? isCommunity : isOverview
 				if (!home) continue
-			} else if (spec.communityGroup) {
-				const home = communityOn ? isCommunity : isOverview
-				if (!home) continue
 			} else if (!spec.match(keys)) continue
 			if (spec.section && !hasScreen(spec.section)) {
 				log('no screen for ' + spec.section + '; that row is left out')
@@ -527,7 +514,7 @@ function readScreens(screens) {
 		registered = keys
 		if (screensLogged) return
 		screensLogged = true
-		const mine = ['SOUNDBOARD', 'SECURITY', 'INTEGRATIONS', 'MODERATION', 'COMMUNITY_INTRO', 'GUILD_SPACE', 'OVERVIEW']
+		const mine = ['SOUNDBOARD', 'SECURITY', 'INTEGRATIONS', 'MODERATION', 'GUILD_SPACE', 'OVERVIEW']
 		log('screens: ' + keys.length + ' registered, of the ones used here: ' + mine.filter(key => keys.indexOf(key) !== -1).join(', '))
 	} catch (error) {
 		noteError('reading screens', error)

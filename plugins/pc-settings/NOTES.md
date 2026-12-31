@@ -315,12 +315,12 @@ and pressing it shows the alert again.
 
 Final row set: Soundboard (SOUNDBOARD, Expressions), Access (SECURITY, People),
 App Directory (INTEGRATIONS, Settings), Safety Setup (MODERATION, Moderation),
-Onboarding (COMMUNITY_INTRO, Community), Server Web Page (GUILD_SPACE,
-Settings), and Delete Server last at the bottom of the Community group.
+Server Web Page (GUILD_SPACE, Settings), and Delete Server last at the bottom of
+the Community group.
 
-Onboarding does not depend on the Community feature: it sits in the Community
-group whenever the app draws one, and at the end of Overview when it does not.
-Delete Server follows the same rule: bottom of Community when the server has the
+Onboarding was removed in 1.0.20: COMMUNITY_INTRO opens the Community settings
+screen on mobile, not the onboarding screen he meant, so the row misled.
+Delete Server: bottom of Community when the server has the
 feature, end of Overview when it does not.
 
 Community Overview and Server Insights are gone, and with them the reload
