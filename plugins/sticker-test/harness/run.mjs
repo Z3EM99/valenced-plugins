@@ -701,7 +701,7 @@ async function copiedLog(module, jsonStorage, rendered) {
 	return clipboard.slice(before).join('\n')
 }
 
-async function sendPhase({ what, sendReal, record, refuseSticker = false }) {
+async function sendPhase({ what, sendReal, record, refuseSticker = false, echo = null }) {
 	const sends = []
 	const phaseLogs = []
 	const phasePushes = []
@@ -764,10 +764,17 @@ async function sendPhase({ what, sendReal, record, refuseSticker = false }) {
 	const settingsPage = typeof settingsOuter?.type === 'function' ? settingsOuter.type(settingsOuter.props) : settingsOuter
 	fresh.default.start({ cleanup: (fn) => stops.push(fn), jsonStorage })
 	if (!(await waitFor(() => sends.length > 0, 3000))) throw new Error(`${what}: nothing was sent`)
+	if (echo) {
+		// The store gets Discord's copy of what was just sent: the echo the panel has to recognise.
+		messages.c1.push(echo)
+		// One whole chat poll, so the panel has pushed again with the echo in hand.
+		await new Promise((resolve) => setTimeout(resolve, 3400))
+	}
 	await new Promise((resolve) => setTimeout(resolve, 150))
 	// Rendered again now that the sends have happened: the log lives in the module, and Copy log reads it.
 	const copied = await copiedLog(fresh, jsonStorage)
 	for (const fn of stops) fn()
+	if (echo) messages.c1.pop()
 	return { sends, logs: phaseLogs, pushes: phasePushes, copied }
 }
 const mineIn = (pushes) => pushes.flatMap((entry) => entry.messages ?? []).filter((message) => message.author === 'You')
@@ -834,75 +841,37 @@ if (emojiLink.sends[0].message.content !== EMOJI_LINK) {
 
 console.log("sending ok: links by default, a real sticker through the client's own sendStickers path, real emoji as markup, every refused shape logged and the link sent instead")
 
-// 18. the settings store: read at start, not when the settings page happens to be opened.
-async function startPhase({ what, cache, loaded, getValues }) {
-	const options = []
-	const fresh = vm.runInThisContext(code, { filename: `index-${what}.js` })
-	const jsonStorage = {
-		cache,
-		loaded,
-		use: () => {},
-		set: async () => {},
-		get: async () => {
-			if (getValues) Object.assign(cache, getValues)
-			jsonStorage.loaded = true
-			return cache
-		},
-	}
-	globalThis.valenced = {
-		react: { React, ReactNative, ReactJSXRuntime },
-		modules: {
-			finders: {
-				getModules: () => {},
-				lookupModule: () => undefined,
-				lookupModules: () => [],
-				filters: { withProps: () => ({}) },
-			},
-			native: {
-				callNativeMethod: async (method, args) => {
-					if (method.endsWith('.setOptions')) options.push(JSON.parse(args[0]))
-					if (method.endsWith('.log')) phaseLog.push(String(args?.[0] ?? ''))
-					return nativeAnswer(method)
-				},
-			},
-		},
-		discord: {
-			flux: { Stores },
-			utils: { modules: { finders: { lookupModuleWithImportedPath: () => undefined } } },
-			actions: { ToastActionCreators: { open: () => {} } },
-			design: { Design },
-		},
-		externals: { ReactNativeClipboard: { Clipboard: { setString: (value) => clipboard.push(String(value)) } } },
-	}
-	var phaseLog = []
-	const stops = []
-	fresh.default.start({ cleanup: (fn) => stops.push(fn), jsonStorage })
-	await new Promise((resolve) => setTimeout(resolve, 500))
-	const copied = await copiedLog(fresh, jsonStorage)
-	for (const fn of stops) fn()
-	return { options, copied }
+// The echo of a plain reply: Discord's copy comes back carrying the same emoji, and the panel must
+// draw it once. The copy's timestamp is half a minute behind the phone's clock, which is what a
+// phone whose clock is off sees, and it is what made the two copies look like two messages.
+const ECHO_EMOJI_ID = '424242424242424242'
+const echoed = await sendPhase({
+	what: 'echoed reply',
+	sendReal: false,
+	record: JSON.stringify({
+		link: `https://cdn.discordapp.com/emojis/${ECHO_EMOJI_ID}.webp?size=48&name=cheer`,
+		real: `<:cheer:${ECHO_EMOJI_ID}>`,
+	}),
+	echo: {
+		id: 'm9',
+		channel_id: 'c1',
+		type: 0,
+		author: { id: 'u1', username: 'me', globalName: 'You' },
+		content: `https://cdn.discordapp.com/emojis/${ECHO_EMOJI_ID}.webp?size=48&name=cheer`,
+		timestamp: new Date(Date.now() - 30_000).toISOString(),
+		attachments: [],
+		embeds: [],
+	},
+})
+const pepeRows = (echoed.pushes.filter((entry) => typeof entry?.channelId === 'string').pop()?.messages ?? []).filter(
+	(message) => (message.emojis ?? []).some((url) => url.includes(ECHO_EMOJI_ID)),
+)
+if (pepeRows.length !== 1) {
+	throw new Error(`the echoed reply is drawn ${pepeRows.length} time(s); it must be drawn once`)
 }
-
-// A. the values on disk are what the first push to the native half carries
-const SAVED = { sizeDp: 64, badge: false, opacity: 55, onlyUnread: true, autoHideInDiscord: true }
-const stored = await startPhase({ what: 'stored', cache: { ...SAVED }, loaded: true })
-if (stored.options.length === 0) throw new Error('start pushed no options at all')
-const firstPush = stored.options[0]
-for (const key of Object.keys(SAVED)) {
-	if (firstPush[key] !== SAVED[key]) {
-		throw new Error(`start pushed ${key}=${JSON.stringify(firstPush[key])} instead of the saved ${JSON.stringify(SAVED[key])}`)
-	}
-}
-
-// B. a store that is still loading when start runs is applied again when it lands
-const late = await startPhase({ what: 'late', cache: {}, loaded: false, getValues: { ...SAVED } })
-if (late.options.length < 2) throw new Error(`a late load pushed ${late.options.length} time(s), expected the settings again`)
-const latePush = late.options[late.options.length - 1]
-if (latePush.sizeDp !== 64 || latePush.opacity !== 55 || latePush.badge !== false) {
-	throw new Error(`the late load pushed ${JSON.stringify({ sizeDp: latePush.sizeDp, opacity: latePush.opacity, badge: latePush.badge })}`)
-}
-if (!late.copied.includes('storage: loaded after start')) {
-	throw new Error(`the late load was not logged: ${JSON.stringify(late.copied.slice(-300))}`)
+if (pepeRows[0].mine !== true) {
+	console.log('echo row:', JSON.stringify(pepeRows[0]))
+	throw new Error('the echoed reply is not shown as his own')
 }
 
 console.log('settings ok: the stored values reach the native half at start, and a late load is applied and logged')

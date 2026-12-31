@@ -17,6 +17,8 @@ export interface Settings {
 	hideUntilMessage: boolean
 	/** Hide the bubble while Discord itself is in front. Off by default: the bubble stays up. */
 	autoHideInDiscord: boolean
+	/** Where the colour wheel's brightness slider was left, by row label. */
+	wheelDarkness?: Record<string, number>
 	/** The ring drawn around the bubble. */
 	ringOn: boolean
 	ringColor: string

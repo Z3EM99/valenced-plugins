@@ -315,11 +315,15 @@ internal object Gif {
 		if (Build.VERSION.SDK_INT < 28) return null
 		return try {
 			val decoded = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+			// What the decoder actually returned is the answer, not the file's name: a webp that
+			// holds one frame comes back as a BitmapDrawable, and handing that on as an animation
+			// made a still picture take an animation slot. Only a real AnimatedImageDrawable is one;
+			// anything else is left to the still-picture path.
 			if (decoded is AnimatedImageDrawable) {
 				decoded.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
 				Framed(decoded, label, tile)
 			} else {
-				decoded
+				null
 			}
 		} catch (error: Throwable) {
 			null

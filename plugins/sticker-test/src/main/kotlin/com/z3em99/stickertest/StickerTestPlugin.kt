@@ -78,7 +78,6 @@ private const val ID = "com.z3em99.sticker-test"
 private const val BUBBLE_DP = 56f
 private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
-private const val STATE_FILE = "state.txt"
 
 /** How many tiles the picker puts on one line. */
 private const val PICKER_COLUMNS = 6
@@ -149,6 +148,9 @@ val stickerTest = plugin {
         // Whether the wheel is still on screen, so the settings page stops waiting after a cancel
         // without being handed a colour it did not pick.
         registerNativeMethod("$ID.colorWheelOpen") { args -> Overlay.colorWheelOpen() }
+        // Where the slider was left when the last colour was taken, so a colour reopens at its own
+        // brightness instead of at the default.
+        registerNativeMethod("$ID.takeColorDarkness") { args -> Overlay.takeColorDarkness() }
         registerNativeMethod("$ID.openOverlaySettings") { args ->
             Overlay.openOverlaySettings()
             null
@@ -324,6 +326,8 @@ internal object Overlay {
     private var wheelView: View? = null
     private var wheelWindow: WindowManager? = null
     private var pendingColor: String? = null
+    /** Where the slider was left the last time a colour was taken, so the wheel reopens there. */
+    private var lastColorDarkness: Int? = null
     private var confirmWindow: WindowManager? = null
     private var lastLookLog = 0L
     private var lastChatSignature = ""
@@ -356,9 +360,12 @@ internal object Overlay {
 
     fun start(pluginScope: PluginScope) {
         scope = pluginScope
-        enabled = readEnabled(pluginScope)
+        // The switch lives in the script's own settings and nowhere else. This half keeps the value
+        // the script last gave it and writes nothing of its own: the copy on disk used to disagree
+        // with the settings page ("saved switch: off, stored switch: true") with nothing to settle it.
+        enabled = false
         note("native half loaded (${pluginScope.manifest.id}, package ${pluginScope.appInfo.packageName})")
-        note("saved switch: ${if (enabled) "on" else "off"}")
+        note("switch: waiting for the script, which holds it")
 
         startWatchdog()
         readPanelPosition()
@@ -417,8 +424,11 @@ internal object Overlay {
     }
 
     fun setEnabled(value: Boolean): Map<String, Any?> {
+        if (scope == null) {
+            // Said out loud rather than swallowed: without a scope there is nothing to add a bubble to.
+            note("switch: the native half has no scope yet, so the bubble cannot be shown")
+        }
         enabled = value
-        writeEnabled(value)
         note(if (value) "switch on" else "switch off")
 
         if (!value) closePanel("switch off")
@@ -1642,7 +1652,6 @@ internal object Overlay {
         hideWasPermanent = true
         muted = true
         enabled = false
-        writeEnabled(false)
         note("dropped on the X: the switch is off now")
         closePanel("dropped on the X")
         removeBubble("dropped on the X")
@@ -1851,16 +1860,32 @@ internal object Overlay {
             wheelParams.topMargin = (6 * density).toInt()
             card.addView(wheel, wheelParams)
 
-            // Darkness: 0 keeps the colour as it was picked, 100 takes it to black. It is next to
-            // Cancel so a colour can be darkened without leaving the wheel.
+            // The slider is a brightness scale: 0 is the colour as bright as it goes and 100 is
+            // black. It is pinned left to right, because the app follows the phone's language and an
+            // Arabic layout mirrors a slider: with it mirrored, dragging left made the colour darker
+            // and the two ends read the wrong way round.
+            val scale = LinearLayout(context)
+            scale.orientation = LinearLayout.HORIZONTAL
+            scale.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val darkWord = TextView(context)
+            darkWord.text = "Darkness"
+            darkWord.setTextColor(panelStyle.other)
+            darkWord.textSize = 10f
+            val brightWord = TextView(context)
+            brightWord.text = "Brightness"
+            brightWord.setTextColor(panelStyle.other)
+            brightWord.textSize = 10f
+            brightWord.gravity = Gravity.END
+            scale.addView(darkWord, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            scale.addView(brightWord, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val scaleParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            scaleParams.topMargin = (6 * density).toInt()
+            card.addView(scale, scaleParams)
+
             val darknessRow = LinearLayout(context)
             darknessRow.orientation = LinearLayout.HORIZONTAL
             darknessRow.gravity = Gravity.CENTER_VERTICAL
-            val darknessLabel = TextView(context)
-            darknessLabel.text = "Darkness"
-            darknessLabel.setTextColor(panelStyle.text)
-            darknessLabel.textSize = 12f
-            darknessRow.addView(darknessLabel)
+            darknessRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
             val darknessValue = TextView(context)
             darknessValue.text = darkness.toString()
             darknessValue.setTextColor(panelStyle.other)
@@ -1868,6 +1893,7 @@ internal object Overlay {
             darknessValue.setPadding((6 * density).toInt(), 0, (6 * density).toInt(), 0)
             darknessRow.addView(darknessValue)
             val bar = SeekBar(context)
+            bar.layoutDirection = View.LAYOUT_DIRECTION_LTR
             bar.max = 100
             bar.progress = darkness
             bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -1920,7 +1946,8 @@ internal object Overlay {
             }
             use.setOnClickListener {
                 val chosen = darkened(picked, darkness)
-                pendingColor = String.format("#%06x", 0xFFFFFF and chosen)
+                pendingColor = String.format(java.util.Locale.ROOT, "#%06x", 0xFFFFFF and chosen)
+                lastColorDarkness = darkness
                 note("colour picked: $pendingColor (darkness $darkness)")
                 closeColorWheel()
             }
@@ -1984,6 +2011,9 @@ internal object Overlay {
         setStroke((1 * density).toInt(), 0x55FFFFFF)
     }
 
+    /** Where the slider was left when the last colour was taken. */
+    fun takeColorDarkness(): Int? = lastColorDarkness
+
     /** Whether the wheel is on screen. The settings page stops waiting when it is not. */
     fun colorWheelOpen(): Boolean = wheelView != null
 
@@ -2043,7 +2073,7 @@ internal object Overlay {
         hideWasPermanent = false
         if (!enabled) {
             enabled = true
-            writeEnabled(true)
+            note("bubble brought back by hand")
         }
         // A bring-back that leaves the bubble hidden again would be worse than no button at all, so
         // it drops the unread rule too; the settings page turns its switch off to match.
@@ -2439,16 +2469,6 @@ internal object Overlay {
 
     // ------------------------------------------------------------------ state on disk
 
-    private fun stateFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, STATE_FILE)
-
-    private fun readEnabled(pluginScope: PluginScope): Boolean = try {
-        val file = stateFile(pluginScope)
-        file.isFile && file.readText().trim() == "on"
-    } catch (t: Throwable) {
-        note("could not read the saved switch: ${t.message}")
-        false
-    }
-
     private fun positionFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, "panel-position.txt")
 
     private fun bubblePositionFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, "bubble-position.txt")
@@ -2524,16 +2544,6 @@ internal object Overlay {
             positionFile(pluginScope).writeText("$x,$y")
         } catch (t: Throwable) {
             note("could not save the panel position: ${t.message}")
-        }
-    }
-
-    private fun writeEnabled(value: Boolean) {
-        val pluginScope = scope ?: return
-        try {
-            pluginScope.storageDir.mkdirs()
-            stateFile(pluginScope).writeText(if (value) "on" else "off")
-        } catch (t: Throwable) {
-            note("could not save the switch: ${t.message}")
         }
     }
 

@@ -79,6 +79,9 @@ export const takeColor = (): Promise<string | null> => call<string | null>('take
 
 /** Whether the wheel is still on screen, so a cancel ends the wait without a colour. */
 export const colorWheelOpen = (): Promise<boolean> => call<boolean>('colorWheelOpen')
+
+/** Where the slider was left when the last colour was taken, so a colour reopens there. */
+export const takeColorDarkness = (): Promise<number | null> => call<number | null>('takeColorDarkness')
 export const getLog = (): Promise<string> => call<string>('log')
 export const clearLog = (): Promise<null> => call<null>('clearLog')
 export const pushChat = (payload: string): Promise<Snapshot> => call<Snapshot>('pushChat', [payload])

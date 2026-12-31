@@ -1,5 +1,28 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.10 adds over 1.0.9
+
+- **A message sent from the panel is drawn once.** Discord's copy and the panel's own copy were two
+  rows built by two different paths - the local one as a small picture, the stored one as the row it
+  should be - and the echo was recognised by the phone's clock, so a phone whose clock is half a
+  minute off never matched them. The echo is now matched by the id the send resolved with, and
+  failing that by the chat's own order: anything newer than the newest message the store held at
+  send time is the echo. The local row is not added at all once the store holds the message, and the
+  same message held twice is drawn once.
+- **The brightness slider reads left to right and both ends are named.** The app follows the phone's
+  language, and an Arabic layout mirrors a slider, which is why its ends were the wrong way round:
+  dragging left darkened the colour. The slider is pinned left to right now, 0 is the colour as
+  bright as it goes, 100 is black, and "Darkness" and "Brightness" sit over the two ends.
+- **The slider remembers.** The brightness a colour was last taken at comes back with the colour and
+  is stored per row, so a colour reopens where he left it instead of at 50.
+- **A still webp is a still picture.** The decoder's own answer decides it now: only an
+  AnimatedImageDrawable is treated as an animation, so a one-frame webp no longer takes an animation
+  slot or says "animation drawable BitmapDrawable" in the log.
+- **The switch has one home.** It lives in the script's settings; the native half keeps the value the
+  script last gave it and writes no file of its own, so "saved switch: off / stored switch: true"
+  cannot happen. The script tells the native half the switch at start and after the settings land,
+  and a native switch change with no scope says so in the log instead of returning silently.
+
 ## What 1.0.9 adds over 1.0.8
 
 The colour wheel and the unread count, from the 1.0.8 log and his voice note.

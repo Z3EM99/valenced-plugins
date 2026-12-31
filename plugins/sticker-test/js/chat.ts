@@ -62,11 +62,18 @@ let pinnedChannelId = ""
 const sentHere: {
 	text: string
 	at: number
+	/** The id the client gave the message back with, when it gave one: the exact echo match. */
+	id: string
+	/** The newest message the store held at send time: anything newer is this send's echo. */
+	after: string
 	sticker?: string
 	/** The stickers and emoji this message carries, by id: how the echo is recognised. */
 	stickers: string[]
 	emojis: string[]
 }[] = []
+
+/** The id the last sticker send resolved with, so its row is matched by id and not by guessing. */
+let lastStickerSendId = ''
 
 /** The ids of the stickers a piece of text points at, in any of the link shapes. */
 function stickerIdsInText(text: string): string[] {
@@ -84,6 +91,34 @@ function emojiIdsInText(text: string): string[] {
 	let match: RegExpExecArray | null
 	while ((match = pattern.exec(text)) !== null) ids.push(match[1] ?? match[2])
 	return ids
+}
+
+/** The id the client handed back for a send, or an empty string. */
+function sentIdOf(result: unknown): string {
+	try {
+		const value: any = result
+		if (value && typeof value === 'object') {
+			if (typeof value.id === 'string') return value.id
+			const inner = value.message ?? value.body ?? value
+			if (typeof inner?.id === 'string') return inner.id
+		}
+	} catch (error) {
+		noteError('reading the sent message id', error)
+	}
+	return ''
+}
+
+/**
+ * Whether a store message came after this send, so it can be that send's echo.
+ *
+ * The chat's own order answers it: newer than the newest message held when the send went is the
+ * echo, and the two clocks never have to agree. Only when there was nothing to compare against does
+ * the timestamp decide.
+ */
+function sentAfter(message: Any, sent: { after: string; at: number }): boolean {
+	const id = typeof message?.id === 'string' ? message.id : ''
+	if (sent.after && id) return newer(id, sent.after)
+	return aroundSendTime(message, sent.at)
 }
 
 /**
@@ -128,10 +163,14 @@ function stickerIdsOf(message: Any): string[] {
 	return out
 }
 
-export function rememberSent(text: string, sticker?: string): void {
+export function rememberSent(text: string, sticker?: string, id?: string): void {
 	sentHere.push({
 		text,
 		at: Date.now(),
+		id: id ?? '',
+		// The chat's own order, not the phone's clock: a message newer than the newest one held now
+		// is the echo of this send even when the two clocks disagree.
+		after: newestMessageId(rawMessages(channelId)),
 		sticker,
 		stickers: sticker ? [sticker] : stickerIdsInText(text),
 		emojis: emojiIdsInText(text),
@@ -1323,9 +1362,13 @@ export async function pushChatToNative(): Promise<void> {
 	// His own picture as well, so his own messages carry one in the panel.
 	const myAvatarUrl = avatarOf(userOf(me))
 
-	const sorted = newest.messages
-		.filter((message) => typeof message?.id === 'string')
-		.sort((a, b) => (newer(String(b.id), String(a.id)) ? -1 : 1))
+	const held = new Map<string, Any>()
+	for (const message of newest.messages) {
+		if (typeof message?.id !== 'string') continue
+		// A store that hands the same message over twice would otherwise be drawn twice.
+		if (!held.has(message.id)) held.set(message.id, message)
+	}
+	const sorted = [...held.values()].sort((a, b) => (newer(String(b.id), String(a.id)) ? -1 : 1))
 
 	// Anything sent from the panel that Discord has not stored yet is kept on screen.
 	//
@@ -1337,13 +1380,18 @@ export async function pushChatToNative(): Promise<void> {
 	const unsent = sentHere
 		.filter((sent) => Date.now() - sent.at < 60_000)
 		.filter((sent) => {
+			// The store holds the very message that was sent, by its own id: the local copy is not
+			// added at all. This is the one that settles a plain message, whose two copies used to
+			// be drawn by two different paths - the local one as a small picture, the stored one as
+			// the row it should be.
+			if (sent.id && sorted.some((message) => String(message?.id) === sent.id)) return false
 			// A sticker comes back as a sticker, with no text of its own, so the echo is recognised
 			// by the sticker it carries - in the message's sticker list, or in a picture url - and
 			// not by the line. Without this the panel drew it twice: once as his own copy and once
 			// from the store, which is what "I sent one and the panel shows two" was.
 			if (sent.stickers.length > 0) {
 				return !sorted.some((message) => {
-					if (!aroundSendTime(message, sent.at)) return false
+					if (!sentAfter(message, sent)) return false
 					if (stickerIdsOf(message).some((id) => sent.stickers.includes(id))) return true
 					return imageUrls(message).some((url) => sent.stickers.includes(stickerIdFromUrl(url)))
 				})
@@ -1352,7 +1400,7 @@ export async function pushChatToNative(): Promise<void> {
 			if (sent.emojis.length > 0) {
 				return !sorted.some((message) => {
 					if (typeof message?.content !== 'string') return false
-					if (!aroundSendTime(message, sent.at)) return false
+					if (!sentAfter(message, sent)) return false
 					return emojiIdsInText(message.content).some((id) => sent.emojis.includes(id))
 				})
 			}
@@ -1360,8 +1408,7 @@ export async function pushChatToNative(): Promise<void> {
 			return !sorted.some((message) => {
 				if (typeof message?.content !== 'string') return false
 				if (emojiSignature(message.content) !== wanted) return false
-				const stamp = typeof message?.timestamp === 'string' ? Date.parse(message.timestamp) : NaN
-				return !Number.isFinite(stamp) || stamp >= sent.at - 5_000
+				return sentAfter(message, sent)
 			})
 		})
 	// The whole conversation he asked for, up to a hundred messages.
@@ -1578,12 +1625,12 @@ async function deliverText(text: string, optimistic = true): Promise<boolean> {
 			try {
 				// Called with the object the function was read from as its receiver: detached, Discord's own
 				// code reads a property off undefined and the send dies inside its bundle.
-				const result = fn.method.apply(fn.receiver, shape.args)
+				let result: unknown = fn.method.apply(fn.receiver, shape.args)
 				if (result && typeof (result as Promise<unknown>).then === 'function') {
-					await (result as Promise<unknown>)
+					result = await (result as Promise<unknown>)
 				}
 				log(`the reply went in through ${shape.label} (found at ${fn.label}, called with its own object as receiver)`)
-				if (optimistic) rememberSent(text)
+				if (optimistic) rememberSent(text, undefined, sentIdOf(result))
 				return true
 			} catch (error) {
 				noteError(`${shape.label}`, error)
@@ -1635,7 +1682,7 @@ export async function flushPendingSend(): Promise<void> {
 			if (await deliverSticker(String(picked.sticker))) {
 				// The row shown while it settles is the sticker's picture, which is what a real
 				// sticker message draws as: the link is only the fallback that was never used.
-				rememberSent(link, String(picked.sticker))
+				rememberSent(link, String(picked.sticker), lastStickerSendId)
 				return
 			}
 			log('the real sticker send was refused; sending the link instead')
@@ -1742,11 +1789,12 @@ async function deliverSticker(stickerId: string): Promise<boolean> {
 			continue
 		}
 		try {
-			const result = fn.method.apply(fn.receiver, shape.args)
+			let result: unknown = fn.method.apply(fn.receiver, shape.args)
 			if (result && typeof (result as Promise<unknown>).then === 'function') {
-				await (result as Promise<unknown>)
+				result = await (result as Promise<unknown>)
 			}
 			log(`the sticker went in through ${shape.label} (found at ${fn.label})`)
+			lastStickerSendId = sentIdOf(result)
 			return true
 		} catch (error) {
 			noteError(shape.label, error)

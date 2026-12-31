@@ -6,6 +6,7 @@ import {
 	getState,
 	colorWheelOpen,
 	openColorWheel,
+	takeColorDarkness,
 	openOverlaySettings,
 	showBubble,
 	takeColor,
@@ -344,8 +345,10 @@ function ColourControl({
 	}, [value])
 	useEffect(() => stopWheelWait, [])
 
+	// The brightness this row was left at last time, so the wheel reopens where he left it.
+	const remembered = settings().wheelDarkness?.[label]
 	const openWheel = () => {
-		void openColorWheel(value, label, darkness)
+		void openColorWheel(value, label, remembered ?? darkness)
 			.then(() => {
 				setWaiting(true)
 				waitForColour(
@@ -353,6 +356,14 @@ function ColourControl({
 						setWaiting(false)
 						setDraft(picked)
 						onChangeRef.current(picked)
+						// Where he left the slider comes back with the colour, so the next visit to this
+						// row opens there instead of at the default.
+						void takeColorDarkness()
+							.then((used) => {
+								if (used === null) return
+								update({ wheelDarkness: { ...(settings().wheelDarkness ?? {}), [label]: used } })
+							})
+							.catch((error: unknown) => noteError('reading the wheel brightness', error))
 					},
 					() => setWaiting(false),
 				)
