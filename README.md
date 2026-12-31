@@ -12,14 +12,6 @@ Valenced reads the plugin list from GitHub Pages and checks for updates at most 
 
 ## Plugins
 
-### Discord Extensions
-
-`com.z3em99.discord-extensions` - a catalogue of the Chrome extensions people use with Discord, in the app, with a tap to open any one's store page.
-
-- A row called **Extensions** sits at the top of the Valenced section in Settings and opens the catalogue.
-- The catalogue is one searchable list: each row shows the extension's name, a line about it and its category. Tapping a row opens that extension's page in the Chrome Web Store, in the browser.
-- Settings are one switch, **Extensions in Settings**, which keeps the row or takes it away, and **Copy log**.
-
 ### Search Everywhere
 
 `com.z3em99.search-everywhere` - one search box for every server and DM you are in, and a tap to land on what it finds.
