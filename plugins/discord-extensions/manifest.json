@@ -1,0 +1,21 @@
+{
+    "format": 1,
+    "id": "com.z3em99.discord-extensions",
+    "name": "Discord Extensions",
+    "description": "A catalogue of Discord extensions for Chrome. Search the list and open any one's store page.",
+    "author": "Z3EM_EGY",
+    "icon": "MagnifyingGlassIcon",
+    "version": "1.0.0",
+    "dependencies": {
+        "valenced.api": {
+            "version": ">=1"
+        },
+        "discord": {
+            "version": "*"
+        },
+        "valenced.settings": {}
+    },
+    "dist": {
+        "script": "index.js"
+    }
+}
