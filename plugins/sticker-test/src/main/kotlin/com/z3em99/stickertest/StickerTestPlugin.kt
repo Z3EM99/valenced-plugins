@@ -49,6 +49,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import app.valenced.plugins.PluginScope
 import app.valenced.plugins.plugin
@@ -140,6 +141,7 @@ val stickerTest = plugin {
             Overlay.openColorWheel(
                 args.getOrNull(0) as? String,
                 args.getOrNull(1) as? String,
+                (args.getOrNull(2) as? Number)?.toInt() ?: 50,
             )
             null
         }
@@ -1782,7 +1784,7 @@ internal object Overlay {
      * the touch handling all live in onTouchEvent, the dot moves on the next frame with nothing in
      * between, and only the colour the finger lets go on is handed back to the script.
      */
-    fun openColorWheel(hex: String?, label: String?) {
+    fun openColorWheel(hex: String?, label: String?, startDarkness: Int = 50) {
         main.post {
             if (wheelView != null) return@post
             val context = appContext ?: activity?.applicationContext ?: return@post
@@ -1796,9 +1798,21 @@ internal object Overlay {
             val side = (260 * density).toInt()
             val start = (colorOf(hex, 0xFFFFFFFF.toInt()) or 0xFF000000.toInt())
 
+            // The colour he has tapped, before the darkness slider has had its say. The slider starts
+            // where the caller asks: 50 everywhere, 0 for the text box's own colour.
+            var picked = start
+            var darkness = startDarkness.coerceIn(0, 100)
+
+            // The scrim is the whole screen, so a tap anywhere that is not the card is a tap outside
+            // it, and the card sits in the middle of it.
+            val scrim = FrameLayout(context)
+            scrim.setBackgroundColor(0x66000000)
+            scrim.setOnClickListener { closeColorWheel(cancelled = true) }
+
             val card = LinearLayout(context)
             card.orientation = LinearLayout.VERTICAL
             card.gravity = Gravity.CENTER_HORIZONTAL
+            card.isClickable = true
             card.setPadding(
                 (16 * density).toInt(),
                 (14 * density).toInt(),
@@ -1814,15 +1828,60 @@ internal object Overlay {
             title.typeface = Typeface.DEFAULT_BOLD
             card.addView(title)
 
-            val wheel = ColorWheelView(context, start) { picked ->
-                pendingColor = String.format("#%06x", 0xFFFFFF and picked)
-                note("colour picked: ${pendingColor}")
-                closeColorWheel()
+            // What the colour will look like after the slider, beside the wheel.
+            val preview = View(context)
+            preview.background = swatch(darkened(start, darkness), density)
+            val previewParams = LinearLayout.LayoutParams((40 * density).toInt(), (14 * density).toInt())
+            previewParams.topMargin = (6 * density).toInt()
+            card.addView(preview, previewParams)
+
+            val wheel = ColorWheelView(context, start) { value ->
+                picked = value or 0xFF000000.toInt()
+                preview.background = swatch(darkened(picked, darkness), density)
             }
             val wheelParams = LinearLayout.LayoutParams(side, side)
-            wheelParams.topMargin = (8 * density).toInt()
+            wheelParams.topMargin = (6 * density).toInt()
             card.addView(wheel, wheelParams)
 
+            // Darkness: 0 keeps the colour as it was picked, 100 takes it to black. It is next to
+            // Cancel so a colour can be darkened without leaving the wheel.
+            val darknessRow = LinearLayout(context)
+            darknessRow.orientation = LinearLayout.HORIZONTAL
+            darknessRow.gravity = Gravity.CENTER_VERTICAL
+            val darknessLabel = TextView(context)
+            darknessLabel.text = "Darkness"
+            darknessLabel.setTextColor(panelStyle.text)
+            darknessLabel.textSize = 12f
+            darknessRow.addView(darknessLabel)
+            val darknessValue = TextView(context)
+            darknessValue.text = darkness.toString()
+            darknessValue.setTextColor(panelStyle.other)
+            darknessValue.textSize = 12f
+            darknessValue.setPadding((6 * density).toInt(), 0, (6 * density).toInt(), 0)
+            darknessRow.addView(darknessValue)
+            val bar = SeekBar(context)
+            bar.max = 100
+            bar.progress = darkness
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                    darkness = value.coerceIn(0, 100)
+                    darknessValue.text = darkness.toString()
+                    preview.background = swatch(darkened(picked, darkness), density)
+                }
+
+                override fun onStartTrackingTouch(seek: SeekBar?) {}
+
+                override fun onStopTrackingTouch(seek: SeekBar?) {}
+            })
+            darknessRow.addView(bar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val darknessParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            darknessParams.topMargin = (4 * density).toInt()
+            card.addView(darknessRow, darknessParams)
+
+            // Cancel and Use, side by side under the slider.
+            val buttons = LinearLayout(context)
+            buttons.orientation = LinearLayout.HORIZONTAL
+            buttons.gravity = Gravity.END
             val cancel = TextView(context)
             cancel.text = "Cancel"
             cancel.setTextColor(panelStyle.other)
@@ -1834,11 +1893,48 @@ internal object Overlay {
                 (6 * density).toInt(),
             )
             cancel.setOnClickListener { closeColorWheel(cancelled = true) }
-            card.addView(cancel)
+            buttons.addView(cancel)
+            val use = TextView(context)
+            use.text = "Use"
+            use.setTextColor(panelStyle.sendText)
+            use.textSize = 12f
+            use.typeface = Typeface.DEFAULT_BOLD
+            use.setPadding(
+                (16 * density).toInt(),
+                (8 * density).toInt(),
+                (16 * density).toInt(),
+                (6 * density).toInt(),
+            )
+            use.background = GradientDrawable().apply {
+                cornerRadius = 14f * density
+                setColor(panelStyle.sendColor)
+            }
+            use.setOnClickListener {
+                val chosen = darkened(picked, darkness)
+                pendingColor = String.format("#%06x", 0xFFFFFF and chosen)
+                note("colour picked: $pendingColor (darkness $darkness)")
+                closeColorWheel()
+            }
+            val useParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            useParams.leftMargin = (8 * density).toInt()
+            buttons.addView(use, useParams)
+            card.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+            scrim.addView(
+                card,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER,
+                ),
+            )
 
             val layout = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -1846,14 +1942,30 @@ internal object Overlay {
             )
             layout.gravity = Gravity.CENTER
             try {
-                windowManager.addView(card, layout)
-                wheelView = card
+                windowManager.addView(scrim, layout)
+                wheelView = scrim
                 wheelWindow = windowManager
-                note("colour wheel open")
+                note("colour wheel open (darkness slider and tap-outside-close)")
             } catch (t: Throwable) {
                 note("could not open the colour wheel: ${t.javaClass.simpleName}: ${t.message}")
             }
         }
+    }
+
+    /** A colour taken part of the way to black, which is what the darkness slider does. */
+    private fun darkened(colour: Int, percent: Int): Int {
+        val keep = (100 - percent.coerceIn(0, 100)) / 100f
+        val r = (((colour ushr 16) and 0xFF) * keep).toInt()
+        val g = (((colour ushr 8) and 0xFF) * keep).toInt()
+        val b = ((colour and 0xFF) * keep).toInt()
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /** The little block that shows the colour the wheel and the slider have arrived at. */
+    private fun swatch(colour: Int, density: Float): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = 7f * density
+        setColor(colour or 0xFF000000.toInt())
+        setStroke((1 * density).toInt(), 0x55FFFFFF)
     }
 
     /** The colour the finger let go on, once. */
@@ -2952,8 +3064,11 @@ internal class PanelView(
 	// message list is repainted a few times a second, so a frame can never be left painted once.
 	private val motionTick = object : Runnable {
 		override fun run() {
-			if (Motions.moving <= 0) return
+			if (Motions.moving <= 0 && Motions.tilesMoving <= 0) return
 			list?.invalidate()
+			// The picker's tiles move too, and a grid is not the message list.
+			grid?.invalidate()
+			gridScroll?.invalidate()
 			postDelayed(this, 40)
 		}
 	}
@@ -3821,6 +3936,10 @@ internal class PanelView(
 	private fun loadVisibleTiles() {
 		val host = grid ?: return
 		val scroller = gridScroll ?: return
+		// The grid's own animations need the repaint tick running, and the picker can be opened
+		// long after the last message rebuild.
+		removeCallbacks(motionTick)
+		postDelayed(motionTick, 40)
 		val top = scroller.scrollY
 		val bottom = top + scroller.height
 		for (index in 0 until host.childCount) {
@@ -3838,6 +3957,7 @@ internal class PanelView(
 				val moving = Motions.cached(url, tile = true)
 				if (moving != null) {
 					picture.setImageDrawable(moving)
+					(moving as? Attachable)?.attach(picture)
 					continue
 				}
 				val ready = Pictures.cached(url)
@@ -3848,7 +3968,12 @@ internal class PanelView(
 				Motions.load(
 					url,
 					ready = { motion, bitmap ->
-						if (motion != null) picture.setImageDrawable(motion) else if (bitmap != null) picture.setImageBitmap(bitmap)
+						if (motion != null) {
+							picture.setImageDrawable(motion)
+							(motion as? Attachable)?.attach(picture)
+						} else if (bitmap != null) {
+							picture.setImageBitmap(bitmap)
+						}
 						picture.requestLayout()
 					},
 					tile = true,
@@ -4061,13 +4186,21 @@ internal class PanelView(
 			)
 			if (moving != null) {
 				picture.setImageDrawable(moving)
+				// An ImageView gives its drawable a callback, but the animation inside the wrapper
+				// needs that callback itself or no frame ever reaches the screen.
+				(moving as? Attachable)?.attach(picture)
 				landed()
 				continue
 			}
 			Motions.load(
 				url,
 				ready = { motion, bitmap ->
-					if (motion != null) picture.setImageDrawable(motion) else if (bitmap != null) picture.setImageBitmap(bitmap)
+					if (motion != null) {
+						picture.setImageDrawable(motion)
+						(motion as? Attachable)?.attach(picture)
+					} else if (bitmap != null) {
+						picture.setImageBitmap(bitmap)
+					}
 					landed()
 				},
 				failedNow = {

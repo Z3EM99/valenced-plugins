@@ -271,12 +271,15 @@ function ColourControl({
 	value,
 	onChange,
 	first,
+	darkness = 50,
 }: {
 	label: string
 	hint?: string
 	value: string
 	onChange: (next: string) => void
 	first?: boolean
+	/** Where the wheel's darkness slider starts. The text box's own colour starts at 0. */
+	darkness?: number
 }) {
 	const [draft, setDraft] = useState(value)
 	const [waiting, setWaiting] = useState(false)
@@ -311,7 +314,7 @@ function ColourControl({
 	}, [waiting, onChange])
 
 	const openWheel = () => {
-		void openColorWheel(value, label)
+		void openColorWheel(value, label, darkness)
 			.then(() => setWaiting(true))
 			.catch((error: unknown) => noteError('opening the colour wheel', error))
 	}
@@ -630,6 +633,7 @@ function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () =>
 				<ColourRow
 					label="Text box text"
 					value={values.fieldText}
+					darkness={0}
 					onChange={(next) => update({ fieldText: next, theme: 'custom' })}
 				/>
 			</View>

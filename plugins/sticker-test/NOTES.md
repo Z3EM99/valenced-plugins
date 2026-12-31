@@ -1,5 +1,33 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.7 adds over 1.0.6
+
+The picker's tiles decoded and started, and stood still: the repaint fix had reached the message rows
+only. An ImageView gives the drawable it holds a callback, but the animation inside `Framed` is a
+second drawable and nothing gave that one a callback, so its frames went nowhere.
+
+- Every place that puts an animated drawable on an ImageView - a message's pictures and the picker's
+  tiles - now hands the view down to the animation inside it (`Attachable.attach`).
+- The repaint tick covers the picker as well as the message list, and it is started when the grid
+  fills, not only when the chat rebuilds.
+
+A sticker that decodes as a still picture is a still sticker, not a failure: the log says
+`still <w>x<h>` for those and nothing else.
+
+## What 1.0.6 adds over 1.0.5
+
+Two things about the colour wheel, and they apply to every colour row because there is one wheel:
+every row in the panel designer opens the same native window (`openColorWheel`), so a change there
+reaches all of them at once.
+
+- **A darkness slider beside Cancel**, 0 to 100, with a small swatch showing what the colour will
+  come out as. It starts at 50 everywhere and at 0 for "Text box text", and the wheel no longer
+  closes the moment a colour is tapped: he taps a colour, drags the slider, then presses **Use**.
+  Cancel still closes without changing anything.
+- **A tap outside closes the wheel.** The window is now a full-screen scrim with the card in the
+  middle; a tap that is not on the card is a tap outside, and it closes the wheel the same way
+  Cancel does. The scrim also dims the app behind it, so the wheel reads as a popup.
+
 ## What 1.0.5 adds over 1.0.4
 
 The message box was white with white text, so its own hint could not be read. The box's colour and

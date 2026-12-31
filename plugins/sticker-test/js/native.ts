@@ -67,8 +67,8 @@ export const openOverlaySettings = (): Promise<null> => call<null>('openOverlayS
 export const showBubble = (): Promise<Snapshot> => call<Snapshot>('showBubble')
 
 /** Opens the native colour wheel over the app, starting from this colour. */
-export const openColorWheel = (hex: string, label: string): Promise<null> =>
-	call<null>('openColorWheel', [hex, label])
+export const openColorWheel = (hex: string, label: string, darkness = 50): Promise<null> =>
+	call<null>('openColorWheel', [hex, label, darkness])
 
 /** The colour the finger let go on, once, or null while nothing has been picked. */
 export const takeColor = (): Promise<string | null> => call<string | null>('takeColor')
