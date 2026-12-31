@@ -4059,7 +4059,13 @@ internal class PanelView(
 		// fixed columns.
 		val sizeDp = if (pickerTab == "stickers") stickerTileDp else emojiTileDp
 		tileDpNow = sizeDp
-		val roomDp = if (host.width > 0) (host.width / density).toInt() else (style.widthDp.toInt() - 16)
+		// The panel pads itself 14dp a side and the card 8dp a side, so the grid's own room is the
+		// panel's width less 44dp until it has been measured once.
+		val roomDp = if (host.width > 0) {
+			(host.width / density).toInt()
+		} else {
+			(style.widthDp.toInt() - 44).coerceAtLeast(120)
+		}
 		val columns = pickerColumns(sizeDp, roomDp)
 		// Two rows of this size, so a taller tile is not cut off at the bottom of the grid.
 		gridScroll?.let { scroller ->
