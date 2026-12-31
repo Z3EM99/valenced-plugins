@@ -1,5 +1,15 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.12 adds over 1.0.11
+
+The last test build.
+
+- **"Text box text" starts at 100, not 0.** On the light box that row wants black, and the scale now
+  runs white at 0 to black at 100, so 0 was handing back white.
+- **The first push no longer carries an empty chat.** At start the store holds no messages until the
+  history asked for arrives, so the first push carried none and the panel could open on nothing for
+  a tick. That push is skipped; the history lands as a message event, which pushes the real chat.
+
 ## What 1.0.11 adds over 1.0.10
 
 The colour slider's scale, and the phone's cost.

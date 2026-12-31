@@ -331,7 +331,10 @@ function ColourControl({
 	value: string
 	onChange: (next: string) => void
 	first?: boolean
-	/** Where the wheel's darkness slider starts. The text box's own colour starts at 0. */
+	/**
+	 * Where the wheel's brightness slider starts. The text box's own text starts at 100: on the light
+	 * box that row wants black, and 0 would hand back white.
+	 */
 	darkness?: number
 }) {
 	const [draft, setDraft] = useState(value)
@@ -685,7 +688,7 @@ function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () =>
 				<ColourRow
 					label="Text box text"
 					value={values.fieldText}
-					darkness={0}
+					darkness={100}
 					onChange={(next) => update({ fieldText: next, theme: 'custom' })}
 				/>
 			</View>

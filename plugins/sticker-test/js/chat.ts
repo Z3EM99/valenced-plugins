@@ -1317,7 +1317,9 @@ export async function pushChatToNative(): Promise<void> {
 	// How much of the chat the panel wants. The history fetch below needs it, so it is read here.
 	const wanted = Math.min(100, Math.max(1, settings().messages))
 	const newest = pinnedChat() ?? newestDmSoon()
+	let askedForHistory = false
 	if (newest && newest.messages.length < Math.min(20, wanted)) {
+		askedForHistory = true
 		// Discord puts the message it has just received into the store even for a DM whose history was
 		// never loaded, so "the store is empty" almost never held and the panel stayed on that one
 		// message: her complaint. Anything thinner than a screenful counts as not loaded and is asked
@@ -1326,6 +1328,13 @@ export async function pushChatToNative(): Promise<void> {
 	}
 	const picked = Date.now() - started
 	if (picked > 400) log(`picking the chat took ${picked}ms`)
+	// The store is empty until the history asked for above arrives, and a push of nothing is an
+	// empty panel for the three seconds until the next tick. The history lands as a message event,
+	// which runs this again, so this one is skipped instead of pushing a chat with no messages.
+	if (askedForHistory && newest && newest.messages.length === 0 && newest.id === channelId) {
+		logOnce('empty-first-push', 'the chat had no messages held yet, so the first push waited for the history')
+		return
+	}
 
 	if (!newest) {
 		if (channelId) {
