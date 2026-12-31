@@ -5839,7 +5839,7 @@
       "author": "Z3EM_EGY",
       "icon": "SettingsIcon",
       "channels": {
-        "latest": "1.0.27"
+        "latest": "1.0.29"
       },
       "versions": {
         "1.0.0": {
@@ -6067,6 +6067,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.pc-settings@1.0.27.zip",
           "sha256": "bcbab8f2ba19813b51ef70107d9e811d58f908f94c9de58c5ce68442f7db830e",
           "size": 7442,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.29": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.pc-settings@1.0.29.zip",
+          "sha256": "ea1b84d8195ea0e3d9ac37506b88d952ce23fdc581769960a171efbf9a218050",
+          "size": 7517,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
@@ -6794,6 +6807,30 @@
             },
             "discord": {
               "version": "*"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.size-test": {
+      "name": "Emoji & Sticker Size",
+      "description": "A test plugin: two sliders for how big the emojis and the stickers are drawn inside the bubble panel.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.size-test@1.0.0.zip",
+          "sha256": "5a3fae40cef72cfaf98ab55df24ceb0d991c590fb7265b2d7b93800cdeed6775",
+          "size": 140294,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
             }
           }
         }
