@@ -216,3 +216,15 @@ the landing component renders.
 
 Log line that proves placement: `landing type patched`, then
 `row(s) added to "<group>"` per group and `Delete Server added below every group`.
+
+## 1.0.12 the screens the client really has
+
+- The modal's `props.screens` is read when it renders and logged once as
+  `screens: <keys>`. That list is the ground truth for what can open.
+- A row whose section is not in that list is left out, and the log says
+  `no screen for <key>; that row is left out`. A press on such a row (if it
+  somehow exists) logs `no screen for <key>` and shows a toast instead of
+  pretending to open.
+- Community Overview, Server Insights and Onboarding are only added when the
+  guild's features include COMMUNITY (`community: yes|no` in the log).
+- The 1.0.11 Delete Server placement is unchanged, both paths.
