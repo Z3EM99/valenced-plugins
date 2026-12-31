@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.9'
+const VERSION = '1.0.10'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -130,15 +130,16 @@ const ROWS = [
 		match: keys => has(keys, 'community-overview') || has(keys, 'community-intro'),
 		section: 'COMMUNITY_INTRO',
 	},
+	{
+		id: 'delete',
+		label: 'Delete Server',
+		icon: 'TrashIcon',
+		subLabel: 'In Overview',
+		danger: true,
+		match: keys => has(keys, 'overview'),
+		section: 'OVERVIEW',
+	},
 ]
-
-const DELETE_ROW = {
-	id: 'delete',
-	label: 'Delete Server',
-	icon: 'TrashIcon',
-	danger: true,
-	section: 'OVERVIEW',
-}
 
 function has(keys, key) {
 	return keys.indexOf(key) !== -1
@@ -238,10 +239,26 @@ function openSection(section) {
 	}
 }
 
+function openWeb(part) {
+	const guildId = currentGuildId()
+	if (!guildId) {
+		toast('Could not tell which server this is')
+		return
+	}
+	const url = 'https://discord.com/channels/' + guildId + '/settings/' + part
+	try {
+		const v = V()
+		v.react.ReactNative.Linking.openURL(url)
+		log('opened ' + part + ' in the browser')
+	} catch (error) {
+		noteError('browser ' + part, error)
+		toast('Could not open the browser')
+	}
+}
 
 function press(spec) {
 	try {
-		openSection(spec.section)
+		if (spec.section) openSection(spec.section)
 	} catch (error) {
 		noteError('row ' + spec.id, error)
 	}
@@ -398,13 +415,6 @@ function injectRows(node, guildId) {
 		lastGroupCount += 1
 		return addToGroup(element, guildId)
 	}
-	if (!deletePlaced && kids.length >= 2) {
-		const groups = kids.filter(isGroupElement)
-		const settingsLike = groups.some(group =>
-			childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'),
-		)
-		if (groups.length >= 2 && settingsLike) return withDeleteGroup(element, kids)
-	}
 	return element
 }
 
@@ -426,7 +436,13 @@ function wrapScreens(result) {
 			if (tree && tree.props && typeof tree.props.guildId === 'string') {
 				lastGuildId = tree.props.guildId
 			}
-			return patchLandingElement(tree)
+			lastGroupCount = 0
+			const before = injected
+			const out = injectRows(tree, lastGuildId)
+			if (detailed || injected !== before) {
+				log('render ' + renderCount + ': ' + lastGroupCount + ' row group(s) found, ' + (injected - before) + ' row(s) added')
+			}
+			return out
 		} catch (error) {
 			noteError('drawing the rows', error)
 			return tree
@@ -459,144 +475,42 @@ function maybeInject(element) {
 	return addToGroup(element, currentGuildId())
 }
 
-/** A group is an element whose children are all rows. */
-function isGroupElement(node) {
-	try {
-		if (!isElement(node)) return false
-		const kids = childrenOf(node)
-		return kids.length > 0 && kids.every(isRow)
-	} catch {
-		return false
-	}
-}
-
-/** Delete Server goes below every group, on its own. */
-function maybeAddDeleteGroup(element) {
-	try {
-		if (!settingsOpen()) return element
-		if (!isElement(element)) return element
-		const kids = childrenOf(element)
-		if (kids.length < 2) return element
-		if (kids.some(child => child.key === ROW_PREFIX + 'group')) return element
-		const groups = kids.filter(isGroupElement)
-		if (groups.length < 2) return element
-		const looksLikeSettings = groups.some(group =>
-			childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'),
-		)
-		if (!looksLikeSettings) return element
-		const source = groups[0]
-		const rows = childrenOf(source)
-		const Group = source.type
-		const Row = rows[0] ? rows[0].type : null
-		if (!Group || !Row) return element
-		const row = makeRow(Row, DELETE_ROW, pickIconComponent(rows))
-		if (!row) return element
-		const v = V()
-		const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [row])
-		const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
-		const next = kids.slice()
-		next.splice(at, 0, group)
-		injected += 1
-		log('Delete Server added below every group')
-		return v.react.React.cloneElement(element, {}, next)
-	} catch (error) {
-		noteError('placing Delete Server', error)
-		return element
-	}
-}
-
-/** The name of an element's type, for the log. */
-function typeNameOf(node) {
-	try {
-		if (!node || typeof node !== 'object') return String(node)
-		const type = node.type
-		if (typeof type === 'string') return type
-		if (typeof type === 'function') return type.displayName || type.name || 'anonymous'
-		if (type && typeof type === 'object') return 'memo/object'
-		return String(type)
-	} catch {
-		return 'unknown'
-	}
-}
-
-/** A group is an element whose children are all rows. */
-function isGroupElement(node) {
-	try {
-		if (!isElement(node)) return false
-		const kids = childrenOf(node)
-		return kids.length > 0 && kids.every(isRow)
-	} catch {
-		return false
-	}
-}
-
-let deletePlaced = false
-
-/** Delete Server goes below every group, on its own. */
-function withDeleteGroup(element, kids) {
-	const v = V()
-	if (!v) return element
-	if (kids.some(child => child.key === ROW_PREFIX + 'group')) return element
-	const groups = kids.filter(isGroupElement)
-	if (groups.length < 2) return element
-	const source = groups[0]
-	const rows = childrenOf(source)
-	const Group = source.type
-	const Row = rows[0] ? rows[0].type : null
-	if (!Group || !Row) return element
-	const row = makeRow(Row, DELETE_ROW, pickIconComponent(rows))
-	if (!row) return element
-	const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [row])
-	const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
-	const next = kids.slice()
-	next.splice(at, 0, group)
-	injected += 1
-	deletePlaced = true
-	log('Delete Server added below every group')
-	return v.react.React.cloneElement(element, {}, next)
-}
-
-function injectAll(tree, guildId) {
-	deletePlaced = false
-	lastGroupCount = 0
-	return injectRows(tree, guildId)
-}
-
 /**
- * The landing's render hands back the landing element, not the rows it draws.
- * Patch that element's type, the way nexpid's app-directory plugin does with
- * `after("type", main, ...)`, so our callback receives the tree the landing
- * component actually renders.
+ * The landing's render only hands back the landing element, not the rows it
+ * draws, so the rows are added where they are made: at the JSX runtime.
  */
-function patchLandingElement(element) {
-	if (!isElement(element)) {
-		log('landing element is ' + kindOf(element))
-		return element
-	}
-	const type = element.type
-	if (typeof type !== 'function') {
-		log('landing element type is ' + kindOf(type))
-		return element
-	}
+function hookRuntime(cleanup) {
+	const v = V()
+	if (!v) return
+	let target = null
 	try {
-		V().patcher.after(element, 'type', content => {
-			try {
-				return injectAll(content, lastGuildId)
-			} catch (error) {
-				noteError('landing content', error)
-				return content
-			}
-		})
-		try {
-			element.__pcSettingsType = true
-		} catch {
-			// Frozen element: the patch still holds.
-		}
-		log('landing type patched')
-	} catch (error) {
-		noteError('patching the landing type', error)
+		const found = v.modules.finders.lookupModule(v.modules.finders.filters.withProps('jsx', 'jsxs'))
+		target = (found && found[0]) || v.react.ReactJSXRuntime
+	} catch {
+		target = v.react.ReactJSXRuntime
 	}
-	return element
+	if (!target) {
+		log('jsx runtime not found')
+		return
+	}
+	for (const key of ['jsx', 'jsxs']) {
+		try {
+			if (typeof target[key] !== 'function') continue
+			cleanup(
+				v.patcher.after(target, key, element => {
+					try {
+						return maybeInject(element)
+					} catch (error) {
+						noteError('jsx ' + key, error)
+						return element
+					}
+				}),
+			)
+			log('hooked the jsx runtime (' + key + ')')
+		} catch (error) {
+			noteError('hooking ' + key, error)
+		}
+	}
 }
 
 let modalHooked = false
@@ -670,7 +584,7 @@ function hookLanding(cleanup) {
 						}
 						lastGroupCount = 0
 						const before = injected
-						const out = injectAll(tree, lastGuildId)
+						const out = injectRows(tree, lastGuildId)
 						if (injected !== before) {
 							log('fallback: ' + lastGroupCount + ' row group(s) found, ' + (injected - before) + ' row(s) added')
 						}
@@ -735,6 +649,7 @@ const definition = {
 			const cleanup = api && typeof api.cleanup === 'function' ? api.cleanup : () => {}
 			hookModal(cleanup)
 			hookLanding(cleanup)
+			hookRuntime(cleanup)
 			if (!modalHooked) log('no modal hook yet; the fallback carries the rows')
 		} catch (error) {
 			noteError('start', error)
