@@ -18,17 +18,35 @@ import { log, noteError } from './log'
 type Any = Record<string, any>
 
 /**
- * What a prompt has to say to be taken for a reload prompt: its title says reload, or its body
- * says "reload required". A body that only mentions a reload in passing - our own updates dialog
- * says "starts after one reload" - is left alone, because that dialog is the list of updates.
+ * The one prompt this guard takes: the app's own "a plugin changed, reload to apply it" dialog.
+ * It is recognised by its key, or by the words in its body. Every other reload prompt - another
+ * plugin asking for its own reload, our test plugin's start and stop prompts - is left alone and
+ * shows as its author meant it to.
  */
-const TITLE_SAYS_RELOAD = /reload/i
-const BODY_SAYS_RELOAD_REQUIRED = /reload\s+required/i
+const APP_RELOAD_KEY = 'plugins-require-reload'
+const APP_RELOAD_BODY = /require a reload to apply changes/i
 /** The words on the toast that takes its place. */
 const SKIPPED = 'Reload Skipped By Plugin Manager'
 
 /** The one line, for the log, out of a prompt. */
 let lastText = ''
+/** How many prompts have been written to the log, so a chatty app cannot flood it. */
+let traced = 0
+/** The most prompts to write to the log. */
+const TRACE_LIMIT = 20
+
+/** One line per prompt that reaches us, with its key and its title. */
+function trace(key: Any, element: Any): void {
+	if (traced >= TRACE_LIMIT) return
+	traced += 1
+	let title = ''
+	try {
+		title = String((element as Any)?.props?.title ?? '').slice(0, 60)
+	} catch {
+		title = '(no title)'
+	}
+	log(`trace: openAlert key=${String(key).slice(0, 40)} title="${title}"`)
+}
 
 /** Everything an alert element says in its title and its body, to a few levels down. */
 function textOf(value: any, depth = 0): string {
@@ -70,27 +88,35 @@ export function lastIntercepted(): string {
 }
 
 /**
- * The real alert module, found by shape.
+ * Every module in the app that carries an openAlert, found by shape.
  *
- * AlertActionCreators in the app is not a plain object: it is a lazy proxy that resolves to the
- * Discord module every time it is read. Writing a property onto that proxy never reaches the
- * module the app itself calls, which is why the app's own reload dialog went straight through
- * while our plugins' prompts were caught. So the module object itself is looked up - the one
- * with both openAlert and dismissAlert on it - and the function is replaced there.
+ * AlertActionCreators in the app is a lazy proxy that resolves to a Discord module on every read,
+ * so writing a property onto the proxy never reaches the module the app itself calls. The modules
+ * are looked up instead and each one's openAlert is replaced, so whichever of them the app's own
+ * dialogs travel through is covered.
  */
-function realAlertModule(): Any | undefined {
+function alertModules(): Any[] {
 	try {
 		const finders = (globalThis as Any)?.valenced?.modules?.finders
 		const lookup = finders?.lookupModule
 		const filters = finders?.filters
-		if (typeof lookup !== 'function' || typeof filters?.withProps !== 'function') return undefined
-		const found = lookup(filters.withProps('openAlert', 'dismissAlert'))
-		const first = Array.isArray(found) ? found[0] : found
-		if (first && typeof first.openAlert === 'function') return first
+		if (typeof lookup !== 'function' || typeof filters?.withProps !== 'function') return []
+		const found = lookup(filters.withProps('openAlert'))
+		const list = Array.isArray(found) ? found : found ? [found] : []
+		const usable = list.filter((item: Any) => item && typeof item.openAlert === 'function')
+		log(`trace: ${list.length} module(s) carry openAlert, ${usable.length} can be patched`)
+		usable.slice(0, 8).forEach((item: Any, index: number) => {
+			try {
+				log(`trace: module[${index}] exports ${Object.keys(item).join(' ')}`)
+			} catch {
+				log(`trace: module[${index}] exports could not be listed`)
+			}
+		})
+		return usable.slice(0, 8)
 	} catch (error) {
-		noteError('guard: looking for the alert module', error)
+		noteError('guard: looking for the alert modules', error)
+		return []
 	}
-	return undefined
 }
 
 /** Takes over the app's alert entry point, and gives it back on stop. */
@@ -104,11 +130,13 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 	const patchedFor = (target: Any) => {
 		const original = target.openAlert
 		const patched = (key: Any, element: Any) => {
+			trace(key, element)
 			try {
 				const props = (element as Any)?.props
 				const title = textOf(props?.title)
 				const body = `${textOf(props?.content)} ${textOf(props?.children)}`
-				if (TITLE_SAYS_RELOAD.test(title) || BODY_SAYS_RELOAD_REQUIRED.test(body)) {
+				const fromApp = String(key) === APP_RELOAD_KEY || APP_RELOAD_BODY.test(body)
+				if (fromApp) {
 					lastText = `${title} ${body}`.replace(/\s+/g, ' ').trim().slice(0, 200)
 					log(`guard: a reload prompt was intercepted and replaced: ${lastText}`)
 					saySkipped()
@@ -127,36 +155,39 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 		}
 	}
 
-	// The app's own module first: that is the one its dialogs travel through.
-	const module = realAlertModule()
-	if (module) {
+	const undos: Array<() => void> = []
+	for (const module of alertModules()) {
 		try {
-			const undo = patchedFor(module)
-			restore = () => {
-				undo()
-				restore = null
-			}
-			log('guard: the app\'s alert module was found and its openAlert is intercepted')
+			undos.push(patchedFor(module))
 		} catch (error) {
-			noteError('guard: patching the app alert module', error)
+			noteError('guard: patching an alert module', error)
 		}
+	}
+	if (undos.length) {
+		log(`guard: ${undos.length} alert module(s) intercepted`)
 	} else {
-		log('guard: the app\'s alert module was not found by shape, so only the plugin-level entry is intercepted')
+		log('guard: no alert module was found by shape, so only the plugin-level entry is intercepted')
 	}
 
 	// And the entry our own plugins call, so a plugin's prompt is caught either way.
-	if (!restore) {
-		try {
-			const undo = patchedFor(live(AlertActionCreators) ?? (AlertActionCreators as Any))
-			restore = () => {
+	try {
+		const entry = live(AlertActionCreators) ?? (AlertActionCreators as Any)
+		const same = undos.length > 0 && alertModules().some((module) => module === entry)
+		log(`trace: the plugin-level entry is ${same ? 'the same object as' : 'a different object from'} the patched module(s)`)
+		if (!same) undos.push(patchedFor(entry))
+	} catch (error) {
+		noteError('guard: patching the plugin-level alert entry', error)
+	}
+
+	restore = () => {
+		for (const undo of undos) {
+			try {
 				undo()
-				restore = null
+			} catch (error) {
+				noteError('guard: putting an alert module back', error)
 			}
-			log('guard: the plugin-level alert entry is intercepted')
-		} catch (error) {
-			noteError('guard: patching the plugin-level alert entry', error)
-			log('guard: the guard is off, so reload prompts show as the app means them to')
 		}
+		restore = null
 	}
 }
 
