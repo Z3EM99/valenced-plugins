@@ -419,7 +419,19 @@ globalThis.fetch = flowFetch
 // ---- the bundle the client loads -----------------------------------------------
 calls.length = 0
 const source = readFileSync('js/index.js', 'utf8')
-const options = eval(source)
+// The client evaluates the bundle as `new Function('valenced', 'plugin', ...)`,
+// with the API as a parameter of that scope and nothing on the global
+// (Valenced, bundle/lib/plugins/src/_internal/script.ts). The stubs above are on
+// the global only for the module tests, so they are taken away for this one.
+const clientApi = globalThis.valenced
+delete globalThis.valenced
+const options = new Function(
+	'valenced',
+	'plugin',
+	`return ${source}\n//# sourceURL=Valenced:Plugin:com.z3em99.vr-status`,
+)(clientApi, options => options)
+check('the bundle loads with no global valenced', globalThis.valenced === undefined)
+globalThis.valenced = clientApi
 check('bundle evaluates to a module', !!options?.default)
 check('default has start', typeof options.default?.start === 'function')
 check('default has SettingsComponent', typeof options.default?.SettingsComponent === 'function')

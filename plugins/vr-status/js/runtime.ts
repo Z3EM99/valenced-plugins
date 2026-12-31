@@ -5,15 +5,40 @@
  * The client's own modules, read when they are needed instead of when this file
  * loads.
  *
- * That matters: the client evaluates plugin bundles at startup, before its
- * `init` phase, and some of these (discord.flux, components) do not exist yet.
- * Capturing them at load time is what left 1.1.5 dead after a reload: the bundle
- * threw while loading, so the client disabled the plugin, while turning it on by
- * hand worked because by then everything exists.
+ * Two things about this build are true at once, and both are handled here:
+ *
+ * - `valenced` is not a global. The client evaluates every plugin bundle as
+ *   `new Function('valenced', 'plugin', ...)` (Valenced,
+ *   bundle/lib/plugins/src/_internal/script.ts), so the API is a parameter of
+ *   this bundle's own scope. The ambient `const valenced` in the client's types
+ *   exists for the type checker only, and `globalThis.valenced` is undefined
+ *   unless the optional hidden-API plugin is installed. Reading the global is
+ *   what 1.1.11 did: every read here came back undefined, and the settings page
+ *   died on `React.useEffect` with "Cannot read property 'useEffect' of
+ *   undefined".
+ * - The client evaluates those bundles at startup, before its `init` phase, and
+ *   some of these (discord.flux, components) do not exist yet. Capturing them at
+ *   load time is what left 1.1.5 dead after a reload.
  */
+declare const valenced: any
+
+/** The plugin API: the parameter the client passes in, else the global. */
+function api(): any {
+	try {
+		if (typeof valenced !== 'undefined' && valenced) return valenced
+	} catch {
+		// Not in scope at all; the global is the only thing left to try.
+	}
+	try {
+		return (globalThis as any).valenced
+	} catch {
+		return undefined
+	}
+}
+
 function read(path: string[]): any {
 	try {
-		let current: any = (globalThis as any).valenced
+		let current: any = api()
 		for (const key of path) {
 			if (current == null) return undefined
 			current = current[key]

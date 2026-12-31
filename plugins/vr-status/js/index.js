@@ -20,9 +20,9 @@
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
   // js/index.tsx
-  var js_exports = {};
-  __export(js_exports, {
-    default: () => js_default
+  var index_exports = {};
+  __export(index_exports, {
+    default: () => index_default
   });
 
   // js/crypto.ts
@@ -435,9 +435,20 @@
   }
 
   // js/runtime.ts
+  function api() {
+    try {
+      if (typeof valenced !== "undefined" && valenced) return valenced;
+    } catch {
+    }
+    try {
+      return globalThis.valenced;
+    } catch {
+      return void 0;
+    }
+  }
   function read(path) {
     try {
-      let current = globalThis.valenced;
+      let current = api();
       for (const key of path) {
         if (current == null) return void 0;
         current = current[key];
@@ -2944,15 +2955,15 @@
   }
 
   // js/settings.tsx
-  function SettingsComponent({ api }) {
+  function SettingsComponent({ api: api2 }) {
     const React = react();
     const Design = design() ?? {};
     const Page = component("Page");
     const TableRowAssetIcon = component("TableRowAssetIcon");
     const { Button, Stack, TableRow, TableRowGroup, TextField } = Design;
     React.useEffect(() => {
-      if (api?.jsonStorage) bind(api.jsonStorage);
-    }, [api]);
+      if (api2?.jsonStorage) bind(api2.jsonStorage);
+    }, [api2]);
     const saved = useSettings();
     const runtime = useRuntime();
     const [link, setLink] = React.useState("");
@@ -3021,7 +3032,7 @@
   }
 
   // js/index.tsx
-  var js_default = plugin({
+  var index_default = plugin({
     jsonStorage: {
       load: true,
       default: DEFAULTS
@@ -3038,7 +3049,7 @@
   function begin2(jsonStorage, cleanup) {
     {
       bind(jsonStorage);
-      log(`VR Status ${"1.1.11"} started`);
+      log(`VR Status ${"1.1.12"} started`);
       const storage2 = jsonStorage;
       const start = () => {
         const saved = settings();
@@ -3073,7 +3084,7 @@
       });
     }
   }
-  return __toCommonJS(js_exports);
+  return __toCommonJS(index_exports);
 })();
 
 return VRStatusModule})()
