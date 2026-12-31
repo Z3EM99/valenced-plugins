@@ -16,16 +16,27 @@ import { accent, update, useSettings } from './store'
 
 const BOTTOM_ROOM = 72
 
-const styles = StyleSheet.create({
-	// The accent bar: the setting's effect, as it was read when the plugin started.
-	accent: {
-		borderRadius: 12,
-		paddingVertical: 10,
-		paddingHorizontal: 14,
-		alignItems: 'center',
-		justifyContent: 'center',
-	},
-})
+/** The page's own styles, built on first use and never while the script loads. */
+let styles: Record<string, any> | undefined
+
+function getStyles(): Record<string, any> {
+	if (styles) return styles
+	try {
+		styles = StyleSheet.create({
+			// The accent bar: the setting's effect, as it was read when the plugin started.
+			accent: {
+				borderRadius: 12,
+				paddingVertical: 10,
+				paddingHorizontal: 14,
+				alignItems: 'center',
+				justifyContent: 'center',
+			},
+		})
+	} catch {
+		styles = {}
+	}
+	return styles
+}
 
 function usable(value: any): any {
 	try {
@@ -70,7 +81,7 @@ export default function SettingsComponent() {
 	const rows = (
 		<Stack spacing={24}>
 			{/* The accent as it was read when the plugin started: it does not move until a reload. */}
-			<View style={[styles.accent, { backgroundColor: accent }]}>
+			<View style={[getStyles().accent, { backgroundColor: accent }]}>
 				{design.Text
 					? <design.Text variant="body-md/semibold" color="text-strong">
 							{`Accent for this run: ${accent === '#3fbf7f' ? 'green' : 'amber'}`}
