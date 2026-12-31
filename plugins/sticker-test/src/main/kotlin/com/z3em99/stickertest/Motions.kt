@@ -114,6 +114,7 @@ internal class Motion(
 	}
 
 	private fun stop() {
+		Motions.unwait(this)
 		if (!ticking) return
 		ticking = false
 		handler.removeCallbacks(tick)
@@ -217,6 +218,7 @@ internal class Framed(
 	}
 
 	private fun stop() {
+		Motions.unwait(this)
 		if (!ticking) return
 		ticking = false
 		try {
@@ -351,8 +353,11 @@ internal object Motions {
 	 * before the message he was reading got a turn; the picker's tiles never ask at all.
 	 */
 	private const val MAX_PLAYING = 24
-	/** The picker's tiles get their own, smaller room: a grid must never starve the messages. */
-	private const val MAX_TILES = 8
+	/**
+	 * The picker's tiles get their own room: a grid must never starve the messages. It is as big as
+	 * the grid asks for, so every tile on screen moves and only the ones scrolled out of sight wait.
+	 */
+	private val tileLimit = java.util.concurrent.atomic.AtomicInteger(12)
 
 	private val cache = LruStore<Frames>(BUDGET_BYTES) { it.byteCount }
 	// A GIF is small and the framework wants the whole file again for each view, so the bytes are
@@ -443,7 +448,7 @@ internal object Motions {
 
 	internal fun reserve(tile: Boolean = false): Boolean {
 		val counter = if (tile) tilesPlaying else playing
-		val limit = if (tile) MAX_TILES else MAX_PLAYING
+		val limit = if (tile) tileLimit.get() else MAX_PLAYING
 		while (true) {
 			val now = counter.get()
 			if (now >= limit) return false
@@ -471,6 +476,16 @@ internal object Motions {
 		} catch (error: Throwable) {
 			// A waiting animation that will not start is dropped rather than retried forever.
 		}
+	}
+
+	/** Says how many tiles are on screen, so the grid can move all of them. */
+	internal fun tileRoom(count: Int) {
+		tileLimit.set(count.coerceIn(1, 64))
+	}
+
+	/** Takes an animation out of the line: a tile scrolled away must not start behind his back. */
+	internal fun unwait(moving: Stoppable) {
+		synchronized(queued) { queued.remove(moving) }
 	}
 
 	/** Puts an animation in line for the next free slot. */

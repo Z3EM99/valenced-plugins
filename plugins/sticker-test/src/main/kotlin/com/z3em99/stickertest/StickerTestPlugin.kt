@@ -1839,6 +1839,7 @@ internal object Overlay {
                 picked = value or 0xFF000000.toInt()
                 preview.background = swatch(darkened(picked, darkness), density)
             }
+            wheel.setDarkness(darkness)
             val wheelParams = LinearLayout.LayoutParams(side, side)
             wheelParams.topMargin = (6 * density).toInt()
             card.addView(wheel, wheelParams)
@@ -1866,6 +1867,7 @@ internal object Overlay {
                 override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
                     darkness = value.coerceIn(0, 100)
                     darknessValue.text = darkness.toString()
+                    wheel.setDarkness(darkness)
                     preview.background = swatch(darkened(picked, darkness), density)
                 }
 
@@ -3085,6 +3087,8 @@ internal class PanelView(
 	private var pillStickers: TextView? = null
 	private var smiley: TextView? = null
 	private var pickerTab = "emojis"
+	// The animation on each tile, so one that scrolls out of sight gives its slot back.
+	private val tileMotions = HashMap<View, Drawable>()
 	private var pickerEmojis: List<Expression> = emptyList()
 	private var pickerStickers: List<Expression> = emptyList()
 	private var pickerGuilds: List<Guild> = emptyList()
@@ -3833,6 +3837,9 @@ internal class PanelView(
 	/** The grid for the tab, the server and the search as they are right now. */
 	private fun fillGrid() {
 		val host = grid ?: return
+		// The tiles about to go are the only thing keeping their animations alive.
+		for (running in tileMotions.values) running.setVisible(false, false)
+		tileMotions.clear()
 		host.removeAllViews()
 		paintChips()
 		val query = search?.text?.toString()?.trim().orEmpty()
@@ -3942,43 +3949,64 @@ internal class PanelView(
 		postDelayed(motionTick, 40)
 		val top = scroller.scrollY
 		val bottom = top + scroller.height
+
+		// Which tiles are on screen, or a row away from it: a small scroll finds its pictures ready,
+		// and anything further gives its animation slot back.
+		val near = ArrayList<FrameLayout>()
 		for (index in 0 until host.childCount) {
-			val child = host.getChildAt(index)
-			if (child.bottom < top - child.height || child.top > bottom + child.height) continue
-			val line = child as? LinearLayout ?: continue
-			for (cell in 0 until line.childCount) {
-				val holder = line.getChildAt(cell) as? FrameLayout ?: continue
-				val picture = holder.getChildAt(0) as? ImageView ?: continue
-				val url = holder.tag as? String ?: continue
-				if (url.isEmpty() || picture.tag == "asked") continue
-				picture.tag = "asked"
-				// A tile moves too, out of a small budget of its own, so a screenful of tiles cannot
-				// take the animation away from the message he is reading.
-				val moving = Motions.cached(url, tile = true)
-				if (moving != null) {
-					picture.setImageDrawable(moving)
-					(moving as? Attachable)?.attach(picture)
-					continue
+			val line = host.getChildAt(index) as? LinearLayout ?: continue
+			if (line.bottom < top - line.height || line.top > bottom + line.height) {
+				for (cell in 0 until line.childCount) {
+					val holder = line.getChildAt(cell) as? FrameLayout ?: continue
+					tileMotions[holder]?.setVisible(false, false)
 				}
-				val ready = Pictures.cached(url)
-				if (ready != null) {
-					picture.setImageBitmap(ready)
-					continue
-				}
-				Motions.load(
-					url,
-					ready = { motion, bitmap ->
-						if (motion != null) {
-							picture.setImageDrawable(motion)
-							(motion as? Attachable)?.attach(picture)
-						} else if (bitmap != null) {
-							picture.setImageBitmap(bitmap)
-						}
-						picture.requestLayout()
-					},
-					tile = true,
-				)
+				continue
 			}
+			for (cell in 0 until line.childCount) {
+				(line.getChildAt(cell) as? FrameLayout)?.let { near.add(it) }
+			}
+		}
+		// The room is what is on screen, so a full grid moves and nothing is left waiting for a slot
+		// that a tile scrolled out of sight would never give back.
+		Motions.tileRoom(near.size)
+
+		for (holder in near) {
+			val picture = holder.getChildAt(0) as? ImageView ?: continue
+			val running = tileMotions[holder]
+			if (running != null) {
+				running.setVisible(true, false)
+				continue
+			}
+
+			val url = holder.tag as? String ?: continue
+			if (url.isEmpty() || picture.tag == "asked") continue
+			picture.tag = "asked"
+			val moving = Motions.cached(url, tile = true)
+			if (moving != null) {
+				picture.setImageDrawable(moving)
+				(moving as? Attachable)?.attach(picture)
+				tileMotions[holder] = moving
+				continue
+			}
+			val ready = Pictures.cached(url)
+			if (ready != null) {
+				picture.setImageBitmap(ready)
+				continue
+			}
+			Motions.load(
+				url,
+				ready = { motion, bitmap ->
+					if (motion != null) {
+						picture.setImageDrawable(motion)
+						(motion as? Attachable)?.attach(picture)
+						tileMotions[holder] = motion
+					} else if (bitmap != null) {
+						picture.setImageBitmap(bitmap)
+					}
+					picture.requestLayout()
+				},
+				tile = true,
+			)
 		}
 	}
 
@@ -4518,6 +4546,17 @@ internal class ColorWheelView(
     private var centreX = 0f
     private var centreY = 0f
     private var radius = 1f
+    /** How far the whole palette is taken towards black, 0 to 100. */
+    private var darkness = 0
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** Darkens the wheel itself, so what he sees is what he will get. */
+    fun setDarkness(percent: Int) {
+        val next = percent.coerceIn(0, 100)
+        if (next == darkness) return
+        darkness = next
+        invalidate()
+    }
 
     init {
         Color.colorToHSV(initial, hsv)
@@ -4548,6 +4587,12 @@ internal class ColorWheelView(
     override fun onDraw(canvas: Canvas) {
         canvas.drawCircle(centreX, centreY, radius, sweep)
         canvas.drawCircle(centreX, centreY, radius, white)
+        if (darkness > 0) {
+            // A black wash over the circle is the same as multiplying every colour in it, so the
+            // palette he is looking at is the one the slider will give him.
+            shade.color = Color.argb((darkness * 255) / 100, 0, 0, 0)
+            canvas.drawCircle(centreX, centreY, radius, shade)
+        }
         val angle = Math.toRadians(hue.toDouble())
         val x = centreX + (Math.cos(angle) * saturation * radius).toFloat()
         val y = centreY + (Math.sin(angle) * saturation * radius).toFloat()

@@ -1,5 +1,23 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.8 adds over 1.0.7
+
+The two things his 1.0.7 log left open.
+
+- **Every sticker on screen moves, not the first eight.** The picker had a flat budget of eight
+  moving tiles, handed out in the order the rows were built and never given back, so the eighth tile
+  onwards stood still and the log filled with `gif waiting ... (already 8 moving)`. The budget now
+  follows the grid: `loadVisibleTiles` runs on every scroll step, starts the animation for a tile
+  whose row is on screen or one row either side of it, and stops the ones that scroll away so their
+  slot goes to the tiles coming up. The tile budget is 12 and messages keep their own 24, so a
+  screenful of tiles cannot starve the message he is reading.
+- **The darkness slider repaints the wheel as he drags it.** The wheel's colours were built once, at
+  full brightness, and the slider only changed the small swatch, so it never looked like it was
+  doing anything. `ColorWheelView.setDarkness` now lays a black wash of the slider's strength over
+  the palette on every draw, which is the same as taking every colour in the wheel down by that
+  much, and the seek bar calls it on every progress change, not on release. The wheel and the swatch
+  therefore always show the colour Use will give him.
+
 ## What 1.0.7 adds over 1.0.6
 
 The picker's tiles decoded and started, and stood still: the repaint fix had reached the message rows
