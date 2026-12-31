@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.13'
+const VERSION = '1.0.14'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -144,7 +144,15 @@ const ROWS = [
 		label: 'Delete Server',
 		icon: 'TrashIcon',
 		danger: true,
-		match: keys => has(keys, 'overview'),
+		delete: true,
+		last: true,
+		// Bottom of Community. Overview only when there is no Community group
+		// to put it in, so the row is never missing.
+		match: keys =>
+			has(keys, 'overview') ||
+			has(keys, 'community-overview') ||
+			has(keys, 'community-intro') ||
+			has(keys, 'community'),
 		section: 'OVERVIEW',
 	},
 ]
@@ -271,12 +279,31 @@ function press(spec) {
 			toast('That page is not in this build')
 			return
 		}
+		if (spec.delete) {
+			log('pressing ' + spec.section + ' (delete row)')
+			const module = actionCreators()
+			const guildId = currentGuildId()
+			if (module && typeof module.deleteGuild === 'function' && guildId) {
+				try {
+					const result = module.deleteGuild(guildId)
+					if (result && typeof result.catch === 'function') {
+						result.catch(error => noteError('deleteGuild', error))
+					}
+					log('pressed OVERVIEW via deleteGuild')
+					return
+				} catch (error) {
+					noteError('deleteGuild', error)
+				}
+			}
+			log('no deleteGuild action; trying the screen')
+		}
 		if (!pushScreen && !pushScreenLogged) {
 			pushScreenLogged = true
 			log('pushScreen: no')
 		}
 		if (spec.section && typeof pushScreen === 'function') {
 			try {
+				log('pushing ' + spec.section)
 				pushScreen(spec.section)
 				log('pressed ' + spec.section + ' via pushScreen')
 				return
@@ -377,6 +404,9 @@ function addToGroup(group, guildId) {
 	const children = childrenOf(group).slice()
 	if (children.length === 0) return group
 	const keys = children.map(child => (typeof child.key === 'string' ? child.key : null))
+	const communityOn = readCommunity(guildId) === true
+	const isCommunity = isCommunityGroup(group, keys)
+	const isOverview = has(keys, 'overview')
 	const Row = children[0].type
 	const IconComponent = pickIconComponent(children)
 	if (!Row) {
@@ -389,7 +419,13 @@ function addToGroup(group, guildId) {
 	for (const spec of ROWS) {
 		try {
 			if (!spec.match(keys)) continue
-			if (spec.community && community !== true) continue
+			// Delete Server: the bottom of Community, or the end of Overview when
+			// this server draws no Community group at all.
+			if (spec.delete) {
+				const home = communityOn ? isCommunity : isOverview
+				if (!home) continue
+			}
+			if (spec.community && !communityOn) continue
 			if (spec.section && !hasScreen(spec.section)) {
 				log('no screen for ' + spec.section + '; that row is left out')
 				continue
@@ -412,6 +448,10 @@ function addToGroup(group, guildId) {
 	}
 	if (added === 0) return group
 	injected += added
+	if (isCommunity && communityOn) pendingPrompt = false
+	if (children.some(child => child.key === ROW_PREFIX + 'delete')) {
+		log('Delete Server at the bottom of ' + (isCommunity ? 'Community' : 'Overview'))
+	}
 	log(added + ' row(s) added to "' + String(group.props.title || 'group') + '"')
 	return v.react.React.cloneElement(group, {}, children)
 }
@@ -502,76 +542,42 @@ function settingsOpen() {
 	}
 }
 
-/** Runs on every element the JSX runtime makes while settings are open. */
-let deletePlaced = false
-
-/** A group is an element whose children are all rows. */
-function isGroupElement(node) {
+/** True for the app's own Community group, by title or by the rows in it. */
+function isCommunityGroup(group, keys) {
 	try {
-		if (!isElement(node)) return false
-		const kids = childrenOf(node)
-		return kids.length > 0 && kids.every(isRow)
+		const title = group && group.props ? String(group.props.title || '') : ''
+		if (/community/i.test(title)) return true
 	} catch {
-		return false
+		// Fall through to the keys.
 	}
-}
-
-/**
- * Moves the Delete Server row out of its group. `where` is 'own' for its own
- * group below every group, or 'last' for the end of the last group. Returns the
- * new element, or null when it cannot be done.
- */
-function placeDelete(element, kids, where) {
-	const v = V()
-	if (!v) return null
-	const groups = kids.filter(isGroupElement)
-	if (groups.length < 2) return null
-	const looksLikeSettings = groups.some(group =>
-		childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'),
-	)
-	if (!looksLikeSettings) return null
-
-	let deleteRow = null
-	let cleaned = kids.map(child => {
-		try {
-			if (!isGroupElement(child)) return child
-			const rows = childrenOf(child)
-			const index = rows.findIndex(row => row.key === ROW_PREFIX + 'delete')
-			if (index === -1) return child
-			deleteRow = rows[index]
-			return v.react.React.cloneElement(child, {}, rows.filter((row, at) => at !== index))
-		} catch (error) {
-			noteError('lifting Delete Server', error)
-			return child
-		}
-	})
-	if (!deleteRow) return null
-
-	if (where === 'own') {
-		const Group = groups[0].type
-		if (!Group) return null
-		const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [deleteRow])
-		const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
-		const next = cleaned.slice()
-		next.splice(at, 0, group)
-		return v.react.React.cloneElement(element, {}, next)
-	}
-
-	// 'last': the row goes at the end of the last group
-	const lastIndex = kids.lastIndexOf(groups[groups.length - 1])
-	if (lastIndex === -1) return null
-	const lastGroup = cleaned[lastIndex]
-	if (!isGroupElement(lastGroup)) return null
-	const rows = childrenOf(lastGroup)
-	cleaned[lastIndex] = v.react.React.cloneElement(lastGroup, {}, rows.concat([deleteRow]))
-	return v.react.React.cloneElement(element, {}, cleaned)
+	return has(keys, 'community-overview') || has(keys, 'community-intro') || has(keys, 'community')
 }
 
 let registered = null
 let pushScreen = null
 let pushScreenLogged = false
-let community = null
-let communityLogged = false
+let communityOn = null
+let communityValue = null
+let pendingPrompt = false
+
+/**
+ * The app builds its own Community group when it starts, so a server that
+ * switches Community on can leave the rows out until the app reloads. If the
+ * rows have not turned up shortly after the change, say so.
+ */
+function scheduleReloadPrompt() {
+	pendingPrompt = true
+	try {
+		setTimeout(() => {
+			if (!pendingPrompt) return
+			pendingPrompt = false
+			log('the Community rows need a reload')
+			toast('Reload the app to show the Community rows')
+		}, 1500)
+	} catch {
+		// No timers: the rows will turn up on the next start anyway.
+	}
+}
 
 /** The screens the client actually registers, straight from the modal. */
 function readScreens(screens) {
@@ -607,7 +613,7 @@ function readPushScreen(node) {
 	}
 }
 
-/** Whether this server has Community enabled. */
+/** Whether this server has Community enabled, read fresh every time. */
 function readCommunity(guildId) {
 	try {
 		const v = V()
@@ -618,13 +624,22 @@ function readCommunity(guildId) {
 		if (features) {
 			has = typeof features.has === 'function' ? features.has('COMMUNITY') : String(features).indexOf('COMMUNITY') !== -1
 		}
-		community = has
-		if (!communityLogged) {
-			communityLogged = true
+		communityOn = has
+		if (communityValue === null) {
+			communityValue = has
 			log('community: ' + (has ? 'yes' : 'no'))
+		} else if (communityValue !== has) {
+			communityValue = has
+			log('community: ' + (has ? 'yes' : 'no'))
+			// The app builds its own Community group at start. If it does not turn
+			// up on the next render, the rows need a reload to appear at all.
+			if (has) scheduleReloadPrompt()
+			else pendingPrompt = false
 		}
+		return has
 	} catch (error) {
 		noteError('reading community', error)
+		return false
 	}
 }
 
@@ -665,24 +680,6 @@ function maybeInject(element) {
 	if (kids.every(isRow)) {
 		lastGroupCount += 1
 		return addToGroup(element, currentGuildId())
-	}
-	if (!deletePlaced && kids.length >= 2) {
-		try {
-			const own = placeDelete(element, kids, 'own')
-			if (own) {
-				deletePlaced = true
-				log('Delete Server below every group')
-				return own
-			}
-			const last = placeDelete(element, kids, 'last')
-			if (last) {
-				deletePlaced = true
-				log('Delete Server at the end of the last group')
-				return last
-			}
-		} catch (error) {
-			noteError('placing Delete Server', error)
-		}
 	}
 	return element
 }

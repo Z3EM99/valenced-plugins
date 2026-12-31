@@ -245,3 +245,25 @@ last group`). If both fail it stays in Overview, so it never disappears.
 Pressing a row uses the settings navigator's own `pushScreen` when the landing
 exposes it (`pushScreen: yes` / `pushScreen: no` in the log), and falls back to
 the guild settings action creators (`pressed <key> via open`).
+
+## 1.0.14 Delete Server at the bottom of Community, a delete row that works, and the reload prompt
+
+Delete Server is now the last row inside the Community group. Its own group and
+the whole placement pass are gone. When the server has no Community feature the
+app draws no Community group, so the row goes to the end of the Overview group
+instead - it is never missing. The log says which: `Delete Server at the bottom
+of Community` or `Delete Server at the bottom of Overview`.
+
+The delete row no longer pushes OVERVIEW, which is the screen the modal already
+sits on and so changes nothing. It runs the guild settings module's own
+`deleteGuild(guildId)`, the call the app's own Delete Server row makes:
+`pressing OVERVIEW (delete row)`, then `pressed OVERVIEW via deleteGuild`. Every
+other row logs `pushing <KEY>` before the push, then `pressed <KEY> via
+pushScreen` or `via open`.
+
+Community is read from the guild store on every render instead of once, so a
+server that has just switched Community on shows the rows as soon as the app
+draws its Community group. If the rows have not turned up 1.5s after the change
+the app is still holding the group it built at start, so the plugin shows a
+toast: `Reload the app to show the Community rows`, and logs
+`the Community rows need a reload`.
