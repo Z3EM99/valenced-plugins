@@ -3886,6 +3886,9 @@ internal class PanelView(
 				val sized = Sized(moving, side)
 				sized.callback = view
 				sized.setBounds(0, 0, side, side)
+				// Nothing in a line of text ever calls setVisible on a span's drawable, so the
+				// animation is started here; the panel stops them all before it rebuilds its rows.
+				sized.setVisible(true, false)
 				span.setSpan(ImageSpan(sized), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
 				continue
 			}
@@ -3969,6 +3972,8 @@ internal class PanelView(
 	}
 
 	fun show(chat: ChatSnapshot?, avatar: Bitmap?, myAvatar: Bitmap? = null) {
+		// The rows about to be thrown away are the only thing keeping their animations alive.
+		Motions.haltAll()
 		// Read before the list is rebuilt, because the rebuild loses the scroll position either way.
 		val wasAtBottom = scroll?.let { !it.canScrollVertically(1) } ?: true
 		val previousChannel = lastChat?.channelId ?: ""

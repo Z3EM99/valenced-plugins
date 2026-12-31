@@ -52,7 +52,7 @@ internal class Frames(
  * A drawable belongs to a view, so each row gets its own; they all read the same strip and the same
  * clock, which is what keeps a rebuild from starting the sticker again from its first frame.
  */
-internal class Motion(private val frames: Frames) : Drawable() {
+internal class Motion(private val frames: Frames) : Drawable(), Stoppable {
 	private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 	private val handler = Handler(Looper.getMainLooper())
 	private val source = Rect()
@@ -100,6 +100,7 @@ internal class Motion(private val frames: Frames) : Drawable() {
 		if (ticking || frames.frameCount < 2) return
 		if (!Motions.reserve()) return
 		ticking = true
+		Motions.watch(this)
 		handler.postDelayed(tick, TICK_MS)
 	}
 
@@ -107,8 +108,11 @@ internal class Motion(private val frames: Frames) : Drawable() {
 		if (!ticking) return
 		ticking = false
 		handler.removeCallbacks(tick)
+		Motions.forget(this)
 		Motions.release()
 	}
+
+	override fun halt() = stop()
 
 	override fun setAlpha(alpha: Int) {
 		this.alpha = alpha
@@ -143,7 +147,7 @@ internal class Motion(private val frames: Frames) : Drawable() {
  * Android has played those since API 28 - so the frames are left to the platform and this wrapper
  * only starts it when the row is on screen and stops it when it is not.
  */
-internal class Framed(private val inner: Drawable) : Drawable() {
+internal class Framed(private val inner: Drawable) : Drawable(), Stoppable {
 	private var ticking = false
 
 	override fun draw(canvas: Canvas) {
@@ -164,10 +168,12 @@ internal class Framed(private val inner: Drawable) : Drawable() {
 		val animated = inner as? AnimatedImageDrawable ?: return
 		if (!Motions.reserve()) return
 		ticking = true
+		Motions.watch(this)
 		try {
 			animated.start()
 		} catch (error: Throwable) {
 			ticking = false
+			Motions.forget(this)
 			Motions.release()
 		}
 	}
@@ -180,8 +186,11 @@ internal class Framed(private val inner: Drawable) : Drawable() {
 		} catch (error: Throwable) {
 			// A stopped animation that will not stop is not worth a crash in the panel.
 		}
+		Motions.forget(this)
 		Motions.release()
 	}
+
+	override fun halt() = stop()
 
 	override fun setAlpha(alpha: Int) {
 		this.alpha = alpha
@@ -262,6 +271,11 @@ internal object Gif {
 
 }
 
+/** Something that can be told to stop: a row that is about to be thrown away. */
+internal interface Stoppable {
+	fun halt()
+}
+
 /** The decoded stickers, and the work that decodes them. */
 internal object Motions {
 	/** A sticker animation is a few megabytes of bitmap; two or three of them are worth keeping. */
@@ -280,6 +294,31 @@ internal object Motions {
 	private val pool = BoundedPool(3)
 	private val main = Handler(Looper.getMainLooper())
 	private val playing = java.util.concurrent.atomic.AtomicInteger(0)
+	// Every drawable that is moving right now. A rebuilt panel throws its rows away, and a row that
+	// was moving would otherwise keep its handler ticking with nothing on screen.
+	private val live: MutableSet<Stoppable> = java.util.Collections.synchronizedSet(
+		java.util.Collections.newSetFromMap(java.util.WeakHashMap<Stoppable, Boolean>()),
+	)
+
+	internal fun watch(moving: Stoppable) {
+		live.add(moving)
+	}
+
+	internal fun forget(moving: Stoppable) {
+		live.remove(moving)
+	}
+
+	/** Stops every moving drawable, called before the panel builds its rows again. */
+	fun haltAll() {
+		val copy = synchronized(live) { live.toList() }
+		for (moving in copy) {
+			try {
+				moving.halt()
+			} catch (error: Throwable) {
+				// A drawable that will not stop is not worth a crash in the panel.
+			}
+		}
+	}
 	private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
 	/** Whether these bytes are a GIF, read here so [Gif] is never loaded on a phone without it. */
