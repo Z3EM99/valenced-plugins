@@ -18,7 +18,7 @@ import { createElement } from 'react'
 import { iconName } from './icons'
 import { usable } from './live'
 import { log, noteError } from './log'
-import PluginsPageScreen, { pluginsPage } from './page'
+import PluginsPageScreen, { pluginSettingsKeys, pluginsPage } from './page'
 
 type Any = Record<string, any>
 
@@ -80,6 +80,7 @@ export function addRow(cleanup: (fn: () => unknown) => unknown): void {
 		if (!pluginsPage()) {
 			// Fail closed: with no Plugins page to draw, nothing at all is registered.
 			log('row: this build has no pluginSettings.PluginsPage, so no row is registered')
+			log(`row: the plugin settings object exposes: ${pluginSettingsKeys()}`)
 			return
 		}
 

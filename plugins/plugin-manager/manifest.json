@@ -5,14 +5,16 @@
 	"description": "Checks every installed plugin for updates from the plugins list, and does the rest in place.",
 	"author": "Z3EM_EGY",
 	"icon": "WrenchIcon",
-	"version": "1.0.19",
+	"version": "1.0.20",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
 		},
 		"discord": {
 			"version": "*"
-		}
+		},
+		"valenced.settings": {},
+		"valenced.settings.plugins": {}
 	},
 	"dist": {
 		"script": "index.js"

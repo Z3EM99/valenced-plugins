@@ -30,6 +30,16 @@ export function bindPluginSettings(api: Any): void {
 	pluginSettingsApi = api
 }
 
+/** What the app's plugin settings object exposes, for the log when it is not what we expect. */
+export function pluginSettingsKeys(): string {
+	try {
+		const api = pluginSettingsApi
+		return api ? Object.keys(api).join(' ') : 'nothing'
+	} catch {
+		return 'nothing'
+	}
+}
+
 /** The app's own Plugins page component, or undefined on a build that does not have it. */
 export function pluginsPage(): Any {
 	try {

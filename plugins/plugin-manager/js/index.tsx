@@ -18,18 +18,21 @@ import SettingsComponent from './settings'
 import { bind, DEFAULTS, settings } from './store'
 import type { Settings } from './store'
 
+type Any = Record<string, any>
+
 export default plugin<{ jsonStorage: Settings }>({
 	jsonStorage: {
 		load: true,
 		default: DEFAULTS,
 	},
-	start({ cleanup, jsonStorage, plugin, pluginSettings }) {
+	start(api) {
 		// Nothing in start may throw: a plugin that throws here is written off by the app.
 		try {
+			const { cleanup, jsonStorage, plugin } = (api ?? {}) as Any
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.19 started')
+			log('Plugin Manager 1.0.20 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -42,9 +45,25 @@ export default plugin<{ jsonStorage: Settings }>({
 				log('start: the plugin started with the app, no reload needed')
 			}
 
-			// The app's own Plugins page component, kept for the page we register ourselves.
-			bindPluginSettings(pluginSettings)
-			cleanup(() => bindPluginSettings(null))
+			// The app's plugin settings API: the internal valenced.settings.plugins plugin mounts it
+			// on every plugin that declares it as a dependency, through an API decorator.
+			const settingsApi =
+				(api as Any)?.pluginSettings ?? ((plugin as Any)?.api as Any)?.pluginSettings
+			if (settingsApi) {
+				bindPluginSettings(settingsApi)
+				cleanup(() => bindPluginSettings(null))
+				log(
+					`start: the plugin settings API came from ${
+						(api as Any)?.pluginSettings ? 'the start api' : 'plugin.api'
+					}`,
+				)
+			} else {
+				log(
+					`start: this build has no plugin settings API; the api exposes: ${Object.keys(
+						(api ?? {}) as Any,
+					).join(' ')}`,
+				)
+			}
 
 			log('start: adding the Plugins & Updates row to Settings')
 			addRow(cleanup)
