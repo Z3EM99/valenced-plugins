@@ -2686,6 +2686,11 @@ internal data class PanelStyle(
 	val sendColor: Int = 0xFF5865F2.toInt(),
 	val sendText: Int = 0xFFFFFFFF.toInt(),
 	val fieldColor: Int = 0x1FFFFFFF,
+	/**
+	 * The colour of the text in the message box. Zero means "work it out": the box's own colour
+	 * decides whether that is dark ink or light ink, so a white box never gets white text again.
+	 */
+	val fieldText: Int = 0,
 	val showHeader: Boolean = true,
 	val showAvatar: Boolean = true,
 	val showClose: Boolean = true,
@@ -2724,6 +2729,7 @@ internal fun parsePanelStyle(root: JSONObject?, fallback: PanelStyle): PanelStyl
 		sendColor = colorOf(root.opt("sendColor"), fallback.sendColor),
 		sendText = colorOf(root.opt("sendText"), fallback.sendText),
 		fieldColor = colorOf(root.opt("fieldColor"), fallback.fieldColor),
+		fieldText = colorOf(root.opt("fieldText"), fallback.fieldText),
 		showHeader = root.optBoolean("showHeader", fallback.showHeader),
 		showAvatar = root.optBoolean("showAvatar", fallback.showAvatar),
 		showClose = root.optBoolean("showClose", fallback.showClose),
@@ -3159,8 +3165,10 @@ internal class PanelView(
 
 		val input = EditText(context)
 		input.hint = "Message"
-		input.setTextColor(style.text)
-		input.setHintTextColor(0x88FFFFFF.toInt())
+		// White text on a white box is what he saw: the ink is chosen against the box's own colour.
+		val ink = fieldInk()
+		input.setTextColor(ink)
+		input.setHintTextColor((ink and 0x00FFFFFF.toInt()) or 0x88000000.toInt())
 		input.textSize = style.msgSp
 		input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 		input.imeOptions = EditorInfo.IME_ACTION_SEND
@@ -3313,6 +3321,23 @@ internal class PanelView(
 		} finally {
 			decorating = false
 		}
+	}
+
+	/**
+	 * The colour the message box's own text is drawn in.
+	 *
+	 * His choice when he has made one; otherwise dark ink on a light box and light ink on a dark one.
+	 * A translucent box is read against the panel behind it, which is dark in every theme here.
+	 */
+	private fun fieldInk(): Int {
+		if (style.fieldText != 0) return style.fieldText
+		val colour = style.fieldColor
+		val alpha = (colour ushr 24) and 0xFF
+		val r = (colour ushr 16) and 0xFF
+		val g = (colour ushr 8) and 0xFF
+		val b = colour and 0xFF
+		val luminance = if (alpha < 0x40) 0.12f else (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+		return if (luminance > 0.55f) 0xFF111318.toInt() else 0xFFFFFFFF.toInt()
 	}
 
 	/**

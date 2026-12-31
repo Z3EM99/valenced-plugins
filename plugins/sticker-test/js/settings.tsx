@@ -459,7 +459,9 @@ function PanelPreview({ values }: { values: SettingsShape }) {
 				</View>
 				<View style={styles.panelRow}>
 					<View style={[styles.panelField, { backgroundColor: values.fieldColor }]}>
-						<Text style={{ color: values.panelText, fontSize: values.msgSize }}>Message</Text>
+						<Text style={{ color: values.fieldText || values.panelText, fontSize: values.msgSize }}>
+							Message
+						</Text>
 					</View>
 					<View style={[styles.panelSend, { backgroundColor: values.sendColor }]}>
 						<Text style={[styles.panelSendText, { fontSize: values.msgSize }]}>Send</Text>
@@ -624,6 +626,11 @@ function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () =>
 					label="Text box"
 					value={values.fieldColor}
 					onChange={(next) => update({ fieldColor: next, theme: 'custom' })}
+				/>
+				<ColourRow
+					label="Text box text"
+					value={values.fieldText}
+					onChange={(next) => update({ fieldText: next, theme: 'custom' })}
 				/>
 			</View>
 

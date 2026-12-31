@@ -46,6 +46,7 @@ export interface Settings {
 	sendColor: string
 	sendText: string
 	fieldColor: string
+	fieldText: string
 	showHeader: boolean
 	showAvatar: boolean
 	showClose: boolean
@@ -89,6 +90,9 @@ export const DEFAULTS: Settings = {
 	sendColor: '#5865f2',
 	sendText: '#ffffff',
 	fieldColor: '#ffffff',
+	// The box is white by default, so its text has to be dark: it used to be the panel's own light
+	// colour, which is white on white.
+	fieldText: '#111318',
 	showHeader: true,
 	showAvatar: true,
 	showClose: true,
@@ -119,6 +123,7 @@ export const THEMES: { id: string; label: string; colours: Partial<Settings> }[]
 			panelMine: '#2b52c8',
 			panelOther: '#3a3d44',
 			fieldColor: '#e6e8ee',
+			fieldText: '#111318',
 			sendColor: '#5865f2',
 	sendText: '#ffffff',
 			glass: false,
@@ -135,6 +140,7 @@ export const THEMES: { id: string; label: string; colours: Partial<Settings> }[]
 			panelMine: '#b5c4ff',
 			panelOther: '#dbdde1',
 			fieldColor: '#3a3c42',
+			fieldText: '#e9eaee',
 			sendColor: '#5865f2',
 	sendText: '#ffffff',
 			glass: false,
@@ -151,6 +157,7 @@ export const THEMES: { id: string; label: string; colours: Partial<Settings> }[]
 			panelMine: '#b5c4ff',
 			panelOther: '#d6d8dc',
 			fieldColor: '#26282d',
+			fieldText: '#e9eaee',
 			sendColor: '#5865f2',
 	sendText: '#ffffff',
 			glass: false,
@@ -167,6 +174,7 @@ export const THEMES: { id: string; label: string; colours: Partial<Settings> }[]
 			panelMine: '#9fb3ff',
 			panelOther: '#cfd1d6',
 			fieldColor: '#141518',
+			fieldText: '#e9eaee',
 			sendColor: '#4752c4',
 			glass: false,
 		},
@@ -182,6 +190,7 @@ export const THEMES: { id: string; label: string; colours: Partial<Settings> }[]
 			panelMine: '#b5c4ff',
 			panelOther: '#e3e5e8',
 			fieldColor: '#ffffff',
+			fieldText: '#111318',
 			sendColor: '#5865f2',
 	sendText: '#ffffff',
 			glass: true,

@@ -1,5 +1,17 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.5 adds over 1.0.4
+
+The message box was white with white text, so its own hint could not be read. The box's colour and
+the text in it were set independently, and the default box is white.
+
+- `PanelStyle.fieldText`: the colour of the box's own text, and a "Text box text" row in the panel
+  designer to pick it. Every theme preset carries one (dark ink on the light and glass boxes, light
+  ink on the dark ones), and the settings preview uses it too.
+- When no colour has been chosen the panel works one out from the box's own colour: dark ink on a
+  light box, light ink on a dark one, with a translucent box read against the panel behind it. The
+  hint is the same ink at half strength.
+
 ## What 1.0.4 adds over 1.0.3
 
 The instrumented log answered it: the GIF decoded, the drawable started, and nothing moved. Three
