@@ -5,20 +5,19 @@
  * The way in: a pill in the header of Settings > Plugins, the section that lists
  * every installed plugin.
  *
- * That section is not one of the items plugins can register; it belongs to the
- * app's own settings, which live in Discord's SETTING_RENDERER_CONFIG. That
- * config is a module the app exposes, and Valenced merges the plugin registry
- * over it, so a key registered there wins over the app's own entry of the same
- * name. This finds the Plugins entry in the app's config, keeps its key, and
- * registers a copy of it with only its screen wrapped: the app's screen is
- * still the app's screen, its own header button is still its own, and the only
- * thing added is the pill in front of it.
+ * That section is an entry in the app's settings config, which lives on a module the app
+ * itself reaches with withProps("SETTING_RENDERER_CONFIG"). The lookup has to pass
+ * { initialize: true, cached: false } - without it the finder answers with an empty array -
+ * and that is the only lookup this plugin makes: one call, three spellings of the prop, no
+ * sweep and nothing that would initialize the module registry.
  *
- * Nothing is written until the entry has been found, the app's entry is put
- * back exactly when the plugin stops, and every step is logged.
+ * Once the config is in hand the app's own entry is patched in place: only getComponent on
+ * its own screen object is swapped, nothing is copied, every other field keeps its identity,
+ * and the original function is put back when the plugin stops.
  */
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
+import { onSettingsModulesLoaded, refreshSettings } from '@valenced/discord/modules/settings'
 import { ReactNavigationNative } from '@valenced/externals/react-navigation'
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
@@ -33,12 +32,14 @@ type Any = Record<string, any>
 
 /** The section this goes in, as the app titles it. */
 const TITLE = 'Plugins'
+/** The prop the app's own settings config is exported under, in each spelling worth trying. */
+const CONFIG_KEYS = ['SETTING_RENDERER_CONFIG', 'settingRendererConfig', 'SettingRendererConfig']
 /** Marks the options this plugin sets itself, so they are never wrapped again. */
 const OWN_OPTIONS = 'com.z3em99.plugin-manager.headerRight'
 
 /**
- * The app's own entry, patched in place: the screen object, the getComponent it had, and how the
- * patch was made so it can be undone exactly.
+ * The app's own entry, patched in place: the screen object, the getComponent it had, and how
+ * the patch was made, so it can be undone exactly.
  */
 let taken: {
 	key: string
@@ -99,7 +100,6 @@ function withPill(options: Any): Any {
 	if (!options || typeof options !== 'object' || !('headerRight' in options)) {
 		return options
 	}
-	// Our own header options, added when the app sets none: never wrapped around themselves.
 	if (options[OWN_OPTIONS]) return options
 	const app = options.headerRight
 	const kind = app == null ? 'nothing' : typeof app === 'function' ? 'function' : 'element'
@@ -119,8 +119,8 @@ function withPill(options: Any): Any {
 /**
  * The pill: glass over the header, no fill of its own.
  *
- * A translucent surface with a hairline border, sized to the app's own header
- * buttons, with the label in the app's header text colour.
+ * A translucent surface with a hairline border, sized to the app's own header buttons, with the
+ * label in the app's header text colour.
  */
 export function Pill() {
 	const styles = getStyles()
@@ -134,9 +134,6 @@ export function Pill() {
 
 	const label = busy ? 'Checking...' : 'Check updates'
 	const Text_ = usable((Design as Any)?.Text)
-	const labelProps = Text_
-		? { variant: 'body-sm/semibold', color: 'text-strong' }
-		: { style: styles.pillText }
 
 	return (
 		<Pressable
@@ -152,15 +149,17 @@ export function Pill() {
 			style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
 		>
 			{Text_
-				? createElement(Text_, labelProps as Any, label)
+				? createElement(Text_, { variant: 'body-sm/semibold', color: 'text-strong' } as Any, label)
 				: createElement(Text, { style: styles.pillText }, label)}
 			{current.count && updates > 0 ? (
 				<View style={styles.badge}>
-					{Text_ ? (
-						createElement(Text_, { variant: 'body-xs/semibold', color: 'text-strong' } as Any, String(updates))
-					) : (
-						createElement(Text, { style: styles.badgeText }, String(updates))
-					)}
+					{Text_
+						? createElement(
+								Text_,
+								{ variant: 'body-xs/semibold', color: 'text-strong' } as Any,
+								String(updates),
+							)
+						: createElement(Text, { style: styles.badgeText }, String(updates))}
 				</View>
 			) : null}
 		</Pressable>
@@ -304,30 +303,7 @@ function shape(item: Any): string {
 		.join(' ')
 }
 
-/** The key names the config may be exported under. */
-const CONFIG_KEYS = ['SETTING_RENDERER_CONFIG', 'settingRendererConfig', 'SettingRendererConfig']
-
-/** What a lookup came back with, in one phrase. */
-function describeResult(result: Any): string {
-	if (result == null) return 'nothing'
-	if (Array.isArray(result)) return `an array of ${result.length}`
-	if (typeof result !== 'object') return `a ${typeof result}`
-	const keys = Object.keys(result)
-	return `an object with ${keys.length} keys`
-}
-
-/** The export names on a lookup result, capped. */
-function exportNames(result: Any): string {
-	const first = Array.isArray(result) ? result[0] : result
-	if (!first || typeof first !== 'object') return 'no exports to list'
-	const own = Object.keys(first)
-	const inner =
-		first.default && typeof first.default === 'object' ? Object.keys(first.default) : []
-	const all = [...new Set([...own, ...inner.map(name => `default.${name}`)])]
-	return `${all.length} export names: ${all.slice(0, 40).join(',')}${all.length > 40 ? ',…' : ''}`
-}
-
-/** Whether a value carries the settings config. */
+/** The config on a lookup result: the module itself, its default, or its default's default. */
 function configOn(module: Any): Any | null {
 	for (const candidate of [module, module?.default, module?.default?.default]) {
 		if (!candidate || typeof candidate !== 'object') continue
@@ -343,70 +319,151 @@ function configOn(module: Any): Any | null {
 	return null
 }
 
-/**
- * A look at where the app's settings config lives, and nothing else.
- *
- * This version changes nothing at all: no entry is taken, no screen is swapped, nothing is
- * registered and no module is forced to initialize. It only asks the client's own finders
- * what they return, with the options the finder uses by default, and writes it down.
- */
+/** Adds the pill to the header of Settings > Plugins, once, and never rebuilds the app's button. */
 export function addEntry(cleanup: (fn: () => unknown) => unknown): void {
-	try {
-		const namespace = (globalThis as Any)?.valenced?.modules?.finders
-		if (!namespace) {
-			log('probe: valenced.modules.finders is not reachable')
-		} else {
-			const names = Object.keys(namespace)
-			const functions = names.filter(name => {
-				try {
-					return typeof namespace[name] === 'function'
-				} catch {
-					return false
-				}
-			})
-			log(`probe: valenced.modules.finders has ${names.length} members: ${names.join(',')}`)
-			log(`probe: its functions are: ${functions.join(',') || 'none'}`)
-		}
-	} catch (error) {
-		noteError('probe: reading valenced.modules.finders', error)
-	}
+	stopped = false
+	cleanup(() => {
+		stopped = true
+		log('header: the plugin is stopping, putting the app back')
+		putBack()
+	})
 
-	// Targeted lookups only, no options: whatever the finder does by default is what happens.
-	for (const prop of CONFIG_KEYS) {
+	const install = () => {
+		if (stopped) {
+			log('header: the plugin has stopped, so the app is left untouched')
+			return
+		}
+		if (taken) {
+			log('header: the entry is already taken, nothing more to do')
+			return
+		}
+
+		// The one lookup: the app's own prop, with the options the app's own finder needs.
+		let config: Any | null = null
+		let foundBy = ''
 		try {
-			const result = (lookupModule as Any)(withProps(prop) as Any)
-			const config = configOn(result)
-			log(
-				`probe: lookupModule(withProps("${prop}")) with default options -> ${describeResult(result)}${
-					config ? `, ${Object.keys(config).length} settings entries` : ', no settings config'
-				}`,
-			)
-			if (result != null) log(`probe:   ${exportNames(result)}`)
+			const namespace = (globalThis as Any)?.valenced?.modules?.finders
+			const finders = namespace ?? { lookupModule, filters: { withProps } }
+			const filters = finders.filters ?? { withProps }
+			for (const prop of CONFIG_KEYS) {
+				try {
+					const result = finders.lookupModule(filters.withProps(prop), {
+						initialize: true,
+						cached: false,
+					})
+					const first = Array.isArray(result) ? result[0] : result
+					const found = configOn(first)
+					log(
+						`header: lookupModule(withProps("${prop}")) -> ${
+							Array.isArray(result) ? `an array of ${result.length}` : String(typeof result)
+						}${found ? `, ${Object.keys(found).length} settings entries` : ', no settings config'}`,
+					)
+					if (found) {
+						config = found
+						foundBy = prop
+						break
+					}
+				} catch (error) {
+					log(`header: lookupModule(withProps("${prop}")) -> threw`)
+				}
+			}
 		} catch (error) {
-			noteError(`probe: lookupModule(withProps("${prop}"))`, error)
+			noteError('header: looking up the app settings config', error)
+		}
+
+		if (!config) {
+			log('header: the app settings config was not found, so nothing is changed')
+			return
+		}
+		log(`header: the app settings config came from withProps("${foundBy}")`)
+
+		let key = ''
+		let entry: Any
+		let screen: Any
+		try {
+			const entries = Object.entries(config) as Array<[string, Any]>
+			if (settings().registryDump) {
+				log(`header: listing ${Math.min(entries.length, 80)} of ${entries.length} entries`)
+				entries.slice(0, 80).forEach(([name, item], index) => {
+					log(
+						`header: entry[${index}] key=${name} type=${String(item?.type)} title=${titleOf(item)} ${shape(item)}`,
+					)
+				})
+			}
+
+			const titled = entries.filter(([, item]) => /^plugins?$/i.test(titleOf(item).trim()))
+			log(`header: ${titled.length} entries are titled "${TITLE}"`)
+			for (const [name, item] of titled) {
+				log(`header: candidate key=${name} type=${String(item?.type)} title=${titleOf(item)} ${shape(item)}`)
+			}
+
+			const withScreen = titled.filter(([, item]) => typeof item?.screen?.getComponent === 'function')
+			const chosen = withScreen[0] ?? titled[0]
+			if (!chosen) {
+				log(`header: no entry titled "${TITLE}", so the header is left alone`)
+				return
+			}
+			key = chosen[0]
+			entry = chosen[1]
+			log(`header: taking "${TITLE}" at ${key}`)
+
+			screen = entry.screen
+			if (!screen || typeof screen.getComponent !== 'function') {
+				log(`header: ${key} has no screen component, so the header is left alone`)
+				return
+			}
+			log(`header: the route is "${String(screen.route)}"`)
+		} catch (error) {
+			noteError('header: reading the app settings config', error)
+			return
+		}
+
+		// The app's own entry object, patched in place: nothing is copied, so every other field
+		// keeps its identity and the navigator sees the entry it built itself.
+		const original = screen.getComponent
+		const patched = () => wrapScreen(original)
+		try {
+			screen.getComponent = patched
+			if (screen.getComponent !== patched) throw new Error('the property did not take the new value')
+			taken = { key, screen, original, defined: false }
+			log(`header: ${key} now hands out the wrapped screen, patched in place`)
+		} catch (assignError) {
+			try {
+				const descriptor = Object.getOwnPropertyDescriptor(screen, 'getComponent')
+				Object.defineProperty(screen, 'getComponent', {
+					...(descriptor ?? { configurable: true, enumerable: true }),
+					value: patched,
+					writable: true,
+				})
+				taken = { key, screen, original, defined: true, descriptor }
+				log(`header: ${key} now hands out the wrapped screen, property defined`)
+			} catch (defineError) {
+				taken = null
+				noteError('header: patching the entry in place', defineError)
+				log('header: the entry cannot be patched, so it is left exactly as it is')
+				return
+			}
+		}
+
+		try {
+			refreshSettings()
+			log('header: settings refreshed, so the Plugins section is rebuilt with the wrapped screen')
+		} catch (error) {
+			noteError('header: refreshing the settings', error)
 		}
 	}
 
-	// The same question through the client's own namespace, still with no options.
 	try {
-		const namespace = (globalThis as Any)?.valenced?.modules?.finders
-		if (namespace && typeof namespace.lookupModule === 'function') {
-			const result = namespace.lookupModule(withProps('SETTING_RENDERER_CONFIG'))
-			const config = configOn(result)
-			log(
-				`probe: valenced.modules.finders.lookupModule with default options -> ${describeResult(result)}${
-					config ? `, ${Object.keys(config).length} settings entries` : ', no settings config'
-				}`,
-			)
-			if (result != null) log(`probe:   ${exportNames(result)}`)
-		} else {
-			log('probe: valenced.modules.finders.lookupModule is not callable')
-		}
+		keep(
+			cleanup,
+			onSettingsModulesLoaded(() => {
+				log('header: the settings modules are loaded, looking for the Plugins section')
+				install()
+			}),
+		)
 	} catch (error) {
-		noteError('probe: valenced.modules.finders.lookupModule', error)
+		noteError('header: waiting for the settings modules', error)
 	}
-
-	log('probe: this version changes nothing; the app is exactly as it made itself')
 }
 
 /** The sheet itself. Called on first draw, never while the script loads. */
