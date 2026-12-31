@@ -52,7 +52,7 @@ internal class Frames(
  * A drawable belongs to a view, so each row gets its own; they all read the same strip and the same
  * clock, which is what keeps a rebuild from starting the sticker again from its first frame.
  */
-internal class Motion(private val frames: Frames) : Drawable(), Stoppable {
+internal class Motion(private val frames: Frames, private val label: String = "") : Drawable(), Stoppable {
 	private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 	private val handler = Handler(Looper.getMainLooper())
 	private val source = Rect()
@@ -98,7 +98,11 @@ internal class Motion(private val frames: Frames) : Drawable(), Stoppable {
 
 	private fun start() {
 		if (ticking || frames.frameCount < 2) return
-		if (!Motions.reserve()) return
+		if (!Motions.reserve()) {
+			Motions.tell("cap:$label", "animation waiting: $label (already ${Motions.moving} moving)")
+			return
+		}
+		Motions.tell("play:$label", "animation started: $label, ${frames.frameCount} frames")
 		ticking = true
 		Motions.watch(this)
 		handler.postDelayed(tick, TICK_MS)
@@ -147,7 +151,7 @@ internal class Motion(private val frames: Frames) : Drawable(), Stoppable {
  * Android has played those since API 28 - so the frames are left to the platform and this wrapper
  * only starts it when the row is on screen and stops it when it is not.
  */
-internal class Framed(private val inner: Drawable) : Drawable(), Stoppable {
+internal class Framed(private val inner: Drawable, private val label: String = "") : Drawable(), Stoppable {
 	private var ticking = false
 
 	override fun draw(canvas: Canvas) {
@@ -166,12 +170,17 @@ internal class Framed(private val inner: Drawable) : Drawable(), Stoppable {
 	private fun start() {
 		if (ticking) return
 		val animated = inner as? AnimatedImageDrawable ?: return
-		if (!Motions.reserve()) return
+		if (!Motions.reserve()) {
+			Motions.tell("cap:$label", "gif waiting: $label (already ${Motions.moving} moving)")
+			return
+		}
 		ticking = true
 		Motions.watch(this)
 		try {
 			animated.start()
+			Motions.tell("play:$label", "gif started: $label")
 		} catch (error: Throwable) {
+			Motions.tell("bad:$label", "gif did not start: $label (${error.javaClass.simpleName})")
 			ticking = false
 			Motions.forget(this)
 			Motions.release()
@@ -254,13 +263,13 @@ internal class Sized(private val inner: Drawable, private val size: Int) : Drawa
  * The GIF decoder, kept in its own class so a phone older than API 28 never loads it.
  */
 internal object Gif {
-	fun drawable(bytes: ByteArray): Drawable? {
+	fun drawable(bytes: ByteArray, label: String = ""): Drawable? {
 		if (Build.VERSION.SDK_INT < 28) return null
 		return try {
 			val decoded = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
 			if (decoded is AnimatedImageDrawable) {
 				decoded.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-				Framed(decoded)
+				Framed(decoded, label)
 			} else {
 				decoded
 			}
@@ -331,13 +340,29 @@ internal object Motions {
 	 * when this url has not been decoded yet.
 	 */
 	fun cached(url: String): Drawable? {
-		cache.get(url)?.let { return Motion(it) }
-		gifs.get(url)?.let { return Gif.drawable(it) }
+		cache.get(url)?.let { return Motion(it, short(url)) }
+		gifs.get(url)?.let { return Gif.drawable(it, short(url)) }
 		return null
 	}
 
 	/** How many stickers are moving right now, for the log. */
 	val moving: Int get() = playing.get()
+
+	// One line per url: an emoji that stays still has to say in the log which step it stopped at,
+	// instead of leaving the next build to guess.
+	private val told = java.util.Collections.synchronizedSet(HashSet<String>())
+
+	internal fun tell(key: String, line: String) {
+		if (!told.add(key)) return
+		try {
+			Overlay.note(line)
+		} catch (error: Throwable) {
+			// A log line is never worth a throw inside the panel.
+		}
+	}
+
+	/** The last part of a url, which is the only part a log needs: emojis/123.gif?size=48. */
+	internal fun short(url: String): String = url.substringAfterLast('/').take(48)
 
 	internal fun reserve(): Boolean {
 		while (true) {
@@ -377,10 +402,14 @@ internal object Motions {
 			val bytes = Pictures.bytes(url)
 			loading.remove(url)
 			if (bytes == null) {
+				tell("bytes:$url", "picture ${short(url)}: download failed")
 				failed[url] = System.currentTimeMillis()
 				main.post { failedNow?.invoke() }
 				return@submit
 			}
+			val apng = Apng.isAnimated(bytes)
+			val gif = isGif(bytes)
+			tell("bytes:$url", "picture ${short(url)}: ${bytes.size} bytes, apng=$apng gif=$gif")
 			var frames: Frames? = null
 			if (Apng.isAnimated(bytes)) {
 				val strip = Apng.decode(bytes, MAX_SIDE, MAX_FRAMES)
@@ -391,6 +420,11 @@ internal object Motions {
 						null
 					}
 					if (bitmap != null) {
+						tell(
+							"done:$url",
+							"picture ${short(url)}: apng opened, ${strip.frameCount} frames " +
+								"${strip.frameWidth}x${strip.frameHeight}",
+						)
 						frames = Frames(
 							strip = bitmap,
 							frameWidth = strip.frameWidth,
@@ -404,7 +438,7 @@ internal object Motions {
 			}
 			var animated: Drawable? = null
 			if (frames == null && isGif(bytes) && Build.VERSION.SDK_INT >= 28) {
-				animated = Gif.drawable(bytes)
+				animated = Gif.drawable(bytes, short(url))
 				if (animated != null) gifs.put(url, bytes)
 			}
 			val still = if (frames == null && animated == null) {
@@ -416,13 +450,23 @@ internal object Motions {
 			} else {
 				null
 			}
+			if (frames == null) {
+				tell(
+					"done:$url",
+					when {
+						animated != null -> "picture ${short(url)}: gif drawable ${animated.javaClass.simpleName}"
+						still != null -> "picture ${short(url)}: still ${still.width}x${still.height}"
+						else -> "picture ${short(url)}: nothing decoded"
+					},
+				)
+			}
 			main.post {
 				val decoded = frames
 				when {
 					decoded != null -> {
 						cache.put(url, decoded)
 						failed.remove(url)
-						ready(Motion(decoded), null)
+						ready(Motion(decoded, short(url)), null)
 					}
 
 					animated != null -> {

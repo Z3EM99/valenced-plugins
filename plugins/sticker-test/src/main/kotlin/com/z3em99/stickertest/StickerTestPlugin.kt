@@ -3882,6 +3882,12 @@ internal class PanelView(
 			// what "it does not animate" looked like. The animation is asked for first, and the span
 			// is given the row as its callback so every new frame redraws the text it sits in.
 			val moving = Motions.cached(url)
+			Motions.tell(
+				"emoji:$url",
+				"emoji ${Motions.short(url)}: " +
+					(if (moving != null) "animated drawable" else if (Pictures.cached(url) != null) "still bitmap" else "asked for") +
+					" at ${side}px",
+			)
 			if (moving != null) {
 				val sized = Sized(moving, side)
 				sized.callback = view
@@ -3951,6 +3957,11 @@ internal class PanelView(
 			// A sticker is an APNG, which this phone cannot play on its own: the frames are decoded
 			// beside the still picture and drawn from the clock, so it moves instead of standing still.
 			val moving = Motions.cached(url)
+			Motions.tell(
+				"picture:$url",
+				"picture ${Motions.short(url)}: " +
+					(if (moving != null) "animated drawable" else "still bitmap"),
+			)
 			if (moving != null) {
 				picture.setImageDrawable(moving)
 				landed()

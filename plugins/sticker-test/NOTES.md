@@ -1,5 +1,22 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.3 adds over 1.0.2
+
+The animated emoji still stood still and the log could not say why, so the picture path now says
+what happened to every url, once each, in the same log he copies:
+
+- `emoji <id>.<ext>: animated drawable | still bitmap | asked for at <n>px` - what the line did with
+  an emoji, and the size it was drawn at. The extension in the url is the animation test.
+- `picture <id>.<ext>: <n> bytes, apng=<bool> gif=<bool>` - what came back from the CDN.
+- `picture <id>.<ext>: apng opened, <n> frames <w>x<h>` / `gif drawable <class>` / `still <w>x<h>` /
+  `nothing decoded` / `download failed` - what the decoder made of it.
+- `gif started: <id>.<ext>` / `gif did not start: <id>.<ext> (<error>)` / `animation started:
+  <id>.<ext>, <n> frames` - whether the drawable was actually started.
+- `animation waiting: ... (already <n> moving)` when the eight-at-once cap holds one back.
+
+Nothing else changed: the GIF path, the search-box focus fix and the send link are as 1.0.2 left
+them.
+
 ## What 1.0.1 adds over 1.0.0
 
 Two things he hit on the phone.
