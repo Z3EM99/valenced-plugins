@@ -6918,56 +6918,6 @@
         }
       }
     },
-    "com.z3em99.sticker-size-test": {
-      "name": "Floating Bubbles (Test)",
-      "description": "A floating bubble over every app holding your newest DM, with a glass panel to read and reply without opening Discord, and the server emojis and stickers drawn inside it.",
-      "author": "Z3EM_EGY",
-      "icon": "SparklesIcon",
-      "channels": {
-        "latest": "1.0.4"
-      },
-      "versions": {
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.sticker-size-test@1.0.1.zip",
-          "sha256": "901e8a494d929e2ede86ccd49444ef42f6d612633be355b4c9be30cdb3100441",
-          "size": 141067,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.2": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.sticker-size-test@1.0.2.zip",
-          "sha256": "c375409545b13ff8ea58fa534516254b8c5a59d464a44d2a9397e50a10c8b2ab",
-          "size": 141935,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.4": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.sticker-size-test@1.0.4.zip",
-          "sha256": "5be8617b3ce3b5faa69facaf878b1b2f392282b18e23ba22c148f257a3b46f79",
-          "size": 143577,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.timestamp-maker": {
       "name": "Timestamp Maker",
       "description": "A /timestamp command with a popup to build a Discord timestamp: pick the date and time, choose from all 7 styles, add text, then send, insert or copy it. Type @time in a message for a quick one.",
