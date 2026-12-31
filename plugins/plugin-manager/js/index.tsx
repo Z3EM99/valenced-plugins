@@ -7,7 +7,6 @@
  * that can be done without one.
  */
 import { check } from './flow'
-import { addEntry } from './entry'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS, settings } from './store'
@@ -24,7 +23,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.13 started')
+			log('Plugin Manager 1.0.14 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -37,9 +36,7 @@ export default plugin<{ jsonStorage: Settings }>({
 				log('start: the plugin started with the app, no reload needed')
 			}
 
-			log('start: looking for the Plugins section header')
-			addEntry(cleanup)
-			log('start: the header step is done')
+			log('start: nothing is added to the app settings; the check lives on this plugin page')
 
 			if (settings().checkOnOpen) {
 				log('start: check on open is on, checking in a moment')

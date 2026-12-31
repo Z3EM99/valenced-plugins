@@ -17,8 +17,6 @@ export interface Settings {
 	installFile: boolean
 	/** A row that removes an installed plugin. */
 	removePlugin: boolean
-	/** Writes every settings page the app has into the log, one line each. */
-	registryDump: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -29,7 +27,6 @@ export const DEFAULTS: Settings = {
 	askBeforeReload: true,
 	installFile: true,
 	removePlugin: true,
-	registryDump: false,
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
