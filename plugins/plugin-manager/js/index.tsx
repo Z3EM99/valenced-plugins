@@ -6,10 +6,12 @@
  * says so through the app's own toast, and the rest of the plugin work done where you are,
  * without a reload for anything that can be done without one.
  *
- * It adds nothing to the app: no button over another page, no entry in any registry, no read of
- * the app's settings config. Its own settings page and the toast are the only surfaces it uses.
+ * The button over the Plugins page comes from a copy of that page's settings entry, registered
+ * into the plugin registry under the same key; the app's own entry is never touched, nothing is
+ * initialized early, and the settings UI is never refreshed by force.
  */
 import { AUTO_CHECK_DELAY_MS, autoCheck } from './auto'
+import { addEntry } from './entry'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS, settings } from './store'
@@ -26,7 +28,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.17 started')
+			log('Plugin Manager 1.0.18 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -38,6 +40,10 @@ export default plugin<{ jsonStorage: Settings }>({
 			} else {
 				log('start: the plugin started with the app, no reload needed')
 			}
+
+			log('start: registering the pill over the Plugins page')
+			addEntry(cleanup)
+			log('start: the pill step is done')
 
 			if (settings().autoCheck) {
 				// Nothing on screen while it works; the toast is the only thing it draws.
