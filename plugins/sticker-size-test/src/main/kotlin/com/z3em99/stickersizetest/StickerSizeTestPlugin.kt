@@ -2499,31 +2499,85 @@ internal object Overlay {
 
     // ------------------------------------------------------------------ permission
 
+    /**
+     * Opens Android's own screen for the "Display over other apps" permission.
+     *
+     * It used to go through the application context alone, with a new task on it, and on his phone
+     * nothing opened at all: that screen is started from the activity that is on screen, not from a
+     * background context. So the activity is tried first, then the application context with a new
+     * task on it, then the app's own details page, which is where the same switch lives one tap in.
+     * Each attempt writes one line - which context and which intent - so a log that comes back still
+     * refused says why.
+     */
     fun openOverlaySettings() {
         val context = appContext ?: activity?.applicationContext
         if (context == null) {
-            note("no app context yet, so the permission screen cannot open")
+            note("permission screen: no context yet, so it cannot open")
             return
         }
-
+        // The package the app is really running in: Valenced is not always app.valenced.
         val packageName = context.packageName
-        val direct = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-        direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(direct)
-            note("opened Display over other apps for $packageName")
-            return
-        } catch (t: Throwable) {
-            note("could not open the page for $packageName: ${t.javaClass.simpleName}: ${t.message}")
+        val overlay = Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+        val details = Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+
+        val tries = ArrayList<Triple<android.content.Context, Intent, String>>()
+        // The activity that is on screen, with no new task on it: this is the shape that works.
+        activity?.let { screen ->
+            tries.add(Triple(screen, Intent(overlay, Uri.parse("package:$packageName")), "activity"))
+            tries.add(Triple(screen, Intent(overlay), "activity/list"))
+        }
+        // Then the application context, which needs a new task to start a screen from.
+        tries.add(
+            Triple(
+                context,
+                Intent(overlay, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                "applicationContext",
+            ),
+        )
+        tries.add(Triple(context, Intent(overlay).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "applicationContext/list"))
+
+        var opened = false
+        for ((from, intent, label) in tries) {
+            if (intent.resolveActivity(from.packageManager) == null) {
+                note("permission screen via $label: nothing answers ${intent.action}")
+                continue
+            }
+            try {
+                from.startActivity(intent)
+                note("permission screen via $label: ${intent.action} ${intent.data ?: "no package"}".trim())
+                opened = true
+                break
+            } catch (error: Throwable) {
+                note("permission screen via $label failed: ${intent.action} (${error.javaClass.simpleName})")
+            }
         }
 
-        val fallback = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
-        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(fallback)
-            note("opened the overlay app list instead")
-        } catch (t: Throwable) {
-            note("the overlay list did not open either: ${t.javaClass.simpleName}: ${t.message}")
+        // Nothing came to the front, so the screen never appeared: the app's own details page is the
+        // last place the same switch lives. Checked by whether this app still holds the window.
+        val screen = activity
+        if (opened && screen != null) {
+            main.postDelayed({
+                if (!screen.hasWindowFocus()) return@postDelayed
+                val fallback = Intent(details, Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    context.startActivity(fallback)
+                    note("permission screen via applicationContext/details: nothing had opened, so the app page")
+                } catch (error: Throwable) {
+                    note("permission screen via applicationContext/details failed (${error.javaClass.simpleName})")
+                }
+            }, 1200)
+        }
+        if (!opened) {
+            // Every overlay screen was refused or unanswered, so the details page is tried at once.
+            try {
+                context.startActivity(
+                    Intent(details, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                note("permission screen via applicationContext/details: ${details} package:$packageName")
+            } catch (error: Throwable) {
+                note("permission screen: nothing opened for $packageName (${error.javaClass.simpleName})")
+            }
         }
     }
 

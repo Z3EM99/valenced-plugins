@@ -1,4 +1,4 @@
-import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { AppState, Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { copyLog, log, noteError } from './log'
 import {
@@ -531,43 +531,6 @@ function PanelPreview({ values }: { values: SettingsShape }) {
 	)
 }
 
-/**
- * The picker at the two sizes the sliders set.
- *
- * The tiles are drawn at the numbers themselves, so what the page shows is the room a tile takes in
- * the panel: a sticker tile and an emoji tile, each its own size, each with the same picture that
- * would sit in it. The glyphs stand in for the pictures the picker draws from Discord.
- */
-function PickerPreview({ values }: { values: SettingsShape }) {
-	const row = (size: number, glyphs: string[], key: string) =>
-		glyphs.map((glyph, index) => (
-			<View
-				key={`${key}${index}`}
-				style={[
-					styles.pickerTile,
-					{ width: size, height: size, borderRadius: Math.max(6, Math.round(size * 0.34)) },
-				]}
-			>
-				<Text style={{ fontSize: Math.round(size * 0.6), lineHeight: Math.round(size * 0.76) }}>
-					{glyph}
-				</Text>
-			</View>
-		))
-
-	return (
-		<View style={styles.pickerPreview}>
-			<Text style={styles.pickerPreviewLabel}>Stickers</Text>
-			<View style={styles.pickerPreviewRow}>
-				{row(values.stickerSize, ['🐸', '🐱', '🎉', '💀', '🍕'], 's')}
-			</View>
-			<Text style={styles.pickerPreviewLabel}>Emojis</Text>
-			<View style={styles.pickerPreviewRow}>
-				{row(values.emojiSize, ['😀', '😂', '🔥', '💜', '✨'], 'e')}
-			</View>
-		</View>
-	)
-}
-
 /** The panel designer: a page of its own, opened from the main settings page. */
 function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () => void }) {
 	const pickTheme = (id: string) => {
@@ -757,7 +720,6 @@ function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () =>
 
 			<Text style={styles.section}>Text</Text>
 			<View style={styles.card}>
-				<PickerPreview values={values} />
 				<SliderRow
 					label="Message size"
 					value={values.msgSize}
@@ -767,7 +729,6 @@ function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () =>
 				/>
 				<SliderRow
 					label="Sticker size"
-					hint="How big a sticker is in the picker."
 					value={values.stickerSize}
 					min={24}
 					max={64}
@@ -775,7 +736,6 @@ function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () =>
 				/>
 				<SliderRow
 					label="Emoji size"
-					hint="How big an emoji is in the picker."
 					value={values.emojiSize}
 					min={24}
 					max={64}
@@ -886,6 +846,32 @@ export default function SettingsPage({ api }: { api: any }) {
 			noteError('reading the state', error)
 		}
 	}, [])
+
+	// The permission is Android's answer, and it can only change while another app is on screen: the
+	// row has to stop saying Not allowed the moment he comes back from granting it.
+	useEffect(() => {
+		let subscription: { remove?: () => void } | null = null
+		const onAppState = (next: string) => {
+			if (next === 'active') void refresh()
+		}
+		try {
+			subscription = AppState.addEventListener('change', onAppState) as unknown as { remove?: () => void }
+		} catch (error) {
+			noteError('watching the app state for the permission', error)
+		}
+		return () => {
+			try {
+				if (subscription?.remove) {
+					subscription.remove()
+				} else {
+					;(AppState as unknown as { removeEventListener?: (type: string, handler: unknown) => void })
+						.removeEventListener?.('change', onAppState)
+				}
+			} catch (error) {
+				noteError('letting go of the app state listener', error)
+			}
+		}
+	}, [refresh])
 
 	useEffect(() => {
 		void refresh()
@@ -1001,7 +987,7 @@ export default function SettingsPage({ api }: { api: any }) {
 	return (
 		<View style={styles.page}>
 			<ScrollView contentContainerStyle={styles.content}>
-				<Text style={styles.title}>Sticker Size Test</Text>
+				<Text style={styles.title}>Floating Bubbles</Text>
 				<Text style={styles.subtitle}>
 					One bubble over every app, holding the chat you are in.
 				</Text>
@@ -1235,14 +1221,6 @@ const buildStyleValues = () => ({
 	value: { color: TEXT, fontSize: 13 },
 	number: { color: MUTED, fontSize: 13 },
 	sliderRow: { paddingHorizontal: 14, paddingVertical: 12, gap: 6 },
-	pickerPreview: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4, gap: 4 },
-	pickerPreviewLabel: { color: MUTED, fontSize: 11, fontWeight: '600' },
-	pickerPreviewRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 6 },
-	pickerTile: {
-		alignItems: 'center',
-		justifyContent: 'center',
-		backgroundColor: 'rgba(255,255,255,0.10)',
-	},
 	sliderHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 	preview: {
 		backgroundColor: CARD,
