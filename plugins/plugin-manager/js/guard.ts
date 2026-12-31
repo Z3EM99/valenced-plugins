@@ -69,6 +69,30 @@ export function lastIntercepted(): string {
 	return lastText
 }
 
+/**
+ * The real alert module, found by shape.
+ *
+ * AlertActionCreators in the app is not a plain object: it is a lazy proxy that resolves to the
+ * Discord module every time it is read. Writing a property onto that proxy never reaches the
+ * module the app itself calls, which is why the app's own reload dialog went straight through
+ * while our plugins' prompts were caught. So the module object itself is looked up - the one
+ * with both openAlert and dismissAlert on it - and the function is replaced there.
+ */
+function realAlertModule(): Any | undefined {
+	try {
+		const finders = (globalThis as Any)?.valenced?.modules?.finders
+		const lookup = finders?.lookupModule
+		const filters = finders?.filters
+		if (typeof lookup !== 'function' || typeof filters?.withProps !== 'function') return undefined
+		const found = lookup(filters.withProps('openAlert', 'dismissAlert'))
+		const first = Array.isArray(found) ? found[0] : found
+		if (first && typeof first.openAlert === 'function') return first
+	} catch (error) {
+		noteError('guard: looking for the alert module', error)
+	}
+	return undefined
+}
+
 /** Takes over the app's alert entry point, and gives it back on stop. */
 export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): void {
 	putBack()
@@ -77,16 +101,8 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 		log('guard: reload prompts are the app\'s again')
 	})
 
-	try {
-		// The live module object itself, not the loader's proxy for it: the app's own code holds
-		// this object, so a function replaced here is the one every caller ends up in.
-		const actions = (live(AlertActionCreators) ?? AlertActionCreators) as Any
-		const original = actions?.openAlert
-		if (typeof original !== 'function') {
-			log('guard: this build has no alert entry point, so nothing is intercepted')
-			return
-		}
-
+	const patchedFor = (target: Any) => {
+		const original = target.openAlert
 		const patched = (key: Any, element: Any) => {
 			try {
 				const props = (element as Any)?.props
@@ -102,19 +118,45 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 				noteError('guard: reading a prompt', error)
 			}
 			// Everything else is the app's, exactly as it was.
-			return original.call(actions, key, element)
+			return original.call(target, key, element)
 		}
+		target.openAlert = patched
+		if (target.openAlert !== patched) throw new Error('the property did not take the new value')
+		return () => {
+			target.openAlert = original
+		}
+	}
 
-		actions.openAlert = patched
-		if (actions.openAlert !== patched) throw new Error('the property did not take the new value')
-		restore = () => {
-			actions.openAlert = original
-			restore = null
+	// The app's own module first: that is the one its dialogs travel through.
+	const module = realAlertModule()
+	if (module) {
+		try {
+			const undo = patchedFor(module)
+			restore = () => {
+				undo()
+				restore = null
+			}
+			log('guard: the app\'s alert module was found and its openAlert is intercepted')
+		} catch (error) {
+			noteError('guard: patching the app alert module', error)
 		}
-		log('guard: reload prompts are intercepted from now on')
-	} catch (error) {
-		noteError('guard: installing the reload guard', error)
-		log('guard: the guard is off, so reload prompts show as the app means them to')
+	} else {
+		log('guard: the app\'s alert module was not found by shape, so only the plugin-level entry is intercepted')
+	}
+
+	// And the entry our own plugins call, so a plugin's prompt is caught either way.
+	if (!restore) {
+		try {
+			const undo = patchedFor(live(AlertActionCreators) ?? (AlertActionCreators as Any))
+			restore = () => {
+				undo()
+				restore = null
+			}
+			log('guard: the plugin-level alert entry is intercepted')
+		} catch (error) {
+			noteError('guard: patching the plugin-level alert entry', error)
+			log('guard: the guard is off, so reload prompts show as the app means them to')
+		}
 	}
 }
 
