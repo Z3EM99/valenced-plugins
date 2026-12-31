@@ -5,8 +5,9 @@
 import Page from '@valenced/components/Page'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
-import { ScrollView } from 'react-native'
-import { check, openRemove, openUpdates } from './flow'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { createElement, useEffect, useRef, useState } from 'react'
+import { check, count, openRemove, openUpdates, subscribe } from './flow'
 import { iconName } from './icons'
 import { copyLog, log } from './log'
 import { usable } from './live'
@@ -53,6 +54,108 @@ const SWITCHES: Array<{
 	},
 ]
 
+/** The button's styles. Built on first use, never while the script loads. */
+let styles: Record<string, any> | undefined
+
+function getStyles(): Record<string, any> {
+	if (!styles) {
+		try {
+			styles = StyleSheet.create({
+				// Glass, full width, tall enough to be the obvious thing on the page.
+				button: {
+					flexDirection: 'row',
+					alignItems: 'center',
+					justifyContent: 'center',
+					gap: 8,
+					minHeight: 48,
+					paddingHorizontal: 16,
+					borderRadius: 16,
+					backgroundColor: 'rgba(255, 255, 255, 0.12)',
+					borderWidth: StyleSheet.hairlineWidth,
+					borderColor: 'rgba(255, 255, 255, 0.24)',
+				},
+				pressed: {
+					backgroundColor: 'rgba(255, 255, 255, 0.20)',
+				},
+				buttonText: {
+					color: '#ffffff',
+					fontSize: 15,
+					fontWeight: '600',
+				},
+				badge: {
+					minWidth: 22,
+					height: 20,
+					paddingHorizontal: 6,
+					borderRadius: 10,
+					alignItems: 'center',
+					justifyContent: 'center',
+					backgroundColor: 'rgba(255, 255, 255, 0.18)',
+				},
+				badgeText: {
+					color: '#ffffff',
+					fontSize: 12,
+					fontWeight: '700',
+				},
+			})
+		} catch {
+			styles = {}
+		}
+	}
+	return styles
+}
+
+/**
+ * The button at the top of the page: full width, glass, the count beside the words when
+ * something is waiting. It is drawn here, not by the app, so it looks the same everywhere.
+ */
+function CheckButton() {
+	const styles = getStyles()
+	const [updates, setUpdates] = useState(count())
+	const [busy, setBusy] = useState(false)
+	const said = useRef(false)
+
+	useEffect(() => subscribe(() => setUpdates(count())), [])
+	useEffect(() => {
+		if (said.current) return
+		said.current = true
+		log(`page: the check button is on the page, ${count()} update(s) waiting`)
+	}, [])
+
+	const design = (Design ?? {}) as Record<string, any>
+	const AppText = usable(design.Text)
+	const label = busy ? 'Checking...' : 'Check for updates'
+
+	return createElement(
+		Pressable,
+		{
+			accessibilityRole: 'button',
+			accessibilityLabel: 'Check for updates',
+			onPress: () => {
+				if (busy) return
+				setBusy(true)
+				log('page: the check button was pressed')
+				void check(true).finally(() => {
+					setUpdates(count())
+					setBusy(false)
+				})
+			},
+			style: ({ pressed }: any) => [styles.button, pressed && styles.pressed],
+		},
+		AppText
+			? createElement(AppText, { variant: 'body-md/semibold', color: 'text-strong' }, label)
+			: createElement(Text, { style: styles.buttonText }, label),
+		updates > 0
+			? createElement(
+					View,
+					{ style: styles.badge },
+					AppText
+						? createElement(AppText, { variant: 'body-xs/semibold', color: 'text-strong' }, String(updates))
+						: createElement(Text, { style: styles.badgeText }, String(updates)),
+				)
+			: null,
+	)
+}
+
 /** Room under the last row, so it clears the navigation bar and the gesture area. */
 const BOTTOM_ROOM = 72
 
@@ -93,6 +196,8 @@ export default function SettingsComponent({
 
 	const rows = (
 		<Stack spacing={24}>
+			{createElement(CheckButton)}
+
 			<TableRowGroup>
 				{SWITCHES.map(row => (
 					<TableSwitchRow

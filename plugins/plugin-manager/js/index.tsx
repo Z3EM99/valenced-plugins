@@ -6,12 +6,10 @@
  * says so through the app's own toast, and the rest of the plugin work done where you are,
  * without a reload for anything that can be done without one.
  *
- * The button is one row of our own at the very top of the Settings page, in a section of our own
- * with index 0, which the client unshifts above every section it adds itself. Nothing the app
- * registered is read, copied, patched or wrapped.
+ * The button lives on this plugin's own settings page, drawn by us: nothing of the app is read,
+ * copied, patched or wrapped, and no entry is added to any registry.
  */
 import { AUTO_CHECK_DELAY_MS, autoCheck } from './auto'
-import { addRow } from './register'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS, settings } from './store'
@@ -31,7 +29,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.21 started')
+			log('Plugin Manager 1.0.22 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -43,10 +41,6 @@ export default plugin<{ jsonStorage: Settings }>({
 			} else {
 				log('start: the plugin started with the app, no reload needed')
 			}
-
-			log('start: adding the Check for updates row to Settings')
-			addRow(cleanup)
-			log('start: the row step is done')
 
 			if (settings().autoCheck) {
 				// Nothing on screen while it works; the toast is the only thing it draws.
