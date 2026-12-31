@@ -6,6 +6,7 @@
  * rest of the plugin work done where you are, without a reload for anything
  * that can be done without one.
  */
+import { addEntry } from './entry'
 import { check } from './flow'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
@@ -23,7 +24,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.14 started')
+			log('Plugin Manager 1.0.15 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -36,7 +37,9 @@ export default plugin<{ jsonStorage: Settings }>({
 				log('start: the plugin started with the app, no reload needed')
 			}
 
-			log('start: nothing is added to the app settings; the check lives on this plugin page')
+			log('start: putting the check button over the Plugins page')
+			addEntry(cleanup)
+			log('start: the button step is done')
 
 			if (settings().checkOnOpen) {
 				log('start: check on open is on, checking in a moment')

@@ -58,6 +58,12 @@ const SWITCHES: Array<{
 		icon: ['PlusIcon', 'PlusLargeIcon', 'DownloadIcon'],
 	},
 	{
+		key: 'registryDump',
+		title: 'Log the app settings entries',
+		description: 'Writes the app\'s settings entries into the log, one line each.',
+		icon: ['ListBulletsIcon', 'RetryIcon'],
+	},
+	{
 		key: 'removePlugin',
 		title: 'Remove a plugin',
 		description: 'A row that uninstalls a plugin without a reload.',
