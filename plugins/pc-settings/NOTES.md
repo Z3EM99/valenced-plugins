@@ -122,3 +122,18 @@ Log lines to look for now:
 - `hooked the jsx runtime (jsx)` and `hooked the jsx runtime (jsxs)`
 - `1 row(s) added to "Expressions"` and the same for each group that matched
 - `jsx runtime not found` if the runtime module is not reachable
+
+## 1.0.4 every row opens in the app, and Delete Server sits last
+
+No browser anywhere. The three that had no screen of their own now open the
+nearest native screen that carries the same settings:
+
+| Row | Opens |
+|---|---|
+| Access | `SECURITY` (join protection, verification, who can get in) |
+| App Directory | `INTEGRATIONS` (the server's apps) |
+| Onboarding | `COMMUNITY_INTRO` (the community welcome screen) |
+
+Delete Server is no longer a row inside a group. It is its own group appended
+after the last group on the landing, so it is the last thing on the page, and
+it has no subtitle - the label is just "Delete Server" and it opens `OVERVIEW`.

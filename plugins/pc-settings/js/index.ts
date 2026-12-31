@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.3'
+const VERSION = '1.0.4'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -97,7 +97,7 @@ const ROWS = [
 		label: 'Access',
 		icon: 'KeyIcon',
 		match: keys => has(keys, 'members') || has(keys, 'roles'),
-		web: 'access',
+		section: 'SECURITY',
 	},
 	{
 		id: 'app-directory',
@@ -105,7 +105,7 @@ const ROWS = [
 		icon: 'AppsIcon',
 		match: keys => has(keys, 'integrations'),
 		afterKey: 'integrations',
-		web: 'app-directory',
+		section: 'INTEGRATIONS',
 	},
 	{
 		id: 'community-overview',
@@ -128,18 +128,17 @@ const ROWS = [
 		label: 'Onboarding',
 		icon: 'SparklesIcon',
 		match: keys => has(keys, 'community-overview') || has(keys, 'community-intro'),
-		web: 'onboarding',
-	},
-	{
-		id: 'delete',
-		label: 'Delete Server',
-		icon: 'TrashIcon',
-		subLabel: 'In Overview',
-		danger: true,
-		match: keys => has(keys, 'overview'),
-		section: 'OVERVIEW',
+		section: 'COMMUNITY_INTRO',
 	},
 ]
+
+const DELETE_ROW = {
+	id: 'delete',
+	label: 'Delete Server',
+	icon: 'TrashIcon',
+	danger: true,
+	section: 'OVERVIEW',
+}
 
 function has(keys, key) {
 	return keys.indexOf(key) !== -1
@@ -239,27 +238,10 @@ function openSection(section) {
 	}
 }
 
-function openWeb(part) {
-	const guildId = currentGuildId()
-	if (!guildId) {
-		toast('Could not tell which server this is')
-		return
-	}
-	const url = 'https://discord.com/channels/' + guildId + '/settings/' + part
-	try {
-		const v = V()
-		v.react.ReactNative.Linking.openURL(url)
-		log('opened ' + part + ' in the browser')
-	} catch (error) {
-		noteError('browser ' + part, error)
-		toast('Could not open the browser')
-	}
-}
 
 function press(spec) {
 	try {
-		if (spec.section) openSection(spec.section)
-		else if (spec.web) openWeb(spec.web)
+		openSection(spec.section)
 	} catch (error) {
 		noteError('row ' + spec.id, error)
 	}
@@ -466,14 +448,51 @@ function settingsOpen() {
 	}
 }
 
+/** A group is an element whose children are all rows. */
+function isGroupElement(node) {
+	if (!isElement(node)) return false
+	const kids = childrenOf(node)
+	return kids.length > 0 && kids.every(isRow)
+}
+
+/** Delete Server goes on its own at the very bottom, after the last group. */
+function addDeleteGroup(element, kids) {
+	const v = V()
+	if (!v) return element
+	if (kids.some(child => child.key === ROW_PREFIX + 'group')) return element
+	const groups = kids.filter(isGroupElement)
+	if (groups.length === 0) return element
+	const source = groups[0]
+	const Group = source.type
+	const rows = childrenOf(source)
+	const Row = rows[0] ? rows[0].type : null
+	if (!Group || !Row) return element
+	const row = makeRow(Row, DELETE_ROW, pickIconComponent(rows))
+	if (!row) return element
+	const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [row])
+	const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
+	const next = kids.slice()
+	next.splice(at, 0, group)
+	injected += 1
+	log('Delete Server added as the last row')
+	return v.react.React.cloneElement(element, {}, next)
+}
+
 /** Runs on every element the JSX runtime makes while settings are open. */
 function maybeInject(element) {
 	if (!settingsOpen()) return element
 	if (!isElement(element)) return element
 	const kids = childrenOf(element)
-	if (kids.length === 0 || !kids.every(isRow)) return element
-	lastGroupCount += 1
-	return addToGroup(element, currentGuildId())
+	if (kids.length === 0) return element
+	if (kids.every(isRow)) {
+		lastGroupCount += 1
+		return addToGroup(element, currentGuildId())
+	}
+	const groups = kids.filter(isGroupElement)
+	if (groups.length >= 2 && groups.some(group => childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'))) {
+		return addDeleteGroup(element, kids)
+	}
+	return element
 }
 
 /**
