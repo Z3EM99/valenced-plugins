@@ -137,3 +137,20 @@ nearest native screen that carries the same settings:
 Delete Server is no longer a row inside a group. It is its own group appended
 after the last group on the landing, so it is the last thing on the page, and
 it has no subtitle - the label is just "Delete Server" and it opens `OVERVIEW`.
+
+## 1.0.5 back to the 1.0.3 matching code
+
+1.0.4 added no rows at all. I could not prove from his log which change did it,
+so 1.0.5 restores the 1.0.3 source and changes only these things:
+
+- Access opens `SECURITY`, App Directory opens `INTEGRATIONS`, Onboarding opens
+  `COMMUNITY_INTRO`; all three are section values now, and the browser code
+  (`openWeb`) is deleted.
+- Delete Server is out of the row list: no subtitle, no mention of Overview, and
+  it is placed by a second, separate jsx hook that appends its own group after
+  the last group on the page.
+- The version string.
+
+`maybeInject`, `addToGroup`, `isRow`, `childrenOf`, `settingsOpen`,
+`hookRuntime`, `makeRow`, `pickIconComponent` and `iconFor` are byte-identical
+to 1.0.3, which is the build that worked on his phone.

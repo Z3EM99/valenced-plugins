@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.4'
+const VERSION = '1.0.5'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -448,51 +448,14 @@ function settingsOpen() {
 	}
 }
 
-/** A group is an element whose children are all rows. */
-function isGroupElement(node) {
-	if (!isElement(node)) return false
-	const kids = childrenOf(node)
-	return kids.length > 0 && kids.every(isRow)
-}
-
-/** Delete Server goes on its own at the very bottom, after the last group. */
-function addDeleteGroup(element, kids) {
-	const v = V()
-	if (!v) return element
-	if (kids.some(child => child.key === ROW_PREFIX + 'group')) return element
-	const groups = kids.filter(isGroupElement)
-	if (groups.length === 0) return element
-	const source = groups[0]
-	const Group = source.type
-	const rows = childrenOf(source)
-	const Row = rows[0] ? rows[0].type : null
-	if (!Group || !Row) return element
-	const row = makeRow(Row, DELETE_ROW, pickIconComponent(rows))
-	if (!row) return element
-	const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [row])
-	const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
-	const next = kids.slice()
-	next.splice(at, 0, group)
-	injected += 1
-	log('Delete Server added as the last row')
-	return v.react.React.cloneElement(element, {}, next)
-}
-
 /** Runs on every element the JSX runtime makes while settings are open. */
 function maybeInject(element) {
 	if (!settingsOpen()) return element
 	if (!isElement(element)) return element
 	const kids = childrenOf(element)
-	if (kids.length === 0) return element
-	if (kids.every(isRow)) {
-		lastGroupCount += 1
-		return addToGroup(element, currentGuildId())
-	}
-	const groups = kids.filter(isGroupElement)
-	if (groups.length >= 2 && groups.some(group => childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'))) {
-		return addDeleteGroup(element, kids)
-	}
-	return element
+	if (kids.length === 0 || !kids.every(isRow)) return element
+	lastGroupCount += 1
+	return addToGroup(element, currentGuildId())
 }
 
 /**
@@ -529,6 +492,87 @@ function hookRuntime(cleanup) {
 			log('hooked the jsx runtime (' + key + ')')
 		} catch (error) {
 			noteError('hooking ' + key, error)
+		}
+	}
+}
+
+/** A group is an element whose children are all rows. */
+function isGroupElement(node) {
+	try {
+		if (!isElement(node)) return false
+		const kids = childrenOf(node)
+		return kids.length > 0 && kids.every(isRow)
+	} catch {
+		return false
+	}
+}
+
+/**
+ * Delete Server goes below every group, on its own. This runs as its own hook
+ * so that a failure here can never stop the rows above from being added.
+ */
+function maybeAddDeleteGroup(element) {
+	try {
+		if (!settingsOpen()) return element
+		if (!isElement(element)) return element
+		const kids = childrenOf(element)
+		if (kids.length < 2) return element
+		if (kids.some(child => child.key === ROW_PREFIX + 'group')) return element
+		const groups = kids.filter(isGroupElement)
+		if (groups.length < 2) return element
+		const looksLikeSettings = groups.some(group =>
+			childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'),
+		)
+		if (!looksLikeSettings) return element
+		const source = groups[0]
+		const rows = childrenOf(source)
+		const Group = source.type
+		const Row = rows[0] ? rows[0].type : null
+		if (!Group || !Row) return element
+		const row = makeRow(Row, DELETE_ROW, pickIconComponent(rows))
+		if (!row) return element
+		const v = V()
+		const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [row])
+		const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
+		const next = kids.slice()
+		next.splice(at, 0, group)
+		injected += 1
+		log('Delete Server added below every group')
+		return v.react.React.cloneElement(element, {}, next)
+	} catch (error) {
+		noteError('placing Delete Server', error)
+		return element
+	}
+}
+
+/** A second pass on the same runtime, for the trailing Delete Server group. */
+function hookDeleteGroup(cleanup) {
+	const v = V()
+	if (!v) return
+	let target = null
+	try {
+		const found = v.modules.finders.lookupModule(v.modules.finders.filters.withProps('jsx', 'jsxs'))
+		target = (found && found[0]) || v.react.ReactJSXRuntime
+	} catch {
+		target = v.react.ReactJSXRuntime
+	}
+	if (!target) return
+	for (const key of ['jsx', 'jsxs']) {
+		try {
+			if (typeof target[key] !== 'function') continue
+			cleanup(
+				v.patcher.after(target, key, element => {
+					try {
+						return maybeAddDeleteGroup(element)
+					} catch (error) {
+						noteError('delete group ' + key, error)
+						return element
+					}
+				}),
+			)
+			log('hooked the jsx runtime for the last row (' + key + ')')
+		} catch (error) {
+			noteError('hooking delete group ' + key, error)
 		}
 	}
 }
@@ -670,6 +714,7 @@ const definition = {
 			hookModal(cleanup)
 			hookLanding(cleanup)
 			hookRuntime(cleanup)
+			hookDeleteGroup(cleanup)
 			if (!modalHooked) log('no modal hook yet; the fallback carries the rows')
 		} catch (error) {
 			noteError('start', error)
