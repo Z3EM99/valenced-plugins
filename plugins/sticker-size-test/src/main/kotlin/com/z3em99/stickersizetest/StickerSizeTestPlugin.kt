@@ -76,6 +76,9 @@ import org.json.JSONObject
 
 private const val TAG = "StickerSizeTest"
 private const val ID = "com.z3em99.sticker-size-test"
+
+/** How many methods the bridge carries, for the line that says the bridge is complete. */
+private const val BRIDGE_METHODS = 25
 private const val BUBBLE_DP = 56f
 private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
@@ -166,7 +169,10 @@ private fun safe(name: String, run: (List<Any?>) -> Any?): (List<Any?>) -> Any? 
 
 val stickerSizeTest = plugin {
     start {
-        Overlay.start(this)
+        // The bridge first, the overlay after: every one of these has to be on the bridge before the
+        // script can call it. When the script's first call arrived before its method was registered,
+        // the client's own hooker answered with "Native bridge method not registered" - an Error
+        // thrown on React Native's message thread, which is a crash, not a refused promise.
         registerNativeMethod("$ID.state", safe("state") { args -> Overlay.snapshot() })
         registerNativeMethod("$ID.setEnabled", safe("setEnabled") { args -> Overlay.setEnabled(args.firstOrNull() == true) })
         registerNativeMethod("$ID.showBubble", safe("showBubble") { args -> Overlay.showBubble() })
@@ -230,6 +236,16 @@ val stickerSizeTest = plugin {
             Overlay.closePanel("closed by the script")
             null
         })
+
+        // Everything is on the bridge now, so the script can reach it whatever happens next.
+        Overlay.note("bridge ready: $BRIDGE_METHODS methods registered under $ID")
+        try {
+            Overlay.start(this)
+        } catch (error: Throwable) {
+            // A native half that fails to start must still answer the script: it says so, and the
+            // methods above keep answering with whatever state there is.
+            Overlay.note("native start failed: ${error.javaClass.simpleName}: ${error.message}")
+        }
     }
 
     stop {
@@ -427,7 +443,11 @@ internal object Overlay {
             appContext = context.applicationContext
             note("app context ready (${context.packageName})")
             note("front app: waiting for Discord's own app state from the script (nothing else decides it)")
-            probeReplyReceivers(context)
+            try {
+                probeReplyReceivers(context)
+            } catch (error: Throwable) {
+                note("reading the reply receivers failed: ${error.javaClass.simpleName}")
+            }
         }
 
         pluginScope.withAppActivity { act ->
