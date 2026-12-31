@@ -63,6 +63,14 @@ export const setAppState = (state: string): Promise<null> => call<null>('setAppS
 export const takeExpression = (): Promise<string | null> => call<string | null>('takeExpression', [])
 export const openOverlaySettings = (): Promise<null> => call<null>('openOverlaySettings')
 
+/**
+ * What the permission button has to work with, as one line: the activity held, whether it is the one
+ * in front, the package the app runs in, whether the permission is granted, and what each intent
+ * answers. Logged before the button does anything, so a log that comes back with nothing opened says
+ * where it stopped.
+ */
+export const permissionReport = (): Promise<string> => call<string>('permissionReport')
+
 /** Puts the bubble back on screen, whatever hid it. */
 export const showBubble = (): Promise<Snapshot> => call<Snapshot>('showBubble')
 

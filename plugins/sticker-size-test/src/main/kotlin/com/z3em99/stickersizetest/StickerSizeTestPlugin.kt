@@ -80,6 +80,10 @@ private const val BUBBLE_DP = 56f
 private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
 
+/** The most the log may hold, in characters, and the most one line may be. */
+private const val LOG_CHARS = 24_000
+private const val LOG_LINE_CHARS = 400
+
 /**
  * The picker's tile size, in dp: what the two sliders set, and the size the grid ships at.
  *
@@ -139,71 +143,93 @@ private fun readAll(stream: java.io.InputStream, limit: Int): ByteArray {
  */
 private const val SCRIPT_SILENCE_MS = 90_000L
 
+/**
+ * A bridge method that cannot take the client down.
+ *
+ * The host calls these on React Native's own message thread, where a throw out of a Kotlin method
+ * arrives as a native crash rather than a rejected promise - which is what a crash inside the
+ * client's hooker looks like from here. Every handler goes through this: a throw becomes one line in
+ * the log, naming the method and the exception, and the call answers null.
+ */
+private fun safe(name: String, run: (List<Any?>) -> Any?): (List<Any?>) -> Any? = { args ->
+    try {
+        run(args)
+    } catch (error: Throwable) {
+        try {
+            Overlay.note("native $name threw ${error.javaClass.simpleName}: ${error.message}")
+        } catch (ignored: Throwable) {
+            // A log line is never worth a second throw.
+        }
+        null
+    }
+}
+
 val stickerSizeTest = plugin {
     start {
         Overlay.start(this)
-        registerNativeMethod("$ID.state") { args -> Overlay.snapshot() }
-        registerNativeMethod("$ID.setEnabled") { args -> Overlay.setEnabled(args.firstOrNull() == true) }
-        registerNativeMethod("$ID.showBubble") { args -> Overlay.showBubble() }
-        registerNativeMethod("$ID.openColorWheel") { args ->
+        registerNativeMethod("$ID.state", safe("state") { args -> Overlay.snapshot() })
+        registerNativeMethod("$ID.setEnabled", safe("setEnabled") { args -> Overlay.setEnabled(args.firstOrNull() == true) })
+        registerNativeMethod("$ID.showBubble", safe("showBubble") { args -> Overlay.showBubble() })
+        registerNativeMethod("$ID.openColorWheel", safe("openColorWheel") { args ->
             Overlay.openColorWheel(
                 args.getOrNull(0) as? String,
                 args.getOrNull(1) as? String,
                 (args.getOrNull(2) as? Number)?.toInt() ?: 50,
             )
             null
-        }
-        registerNativeMethod("$ID.takeColor") { args -> Overlay.takeColor() }
+        })
+        registerNativeMethod("$ID.takeColor", safe("takeColor") { args -> Overlay.takeColor() })
         // Whether the wheel is still on screen, so the settings page stops waiting after a cancel
         // without being handed a colour it did not pick.
-        registerNativeMethod("$ID.colorWheelOpen") { args -> Overlay.colorWheelOpen() }
+        registerNativeMethod("$ID.colorWheelOpen", safe("colorWheelOpen") { args -> Overlay.colorWheelOpen() })
         // Where the slider was left when the last colour was taken, so a colour reopens at its own
         // brightness instead of at the default.
-        registerNativeMethod("$ID.takeColorDarkness") { args -> Overlay.takeColorDarkness() }
-        registerNativeMethod("$ID.openOverlaySettings") { args ->
+        registerNativeMethod("$ID.takeColorDarkness", safe("takeColorDarkness") { args -> Overlay.takeColorDarkness() })
+        registerNativeMethod("$ID.permissionReport", safe("permissionReport") { args -> Overlay.permissionReport() })
+        registerNativeMethod("$ID.openOverlaySettings", safe("openOverlaySettings") { args ->
             Overlay.openOverlaySettings()
             null
-        }
-        registerNativeMethod("$ID.log") { args -> Overlay.logText() }
-        registerNativeMethod("$ID.clearLog") { args ->
+        })
+        registerNativeMethod("$ID.log", safe("log") { args -> Overlay.logText() })
+        registerNativeMethod("$ID.clearLog", safe("clearLog") { args ->
             Overlay.clearLog()
             null
-        }
-        registerNativeMethod("$ID.permission") { args -> Overlay.permissionOnly() }
-        registerNativeMethod("$ID.pushChat") { args -> Overlay.pushChat(args.firstOrNull() as? String) }
-        registerNativeMethod("$ID.takeSend") { args -> Overlay.takePendingSend() }
+        })
+        registerNativeMethod("$ID.permission", safe("permission") { args -> Overlay.permissionOnly() })
+        registerNativeMethod("$ID.pushChat", safe("pushChat") { args -> Overlay.pushChat(args.firstOrNull() as? String) })
+        registerNativeMethod("$ID.takeSend", safe("takeSend") { args -> Overlay.takePendingSend() })
 
         // A picker tap, as a record: the link to send, the emoji markup, and the sticker id when a
         // sticker was tapped. The script tries the real send first when the setting asks for it.
-        registerNativeMethod("$ID.takeExpression") { args -> Overlay.takePendingExpression() }
-        registerNativeMethod("$ID.setOptions") { args -> Overlay.setOptions(args.firstOrNull() as? String) }
-        registerNativeMethod("$ID.takeHideRequest") { args -> Overlay.takeHideRequest() }
-        registerNativeMethod("$ID.setDms") { args -> Overlay.setDms(args.firstOrNull() as? String) }
-        registerNativeMethod("$ID.takePickedChannel") { args -> Overlay.takePickedChannel() }
-        registerNativeMethod("$ID.setPanelNote") { args ->
+        registerNativeMethod("$ID.takeExpression", safe("takeExpression") { args -> Overlay.takePendingExpression() })
+        registerNativeMethod("$ID.setOptions", safe("setOptions") { args -> Overlay.setOptions(args.firstOrNull() as? String) })
+        registerNativeMethod("$ID.takeHideRequest", safe("takeHideRequest") { args -> Overlay.takeHideRequest() })
+        registerNativeMethod("$ID.setDms", safe("setDms") { args -> Overlay.setDms(args.firstOrNull() as? String) })
+        registerNativeMethod("$ID.takePickedChannel", safe("takePickedChannel") { args -> Overlay.takePickedChannel() })
+        registerNativeMethod("$ID.setPanelNote", safe("setPanelNote") { args ->
             Overlay.setPanelNote(args.firstOrNull() as? String)
             null
-        }
-        registerNativeMethod("$ID.restoreDraft") { args ->
+        })
+        registerNativeMethod("$ID.restoreDraft", safe("restoreDraft") { args ->
             Overlay.restoreDraft(args.firstOrNull() as? String)
             null
-        }
-        registerNativeMethod("$ID.setAppState") { args ->
+        })
+        registerNativeMethod("$ID.setAppState", safe("setAppState") { args ->
             Overlay.setAppState(args.firstOrNull() as? String)
             null
-        }
-        registerNativeMethod("$ID.setSendAvailable") { args ->
+        })
+        registerNativeMethod("$ID.setSendAvailable", safe("setSendAvailable") { args ->
             Overlay.setSendAvailable(args.firstOrNull() == true)
             null
-        }
-        registerNativeMethod("$ID.setSettingsOpen") { args ->
+        })
+        registerNativeMethod("$ID.setSettingsOpen", safe("setSettingsOpen") { args ->
             Overlay.setSettingsOpen(args.firstOrNull() == true)
             null
-        }
-        registerNativeMethod("$ID.closePanel") { args ->
+        })
+        registerNativeMethod("$ID.closePanel", safe("closePanel") { args ->
             Overlay.closePanel("closed by the script")
             null
-        }
+        })
     }
 
     stop {
@@ -268,6 +294,9 @@ internal object Overlay {
     private var scope: PluginScope? = null
     private var appContext: Context? = null
     private var activity: Activity? = null
+
+    /** One ask for the activity at a time, so a permission screen that never opens cannot loop. */
+    private var permissionRetry = false
     private var bubbleWindow: WindowManager? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var bubbleView: BubbleView? = null
@@ -2502,83 +2531,104 @@ internal object Overlay {
     /**
      * Opens Android's own screen for the "Display over other apps" permission.
      *
-     * It used to go through the application context alone, with a new task on it, and on his phone
-     * nothing opened at all: that screen is started from the activity that is on screen, not from a
-     * background context. So the activity is tried first, then the application context with a new
-     * task on it, then the app's own details page, which is where the same switch lives one tap in.
-     * Each attempt writes one line - which context and which intent - so a log that comes back still
-     * refused says why.
+     * The shape that failed twice, and why:
+     *
+     * - 1.0.1 started the intent from the application context with a new task on it, and nothing
+     *   appeared. A start from a context that is not the screen in front is what Android 10 and later
+     *   refuse, and it refuses it silently: startActivity returns, no exception, no window.
+     * - 1.0.2 added a resolveActivity check in front of each attempt. On Android 11 and later that
+     *   check answers null for intents the app is not declared to see, so every overlay attempt was
+     *   skipped before it was ever started - including the activity one, which is the one that works.
+     *
+     * So: the activity that is on screen starts it, with no resolve gate in the way, and a throw is
+     * the only thing that moves on to the next shape. One line per attempt, with the context and the
+     * intent, so the next log says which one was reached.
      */
     fun openOverlaySettings() {
-        val context = appContext ?: activity?.applicationContext
+        val act = activity
+        val context = appContext ?: act?.applicationContext
         if (context == null) {
             note("permission screen: no context yet, so it cannot open")
             return
         }
-        // The package the app is really running in: Valenced is not always app.valenced.
+        if (act == null && !permissionRetry) {
+            // Without an activity every attempt below is a background start, which Android refuses
+            // without saying so. Ask the host for the screen that is in front and try again there.
+            permissionRetry = true
+            note("permission screen: no activity held yet, asking the host for one")
+            scope?.withAppActivity { ready ->
+                activity = ready
+                note("permission screen: activity arrived (${ready.javaClass.name}), opening again")
+                main.post {
+                    permissionRetry = false
+                    openOverlaySettings()
+                }
+            }
+            return
+        }
+
         val packageName = context.packageName
         val overlay = Settings.ACTION_MANAGE_OVERLAY_PERMISSION
         val details = Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-
-        val tries = ArrayList<Triple<android.content.Context, Intent, String>>()
-        // The activity that is on screen, with no new task on it: this is the shape that works.
-        activity?.let { screen ->
-            tries.add(Triple(screen, Intent(overlay, Uri.parse("package:$packageName")), "activity"))
-            tries.add(Triple(screen, Intent(overlay), "activity/list"))
-        }
-        // Then the application context, which needs a new task to start a screen from.
-        tries.add(
-            Triple(
-                context,
-                Intent(overlay, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                "applicationContext",
-            ),
+        note(
+            "permission screen: start activity=${act?.javaClass?.name ?: "none"} " +
+                "package=$packageName allowed=${Settings.canDrawOverlays(context)}",
         )
-        tries.add(Triple(context, Intent(overlay).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "applicationContext/list"))
 
-        var opened = false
-        for ((from, intent, label) in tries) {
-            if (intent.resolveActivity(from.packageManager) == null) {
-                note("permission screen via $label: nothing answers ${intent.action}")
-                continue
-            }
-            try {
-                from.startActivity(intent)
-                note("permission screen via $label: ${intent.action} ${intent.data ?: "no package"}".trim())
-                opened = true
-                break
-            } catch (error: Throwable) {
-                note("permission screen via $label failed: ${intent.action} (${error.javaClass.simpleName})")
-            }
+        // The activity first, with no new task on it: the screen he is looking at is what starts it.
+        if (act != null) {
+            if (tryOpen(act, Intent(overlay, Uri.parse("package:$packageName")), "activity")) return
+            if (tryOpen(act, Intent(overlay), "activity/list")) return
+            if (tryOpen(act, Intent(details, Uri.parse("package:$packageName")), "activity/details")) return
         }
 
-        // Nothing came to the front, so the screen never appeared: the app's own details page is the
-        // last place the same switch lives. Checked by whether this app still holds the window.
-        val screen = activity
-        if (opened && screen != null) {
-            main.postDelayed({
-                if (!screen.hasWindowFocus()) return@postDelayed
-                val fallback = Intent(details, Uri.parse("package:$packageName"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                try {
-                    context.startActivity(fallback)
-                    note("permission screen via applicationContext/details: nothing had opened, so the app page")
-                } catch (error: Throwable) {
-                    note("permission screen via applicationContext/details failed (${error.javaClass.simpleName})")
-                }
-            }, 1200)
+        // Then the application context, which needs a new task to start a screen at all.
+        val task = Intent.FLAG_ACTIVITY_NEW_TASK
+        if (tryOpen(context, Intent(overlay, Uri.parse("package:$packageName")).addFlags(task), "applicationContext")) return
+        if (tryOpen(context, Intent(overlay).addFlags(task), "applicationContext/list")) return
+        if (tryOpen(context, Intent(details, Uri.parse("package:$packageName")).addFlags(task), "applicationContext/details")) return
+        note("permission screen: nothing opened for $packageName")
+    }
+
+    /** One start, one line: which context, which intent, and the exception if it threw. */
+    private fun tryOpen(from: android.content.Context, intent: Intent, label: String): Boolean {
+        val where = if (from is Activity) "activity" else "applicationContext"
+        return try {
+            from.startActivity(intent)
+            note("permission screen via $label: started from $where, ${intent.action} ${intent.data ?: "no data"}")
+            true
+        } catch (error: Throwable) {
+            note(
+                "permission screen via $label: $where threw ${error.javaClass.simpleName}" +
+                    (error.message?.let { ": $it" } ?: ""),
+            )
+            false
         }
-        if (!opened) {
-            // Every overlay screen was refused or unanswered, so the details page is tried at once.
-            try {
-                context.startActivity(
-                    Intent(details, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-                note("permission screen via applicationContext/details: ${details} package:$packageName")
-            } catch (error: Throwable) {
-                note("permission screen: nothing opened for $packageName (${error.javaClass.simpleName})")
-            }
+    }
+
+    /**
+     * What the button has to work with, as one line: the activity it holds, whether that activity is
+     * the one in front, the package the app runs in, whether the permission is granted, and what each
+     * of the three intents answers when asked whether anything would take it.
+     */
+    fun permissionReport(): String {
+        val act = activity
+        val context = appContext ?: act?.applicationContext
+        if (context == null) return "permission report: no context yet"
+        val packageName = context.packageName
+        val manager = context.packageManager
+        fun answers(intent: Intent): String = try {
+            intent.resolveActivity(manager)?.let { it.packageName } ?: "nothing"
+        } catch (error: Throwable) {
+            "asked and threw ${error.javaClass.simpleName}"
         }
+        val overlay = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+        val list = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        return "permission report: activity=${act?.javaClass?.name ?: "none"} " +
+            "front=${act?.hasWindowFocus() ?: false} package=$packageName " +
+            "allowed=${Settings.canDrawOverlays(context)} " +
+            "answers overlay=${answers(overlay)} list=${answers(list)} details=${answers(details)}"
     }
 
     fun permissionOnly(): Map<String, Any?> {
@@ -2701,11 +2751,19 @@ internal object Overlay {
     // ------------------------------------------------------------------ log
 
     fun note(line: String) {
+        // A line is cut at LOG_LINE_CHARS and the whole buffer is held under LOG_CHARS: the count of
+        // lines alone said nothing about size, and a log of 200 long lines is the 237 KB he could not
+        // send. Oldest lines go first, and the newest is always kept.
+        val clean = if (line.length > LOG_LINE_CHARS) line.take(LOG_LINE_CHARS) + " ..." else line
         synchronized(lock) {
-            lines.add(line)
+            lines.add(clean)
             while (lines.size > LOG_LIMIT) lines.removeAt(0)
+            var held = lines.sumOf { it.length }
+            while (held > LOG_CHARS && lines.size > 20) {
+                held -= lines.removeAt(0).length
+            }
         }
-        Log.i(TAG, line)
+        Log.i(TAG, clean)
     }
 
     fun logText(): String = synchronized(lock) {

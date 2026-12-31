@@ -8,6 +8,7 @@ import {
 	openColorWheel,
 	takeColorDarkness,
 	openOverlaySettings,
+	permissionReport,
 	showBubble,
 	takeColor,
 	setEnabled,
@@ -959,6 +960,14 @@ export default function SettingsPage({ api }: { api: any }) {
 	}, [refresh])
 
 	const allow = useCallback(async () => {
+		// The report first, on its own line: what the button has to work with, before anything is
+		// started. If the screen still does not open, this line says whether there was an activity to
+		// start it from at all.
+		try {
+			log(await permissionReport())
+		} catch (error) {
+			noteError('reading the permission report', error)
+		}
 		try {
 			await openOverlaySettings()
 			log('asked Android for the Display over other apps screen')
@@ -966,6 +975,17 @@ export default function SettingsPage({ api }: { api: any }) {
 			noteError('opening the permission screen', error)
 		}
 	}, [])
+
+	// The same line once when the page opens without the permission, so a log taken straight after
+	// installing already says what the button is up against.
+	const reported = useRef(false)
+	useEffect(() => {
+		if (state?.permission !== false || reported.current) return
+		reported.current = true
+		void permissionReport()
+			.then((line) => log(line))
+			.catch((error) => noteError('reading the permission report', error))
+	}, [state?.permission])
 
 	const copy = useCallback(async () => {
 		try {
@@ -1127,6 +1147,12 @@ export default function SettingsPage({ api }: { api: any }) {
 				<Text style={styles.note}>
 					Android gives this permission per app, so it has to be allowed for {packageName},
 					not for the Discord app you also have installed.
+				</Text>
+				<Text style={styles.note}>
+					If the screen does not open, this path always works: Android Settings
+					{' > '}Apps{' > '}
+					{packageName}
+					{' > '}Display over other apps.
 				</Text>
 
 				{state?.error ? <Text style={styles.error}>{state.error}</Text> : null}
