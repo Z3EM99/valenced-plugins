@@ -330,3 +330,11 @@ went too: no row uses it now.
 What is left is the same navigation as before: `pushScreen` for the four screen
 rows, `deleteGuild` for the delete row, one line per press, and the reduced log
 from 1.0.16. A session of start + open + four renders + two presses is 16 lines.
+
+## 1.0.22 Delete Server at the bottom of the page, whatever the last group is
+
+With no Community group the row no longer stays in Overview, which is the first
+group and put it at the top. It is added to the end of the last group the page
+draws, whatever that group is, and the log names it:
+`Delete Server at the bottom of "<group>"`. With a Community group nothing
+changes: it is the last row of that group.
