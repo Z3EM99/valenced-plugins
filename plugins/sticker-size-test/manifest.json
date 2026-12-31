@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "com.z3em99.sticker-size-test",
+  "name": "Sticker Size Test",
+  "description": "A test build of Floating Bubbles with two sliders for the picker: one for the size of the stickers and one for the size of the emojis.",
+  "author": "Z3EM_EGY",
+  "icon": "SparklesIcon",
+  "version": "1.0.0",
+  "dependencies": {
+    "valenced.api": {
+      "version": ">=1"
+    },
+    "discord": {
+      "version": ">=358.15"
+    }
+  },
+  "dist": {
+    "script": "index.js",
+    "android": {
+      "path": "plugin.jar",
+      "class": "com.z3em99.stickersizetest.StickerSizeTestPlugin"
+    }
+  }
+}
