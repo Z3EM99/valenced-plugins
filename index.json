@@ -6851,8 +6851,8 @@
       "versions": {
         "1.0.0": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.sticker-size-test@1.0.0.zip",
-          "sha256": "b9b240b1eb27f095b1e845ee76275f0ad2df1ac38da4e64fd8ca8eff1ef26200",
-          "size": 140927,
+          "sha256": "6e8687c7cc4ebdcf6a2e089529cdffed18e808410d28dd637a8b379255a1364f",
+          "size": 141010,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
