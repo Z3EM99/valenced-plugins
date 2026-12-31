@@ -10,6 +10,7 @@
  * copied, patched or wrapped, and no entry is added to any registry.
  */
 import { AUTO_CHECK_DELAY_MS, autoCheck } from './auto'
+import { guardReloadPrompts } from './guard'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS, settings } from './store'
@@ -29,7 +30,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.22 started')
+			log('Plugin Manager 1.0.23 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -41,6 +42,10 @@ export default plugin<{ jsonStorage: Settings }>({
 			} else {
 				log('start: the plugin started with the app, no reload needed')
 			}
+
+			log('start: taking over reload prompts')
+			guardReloadPrompts(cleanup)
+			log('start: the reload guard step is done')
 
 			if (settings().autoCheck) {
 				// Nothing on screen while it works; the toast is the only thing it draws.
