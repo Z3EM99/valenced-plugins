@@ -1,0 +1,62 @@
+# PC Settings — notes for the next build
+
+## What it does
+
+Adds rows to Discord's own server settings page, each in the category it belongs
+to. The rows are added by wrapping the landing screen the settings modal draws
+(the modal's `screens.LANDING.render`), which is the way nexpid's app-directory
+plugin does it for Revenge: patch the settings modal, then inject rows into the
+groups it returns. There is also a fallback that wraps the landing component
+itself if a build does not hand out its screens.
+
+| Row | Category | What it opens |
+|---|---|---|
+| Soundboard | Expressions | The app's own `SOUNDBOARD` screen |
+| Access | People | `https://discord.com/channels/<guild>/settings/access` in the browser |
+| App Directory | General, right after Integrations | `.../settings/app-directory` in the browser |
+| Community Overview | Community | The app's own `COMMUNITY` screen |
+| Server Insights | Community | The app's own `ANALYTICS` screen |
+| Onboarding | Community | `.../settings/onboarding` in the browser |
+| Delete Server | General (danger row) | The app's `OVERVIEW` screen, where the delete row lives |
+
+Screens are opened through the guild settings module that dispatches
+`GUILD_SETTINGS_OPEN`: `modules/guild_settings/GuildSettingsActionCreators.tsx`,
+`open(guildId, section)`. No native code.
+
+## Why some of these open in a browser
+
+Checked in the decompiled Android bundle (358.6/358.7; his build is 358.15):
+
+- Soundboard, Community Overview and Server Insights are registered screens in
+  `modules/guild_settings/native/GuildSettingsModal.tsx`, so they open in the app.
+  Soundboard is also drawn on the landing already, behind
+  `SoundboardMobileCreationExperiment`; the plugin skips its own row when the
+  app's row is there.
+- Access, App Directory and Onboarding are not registered screens. The app ships
+  a WebView, but nothing in the Valenced plugin API reaches it, and the app's own
+  web handoff opens the external browser. The one plugin that draws web pages
+  inside the app (bleelblep's Pocket Browser) ships a native half.
+- Delete Server has no screen of its own. It is `renderDeleteGuild()` inside
+  `GuildSettingsModalOverview.tsx`, a danger row that calls
+  `GuildSettingsActionCreators.deleteGuild`.
+
+## Deliberately not here
+
+**Server Web Page.** There is no mobile screen and no server settings page to
+send anyone to, so there is no row. This is the only item from the request that
+is left out, and it is left out because nothing exists to open, not because it
+was forgotten.
+
+**An in-app App Directory page.** nexpid built one as a React Native page on
+Discord's API. That is a separate plugin if it is ever wanted.
+
+## Rules this build keeps
+
+- Nothing reads the client at module scope; every lookup is lazy and inside a
+  try, `start` never throws, and every row handler is guarded.
+- The plugin's own settings page is Copy log and nothing else.
+- No music, no audio.
+
+## Version
+
+1.0.0.

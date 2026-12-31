@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.z3em99.pc-settings",
+	"name": "PC Settings",
+	"description": "Puts the server settings pages the mobile app leaves out into the categories they belong to: Soundboard, Access, App Directory, Onboarding, Community Overview, Server Insights and Delete Server.",
+	"author": "Z3EM_EGY",
+	"icon": "SettingsIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1"
+		},
+		"discord": {
+			"version": ">=358.15"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
