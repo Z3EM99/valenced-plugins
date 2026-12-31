@@ -17,7 +17,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.23'
+const VERSION = '1.0.24'
 const LOG_LIMIT = 60
 const ROW_PREFIX = 'pc-settings:'
 
@@ -410,6 +410,9 @@ function addToGroup(group, guildId) {
 	if (added === 0) return group
 	injected += added
 	const firstRender = renderCount <= 1
+	if (firstRender && isCommunity && children.some(child => child.key === ROW_PREFIX + 'delete')) {
+		log('Delete Server at the bottom of "' + String(group.props.title || 'Community') + '"')
+	}
 	if (firstRender) log(added + ' row(s) added to "' + String(group.props.title || 'group') + '"')
 	return v.react.React.cloneElement(group, {}, children)
 }
@@ -508,11 +511,11 @@ function isGroupish(node) {
 }
 
 /**
- * Delete Server gets a group of its own, below every group the page draws. The
- * group is built from the props and component of the last group the app draws,
- * with the title dropped so it carries no header. If that cannot be built, the
- * row goes to the end of that last group instead - never to the first group,
- * and never missing.
+ * Delete Server sits at the bottom of the Community group on every server. When
+ * the page draws no Community group, one is built from the last group's own
+ * component and props with the title set to Community, and appended after the
+ * last group. If that cannot be built, the row goes to the end of the last
+ * group instead, so it is never at the top and never missing.
  */
 function placeDeleteRow(element) {
 	const v = V()
@@ -520,20 +523,42 @@ function placeDeleteRow(element) {
 	const kids = childrenOf(element)
 	const at = kids.map((child, index) => (isGroupish(child) ? index : -1)).filter(index => index !== -1)
 	if (at.length === 0) return element
-	const lastIndex = at[at.length - 1]
-	const lastGroup = kids[lastIndex]
-	const lastRows = childrenOf(lastGroup)
-	if (lastRows.length === 1 && lastRows[0].key === ROW_PREFIX + 'delete') return element
+
+	const communityIndex = at.filter(index =>
+		isCommunityGroup(kids[index], childrenOf(kids[index]).map(child => child.key)),
+	)[0]
+	const communityRows = communityIndex === undefined ? [] : childrenOf(kids[communityIndex])
+	const alreadyLast = communityRows.length > 0 && communityRows[communityRows.length - 1].key === ROW_PREFIX + 'delete'
 
 	let deleteRow = null
-	const cleaned = kids.map(child => {
-		if (!isGroupish(child)) return child
-		const rows = childrenOf(child)
-		const index = rows.findIndex(row => row.key === ROW_PREFIX + 'delete')
-		if (index === -1) return child
-		deleteRow = rows[index]
-		return v.react.React.cloneElement(child, {}, rows.filter((row, where) => where !== index))
-	})
+	let cleaned = kids
+	if (!alreadyLast) {
+		cleaned = kids.map(child => {
+			if (!isGroupish(child)) return child
+			const rows = childrenOf(child)
+			const index = rows.findIndex(row => row.key === ROW_PREFIX + 'delete')
+			if (index === -1) return child
+			deleteRow = rows[index]
+			return v.react.React.cloneElement(child, {}, rows.filter((row, where) => where !== index))
+		})
+	}
+
+	if (communityIndex !== undefined) {
+		if (alreadyLast) return element
+		const rows = childrenOf(cleaned[communityIndex])
+		if (!deleteRow) {
+			const spec = ROWS.filter(candidate => candidate.delete)[0]
+			if (!spec) return element
+			deleteRow = makeRow(rows[0].type, spec, pickIconComponent(rows))
+			if (!deleteRow) return element
+		}
+		cleaned[communityIndex] = v.react.React.cloneElement(cleaned[communityIndex], {}, rows.concat([deleteRow]))
+		if (renderCount <= 1) log('Delete Server at the bottom of "' + String(kids[communityIndex].props.title || 'Community') + '"')
+		return v.react.React.cloneElement(element, {}, cleaned)
+	}
+
+	const lastIndex = at[at.length - 1]
+	const lastRows = childrenOf(cleaned[lastIndex])
 	if (!deleteRow) {
 		const spec = ROWS.filter(candidate => candidate.delete)[0]
 		if (!spec) return element
@@ -542,26 +567,22 @@ function placeDeleteRow(element) {
 	}
 
 	try {
-		const GroupType = lastGroup.type
-		if (GroupType) {
-			const props = Object.assign({}, lastGroup.props || {})
-			delete props.children
-			delete props.title
-			props.key = ROW_PREFIX + 'group'
-			const own = v.react.React.createElement(GroupType, props, [deleteRow])
-			if (isElement(own)) {
-				const next = cleaned.slice()
-				next.splice(lastIndex + 1, 0, own)
-				if (renderCount <= 1) log('Delete Server in its own group')
-				return v.react.React.cloneElement(element, {}, next)
-			}
+		const props = Object.assign({}, cleaned[lastIndex].props, {
+			key: ROW_PREFIX + 'community',
+			title: 'Community',
+		})
+		const group = v.react.React.cloneElement(cleaned[lastIndex], props, [deleteRow])
+		if (isElement(group)) {
+			const next = cleaned.slice()
+			next.splice(lastIndex + 1, 0, group)
+			if (renderCount <= 1) log('Delete Server in the Community group')
+			return v.react.React.cloneElement(element, {}, next)
 		}
 	} catch (error) {
-		noteError('own group for Delete Server', error)
+		noteError('Community group for Delete Server', error)
 	}
 
-	const rows = childrenOf(cleaned[lastIndex]).concat([deleteRow])
-	cleaned[lastIndex] = v.react.React.cloneElement(cleaned[lastIndex], {}, rows)
+	cleaned[lastIndex] = v.react.React.cloneElement(cleaned[lastIndex], {}, lastRows.concat([deleteRow]))
 	if (renderCount <= 1) log('Delete Server at the bottom of "' + String(cleaned[lastIndex].props.title || 'the last group') + '"')
 	return v.react.React.cloneElement(element, {}, cleaned)
 }

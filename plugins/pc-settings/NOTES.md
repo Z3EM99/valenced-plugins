@@ -339,11 +339,13 @@ draws, whatever that group is, and the log names it:
 `Delete Server at the bottom of "<group>"`. With a Community group nothing
 changes: it is the last row of that group.
 
-## 1.0.23 Delete Server in its own group at the bottom
+## 1.0.24 Delete Server always at the bottom of a Community group
 
-The delete row is lifted out of the Community group once the whole list is
-built, and put in a group of its own after the last group. The group is made
-from the last group's own component and props with the title dropped, so it has
-no header. If that group cannot be built, the row goes to the end of the last
-group instead - the 1.0.22 behaviour. The log says which:
-`Delete Server in its own group` or `Delete Server at the bottom of "<group>"`.
+On every server the row ends up as the last row of a group titled Community.
+When the app draws one, the row is appended to it. When it does not, a Community
+group is built from the last group's own element with its full props and only
+the title set to Community, holding just the Delete row, and appended after the
+last group. If that group cannot be built, the row goes to the end of the last
+group - 1.0.22's behaviour - and never disappears.
+Log: `Delete Server in the Community group` when one was built, otherwise
+`Delete Server at the bottom of "<group>"`.
