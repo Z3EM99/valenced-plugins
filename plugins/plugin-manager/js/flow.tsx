@@ -92,13 +92,20 @@ export async function check(show: boolean): Promise<number> {
 	set({ checking: true })
 
 	try {
+		// One round of requests, not one per repository in turn: refresh every repository and
+		// read the installed list at the same time, then ask every repository for its updates at
+		// the same time. On 74 installed plugins and several repositories this is the difference
+		// between a few seconds and a flash.
 		const added = await api.repos().catch(() => [] as api.Repo[])
-		for (const repo of added.filter(item => item.enabled && !item.internal)) {
-			await api.refreshRepo(repo.url).catch(() => {})
-		}
+		const wanted = added.filter(item => item.enabled && !item.internal)
+		const [, installed] = await Promise.all([
+			Promise.all(wanted.map(repo => api.refreshRepo(repo.url).catch(() => {}))),
+			api.installed().catch(() => [] as api.Installed[]),
+		])
 
-		const found = await api.listUpdates()
-		const have = new Set((await api.installed()).map(plugin => plugin.id))
+		const envelope = await api.usesEnvelope().catch(() => false)
+		const found = envelope ? await api.listUpdates() : await api.listUpdatesFor(added)
+		const have = new Set(installed.map(plugin => plugin.id))
 		const items = found.filter(update => have.has(update.id) && !update.blocker)
 
 		set({ items, checking: false, checkedAt: Date.now(), lastError: undefined })
@@ -175,6 +182,8 @@ async function runUpdates(items: api.Update[], map: Map<string, string>): Promis
 	// The files are on disk; only a reload makes them run.
 	set({ items: state.items.filter(item => !done.some(other => other.id === item.id)) })
 	afterUpdate(done, map)
+	// Read the state again straight away, so what is left to update is what is really left.
+	void check(false)
 }
 
 function afterUpdate(done: api.Update[], map: Map<string, string>): void {

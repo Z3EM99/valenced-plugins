@@ -76,20 +76,28 @@ export const refreshRepo = (url: string) =>
 export async function listUpdates(): Promise<Update[]> {
 	const envelope = await usesEnvelope()
 	if (envelope) return (await native<Update[]>('valenced.plugins.listUpdates')) ?? []
-
 	const added = await repos().catch(() => [] as Repo[])
+	return listUpdatesFor(added)
+}
+
+/**
+ * The updates from a repository list already in hand, one request per repository, all of them
+ * at once. Asking them one after another is what made the check slow: every repository paid
+ * its own round trip in turn.
+ */
+export async function listUpdatesFor(added: Repo[]): Promise<Update[]> {
+	const wanted = added.filter(item => item.enabled && !item.internal)
+	const answers = await Promise.all(
+		wanted.map(repo =>
+			native<Update[]>('valenced.plugins.repos.listUpdates', [repo.url]).catch(
+				() => [] as Update[],
+			),
+		),
+	)
 	const out: Update[] = []
-	for (const repo of added.filter(item => item.enabled && !item.internal)) {
-		try {
-			const found = await native<Update[]>(
-				'valenced.plugins.repos.listUpdates',
-				[repo.url],
-			)
-			for (const update of found ?? []) out.push({ ...update, repo: repo.url })
-		} catch {
-			// A repository that cannot answer is skipped, the rest still count.
-		}
-	}
+	answers.forEach((found, index) => {
+		for (const update of found ?? []) out.push({ ...update, repo: wanted[index].url })
+	})
 	return out
 }
 

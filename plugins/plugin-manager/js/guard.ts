@@ -12,10 +12,7 @@
  * is shown as the app meant it to be.
  */
 import { AlertActionCreators, ToastActionCreators } from '@valenced/discord/actions'
-import { Design } from '@valenced/discord/design'
-import { createElement } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
-import { usable } from './live'
+import { live } from './live'
 import { log, noteError } from './log'
 
 type Any = Record<string, any>
@@ -50,48 +47,15 @@ function textOf(value: any, depth = 0): string {
 		.join(' ')
 }
 
-/** The glass strip the toast shows. */
-let styles: Record<string, any> | undefined
-
-function getStyles(): Record<string, any> {
-	if (!styles) {
-		try {
-			styles = StyleSheet.create({
-				toast: {
-					flexDirection: 'row',
-					alignItems: 'center',
-					paddingVertical: 8,
-					paddingHorizontal: 12,
-					borderRadius: 14,
-					backgroundColor: 'rgba(255, 255, 255, 0.12)',
-					borderWidth: StyleSheet.hairlineWidth,
-					borderColor: 'rgba(255, 255, 255, 0.24)',
-				},
-				text: {
-					color: '#ffffff',
-					fontSize: 14,
-					fontWeight: '600',
-				},
-			})
-		} catch {
-			styles = {}
-		}
-	}
-	return styles
-}
-
 /** Says, through the app's own toast, that the reload was skipped. */
 function saySkipped(): void {
-	const styles = getStyles()
-	const Text_ = usable((Design as Any)?.Text)
-	const body = Text_
-		? createElement(Text_, { variant: 'body-md/semibold', color: 'text-strong' } as Any, SKIPPED)
-		: createElement(Text, { style: styles.text }, SKIPPED)
+	// Exactly the call the Copy log row makes, which is the one toast that works on his phone:
+	// the same function, the same argument shape, a plain string in text, a key of our own.
+	// The toast is drawn by the app, so its look is the app's - it cannot be made glass.
 	try {
 		ToastActionCreators.open('com.z3em99.plugin-manager.reload-skipped', {
-			text: createElement(View, { style: styles.toast }, body),
-			duration: 3000,
-		} as Any)
+			text: SKIPPED,
+		})
 	} catch (error) {
 		noteError('guard: showing the skipped toast', error)
 	}
@@ -114,7 +78,9 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 	})
 
 	try {
-		const actions = AlertActionCreators as Any
+		// The live module object itself, not the loader's proxy for it: the app's own code holds
+		// this object, so a function replaced here is the one every caller ends up in.
+		const actions = (live(AlertActionCreators) ?? AlertActionCreators) as Any
 		const original = actions?.openAlert
 		if (typeof original !== 'function') {
 			log('guard: this build has no alert entry point, so nothing is intercepted')
@@ -139,10 +105,8 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 			return original.call(actions, key, element)
 		}
 
-		// The app's module object is reached through a live proxy, which hands back a fresh bound
-		// copy on every read, so the patch is verified by the call path rather than by identity.
 		actions.openAlert = patched
-		if (typeof actions.openAlert !== 'function') throw new Error('the entry point is gone')
+		if (actions.openAlert !== patched) throw new Error('the property did not take the new value')
 		restore = () => {
 			actions.openAlert = original
 			restore = null
