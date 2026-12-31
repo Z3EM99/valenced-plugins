@@ -1,5 +1,32 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.9 adds over 1.0.8
+
+The colour wheel and the unread count, from the 1.0.8 log and his voice note.
+
+- **The darkness is applied once.** The wheel used to take its brightness from the colour he already
+  had, so a colour that had been darkened once came back darker on every visit, and `#070700
+  (darkness 0)` was the end of that road: a wheel that could no longer show a bright colour, opening
+  on black. The wheel is now a full-brightness palette; the slider is the only thing that takes the
+  colour towards black, it repaints the palette as he drags, and it is applied once, on Use. At 0 the
+  colour he picked comes back at full brightness, at 100 it is black, and the swatch beside the wheel
+  shows the same colour the wheel does.
+- **Use now reaches the setting.** Two things could swallow the colour. On the native side, a tap on
+  the scrim that landed after Use wrote over the colour Use had just handed over, which made Use
+  behave exactly like Cancel; a wheel now clears any old answer when it opens and closing never
+  touches one. On the script side the wait for the colour lived in an effect that was torn down and
+  rebuilt on every re-render of the settings page, so a colour that arrived in that gap was read off
+  the native side and dropped; the wait now lives outside the page and the answer is read from a ref.
+- **Cancel changes nothing and hands nothing over.** It used to leave an empty string where the
+  colour goes, and the script read that back as a picked colour with nothing in it. Cancel now leaves
+  nothing to take, and the page asks the new `colorWheelOpen` method whether the wheel is gone.
+- **The unread count is Discord's read state and nothing else**: `ReadStateStore.getReadState(id)
+  .lastMessageId` - the messages newer than that id are the count, so a chat he has read counts
+  zero. It used to fall back to counting every message the plugin had not seen before, which put
+  eighteen on a chat he had read; that fallback is gone. When a client answers with the count itself
+  (`ReadStateStore.getUnreadCount(id)`) it is used only if there is no marker, and when there is
+  neither the count is zero rather than invented. The log line now names the source.
+
 ## What 1.0.8 adds over 1.0.7
 
 The two things his 1.0.7 log left open.

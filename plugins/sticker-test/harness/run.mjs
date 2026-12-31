@@ -159,6 +159,8 @@ const smallEmoji = () => ({
 	g2: { emojis: [{ id: '333333333333333333', name: 'wave', animated: false }] },
 })
 
+let readStateWorld = () => ({ lastMessageId: 'm5' })
+
 let guildWorld = smallGuilds
 let stickerWorld = smallStickers
 let emojiWorld = smallEmoji
@@ -174,7 +176,9 @@ const Stores = {
 	},
 	MessageStore: { getMessages: (id) => messages[id] ?? [] },
 	UserStore: { getCurrentUser: () => ({ id: 'u1', username: 'me' }) },
-	ReadStateStore: { getReadState: () => ({ lastMessageId: 'm5' }) },
+	// Discord's own read state, behind a switch: a chat he has read, one with a marker behind, and a
+	// client that answers with no read state at all.
+	ReadStateStore: { getReadState: (id) => readStateWorld(id) },
 	FluxDispatcher: { subscribe: () => () => {}, dispatch: () => {} },
 	EmojiStore: {
 		getGuilds: () => {
@@ -902,6 +906,88 @@ if (!late.copied.includes('storage: loaded after start')) {
 }
 
 console.log('settings ok: the stored values reach the native half at start, and a late load is applied and logged')
+
+// The unread count is Discord's read state and nothing else. A chat he has read counts zero, a
+// marker behind the newest message counts the messages after it, and a client with no read state at
+// all counts zero rather than counting every message the plugin has not seen before - which is how
+// a chat he had read came back with eighteen on the bubble.
+async function unreadPhase({ what, readState, arrives }) {
+	const pushes = []
+	const phaseLog = []
+	const fresh = vm.runInThisContext(code, { filename: `index-${what}.js` })
+	const jsonStorage = { cache: {}, loaded: true, use: () => {}, set: async () => {}, get: async () => ({}) }
+	globalThis.valenced = {
+		react: { React, ReactNative, ReactJSXRuntime },
+		modules: {
+			finders: {
+				getModules: () => {},
+				lookupModule: () => undefined,
+				lookupModules: () => [],
+				filters: { withProps: () => ({}) },
+			},
+			native: {
+				callNativeMethod: async (method, args) => {
+					if (method.endsWith('.pushChat')) pushes.push(JSON.parse(args[0]))
+					if (method.endsWith('.log')) phaseLog.push(String(args?.[0] ?? ''))
+					return nativeAnswer(method)
+				},
+			},
+		},
+		discord: {
+			flux: { Stores },
+			utils: { modules: { finders: { lookupModuleWithImportedPath: () => undefined } } },
+			actions: { ToastActionCreators: { open: () => {} } },
+			design: { Design },
+		},
+		externals: { ReactNativeClipboard: { Clipboard: { setString: () => {} } } },
+	}
+	readStateWorld = readState
+	const stops = []
+	fresh.default.start({ cleanup: (fn) => stops.push(fn), jsonStorage })
+	// The picker answers on the same bridge; only a chat push carries a channel id.
+	const chatPushes = () => pushes.filter((entry) => typeof entry?.channelId === 'string')
+	await waitFor(() => chatPushes().length > 0, 4000)
+	const first = chatPushes()[chatPushes().length - 1]
+	if (arrives) messages.c1.push(arrives)
+	// One whole chat poll, so a count that only moves when something arrives has its chance to.
+	await new Promise((resolve) => setTimeout(resolve, 3500))
+	const later = chatPushes()[chatPushes().length - 1]
+	for (const fn of stops) fn()
+	if (arrives) messages.c1.pop()
+	readStateWorld = () => ({ lastMessageId: 'm5' })
+	return { first, later, logs: phaseLog }
+}
+
+const readChat = await unreadPhase({ what: 'read chat', readState: () => ({ lastMessageId: 'm8' }) })
+if (readChat.first.unread !== 0) {
+	throw new Error(`a chat he has read counted ${readChat.first.unread}, expected 0`)
+}
+
+const markerBehind = await unreadPhase({ what: 'marker behind', readState: () => ({ lastMessageId: 'm5' }) })
+if (markerBehind.first.unread !== 3) {
+	throw new Error(`a marker at m5 counted ${markerBehind.first.unread}, expected the 3 messages after it (m6, m7, m8)`)
+}
+
+const noReadState = await unreadPhase({
+	what: 'no read state',
+	readState: () => undefined,
+	arrives: {
+		id: 'm9',
+		channel_id: 'c1',
+		type: 0,
+		author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+		content: 'a message after the panel opened',
+		attachments: [],
+		embeds: [],
+	},
+})
+if (noReadState.later.unread !== 0) {
+	throw new Error(
+		`with no read state a new message counted ${noReadState.later.unread}; the count must not come from what the plugin has seen`,
+	)
+}
+
+console.log('unread ok: a read chat counts zero, a marker behind counts what is after it, and no read state never invents a count')
 
 // 15. a hostile start: a client whose modules are missing, not up yet, or throwing on read. The
 // script must evaluate, start, and keep running without letting anything escape - a throw there is

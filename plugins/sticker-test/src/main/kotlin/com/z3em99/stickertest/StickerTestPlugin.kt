@@ -146,6 +146,9 @@ val stickerTest = plugin {
             null
         }
         registerNativeMethod("$ID.takeColor") { args -> Overlay.takeColor() }
+        // Whether the wheel is still on screen, so the settings page stops waiting after a cancel
+        // without being handed a colour it did not pick.
+        registerNativeMethod("$ID.colorWheelOpen") { args -> Overlay.colorWheelOpen() }
         registerNativeMethod("$ID.openOverlaySettings") { args ->
             Overlay.openOverlaySettings()
             null
@@ -1795,12 +1798,16 @@ internal object Overlay {
             val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
                 ?: return@post
             val density = context.resources.displayMetrics.density
+            // A colour left over from a wheel he closed is not this wheel's answer.
+            pendingColor = null
             val side = (260 * density).toInt()
             val start = (colorOf(hex, 0xFFFFFFFF.toInt()) or 0xFF000000.toInt())
 
-            // The colour he has tapped, before the darkness slider has had its say. The slider starts
-            // where the caller asks: 50 everywhere, 0 for the text box's own colour.
-            var picked = start
+            // The wheel is a full-brightness palette and the slider is the only thing that takes the
+            // colour towards black. The brightness of the colour he already has is not fed back in,
+            // so the wheel can never open dark and can never darken a colour twice: it is applied
+            // once, on Use, and the swatch shows the same colour the wheel does.
+            var picked = fullBrightness(start)
             var darkness = startDarkness.coerceIn(0, 100)
 
             // The scrim is the whole screen, so a tap anywhere that is not the card is a tap outside
@@ -1830,7 +1837,7 @@ internal object Overlay {
 
             // What the colour will look like after the slider, beside the wheel.
             val preview = View(context)
-            preview.background = swatch(darkened(start, darkness), density)
+            preview.background = swatch(darkened(picked, darkness), density)
             val previewParams = LinearLayout.LayoutParams((40 * density).toInt(), (14 * density).toInt())
             previewParams.topMargin = (6 * density).toInt()
             card.addView(preview, previewParams)
@@ -1954,6 +1961,13 @@ internal object Overlay {
         }
     }
 
+    /** The same hue and strength at full brightness: what the wheel hands back before the slider. */
+    private fun fullBrightness(colour: Int): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(colour, hsv)
+        return Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], 1f))
+    }
+
     /** A colour taken part of the way to black, which is what the darkness slider does. */
     private fun darkened(colour: Int, percent: Int): Int {
         val keep = (100 - percent.coerceIn(0, 100)) / 100f
@@ -1970,6 +1984,9 @@ internal object Overlay {
         setStroke((1 * density).toInt(), 0x55FFFFFF)
     }
 
+    /** Whether the wheel is on screen. The settings page stops waiting when it is not. */
+    fun colorWheelOpen(): Boolean = wheelView != null
+
     /** The colour the finger let go on, once. */
     fun takeColor(): String? {
         val value = pendingColor
@@ -1979,8 +1996,9 @@ internal object Overlay {
     }
 
     private fun closeColorWheel(cancelled: Boolean = false) {
-        // An empty answer tells the settings page the wheel was dismissed, so it stops waiting.
-        if (cancelled) pendingColor = ""
+        // Cancel is not a colour and never writes over one: a tap on the scrim that lands after Use
+        // must not wipe the colour Use just handed over. Nothing is put in the script's hand, and it
+        // asks colorWheelOpen whether the wheel is gone instead of reading an empty answer as one.
         val view = wheelView
         val windowManager = wheelWindow
         wheelView = null
@@ -4542,7 +4560,6 @@ internal class ColorWheelView(
     private val hsv = FloatArray(3)
     private var hue = 0f
     private var saturation = 1f
-    private var brightness = 1f
     private var centreX = 0f
     private var centreY = 0f
     private var radius = 1f
@@ -4562,7 +4579,18 @@ internal class ColorWheelView(
         Color.colorToHSV(initial, hsv)
         hue = hsv[0]
         saturation = hsv[1]
-        brightness = if (hsv[2] <= 0f) 1f else hsv[2]
+    }
+
+    /** The colour under the finger at full brightness; the slider is what takes it down. */
+    private fun pickedColour(): Int = Color.HSVToColor(floatArrayOf(hue, saturation, 1f))
+
+    /** The same colour at the slider's darkness, which is what the wheel is showing there. */
+    private fun shaded(colour: Int): Int {
+        val keep = (100 - darkness) / 100f
+        val r = (((colour ushr 16) and 0xFF) * keep).toInt()
+        val g = (((colour ushr 8) and 0xFF) * keep).toInt()
+        val b = ((colour and 0xFF) * keep).toInt()
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -4596,7 +4624,7 @@ internal class ColorWheelView(
         val angle = Math.toRadians(hue.toDouble())
         val x = centreX + (Math.cos(angle) * saturation * radius).toFloat()
         val y = centreY + (Math.sin(angle) * saturation * radius).toFloat()
-        dot.color = Color.HSVToColor(floatArrayOf(hue, saturation, brightness))
+        dot.color = shaded(pickedColour())
         canvas.drawCircle(x, y, 9f * density, dot)
         canvas.drawCircle(x, y, 9f * density, ring)
     }
@@ -4609,7 +4637,7 @@ internal class ColorWheelView(
             }
             MotionEvent.ACTION_UP -> {
                 pick(event.x, event.y)
-                onPicked(Color.HSVToColor(floatArrayOf(hue, saturation, brightness)))
+                onPicked(pickedColour())
                 return true
             }
             MotionEvent.ACTION_CANCEL -> return true

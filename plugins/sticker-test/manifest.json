@@ -5,7 +5,7 @@
   "description": "A copy of Floating Bubbles 1.0.50 with the sticker work in it, for testing on a phone.",
   "author": "Z3EM_EGY",
   "icon": "SparklesIcon",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "dependencies": {
     "valenced.api": {
       "version": ">=1"

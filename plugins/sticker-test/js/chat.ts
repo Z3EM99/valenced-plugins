@@ -39,9 +39,8 @@ const DM_SCAN_LIMIT = 40
 let channelId = ''
 let channelName = ''
 let localMarker = ''
-let fallbackUnread = 0
-let seededFor = ''
 let lastLoggedUnread = -1
+let lastUnreadSource = ''
 let lastPush = ''
 let pushPaused = false
 let pushInFlight = false
@@ -52,7 +51,6 @@ let lastDmList = ''
 // The conversation he picked from the panel's list. While it is set the bubble stays on it: a
 // message somewhere else shows in the count, not by pulling the panel off the chat he chose.
 let pinnedChannelId = ""
-const counted = new Set<string>()
 
 /**
  * Replies sent from the panel that Discord's store may not hold yet.
@@ -309,16 +307,48 @@ function newestDm(): { id: string; messages: Any[]; stamp: string } | null {
 	return best ? { id: best.id, messages: best.messages, stamp: best.stamp } : null
 }
 
-/** Where Discord says this chat was last read. */
+/**
+ * Where Discord says this chat was last read: `ReadStateStore.getReadState(channelId).lastMessageId`.
+ *
+ * Everything newer than that id is unread and nothing else is. A chat he has read has the marker on
+ * its newest message, so the count comes out as zero without this plugin remembering anything.
+ */
 function readMarker(id: string): string {
 	try {
-		const state = store('ReadStateStore')?.getReadState?.(id)
+		const readState = store('ReadStateStore')
+		if (!readState) {
+			if (!readStateMissingLogged) {
+				readStateMissingLogged = true
+				log('no ReadStateStore in the client: the unread count can only come from the chat itself')
+			}
+			return ''
+		}
+		const state = readState.getReadState?.(id)
 		const marker = state?.lastMessageId ?? state?.lastMessageIdSnowflake ?? ''
 		return typeof marker === 'string' ? marker : ''
 	} catch (error) {
 		noteError('getReadState', error)
 		return ''
 	}
+}
+
+let readStateMissingLogged = false
+
+/**
+ * Discord's own unread count for a channel, when this client keeps one.
+ *
+ * The marker is the count; this is the second opinion for a client that answers with the count
+ * itself (`ReadStateStore.getUnreadCount(channelId)`). It is only read when there is no marker, so
+ * the two can never be added together.
+ */
+function discordUnread(id: string): number | null {
+	try {
+		const count = store('ReadStateStore')?.getUnreadCount?.(id)
+		if (typeof count === 'number' && Number.isFinite(count)) return Math.max(0, Math.trunc(count))
+	} catch (error) {
+		noteError('getUnreadCount', error)
+	}
+	return null
 }
 
 /**
@@ -1176,7 +1206,9 @@ export async function pushDmsToNative(): Promise<void> {
 		const messages = rawMessages(id)
 		const marker = readMarker(id)
 		const incoming = messages.filter((message) => message?.author?.id !== me)
-		const unread = marker ? incoming.filter((message) => newer(String(message.id), marker)).length : 0
+		const unread = marker
+			? incoming.filter((message) => newer(String(message.id), marker)).length
+			: (discordUnread(id) ?? 0)
 		const stamp =
 			newestMessageId(messages) ||
 			(typeof channel?.lastMessageId === 'string' ? channel.lastMessageId : '')
@@ -1239,7 +1271,6 @@ export async function pushChatToNative(): Promise<void> {
 			channelId = ''
 			channelName = ''
 			localMarker = ''
-			fallbackUnread = 0
 			log('no direct messages found; the bubble has no chat to hold')
 		}
 		await call('pushChat', [
@@ -1258,7 +1289,6 @@ export async function pushChatToNative(): Promise<void> {
 			log(`the picked conversation is a group: ${pickedRecipients.length} recipients`)
 		}
 		localMarker = ''
-		fallbackUnread = 0
 		lastLoggedUnread = -1
 		log(`chat picked: ${channelName} (${channelId}), newest message ${newest.stamp || 'unknown'}`)
 	}
@@ -1351,30 +1381,28 @@ export async function pushChatToNative(): Promise<void> {
 	let marker = readMarker(channelId)
 	if (localMarker && newer(localMarker, marker)) marker = localMarker
 
+	// The count is Discord's own read state and nothing else: the messages newer than the marker it
+	// keeps for this channel. It used to fall back to counting every message this plugin had not seen
+	// before, which put a count of eighteen on a chat he had read.
+	const own = marker ? null : discordUnread(channelId)
 	let unread = 0
+	let source = 'nothing: this chat has no read state'
 	if (!me) {
 		// Without his id every message looks like somebody else's, so a count here would be a lie.
 		unread = 0
-		fallbackUnread = 0
+		source = 'nothing: his user id is not reachable yet'
 	} else if (marker) {
 		unread = incoming.filter((message) => newer(String(message.id), marker)).length
-	} else {
-		if (seededFor !== channelId) {
-			for (const message of incoming) counted.add(message.id)
-			seededFor = channelId
-		} else {
-			for (const message of incoming) {
-				if (counted.has(message.id)) continue
-				counted.add(message.id)
-				fallbackUnread += 1
-			}
-		}
-		unread = fallbackUnread
+		source = `ReadStateStore.getReadState(${channelId}).lastMessageId ${marker}`
+	} else if (own !== null) {
+		unread = own
+		source = `ReadStateStore.getUnreadCount(${channelId})`
 	}
 
-	if (unread !== lastLoggedUnread) {
-		log(`unread ${unread}`)
+	if (unread !== lastLoggedUnread || source !== lastUnreadSource) {
+		log(`unread ${unread} (${source})`)
 		lastLoggedUnread = unread
+		lastUnreadSource = source
 	}
 
 	// The poll runs every few seconds and the chat mostly does not change. A push carries up to a
@@ -2072,10 +2100,6 @@ export function clearUnread(): void {
 	const me = currentUserId()
 	const marker = newestMessageId(messages.filter((message) => message.author?.id !== me))
 	if (marker) localMarker = marker
-	fallbackUnread = 0
-	for (const message of messages) {
-		if (typeof message?.id === 'string') counted.add(message.id)
-	}
 	lastLoggedUnread = -1
 	log('unread cleared')
 }
