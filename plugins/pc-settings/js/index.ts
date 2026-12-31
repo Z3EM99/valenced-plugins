@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.14'
+const VERSION = '1.0.15'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -119,7 +119,7 @@ const ROWS = [
 		label: 'Community Overview',
 		icon: 'TreehouseIcon',
 		community: true,
-		match: keys => has(keys, 'community-overview') || has(keys, 'community-intro'),
+		match: () => true,
 		skipKeys: ['community-overview'],
 		section: 'COMMUNITY',
 	},
@@ -128,7 +128,7 @@ const ROWS = [
 		label: 'Server Insights',
 		icon: 'AnalyticsIcon',
 		community: true,
-		match: keys => has(keys, 'community-overview') || has(keys, 'community-intro'),
+		match: () => true,
 		skipKeys: ['analytics'],
 		section: 'ANALYTICS',
 	},
@@ -418,20 +418,26 @@ function addToGroup(group, guildId) {
 	let added = 0
 	for (const spec of ROWS) {
 		try {
-			if (!spec.match(keys)) continue
 			// Delete Server: the bottom of Community, or the end of Overview when
 			// this server draws no Community group at all.
 			if (spec.delete) {
 				const home = communityOn ? isCommunity : isOverview
 				if (!home) continue
-			}
+			} else if (spec.community) {
+				// A community row belongs to the Community group by the group's own
+				// name, not by the keys of the rows it happens to hold.
+				if (!communityOn || !isCommunity) continue
+			} else if (!spec.match(keys)) continue
 			if (spec.community && !communityOn) continue
 			if (spec.section && !hasScreen(spec.section)) {
 				log('no screen for ' + spec.section + '; that row is left out')
 				continue
 			}
 			if (children.some(child => child.key === ROW_PREFIX + spec.id)) continue
-			if (spec.skipKeys && spec.skipKeys.some(key => has(keys, key))) continue
+			if (spec.skipKeys && spec.skipKeys.some(key => has(keys, key))) {
+				log('the app already has a row for ' + spec.section + '; ' + spec.label + ' is left out')
+				continue
+			}
 			const row = makeRow(Row, spec, IconComponent)
 			if (!row) continue
 			let at = children.length
@@ -448,7 +454,7 @@ function addToGroup(group, guildId) {
 	}
 	if (added === 0) return group
 	injected += added
-	if (isCommunity && communityOn) pendingPrompt = false
+
 	if (children.some(child => child.key === ROW_PREFIX + 'delete')) {
 		log('Delete Server at the bottom of ' + (isCommunity ? 'Community' : 'Overview'))
 	}
@@ -569,9 +575,8 @@ function scheduleReloadPrompt() {
 	pendingPrompt = true
 	try {
 		setTimeout(() => {
-			if (!pendingPrompt) return
 			pendingPrompt = false
-			log('the Community rows need a reload')
+			log('Community is on; asking for a reload')
 			toast('Reload the app to show the Community rows')
 		}, 1500)
 	} catch {

@@ -267,3 +267,17 @@ draws its Community group. If the rows have not turned up 1.5s after the change
 the app is still holding the group it built at start, so the plugin shows a
 toast: `Reload the app to show the Community rows`, and logs
 `the Community rows need a reload`.
+
+## 1.0.15 the community rows follow the group, not its row keys
+
+Community Overview and Server Insights are placed in the Community group by the
+group's own name, not by the keys of the rows it already holds - his build's
+Community group does not key its rows `community-overview`/`community-intro`, so
+the key match never fired and the two rows were skipped while Delete Server
+still landed there through the group name. Both rows need the COMMUNITY feature
+and a Community group to exist. A row the app already has is still skipped, and
+that is logged: `the app already has a row for <SECTION>; <label> is left out`.
+
+The reload prompt now fires whenever Community turns on, whether or not the rows
+turn up: `Community is on; asking for a reload` and a toast, 1.5s after the
+change. The live re-read stays.
