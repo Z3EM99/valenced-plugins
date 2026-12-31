@@ -6185,6 +6185,30 @@
         }
       }
     },
+    "com.z3em99.reload-test": {
+      "name": "Reload Test",
+      "description": "Asks for a reload at three moments: when it starts, when it is turned off, and when its settings page is opened.",
+      "author": "Z3EM_EGY",
+      "icon": "RetryIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.reload-test@1.0.0.zip",
+          "sha256": "95dc2ec9aba82ed8da3c7705186a743ccc01e65786b16965605397a6cfad2bb5",
+          "size": 3043,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.repo-post": {
       "name": "Repo Post",
       "description": "Keeps the plugin list in your own repository thread post up to date. When you publish a plugin, the post gets the new list with version numbers the next time Discord is open. Includes a preview, Update now and Restore.",
