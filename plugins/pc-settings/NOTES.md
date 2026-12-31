@@ -60,3 +60,21 @@ Discord's API. That is a separate plugin if it is ever wanted.
 ## Version
 
 1.0.0.
+
+## The shipped file's shape (1.0.1)
+
+1.0.0 shipped a module with `export default` and the client refused it:
+"export declaration must be at top level of module" while resolving the plugin
+options. The client evaluates a plugin script as a function body, so the shipped
+`index.js` must carry no export or import statement at all.
+
+`js/index.ts` is the source (`export default plugin({ ... })`).
+`build-pc-settings.mjs` turns it into the shipped file the way the CLI does:
+one IIFE, `(function(e){ ... e.default = plugin({ ... }); return e })({})`,
+whose completion value is the exports object. That is the same shape as the
+working plugins in the pool, e.g. com.z3em99.jump-to-date@1.0.1's index.js.
+
+The packaged index.js is that built file, and it is checked two ways before it
+ships: `new Function(code)` parses it as a function body (which is exactly what
+failed for 1.0.0), and `vm.runInThisContext(code)` evaluates it and gives back
+`{ default: plugin }`.
