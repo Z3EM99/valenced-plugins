@@ -26,8 +26,8 @@ import {
 	registerSettingsItem,
 } from '@valenced/discord/modules/settings'
 import { ReactNavigationNative } from '@valenced/externals/react-navigation'
-import { lookupModule } from '@valenced/modules/finders'
-import { withProps } from '@valenced/modules/finders/filters'
+import { getModules, lookupModule } from '@valenced/modules/finders'
+import { withName, withProps } from '@valenced/modules/finders/filters'
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { check, count, subscribe } from './flow'
@@ -305,16 +305,219 @@ function shape(item: Any): string {
 		.join(' ')
 }
 
-/** The app's settings config, as the app exposes it. */
-function appConfig(): Any | null {
-	try {
-		const module = lookupModule(withProps('SETTING_RENDERER_CONFIG')) as Any
-		const config = module?.SETTING_RENDERER_CONFIG
-		if (config && typeof config === 'object') return config
-	} catch (error) {
-		noteError('header: looking up the app settings config', error)
+/** The key names the config may be exported under. */
+const CONFIG_KEYS = ['SETTING_RENDERER_CONFIG', 'settingRendererConfig', 'SettingRendererConfig']
+
+/** The config on a module, its default, or its default's default. */
+function configOn(module: Any): Any | null {
+	for (const candidate of [module, module?.default, module?.default?.default]) {
+		if (!candidate || typeof candidate !== 'object') continue
+		for (const key of CONFIG_KEYS) {
+			try {
+				const value = candidate[key]
+				if (value && typeof value === 'object') return value
+			} catch {
+				// A getter that is not ready yet.
+			}
+		}
 	}
 	return null
+}
+
+/** Whether a value is an entry for the plugins list: titled Plugins and carrying a screen. */
+function looksLikePlugins(item: Any): boolean {
+	if (!item || typeof item !== 'object') return false
+	if (typeof item.screen?.getComponent !== 'function') return false
+	return /^plugins?$/i.test(titleOf(item).trim())
+}
+
+/** The config among a module's own exports, one level in. */
+function configInExports(exports: Any): Any | null {
+	if (!exports || typeof exports !== 'object') return null
+	const direct = configOn(exports)
+	if (direct) return direct
+	for (const value of Object.values(exports)) {
+		if (!value || typeof value !== 'object') continue
+		const nested = configOn(value)
+		if (nested) return nested
+		try {
+			if (Object.values(value as Any).some(looksLikePlugins)) return value
+		} catch {
+			// Not enumerable; leave it.
+		}
+	}
+	return null
+}
+
+/**
+ * The app's settings config, tried several ways, each attempt logged with what it found.
+ *
+ * The sweep at the end is the one that does not depend on knowing a name: it walks the
+ * modules the client has initialized and stops at the first export that holds an entry
+ * titled Plugins with a screen. Because a sweep can only see modules that are already
+ * initialized, the callback may arrive a moment later, so the caller is told to continue
+ * from inside it.
+ */
+function findConfig(apply: (config: Any, route: string) => void): void {
+	let settled = false
+	const settle = (config: Any, route: string) => {
+		if (settled) return
+		settled = true
+		apply(config, route)
+	}
+
+	// 0. the way Frosted Glass reaches the client: through the client's own namespace,
+	// with lookupModule(filter, { initialize, cached }) and the first match taken from the result.
+	try {
+		const namespace = (globalThis as Any)?.valenced?.modules?.finders
+		const filters = namespace?.filters
+		log(
+			namespace
+				? `header: route 0 Frosted Glass way -> finders reachable${filters ? ' with filters' : ' without filters'}`
+				: 'header: route 0 Frosted Glass way -> finders not reachable',
+		)
+		if (namespace && filters) {
+			for (const prop of CONFIG_KEYS) {
+				try {
+					const result = namespace.lookupModule(filters.withProps(prop), {
+						initialize: true,
+						cached: false,
+					})
+					const first = Array.isArray(result) ? result[0] : result
+					const config = configOn(first)
+					log(
+						`header: route 0 withProps("${prop}") -> ${config ? `${Object.keys(config).length} entries` : 'nothing'}`,
+					)
+					if (config) return settle(config, `Frosted Glass route, withProps("${prop}")`)
+				} catch (error) {
+					log(`header: route 0 withProps("${prop}") -> threw`)
+				}
+			}
+		}
+	} catch (error) {
+		log('header: route 0 Frosted Glass way -> threw')
+	}
+
+	// 1. by the prop the app itself looks for, in each spelling.
+	for (const prop of CONFIG_KEYS) {
+		try {
+			const result = (lookupModule as Any)(withProps(prop) as Any, {
+				initialize: true,
+				cached: false,
+			})
+			const module = Array.isArray(result) ? result[0] : result
+			const config = configOn(module)
+			log(`header: route 1 withProps("${prop}") -> ${config ? `${Object.keys(config).length} entries` : 'nothing'}`)
+			if (config) return settle(config, `withProps("${prop}")`)
+		} catch (error) {
+			log(`header: route 1 withProps("${prop}") -> threw`)
+		}
+	}
+
+	// 2. by the member's own name, and by an accessor of that name.
+	for (const name of [...CONFIG_KEYS, 'getSettingRendererConfig']) {
+		try {
+			const result = (lookupModule as Any)(withName(name) as Any, {
+				initialize: true,
+				cached: false,
+			})
+			const module = Array.isArray(result) ? result[0] : result
+			let config = configOn(module)
+			if (!config && typeof module?.[name] === 'function') {
+				try {
+					const value = module[name]()
+					if (value && typeof value === 'object') config = value
+				} catch {
+					// An accessor that needs its own module first.
+				}
+			}
+			log(`header: route 2 withName("${name}") -> ${config ? `${Object.keys(config).length} entries` : 'nothing'}`)
+			if (config) return settle(config, `withName("${name}")`)
+		} catch (error) {
+			log(`header: route 2 withName("${name}") -> threw`)
+		}
+	}
+
+	// 3. the sweep: any initialized module whose exports hold a Plugins entry.
+	let inspected = 0
+	try {
+		const unsubscribe = getModules(
+			withProps() as Any,
+			(exports: Any, id: Any) => {
+				inspected += 1
+				if (settled || stopped) return
+				const config = configInExports(exports)
+				if (config) {
+					log(`header: route 3 sweep -> ${Object.keys(config).length} entries in module ${String(id)} after ${inspected} modules`)
+					settle(config, `sweep (module ${String(id)})`)
+				}
+			},
+			{ max: 4000 } as Any,
+		)
+		log(`header: route 3 sweep -> started, watching up to 4000 modules`)
+		if (typeof unsubscribe === 'function') cleanupLater(unsubscribe)
+	} catch (error) {
+		log('header: route 3 sweep -> could not start')
+	}
+
+	// The sweep may already have found it, or the plugin may have stopped.
+	if (settled) return
+
+	// 4. through the app's own plugin internals, if it carries a settings accessor.
+	try {
+		const internal = (globalThis as Any)?.valenced?.hidden?.plugins?.internal
+		if (internal && typeof internal === 'object') {
+			const names = Object.keys(internal).filter(name => /setting|config|registry/i.test(name))
+			log(`header: route 4 app internals -> ${names.length ? names.join(',') : 'no settings accessor'}`)
+			for (const name of names) {
+				try {
+					const value = typeof internal[name] === 'function' ? internal[name]() : internal[name]
+					if (value && typeof value === 'object' && Object.values(value).some(looksLikePlugins)) {
+						log(`header: route 4 found the config at ${name}`)
+						return settle(value, `app internals ${name}`)
+					}
+				} catch {
+					// Not that one.
+				}
+			}
+		} else {
+			log('header: route 4 app internals -> not reachable')
+		}
+	} catch (error) {
+		log('header: route 4 app internals -> threw')
+	}
+
+	if (settled) return
+
+	// 5. through the plugin registry's own Valenced entry.
+	try {
+		const registry = live(sConfig) as Any
+		const entry = registry?.Valenced
+		const screen = entry?.screen
+		const module = typeof screen?.getComponent === 'function' ? screen.getComponent() : undefined
+		const config = configOn(module) ?? configInExports(module)
+		log(`header: route 5 through the Valenced entry -> ${config ? `${Object.keys(config).length} entries` : 'nothing'}`)
+		if (config) return settle(config, 'the Valenced entry')
+	} catch (error) {
+		log('header: route 5 through the Valenced entry -> threw')
+	}
+
+	if (settled) return
+
+	// Nothing worked: say what the plugin can actually call, and leave the app alone.
+	try {
+		const namespace = (globalThis as Any)?.valenced?.modules?.finders
+		const helpers = namespace ? Object.keys(namespace).join(',') : 'not reachable'
+		log(`header: no route found the app settings config; module helpers available: ${helpers}`)
+	} catch {
+		log('header: no route found the app settings config')
+	}
+}
+
+/** Unsubscribes a sweep when the plugin stops, without holding up the stop. */
+let lateCleanups: Array<() => void> = []
+function cleanupLater(fn: () => void): void {
+	lateCleanups.push(fn)
 }
 
 /** Adds the pill to the header of Settings > Plugins, once, and never rebuilds the app's button. */
@@ -323,6 +526,14 @@ export function addEntry(cleanup: (fn: () => unknown) => unknown): void {
 	cleanup(() => {
 		stopped = true
 		log('header: the plugin is stopping, putting the app back')
+		for (const off of lateCleanups) {
+			try {
+				off()
+			} catch {
+				// A sweep that had already ended.
+			}
+		}
+		lateCleanups = []
 		putBack()
 	})
 
@@ -336,84 +547,88 @@ export function addEntry(cleanup: (fn: () => unknown) => unknown): void {
 			return
 		}
 
-		let key = ''
-		let entry: Any
-		let screen: Any
-		try {
-			const config = appConfig()
-			if (!config) {
-				log('header: the app settings config is not reachable, so the header is left alone')
+		const apply = (config: Any, route: string) => {
+			if (stopped || taken) return
+			let key = ''
+			let entry: Any
+			let screen: Any
+			try {
+				const entries = Object.entries(config) as Array<[string, Any]>
+				log(`header: using the config from ${route}, ${entries.length} entries`)
+
+				const registry = live(sConfig) as Any
+				if (settings().registryDump) {
+					log(`header: listing ${Math.min(entries.length, 80)} of ${entries.length} entries`)
+					entries.slice(0, 80).forEach(([name, item], index) => {
+						log(
+							`header: entry[${index}] key=${name} type=${String(item?.type)} title=${titleOf(item)} ${shape(item)}`,
+						)
+					})
+				} else {
+					log('header: the config listing is off; switch "Log every settings page" on to see it')
+				}
+
+				const titled = entries.filter(([, item]) => /^plugins?$/i.test(titleOf(item).trim()))
+				log(`header: ${titled.length} entries are titled "${TITLE}"`)
+				for (const [name, item] of titled) {
+					log(`header: candidate key=${name} type=${String(item?.type)} title=${titleOf(item)} ${shape(item)}`)
+				}
+
+				const withScreen = titled.filter(([, item]) => typeof item?.screen?.getComponent === 'function')
+				const chosen = withScreen[0] ?? titled[0]
+				if (!chosen) {
+					log(`header: no entry titled "${TITLE}" in the app settings config, so the header is left alone`)
+					return
+				}
+				key = chosen[0]
+				entry = chosen[1]
+				log(`header: taking "${TITLE}" at ${key}`)
+
+				screen = entry.screen
+				if (!screen || typeof screen.getComponent !== 'function') {
+					log(`header: ${key} has no screen component, so the header is left alone`)
+					return
+				}
+				log(`header: the route is "${String(screen.route)}"`)
+				if (registry == null) log('header: the plugin registry is not reachable, registering anyway')
+			} catch (error) {
+				noteError('header: reading the app settings config', error)
 				return
 			}
-			const entries = Object.entries(config) as Array<[string, Any]>
-			log(`header: the app settings config is reachable, ${entries.length} entries`)
 
-			const registry = live(sConfig) as Any
-			if (settings().registryDump) {
-				log(`header: listing ${Math.min(entries.length, 80)} of ${entries.length} entries`)
-				entries.slice(0, 80).forEach(([name, item], index) => {
-					log(
-						`header: entry[${index}] key=${name} type=${String(item?.type)} title=${titleOf(item)} ${shape(item)}`,
-					)
-				})
-			} else {
-				log('header: the config listing is off; switch "Log every settings page" on to see it')
+			const replacement = {
+				...entry,
+				screen: { ...screen, getComponent: () => wrapScreen(screen) },
 			}
 
-			const titled = entries.filter(([, item]) => /^plugins?$/i.test(titleOf(item).trim()))
-			log(`header: ${titled.length} entries are titled "${TITLE}"`)
-			for (const [name, item] of titled) {
-				log(`header: candidate key=${name} type=${String(item?.type)} title=${titleOf(item)} ${shape(item)}`)
-			}
-
-			const withScreen = titled.filter(([, item]) => typeof item?.screen?.getComponent === 'function')
-			const chosen = withScreen[0] ?? titled[0]
-			if (!chosen) {
-				log(`header: no entry titled "${TITLE}" in the app settings config, so the header is left alone`)
+			try {
+				const registry = live(sConfig) as Any
+				const previous = registry ? registry[key] : undefined
+				const undo = registerSettingsItem(key, replacement)
+				taken = {
+					key,
+					previous,
+					undo: typeof undo === 'function' ? (undo as () => void) : () => {},
+				}
+				log(`header: ${key} now hands out the wrapped screen${previous ? ', over the entry the registry already had' : ''}`)
+			} catch (error) {
+				taken = null
+				noteError('header: registering the wrapped entry', error)
 				return
 			}
-			key = chosen[0]
-			entry = chosen[1]
-			log(`header: taking "${TITLE}" at ${key}`)
 
-			screen = entry.screen
-			if (!screen || typeof screen.getComponent !== 'function') {
-				log(`header: ${key} has no screen component, so the header is left alone`)
-				return
+			try {
+				refreshSettings()
+				log('header: settings refreshed, so the Plugins section is rebuilt with the wrapped screen')
+			} catch (error) {
+				noteError('header: refreshing the settings', error)
 			}
-			log(`header: the route is "${String(screen.route)}"`)
-			if (registry == null) log('header: the plugin registry is not reachable, registering anyway')
-		} catch (error) {
-			noteError('header: reading the app settings config', error)
-			return
-		}
-
-		const replacement = {
-			...entry,
-			screen: { ...screen, getComponent: () => wrapScreen(screen) },
 		}
 
 		try {
-			const registry = live(sConfig) as Any
-			const previous = registry ? registry[key] : undefined
-			const undo = registerSettingsItem(key, replacement)
-			taken = {
-				key,
-				previous,
-				undo: typeof undo === 'function' ? (undo as () => void) : () => {},
-			}
-			log(`header: ${key} now hands out the wrapped screen${previous ? ', over the app entry the registry already had' : ''}`)
+			findConfig(apply)
 		} catch (error) {
-			taken = null
-			noteError('header: registering the wrapped entry', error)
-			return
-		}
-
-		try {
-			refreshSettings()
-			log('header: settings refreshed, so the Plugins section is rebuilt with the wrapped screen')
-		} catch (error) {
-			noteError('header: refreshing the settings', error)
+			noteError('header: finding the app settings config', error)
 		}
 	}
 

@@ -24,7 +24,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.9 started')
+			log('Plugin Manager 1.0.10 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -37,9 +37,9 @@ export default plugin<{ jsonStorage: Settings }>({
 				log('start: the plugin started with the app, no reload needed')
 			}
 
-			log('start: adding the row to the Valenced page')
+			log('start: looking for the Plugins section header')
 			addEntry(cleanup)
-			log('start: the row step is done')
+			log('start: the header step is done')
 
 			if (settings().checkOnOpen) {
 				log('start: check on open is on, checking in a moment')
