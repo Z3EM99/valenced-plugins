@@ -6,12 +6,13 @@
  * says so through the app's own toast, and the rest of the plugin work done where you are,
  * without a reload for anything that can be done without one.
  *
- * The button over the Plugins page comes from a copy of that page's settings entry, registered
- * into the plugin registry under the same key; the app's own entry is never touched, nothing is
- * initialized early, and the settings UI is never refreshed by force.
+ * Our page comes from a row of our own in Settings, next to the app's Plugins row, done the way
+ * the plugins that already work on this client do it: register a key of our own, add it to the
+ * Valenced section, refresh. Nothing the app registered is read, copied, patched or wrapped.
  */
 import { AUTO_CHECK_DELAY_MS, autoCheck } from './auto'
-import { addEntry } from './entry'
+import { bindPluginSettings } from './page'
+import { addRow } from './register'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
 import { bind, DEFAULTS, settings } from './store'
@@ -22,13 +23,13 @@ export default plugin<{ jsonStorage: Settings }>({
 		load: true,
 		default: DEFAULTS,
 	},
-	start({ cleanup, jsonStorage, plugin }) {
+	start({ cleanup, jsonStorage, plugin, pluginSettings }) {
 		// Nothing in start may throw: a plugin that throws here is written off by the app.
 		try {
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.18 started')
+			log('Plugin Manager 1.0.19 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -41,9 +42,13 @@ export default plugin<{ jsonStorage: Settings }>({
 				log('start: the plugin started with the app, no reload needed')
 			}
 
-			log('start: registering the pill over the Plugins page')
-			addEntry(cleanup)
-			log('start: the pill step is done')
+			// The app's own Plugins page component, kept for the page we register ourselves.
+			bindPluginSettings(pluginSettings)
+			cleanup(() => bindPluginSettings(null))
+
+			log('start: adding the Plugins & Updates row to Settings')
+			addRow(cleanup)
+			log('start: the row step is done')
 
 			if (settings().autoCheck) {
 				// Nothing on screen while it works; the toast is the only thing it draws.
