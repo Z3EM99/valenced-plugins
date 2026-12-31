@@ -13,12 +13,12 @@ export interface Settings {
 	reloadAfterUpdate: boolean
 	/** Ask once before that reload. */
 	askBeforeReload: boolean
-	/** A row that opens Recovery Options. */
-	recovery: boolean
 	/** A row that installs a plugin ZIP from the phone. */
 	installFile: boolean
 	/** A row that removes an installed plugin. */
 	removePlugin: boolean
+	/** Writes every settings page the app has into the log, one line each. */
+	registryDump: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -27,9 +27,9 @@ export const DEFAULTS: Settings = {
 	checkOnOpen: false,
 	reloadAfterUpdate: true,
 	askBeforeReload: true,
-	recovery: true,
 	installFile: true,
 	removePlugin: true,
+	registryDump: false,
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

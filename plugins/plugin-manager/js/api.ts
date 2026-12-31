@@ -131,15 +131,6 @@ export function installFromFile(): void {
 	}
 }
 
-/** The native Recovery Options dialog: Reload, and Enter Recovery Mode. */
-export function openRecovery(): void {
-	try {
-		callNativeMethodSync('valenced.showRecoveryAlert', [])
-	} catch {
-		// Nothing to open on this build.
-	}
-}
-
 /** Restarts the app, which is the only way new plugin code can start running. */
 export function reload(): void {
 	try {

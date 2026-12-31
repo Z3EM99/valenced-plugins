@@ -52,16 +52,16 @@ const SWITCHES: Array<{
 		icon: ['CircleQuestionIcon', 'CircleInformationIcon', 'RetryIcon'],
 	},
 	{
-		key: 'recovery',
-		title: 'Recovery shortcut',
-		description: 'A row that opens Recovery Options in one tap.',
-		icon: ['ShieldIcon', 'LockIcon', 'RetryIcon'],
-	},
-	{
 		key: 'installFile',
 		title: 'Install from file',
 		description: 'A row that installs a plugin ZIP from the phone.',
 		icon: ['PlusIcon', 'PlusLargeIcon', 'DownloadIcon'],
+	},
+	{
+		key: 'registryDump',
+		title: 'Log every settings page',
+		description: 'Writes the app\'s whole settings registry into the log, one line each.',
+		icon: ['ListBulletsIcon', 'RetryIcon'],
 	},
 	{
 		key: 'removePlugin',

@@ -28,17 +28,24 @@ import {
 	registerSettingsItem,
 } from '@valenced/discord/modules/settings'
 import { lookupModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
-import { createElement, useEffect, useRef, useState } from 'react'
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { check, count, subscribe } from './flow'
 import { live } from './live'
 import { log, noteError } from './log'
-import { useSettings } from './store'
+import { settings, useSettings } from './store'
 
 type Any = Record<string, any>
 
-/** The name the app gives the plugins list, used as the first thing to look for. */
+/** The app's own page that lists every plugin: its key, and the name it is registered under. */
+const LIST_KEY = 'Valenced'
+const LIST_ROUTE = 'Valenced'
+/** The name an older build may use for the same page. */
 const SETTING_KEY = 'ValencedPlugins'
+/** This plugin's own settings page, which must never be mistaken for the list. */
+const OWN_ID = 'com.z3em99.plugin-manager'
+/** Marks the options this plugin sets itself, so they are never wrapped again. */
+const OWN_OPTIONS = 'com.z3em99.plugin-manager.headerRight'
 const SCREEN = 'plugins/start/settings.plugins/screens/ValencedPluginsSettingScreen.tsx'
 
 /** The app's own item, kept while it is out of the registry. Null when nothing is taken. */
@@ -99,6 +106,8 @@ function withPill(options: Any): Any {
 	if (!options || typeof options !== 'object' || !('headerRight' in options)) {
 		return options
 	}
+	// Our own header options, added when the app sets none: never wrapped around themselves.
+	if (options[OWN_OPTIONS]) return options
 	const app = options.headerRight
 	const kind =
 		app == null ? 'nothing' : typeof app === 'function' ? 'function' : 'element'
@@ -157,6 +166,7 @@ function makeScreen(Original: any) {
 		const nav = (ReactNavigationNative as Any)?.useNavigation?.()
 		const installed = useRef<Any>(null)
 		const restore = useRef<(() => void) | null>(null)
+		const seen = useRef(0)
 
 		if (!said.screen) {
 			said.screen = true
@@ -173,10 +183,12 @@ function makeScreen(Original: any) {
 			restore.current?.()
 			try {
 				const original = nav.setOptions
-				const patched = (options: Any) =>
-					typeof options === 'function'
+				const patched = (options: Any) => {
+					seen.current += 1
+					return typeof options === 'function'
 						? original.call(nav, options)
 						: original.call(nav, withPill(options))
+				}
 				nav.setOptions = patched
 				installed.current = nav
 				restore.current = () => {
@@ -189,6 +201,22 @@ function makeScreen(Original: any) {
 		} else if (nav && installed.current !== nav) {
 			log('header: this navigation object has no setOptions, so the header is left alone')
 		}
+
+		// Runs after the screen's own layout effect, so an app that sets a header has done it by now.
+		useLayoutEffect(() => {
+			if (!nav || typeof nav.setOptions !== 'function') return
+			if (seen.current > 0) return
+			try {
+				log('header: the app sets no header button here, so the pill is added on its own')
+				nav.setOptions({
+					headerRight: (props: Any) =>
+						createElement(HeaderRight, { app: null, appProps: props }),
+					[OWN_OPTIONS]: true,
+				})
+			} catch (error) {
+				noteError('header: adding the pill on its own', error)
+			}
+		}, [nav])
 
 		useEffect(
 			() => () => {
@@ -252,41 +280,60 @@ function describe(key: string, item: Any): string {
 }
 
 /** Anything that names a page other than the plugins list itself. */
-const NOT_THE_LIST = /advanced|browse|update|search|setting|theme|repositor/i
+const NOT_THE_LIST = /advanced|browse|update|search|setting|theme|repositor|license|discord|reload|developer|version/i
 
-/** The plugins list item, found by its own names rather than by a key this build may not use. */
+/** The plugins list item, found by the app's own names rather than by a key this build may not use. */
 function findPluginsItem(
 	registry: Any,
 ): { key: string; item: Any; how: string; candidates: string[] } | null {
-	const keys = Object.keys(registry)
-	const entries = keys
+	const entries = Object.keys(registry)
 		.map(key => ({ key, item: registry[key] as Any }))
 		.filter(entry => entry.item && typeof entry.item === 'object')
+
+	/** This plugin's own settings page looks like the list in every way except that it is ours. */
+	const isOurs = (entry: { key: string; item: Any }) =>
+		entry.key === OWN_ID || fieldsOf(entry.key, entry.item).some(([, value]) => value === OWN_ID)
+
+	const withoutOurs = (list: Array<{ key: string; item: Any }>) => {
+		const kept: Array<{ key: string; item: Any }> = []
+		for (const entry of list) {
+			if (isOurs(entry)) {
+				log(`header: leaving out ${entry.key}, that is this plugin's own settings page`)
+				continue
+			}
+			kept.push(entry)
+		}
+		return kept
+	}
 
 	const pick = (
 		list: Array<{ key: string; item: Any }>,
 		how: string,
 	): { key: string; item: Any; how: string; candidates: string[] } | null => {
-		if (!list.length) return null
-		const names = list.map(entry => describe(entry.key, entry.item))
-		if (list.length > 1) {
-			log(`header: ${list.length} items match ${how}, taking the first:`)
+		const kept = withoutOurs(list)
+		if (!kept.length) return null
+		const names = kept.map(entry => describe(entry.key, entry.item))
+		if (kept.length > 1) {
+			log(`header: ${kept.length} items match ${how}, taking the first:`)
 			for (const name of names) log(`header: candidate ${name}`)
 		}
-		return { ...list[0], how, candidates: names }
+		return { ...kept[0], how, candidates: names }
 	}
 
-	// The route name is the app's own, and it is what the screen is registered under.
 	return (
 		pick(
-			entries.filter(entry => entry.item?.screen?.route === 'Valenced Plugins'),
-			'screen.route is "Valenced Plugins"',
+			entries.filter(entry => entry.key === LIST_KEY && entry.item?.type === 'route'),
+			`key is "${LIST_KEY}" and it is a route`,
+		) ??
+		pick(
+			entries.filter(entry => entry.item?.screen?.route === LIST_ROUTE),
+			`screen.route is "${LIST_ROUTE}"`,
 		) ??
 		pick(
 			entries.filter(entry =>
 				fieldsOf(entry.key, entry.item).some(([, value]) => value === SETTING_KEY),
 			),
-			'a field equal to "ValencedPlugins"',
+			`a field equal to "${SETTING_KEY}"`,
 		) ??
 		pick(
 			entries.filter(entry =>
@@ -300,10 +347,6 @@ function findPluginsItem(
 				!fieldsOf(entry.key, entry.item).some(([, value]) => NOT_THE_LIST.test(value)),
 			),
 			'/plugin/i, leaving out the other plugin pages',
-		) ??
-		pick(
-			entries.filter(entry => entry.item?.type === 'plugins'),
-			'type is "plugins"',
 		)
 	)
 }
@@ -393,17 +436,22 @@ export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
 			const keys = Object.keys(registry)
 			log(`header: the settings registry is reachable, ${keys.length} items`)
 
-			// The whole registry, one line each, so the real names can be read off a log.
-			const shown = keys.slice(0, 80)
-			shown.forEach((name, index) => {
-				try {
-					log(`header: registry[${index}] ${describe(name, registry[name])}`)
-				} catch (error) {
-					noteError(`header: registry[${index}] ${name}`, error)
+			// The whole registry, one line each, only when the setting asks for it.
+			if (settings().registryDump) {
+				const shown = keys.slice(0, 80)
+				log(`header: listing ${shown.length} of ${keys.length} settings pages`)
+				shown.forEach((name, index) => {
+					try {
+						log(`header: registry[${index}] ${describe(name, registry[name])}`)
+					} catch (error) {
+						noteError(`header: registry[${index}] ${name}`, error)
+					}
+				})
+				if (keys.length > shown.length) {
+					log(`header: ${keys.length} items in all, only the first ${shown.length} are listed`)
 				}
-			})
-			if (keys.length > shown.length) {
-				log(`header: ${keys.length} items in all, only the first ${shown.length} are listed`)
+			} else {
+				log('header: the registry listing is off; switch "Log every settings page" on to see it')
 			}
 
 			const found = findPluginsItem(registry)
