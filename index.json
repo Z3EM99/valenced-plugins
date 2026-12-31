@@ -5781,6 +5781,30 @@
         }
       }
     },
+    "com.z3em99.pc-settings": {
+      "name": "PC Settings",
+      "description": "Puts the server settings pages the mobile app leaves out into the categories they belong to: Soundboard, Access, App Directory, Onboarding, Community Overview, Server Insights and Delete Server.",
+      "author": "Z3EM_EGY",
+      "icon": "SettingsIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.pc-settings@1.0.0.zip",
+          "sha256": "0443bb5096bf161509c21ffcaa9a0d557728716750d70caa95dcb3fc12bb9bed",
+          "size": 4850,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.phoenix": {
       "name": "Phoenix",
       "description": "Download Discord's Phoenix app and open it from Valenced. Phoenix runs without plugins, and in 99% of cases it will not get your account banned.",
