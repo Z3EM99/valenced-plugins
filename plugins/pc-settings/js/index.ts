@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.6'
+const VERSION = '1.0.7'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -458,51 +458,6 @@ function maybeInject(element) {
 	return addToGroup(element, currentGuildId())
 }
 
-/**
- * The landing's render only hands back the landing element, not the rows it
- * draws, so the rows are added where they are made: at the JSX runtime.
- */
-function hookRuntime(cleanup) {
-	const v = V()
-	if (!v) return
-	let target = null
-	try {
-		const found = v.modules.finders.lookupModule(v.modules.finders.filters.withProps('jsx', 'jsxs'))
-		target = (found && found[0]) || v.react.ReactJSXRuntime
-	} catch {
-		target = v.react.ReactJSXRuntime
-	}
-	if (!target) {
-		log('jsx runtime not found')
-		return
-	}
-	for (const key of ['jsx', 'jsxs']) {
-		try {
-			if (typeof target[key] !== 'function') continue
-			cleanup(
-				v.patcher.after(target, key, element => {
-					let out = element
-					try {
-						out = maybeInject(out)
-					} catch (error) {
-						noteError('rows ' + key, error)
-						out = element
-					}
-					try {
-						out = maybeAddDeleteGroup(out)
-					} catch (error) {
-						noteError('delete row ' + key, error)
-					}
-					return out
-				}),
-			)
-			log('hooked the jsx runtime (' + key + ')')
-		} catch (error) {
-			noteError('hooking ' + key, error)
-		}
-	}
-}
-
 /** A group is an element whose children are all rows. */
 function isGroupElement(node) {
 	try {
@@ -514,10 +469,7 @@ function isGroupElement(node) {
 	}
 }
 
-/**
- * Delete Server goes below every group, on its own. This runs as its own hook
- * so that a failure here can never stop the rows above from being added.
- */
+/** Delete Server goes below every group, on its own. */
 function maybeAddDeleteGroup(element) {
 	try {
 		if (!settingsOpen()) return element
@@ -552,6 +504,102 @@ function maybeAddDeleteGroup(element) {
 	}
 }
 
+/** The name of an element's type, for the log. */
+function typeNameOf(node) {
+	try {
+		if (!node || typeof node !== 'object') return String(node)
+		const type = node.type
+		if (typeof type === 'string') return type
+		if (typeof type === 'function') return type.displayName || type.name || 'anonymous'
+		if (type && typeof type === 'object') return 'memo/object'
+		return String(type)
+	} catch {
+		return 'unknown'
+	}
+}
+
+let probeCount = 0
+const touched = new WeakSet()
+
+/** What the jsx hook is actually seeing while settings are open. */
+function probe(element) {
+	try {
+		if (!settingsOpen()) return
+		if (probeCount >= 20) return
+		probeCount += 1
+		const kids = childrenOf(element)
+		const labelled = kids.filter(child => child && typeof child === 'object' && child.props && typeof child.props.label === 'string').length
+		const first = kids.length > 0 ? typeNameOf(kids[0]) : 'none'
+		log('probe ' + probeCount + ': type=' + typeNameOf(element) + ' kids=' + kids.length + ' labelled=' + labelled + ' first=' + first)
+	} catch (error) {
+		noteError('probe', error)
+	}
+}
+
+/**
+ * The landing's render only hands back the landing element, not the rows it
+ * draws, so the rows are added where they are made: at the JSX runtime.
+ */
+function hookRuntime(cleanup) {
+	const v = V()
+	if (!v) return
+	let found = null
+	try {
+		const result = v.modules.finders.lookupModule(v.modules.finders.filters.withProps('jsx', 'jsxs'))
+		found = result && result[0]
+	} catch {
+		found = null
+	}
+	const runtime = v.react.ReactJSXRuntime
+	const targets = []
+	if (found) {
+		targets.push({ target: found, how: 'finder' })
+	}
+	if (runtime && runtime !== found) {
+		targets.push({ target: runtime, how: 'react runtime' })
+	}
+	if (targets.length === 0) {
+		log('jsx target: none found')
+		return
+	}
+
+	for (const entry of targets) {
+		const target = entry.target
+		const ctor = target && target.constructor ? target.constructor.name : 'none'
+		const same = target === runtime
+		log('jsx target: ' + entry.how + ' (constructor=' + ctor + ', isReactRuntime=' + same + ')')
+		for (const key of ['jsx', 'jsxs']) {
+			try {
+				if (typeof target[key] !== 'function') continue
+				cleanup(
+					v.patcher.after(target, key, element => {
+						if (element && typeof element === 'object') {
+							if (touched.has(element)) return element
+							touched.add(element)
+						}
+						probe(element)
+						let out = element
+						try {
+							out = maybeInject(out)
+						} catch (error) {
+							noteError('rows ' + key, error)
+							out = element
+						}
+						try {
+							out = maybeAddDeleteGroup(out)
+						} catch (error) {
+							noteError('delete row ' + key, error)
+						}
+						return out
+					}),
+				)
+				log('hooked the jsx runtime (' + key + ') via ' + entry.how)
+			} catch (error) {
+				noteError('hooking ' + key + ' via ' + entry.how, error)
+			}
+		}
+	}
+}
 
 let modalHooked = false
 

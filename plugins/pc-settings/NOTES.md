@@ -172,3 +172,19 @@ Hooks in the plugin, and what each does:
 - jsx / jsxs (one patch each): rows into their groups, then Delete Server last.
 - GuildSettingsModal.default: logging and wrapping the landing screen (no injection).
 - GuildSettingsModalLanding.default: the fallback path, separate module.
+
+## 1.0.7 diagnostic
+
+1.0.6 logged one hook per key and added nothing, so the patch may not be landing
+on the function the app calls. 1.0.7 logs the target and what the hook sees:
+
+- `jsx target: finder (constructor=..., isReactRuntime=...)` or
+  `jsx target: react runtime (...)` - which object was chosen and how.
+- `hooked the jsx runtime (jsx) via <how>` - one per target per key.
+- `probe N: type=... kids=N labelled=N first=...` for the first 20 jsx/jsxs
+  calls while a server's settings are open - whether groups are being seen at
+  all, and what shape they have.
+
+Both targets are patched when the finder result is not the React runtime, and a
+WeakSet makes sure an element is only ever injected once, so patching both
+cannot double the rows.
