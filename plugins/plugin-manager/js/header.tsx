@@ -37,12 +37,12 @@ import { useSettings } from './store'
 
 type Any = Record<string, any>
 
-/** The plugins list, as the app registers it. */
+/** The name the app gives the plugins list, used as the first thing to look for. */
 const SETTING_KEY = 'ValencedPlugins'
 const SCREEN = 'plugins/start/settings.plugins/screens/ValencedPluginsSettingScreen.tsx'
 
 /** The app's own item, kept while it is out of the registry. Null when nothing is taken. */
-let taken: Any | null = null
+let taken: { key: string; item: Any } | null = null
 /** Set when the plugin stops, so a late settings load cannot change the app after that. */
 let stopped = false
 /** The screen component already wrapped, so a rebuild does not remount the screen. */
@@ -211,6 +211,103 @@ function makeScreen(Original: any) {
 	return WithPill
 }
 
+/**
+ * Every string the item offers, including its registry key and its screen's own fields.
+ * These are what the matching looks at.
+ */
+function fieldsOf(key: string, item: Any): Array<[string, string]> {
+	const out: Array<[string, string]> = [['key', key]]
+	for (const [name, value] of Object.entries(item ?? {})) {
+		if (typeof value === 'string') out.push([name, value])
+	}
+	const screen = item?.screen
+	if (screen && typeof screen === 'object') {
+		for (const [name, value] of Object.entries(screen)) {
+			if (typeof value === 'string') out.push([`screen.${name}`, value])
+		}
+	}
+	return out
+}
+
+/**
+ * One line about an item, for the dump: its key, type, title, route and its other string
+ * fields, so the item can still be recognised when its title is a hook that cannot be called
+ * outside a render.
+ */
+function describe(key: string, item: Any): string {
+	const type = typeof item?.type === 'string' ? item.type : '?'
+	let title = '?'
+	try {
+		title = typeof item?.useTitle === 'function' ? String(item.useTitle()) : '?'
+	} catch {
+		title = '(hook)'
+	}
+	const route = typeof item?.screen?.route === 'string' ? item.screen.route : '?'
+	const extra = fieldsOf(key, item)
+		.filter(([name, value]) => !['key', 'type', 'screen.route'].includes(name) && value !== title && value !== route)
+		.slice(0, 4)
+		.map(([name, value]) => `${name}=${value}`)
+		.join(' ')
+	return `key=${key} type=${type} title=${title} route=${route}${extra ? ` ${extra}` : ''}`
+}
+
+/** Anything that names a page other than the plugins list itself. */
+const NOT_THE_LIST = /advanced|browse|update|search|setting|theme|repositor/i
+
+/** The plugins list item, found by its own names rather than by a key this build may not use. */
+function findPluginsItem(
+	registry: Any,
+): { key: string; item: Any; how: string; candidates: string[] } | null {
+	const keys = Object.keys(registry)
+	const entries = keys
+		.map(key => ({ key, item: registry[key] as Any }))
+		.filter(entry => entry.item && typeof entry.item === 'object')
+
+	const pick = (
+		list: Array<{ key: string; item: Any }>,
+		how: string,
+	): { key: string; item: Any; how: string; candidates: string[] } | null => {
+		if (!list.length) return null
+		const names = list.map(entry => describe(entry.key, entry.item))
+		if (list.length > 1) {
+			log(`header: ${list.length} items match ${how}, taking the first:`)
+			for (const name of names) log(`header: candidate ${name}`)
+		}
+		return { ...list[0], how, candidates: names }
+	}
+
+	// The route name is the app's own, and it is what the screen is registered under.
+	return (
+		pick(
+			entries.filter(entry => entry.item?.screen?.route === 'Valenced Plugins'),
+			'screen.route is "Valenced Plugins"',
+		) ??
+		pick(
+			entries.filter(entry =>
+				fieldsOf(entry.key, entry.item).some(([, value]) => value === SETTING_KEY),
+			),
+			'a field equal to "ValencedPlugins"',
+		) ??
+		pick(
+			entries.filter(entry =>
+				fieldsOf(entry.key, entry.item).some(([, value]) => /plugins?\s*list/i.test(value)),
+			),
+			'/plugins? list/i',
+		) ??
+		pick(
+			entries.filter(entry =>
+				fieldsOf(entry.key, entry.item).some(([, value]) => /plugin/i.test(value)) &&
+				!fieldsOf(entry.key, entry.item).some(([, value]) => NOT_THE_LIST.test(value)),
+			),
+			'/plugin/i, leaving out the other plugin pages',
+		) ??
+		pick(
+			entries.filter(entry => entry.item?.type === 'plugins'),
+			'type is "plugins"',
+		)
+	)
+}
+
 /** The app's screen component, wrapped once and kept, so a rebuild does not remount it. */
 function wrapScreen(screen: Any): any {
 	let original: any
@@ -235,11 +332,11 @@ function putBack(): void {
 		log('header: nothing was taken, so there is nothing to put back')
 		return
 	}
-	const item = taken
+	const { key, item } = taken
 	taken = null
 	try {
-		registerSettingsItem(SETTING_KEY, item)
-		log("header: the app's own plugins list item is back")
+		registerSettingsItem(key, item)
+		log(`header: the app's own item is back at ${key}`)
 	} catch (error) {
 		noteError('header: putting the item back', error)
 	}
@@ -283,6 +380,7 @@ export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
 		}
 
 		// Nothing below writes to the app until every piece has been found.
+		let key: string
 		let item: Any
 		let screen: Any
 		try {
@@ -292,18 +390,34 @@ export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
 				log('header: the app settings registry is not reachable, so the header is left alone')
 				return
 			}
-			log(`header: the settings registry is reachable, ${Object.keys(registry).length} items`)
+			const keys = Object.keys(registry)
+			log(`header: the settings registry is reachable, ${keys.length} items`)
 
-			item = registry[SETTING_KEY] as Any
-			if (!item) {
-				log(`header: there is no "${SETTING_KEY}" item in the registry, so the header is left alone`)
+			// The whole registry, one line each, so the real names can be read off a log.
+			const shown = keys.slice(0, 80)
+			shown.forEach((name, index) => {
+				try {
+					log(`header: registry[${index}] ${describe(name, registry[name])}`)
+				} catch (error) {
+					noteError(`header: registry[${index}] ${name}`, error)
+				}
+			})
+			if (keys.length > shown.length) {
+				log(`header: ${keys.length} items in all, only the first ${shown.length} are listed`)
+			}
+
+			const found = findPluginsItem(registry)
+			if (!found) {
+				log('header: no item in the registry looks like the plugins list, so the header is left alone')
 				return
 			}
-			log(`header: the plugins list item is there, keys: ${Object.keys(item).join(',')}`)
+			key = found.key
+			item = found.item
+			log(`header: the plugins list item is ${key}, matched by ${found.how}`)
 
 			screen = item.screen
 			if (!screen || typeof screen.getComponent !== 'function') {
-				log('header: the plugins list item has no screen component, so the header is left alone')
+				log(`header: ${key} has no screen component, so the header is left alone`)
 				return
 			}
 			log(`header: the plugins list route is "${String(screen.route)}"`)
@@ -318,9 +432,9 @@ export function patchHeader(cleanup: (fn: () => unknown) => unknown): void {
 		}
 
 		try {
-			taken = item
-			registerSettingsItem(SETTING_KEY, replacement)
-			log('header: the plugins list item now hands out the wrapped screen')
+			taken = { key, item }
+			registerSettingsItem(key, replacement)
+			log(`header: ${key} now hands out the wrapped screen`)
 		} catch (error) {
 			taken = null
 			noteError('header: taking the plugins list item', error)
