@@ -44,6 +44,10 @@ export interface Settings {
 	panelHeight: number
 	msgSize: number
 	nameSize: number
+	/** How big a sticker tile is in the picker, in dp. Its own number, apart from the emojis. */
+	stickerSize: number
+	/** How big an emoji tile is in the picker, in dp. */
+	emojiSize: number
 	gap: number
 	sendColor: string
 	sendText: string
@@ -88,6 +92,8 @@ export const DEFAULTS: Settings = {
 	panelHeight: 380,
 	msgSize: 13,
 	nameSize: 11,
+	stickerSize: 34,
+	emojiSize: 34,
 	gap: 6,
 	sendColor: '#5865f2',
 	sendText: '#ffffff',

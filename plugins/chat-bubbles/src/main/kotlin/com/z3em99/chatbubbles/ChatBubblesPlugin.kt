@@ -1,4 +1,4 @@
-@file:JvmName("StickerTestPlugin")
+@file:JvmName("ChatBubblesPlugin")
 
 package com.z3em99.chatbubbles
 
@@ -74,14 +74,25 @@ import org.json.JSONObject
  * Nothing here throws into Discord: every window call is caught and logged.
  */
 
-private const val TAG = "StickerTest"
+private const val TAG = "FloatingBubbles"
 private const val ID = "com.z3em99.chat-bubbles"
 private const val BUBBLE_DP = 56f
 private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
 
-/** How many tiles the picker puts on one line. */
-private const val PICKER_COLUMNS = 6
+/**
+ * The picker's tile size, in dp: what the two sliders set, and the size the grid ships at.
+ *
+ * A tile is as tall as this and takes an equal share of the width, so the picture inside it grows
+ * with the number; the default is the size the grid has always been drawn at, so a slider nobody
+ * has touched changes nothing.
+ */
+private const val TILE_DEFAULT_DP = 34
+private const val TILE_MIN_DP = 24
+private const val TILE_MAX_DP = 64
+
+/** How many methods the bridge carries, for the line that says the bridge is complete. */
+private const val BRIDGE_METHODS = 24
 
 /**
  * How long the picker's lists are reused before the script is asked again.
@@ -131,70 +142,104 @@ private fun readAll(stream: java.io.InputStream, limit: Int): ByteArray {
  */
 private const val SCRIPT_SILENCE_MS = 90_000L
 
-val stickerTest = plugin {
+/**
+ * A bridge method that cannot take the client down.
+ *
+ * The host calls these on React Native's own message thread, where a throw out of a Kotlin method
+ * arrives as a native crash rather than a rejected promise. Every handler goes through this: a throw
+ * becomes one line in the log, naming the method and the exception, and the call answers null.
+ */
+private fun safe(name: String, run: (List<Any?>) -> Any?): (List<Any?>) -> Any? = { args ->
+    try {
+        run(args)
+    } catch (error: Throwable) {
+        try {
+            Overlay.note("native $name threw ${error.javaClass.simpleName}: ${error.message}")
+        } catch (ignored: Throwable) {
+            // A log line is never worth a second throw.
+        }
+        null
+    }
+}
+
+val chatBubbles = plugin {
     start {
-        Overlay.start(this)
-        registerNativeMethod("$ID.state") { args -> Overlay.snapshot() }
-        registerNativeMethod("$ID.setEnabled") { args -> Overlay.setEnabled(args.firstOrNull() == true) }
-        registerNativeMethod("$ID.showBubble") { args -> Overlay.showBubble() }
-        registerNativeMethod("$ID.openColorWheel") { args ->
+        // The bridge first, the overlay after: every one of these has to be on the bridge before the
+        // script can call it. When a call arrived before its method was registered, the client's own
+        // hooker answered with "Native bridge method not registered" - an Error thrown on React
+        // Native's message thread, which is a crash, not a refused promise. And when the start below
+        // threw before the registrations ran, the bridge stayed empty for the whole session.
+        registerNativeMethod("$ID.state", safe("state") { args -> Overlay.snapshot() })
+        registerNativeMethod("$ID.setEnabled", safe("setEnabled") { args -> Overlay.setEnabled(args.firstOrNull() == true) })
+        registerNativeMethod("$ID.showBubble", safe("showBubble") { args -> Overlay.showBubble() })
+        registerNativeMethod("$ID.openColorWheel", safe("openColorWheel") { args ->
             Overlay.openColorWheel(
                 args.getOrNull(0) as? String,
                 args.getOrNull(1) as? String,
                 (args.getOrNull(2) as? Number)?.toInt() ?: 50,
             )
             null
-        }
-        registerNativeMethod("$ID.takeColor") { args -> Overlay.takeColor() }
+        })
+        registerNativeMethod("$ID.takeColor", safe("takeColor") { args -> Overlay.takeColor() })
         // Whether the wheel is still on screen, so the settings page stops waiting after a cancel
         // without being handed a colour it did not pick.
-        registerNativeMethod("$ID.colorWheelOpen") { args -> Overlay.colorWheelOpen() }
+        registerNativeMethod("$ID.colorWheelOpen", safe("colorWheelOpen") { args -> Overlay.colorWheelOpen() })
         // Where the slider was left when the last colour was taken, so a colour reopens at its own
         // brightness instead of at the default.
-        registerNativeMethod("$ID.takeColorDarkness") { args -> Overlay.takeColorDarkness() }
-        registerNativeMethod("$ID.openOverlaySettings") { args ->
+        registerNativeMethod("$ID.takeColorDarkness", safe("takeColorDarkness") { args -> Overlay.takeColorDarkness() })
+        registerNativeMethod("$ID.openOverlaySettings", safe("openOverlaySettings") { args ->
             Overlay.openOverlaySettings()
             null
-        }
-        registerNativeMethod("$ID.log") { args -> Overlay.logText() }
-        registerNativeMethod("$ID.clearLog") { args ->
+        })
+        registerNativeMethod("$ID.log", safe("log") { args -> Overlay.logText() })
+        registerNativeMethod("$ID.clearLog", safe("clearLog") { args ->
             Overlay.clearLog()
             null
-        }
-        registerNativeMethod("$ID.permission") { args -> Overlay.permissionOnly() }
-        registerNativeMethod("$ID.pushChat") { args -> Overlay.pushChat(args.firstOrNull() as? String) }
-        registerNativeMethod("$ID.takeSend") { args -> Overlay.takePendingSend() }
+        })
+        registerNativeMethod("$ID.permission", safe("permission") { args -> Overlay.permissionOnly() })
+        registerNativeMethod("$ID.pushChat", safe("pushChat") { args -> Overlay.pushChat(args.firstOrNull() as? String) })
+        registerNativeMethod("$ID.takeSend", safe("takeSend") { args -> Overlay.takePendingSend() })
 
         // A picker tap, as a record: the link to send, the emoji markup, and the sticker id when a
         // sticker was tapped. The script tries the real send first when the setting asks for it.
-        registerNativeMethod("$ID.takeExpression") { args -> Overlay.takePendingExpression() }
-        registerNativeMethod("$ID.setOptions") { args -> Overlay.setOptions(args.firstOrNull() as? String) }
-        registerNativeMethod("$ID.takeHideRequest") { args -> Overlay.takeHideRequest() }
-        registerNativeMethod("$ID.setDms") { args -> Overlay.setDms(args.firstOrNull() as? String) }
-        registerNativeMethod("$ID.takePickedChannel") { args -> Overlay.takePickedChannel() }
-        registerNativeMethod("$ID.setPanelNote") { args ->
+        registerNativeMethod("$ID.takeExpression", safe("takeExpression") { args -> Overlay.takePendingExpression() })
+        registerNativeMethod("$ID.setOptions", safe("setOptions") { args -> Overlay.setOptions(args.firstOrNull() as? String) })
+        registerNativeMethod("$ID.takeHideRequest", safe("takeHideRequest") { args -> Overlay.takeHideRequest() })
+        registerNativeMethod("$ID.setDms", safe("setDms") { args -> Overlay.setDms(args.firstOrNull() as? String) })
+        registerNativeMethod("$ID.takePickedChannel", safe("takePickedChannel") { args -> Overlay.takePickedChannel() })
+        registerNativeMethod("$ID.setPanelNote", safe("setPanelNote") { args ->
             Overlay.setPanelNote(args.firstOrNull() as? String)
             null
-        }
-        registerNativeMethod("$ID.restoreDraft") { args ->
+        })
+        registerNativeMethod("$ID.restoreDraft", safe("restoreDraft") { args ->
             Overlay.restoreDraft(args.firstOrNull() as? String)
             null
-        }
-        registerNativeMethod("$ID.setAppState") { args ->
+        })
+        registerNativeMethod("$ID.setAppState", safe("setAppState") { args ->
             Overlay.setAppState(args.firstOrNull() as? String)
             null
-        }
-        registerNativeMethod("$ID.setSendAvailable") { args ->
+        })
+        registerNativeMethod("$ID.setSendAvailable", safe("setSendAvailable") { args ->
             Overlay.setSendAvailable(args.firstOrNull() == true)
             null
-        }
-        registerNativeMethod("$ID.setSettingsOpen") { args ->
+        })
+        registerNativeMethod("$ID.setSettingsOpen", safe("setSettingsOpen") { args ->
             Overlay.setSettingsOpen(args.firstOrNull() == true)
             null
-        }
-        registerNativeMethod("$ID.closePanel") { args ->
+        })
+        registerNativeMethod("$ID.closePanel", safe("closePanel") { args ->
             Overlay.closePanel("closed by the script")
             null
+        })
+
+        // Everything is on the bridge now, so the script can reach it whatever happens next.
+        Overlay.note("bridge ready: $BRIDGE_METHODS methods registered under $ID")
+        try {
+            Overlay.start(this)
+        } catch (error: Throwable) {
+            // A native half that fails to start must still answer the script: it says so, and the
+            // methods above keep answering with whatever state there is.
+            Overlay.note("native start failed: ${error.javaClass.simpleName}: ${error.message}")
         }
     }
 
@@ -293,6 +338,10 @@ internal object Overlay {
     private var pickerStickersAt = 0L
     private var pickerLoading = false
     private var sizeDp = BUBBLE_DP
+
+    /** The picker's tile sizes, in dp, as the two sliders set them. */
+    private var stickerTileDp = TILE_DEFAULT_DP
+    private var emojiTileDp = TILE_DEFAULT_DP
     private var badge = true
     private var hideRequested = false
     private var inForeground = false
@@ -386,7 +435,11 @@ internal object Overlay {
             appContext = context.applicationContext
             note("app context ready (${context.packageName})")
             note("front app: waiting for Discord's own app state from the script (nothing else decides it)")
-            probeReplyReceivers(context)
+            try {
+                probeReplyReceivers(context)
+            } catch (error: Throwable) {
+                note("reading the reply receivers failed: ${error.javaClass.simpleName}")
+            }
         }
 
         pluginScope.withAppActivity { act ->
@@ -681,6 +734,16 @@ internal object Overlay {
                     note("bubble size set to ${sizeDp.toInt()} dp")
                     // Resized where it stands: no remove and re-add, so it neither moves nor flickers.
                     main.post { resizeBubble() }
+                }
+            }
+            if (root.has("stickerSize") || root.has("emojiSize")) {
+                val wantedSticker = root.optInt("stickerSize", stickerTileDp).coerceIn(TILE_MIN_DP, TILE_MAX_DP)
+                val wantedEmoji = root.optInt("emojiSize", emojiTileDp).coerceIn(TILE_MIN_DP, TILE_MAX_DP)
+                if (wantedSticker != stickerTileDp || wantedEmoji != emojiTileDp) {
+                    stickerTileDp = wantedSticker
+                    emojiTileDp = wantedEmoji
+                    note("picker tile sizes: stickers ${stickerTileDp}dp, emojis ${emojiTileDp}dp")
+                    main.post { panelView?.setTileSizes(stickerTileDp, emojiTileDp) }
                 }
             }
             if (root.has("opacity")) {
@@ -2278,6 +2341,7 @@ internal object Overlay {
             )
             view.setAvatarCache(avatarCache)
             view.setSendAvailable(sendAvailable)
+            view.setTileSizes(stickerTileDp, emojiTileDp)
             // The look is sent by the script at start now, and its background picture with it; a panel
             // opened after a restart used to come up without either until the settings page was opened.
             view.setPicture(panelPicture)
@@ -3222,6 +3286,13 @@ internal class PanelView(
 	private var search: EditText? = null
 	private var chips: LinearLayout? = null
 	private var grid: LinearLayout? = null
+
+	/** The two tile sizes, in dp: one for the stickers, one for the emojis, each its own. */
+	private var stickerTileDp = TILE_DEFAULT_DP
+	private var emojiTileDp = TILE_DEFAULT_DP
+
+	/** The size the grid was last built at, so a tile scrolling in asks for its picture at that size. */
+	private var tileDpNow = TILE_DEFAULT_DP
 	private var gridScroll: ScrollView? = null
 	private var pillEmojis: TextView? = null
 	private var pillStickers: TextView? = null
@@ -3699,6 +3770,31 @@ internal class PanelView(
 	private fun dp(value: Number): Int = (value.toFloat() * density).toInt()
 
 	/**
+	 * The two tile sizes, in dp, as the settings page sets them.
+	 *
+	 * A size is taken at once, not on the next open, so a grid already on screen grows where it
+	 * stands: the tiles are rebuilt and the scroller is measured again, because how many fit on a
+	 * line follows the size.
+	 */
+	fun setTileSizes(stickerDp: Int, emojiDp: Int) {
+		val nextSticker = stickerDp.coerceIn(TILE_MIN_DP, TILE_MAX_DP)
+		val nextEmoji = emojiDp.coerceIn(TILE_MIN_DP, TILE_MAX_DP)
+		if (nextSticker == stickerTileDp && nextEmoji == emojiTileDp) return
+		stickerTileDp = nextSticker
+		emojiTileDp = nextEmoji
+		if (gridBuilt) fillGrid()
+	}
+
+	/**
+	 * The pixels a tile's picture is decoded at.
+	 *
+	 * A decoded sticker is drawn at twice its decoded size (see Motion), so half the tile's own
+	 * pixels is the size it is drawn at. It never goes below 48, and a bigger tile gets a bigger
+	 * strip rather than a soft one.
+	 */
+	private fun tileDecodeSide(): Int = ((tileDpNow * density) / 2f).toInt().coerceIn(48, 120)
+
+	/**
 	 * The picker: a search box, the Emojis / Stickers switch, and a six-across grid of tiles.
 	 *
 	 * Nothing in it is filled in until the sheet is opened, and the grid is rebuilt only when it is
@@ -3999,6 +4095,27 @@ internal class PanelView(
 			host.addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, dp(60)))
 			return
 		}
+		// The size this tab's tiles are drawn at, and how many of them fit on a line: a bigger tile
+		// takes a wider share, so the pictures really grow instead of being squeezed back into six
+		// fixed columns.
+		val sizeDp = if (pickerTab == "stickers") stickerTileDp else emojiTileDp
+		tileDpNow = sizeDp
+		// The panel pads itself 14dp a side and the card 8dp a side, so the grid's own room is the
+		// panel's width less 44dp until it has been measured once.
+		val roomDp = if (host.width > 0) {
+			(host.width / density).toInt()
+		} else {
+			(style.widthDp.toInt() - 44).coerceAtLeast(120)
+		}
+		val columns = pickerColumns(sizeDp, roomDp)
+		// Two rows of this size, so a taller tile is not cut off at the bottom of the grid.
+		gridScroll?.let { scroller ->
+			val params = scroller.layoutParams
+			if (params != null && params.height != dp(sizeDp * 2)) {
+				params.height = dp(sizeDp * 2)
+				scroller.layoutParams = params
+			}
+		}
 		// Grouped by server in the All view, so a tile says where it comes from; a server he has
 		// narrowed to needs no header, because every tile in the grid is that server's.
 		for (group in pickerGroups(all, pickerGuilds, pickerGuild, query)) {
@@ -4007,13 +4124,13 @@ internal class PanelView(
 			}
 			var line: LinearLayout? = null
 			for ((index, item) in group.tiles.withIndex()) {
-				if (index % PICKER_COLUMNS == 0) {
+				if (index % columns == 0) {
 					val next = LinearLayout(context)
 					next.orientation = HORIZONTAL
 					host.addView(next, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 					line = next
 				}
-				line?.addView(tile(item), LayoutParams(0, dp(34), 1f))
+				line?.addView(tile(item, sizeDp), LayoutParams(0, dp(sizeDp), 1f))
 			}
 		}
 		if (loading) {
@@ -4121,7 +4238,7 @@ internal class PanelView(
 			val url = holder.tag as? String ?: continue
 			if (url.isEmpty() || picture.tag == "asked") continue
 			picture.tag = "asked"
-			val moving = Motions.cached(url, tile = true)
+			val moving = Motions.cached(url, tile = true, side = tileDecodeSide())
 			if (moving != null) {
 				picture.setImageDrawable(moving)
 				(moving as? Attachable)?.attach(picture)
@@ -4146,6 +4263,7 @@ internal class PanelView(
 					picture.requestLayout()
 				},
 				tile = true,
+				side = tileDecodeSide(),
 			)
 		}
 	}
@@ -4156,8 +4274,11 @@ internal class PanelView(
 	 * A tile sends at once, with no draft step, so the ring is only the finger's answer and the
 	 * sheet closes on the way out.
 	 */
-	private fun tile(item: Expression): View {
+	private fun tile(item: Expression, sizeDp: Int): View {
 		val holder = FrameLayout(context)
+		// The picture keeps the same share of the tile at every size, so a bigger tile is a bigger
+		// sticker and not the same one with more room around it.
+		val inset = (sizeDp * 0.17f).toInt().coerceAtLeast(4)
 		val plain = GradientDrawable().apply {
 			cornerRadius = 12f * density
 			// A quiet square, so a tile whose picture is still coming looks like a tile and not
@@ -4173,7 +4294,7 @@ internal class PanelView(
 
 		val picture = ImageView(context)
 		picture.scaleType = ImageView.ScaleType.FIT_CENTER
-		picture.setPadding(dp(6), dp(6), dp(6), dp(6))
+		picture.setPadding(dp(inset), dp(inset), dp(inset), dp(inset))
 		holder.addView(
 			picture,
 			FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
@@ -4181,7 +4302,7 @@ internal class PanelView(
 
 		// The picture is fetched when the row scrolls into view, not when the grid is built: a
 		// server with two hundred emoji would otherwise ask the network for all of them at once.
-		holder.tag = item.picture
+		holder.tag = item.pictureAt((sizeDp * density).toInt())
 
 		holder.setOnTouchListener { _, event ->
 			when (event.actionMasked) {

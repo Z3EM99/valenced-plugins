@@ -64,6 +64,9 @@ export function bubbleOptions(values: Settings): Record<string, unknown> {
 		ringColor: values.ringColor,
 		ringAlpha: values.ringOpacity,
 		rememberPanel: values.rememberPanel,
+		// The picker's two tile sizes, in dp: each its own, so one slider never moves the other.
+		stickerSize: values.stickerSize,
+		emojiSize: values.emojiSize,
 		style: panelStyle(values),
 	}
 }

@@ -728,6 +728,20 @@ function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () =>
 					onChange={(next) => update({ msgSize: next })}
 				/>
 				<SliderRow
+					label="Sticker size"
+					value={values.stickerSize}
+					min={24}
+					max={64}
+					onChange={(next) => update({ stickerSize: next })}
+				/>
+				<SliderRow
+					label="Emoji size"
+					value={values.emojiSize}
+					min={24}
+					max={64}
+					onChange={(next) => update({ emojiSize: next })}
+				/>
+				<SliderRow
 					label="Name size"
 					value={values.nameSize}
 					min={8}
@@ -794,7 +808,7 @@ function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () =>
 				label="Reset the panel to its default look"
 				onPress={() => {
 					const theme = THEMES.find((entry) => entry.id === 'glass')
-					if (theme) update({ ...theme.colours, theme: 'glass', panelRadius: 22, panelWidth: 320, panelHeight: 380, msgSize: 13, nameSize: 11, gap: 6, bgImage: '', bgBlur: 0, bgDim: 40, showHeader: true, showAvatar: true, showClose: true, showHide: true })
+					if (theme) update({ ...theme.colours, theme: 'glass', panelRadius: 22, panelWidth: 320, panelHeight: 380, msgSize: 13, nameSize: 11, stickerSize: 34, emojiSize: 34, gap: 6, bgImage: '', bgBlur: 0, bgDim: 40, showHeader: true, showAvatar: true, showClose: true, showHide: true })
 				}}
 			/>
 		</ScrollView>
@@ -863,6 +877,8 @@ export default function SettingsPage({ api }: { api: any }) {
 		values.panelHeight,
 		values.msgSize,
 		values.nameSize,
+		values.stickerSize,
+		values.emojiSize,
 		values.gap,
 		values.sendColor,
 		values.sendText,
