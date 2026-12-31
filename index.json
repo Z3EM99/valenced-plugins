@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "name": "Z3EM_EGY",
-  "description": "Plugins made by Z3EM_EGY for Valenced.",
+  "name": "Plugin Repository",
+  "description": "",
   "plugins": {
     "com.z3em99.apple-emojis": {
       "name": "Apple Emojis",
@@ -264,7 +264,7 @@
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.0.52"
+        "latest": "1.0.53"
       },
       "versions": {
         "1.0.0": {
@@ -869,6 +869,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.0.52.zip",
           "sha256": "d15ba3668051afde8c17eb6f2635a586d44e359eb4eb739cd88170d80dfaa88e",
           "size": 139778,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.53": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.0.53.zip",
+          "sha256": "62bf8398080bbc3c3fc622db1b50675ba28715f1cb10ca53006437e623da2a83",
+          "size": 139180,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
