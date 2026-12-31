@@ -1,5 +1,21 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.1 adds over 1.0.0
+
+Two things he hit on the phone.
+
+- **An animated emoji did not move.** The URL was right - an animated emoji is asked for as `.gif` -
+  but the line was drawn as an `ImageSpan` over a `Bitmap`, which is one frame, and the animation
+  decoder was only wired into a message's pictures, never into the text. A GIF is now decoded with
+  the platform's own `ImageDecoder` (API 28 and up, in `Gif`/`Framed`, loaded only on those phones)
+  and drawn as the span's drawable, with the row set as the drawable's callback so every frame
+  repaints the text it sits in. `Sized` keeps it at the size the panel draws emoji at.
+- **Tapping the picker's search box closed the keyboard.** The panel takes window focus only while
+  he types, and `takeKeyboard()` always gave it to the message field: the search box asked, the
+  message field grabbed the focus, the search box reported losing it, and the panel handed the
+  window back to the app. The panel now remembers which field asked (`keyboardTarget`), gives the
+  keyboard to that one, and only gives the window back when no field in the panel is holding focus.
+
 A copy of Floating Bubbles 1.0.50 under its own id, so the sticker work can be tried on a phone
 before anything in the real plugin changes. Same bubble, same panel, same settings page; the only
 difference from 1.0.50 is the id, the name and the package. The work it carries is described below,

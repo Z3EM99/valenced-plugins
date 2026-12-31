@@ -41,7 +41,8 @@ internal data class Expression(
 	fun sendText(): String = if (sticker) {
 		"https://media.discordapp.net/stickers/$id.$extension?size=160"
 	} else {
-		"[$name](https://cdn.discordapp.com/emojis/$id.webp?size=48&name=${encodeName(name)})"
+		// An animated emoji is a GIF; .webp would send one still frame of it.
+		"[$name](https://cdn.discordapp.com/emojis/$id.${if (animated) "gif" else "webp"}?size=48&name=${encodeName(name)})"
 	}
 
 	/**

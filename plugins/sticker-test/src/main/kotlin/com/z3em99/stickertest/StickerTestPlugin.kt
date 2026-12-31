@@ -2928,6 +2928,8 @@ internal class PanelView(
 	private var warning: TextView? = null
 	private var sendReady = true
 	private var decorating = false
+	// The field that asked for the keyboard last: the message field, or the picker's search box.
+	private var keyboardTarget: TextView? = null
 	// Pictures that did not load, so one broken url says so once instead of on every rebuild.
 	private val pictureFailures = java.util.Collections.synchronizedSet(HashSet<String>())
 	// The picker: a card above the field, opened from the smiley button, with a search box, the
@@ -3160,11 +3162,16 @@ internal class PanelView(
 			}
 		}
 		input.setOnTouchListener { _, event ->
-			if (event.actionMasked == MotionEvent.ACTION_DOWN) onFocus(true)
+			if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+				keyboardTarget = input
+				onFocus(true)
+			}
 			false
 		}
 		input.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
-			if (!hasFocus) onFocus(false)
+			// Only give the window back when nothing else in the panel wants the keyboard: the field
+			// losing focus to the search box is not the panel being finished with typing.
+			if (!hasFocus && !wantsKeyboard()) onFocus(false)
 		}
 		// A custom emoji in the field is a token, and a token in the box reads as nothing. The
 		// characters stay the token (that is what gets sent) while the picture is drawn over them.
@@ -3309,9 +3316,15 @@ internal class PanelView(
 		line.visibility = View.VISIBLE
 	}
 
-	/** The window is focusable again: take the field and bring the keyboard up. */
+	/**
+	 * The window is focusable again: take the field that asked for the keyboard and bring it up.
+	 *
+	 * It used to take the message field every time, which is why tapping the picker's search box
+	 * closed the keyboard at once: the search box asked, the message field grabbed the focus, the
+	 * search box reported losing it, and the panel handed the window back to the app.
+	 */
 	fun takeKeyboard() {
-		val input = field ?: return
+		val input = keyboardTarget ?: field ?: return
 		input.requestFocus()
 		input.postDelayed({
 			val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -3319,13 +3332,20 @@ internal class PanelView(
 		}, 80)
 	}
 
-	/** Let the field go, so the window can go back to never holding focus. */
+	/** Let every field go, so the window can go back to never holding focus. */
 	fun dropKeyboard() {
-		val input = field ?: return
+		val input = keyboardTarget ?: field ?: return
 		val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
 		imm?.hideSoftInputFromWindow(input.windowToken, 0)
 		input.clearFocus()
+		field?.clearFocus()
+		search?.clearFocus()
+		keyboardTarget = null
 	}
+
+	/** Whether a field in this panel is holding the keyboard right now. */
+	private fun wantsKeyboard(): Boolean =
+		field?.hasFocus() == true || search?.hasFocus() == true
 
 	override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
 		super.onWindowFocusChanged(hasWindowFocus)
@@ -3383,11 +3403,14 @@ internal class PanelView(
 			}
 		})
 		box.setOnTouchListener { _, event ->
-			if (event.actionMasked == MotionEvent.ACTION_DOWN) onFocus(true)
+			if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+				keyboardTarget = box
+				onFocus(true)
+			}
 			false
 		}
 		box.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
-			if (!hasFocus) onFocus(false)
+			if (!hasFocus && !wantsKeyboard()) onFocus(false)
 		}
 		search = box
 
@@ -3809,7 +3832,7 @@ internal class PanelView(
 	 * `<:name:id>` token, which used to be printed as raw text. Both are drawn the same way here, and
 	 * the shortcode stands in until the picture lands, so a line never shows a token.
 	 */
-	private fun bodyText(text: String, emojis: List<String>): CharSequence {
+	private fun bodyText(view: TextView, text: String, emojis: List<String>): CharSequence {
 		if (!text.contains("@") && !text.contains('\uFFFC') && !text.contains("<:")) return text
 
 		val span = SpannableStringBuilder()
@@ -3855,10 +3878,23 @@ internal class PanelView(
 
 		val side = (style.msgSp * density * 1.35f).toInt().coerceIn(14, 64)
 		for ((start, end, url) in pictures) {
+			// An animated emoji is a GIF, and a Bitmap of one is a single frame - which is exactly
+			// what "it does not animate" looked like. The animation is asked for first, and the span
+			// is given the row as its callback so every new frame redraws the text it sits in.
+			val moving = Motions.cached(url)
+			if (moving != null) {
+				val sized = Sized(moving, side)
+				sized.callback = view
+				sized.setBounds(0, 0, side, side)
+				span.setSpan(ImageSpan(sized), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+				continue
+			}
 			val bitmap = Pictures.cached(url)
 			if (bitmap == null) {
 				// The shortcode shows until it lands, and the row is redrawn when it does.
-				Pictures.load(url) { onPicture() }
+				// A picture that does not come leaves the shortcode showing; asking for a rebuild
+				// here would ask again, and the panel would rebuild itself in a loop.
+				Motions.load(url, ready = { _, _ -> onPicture() })
 				continue
 			}
 			val drawable = BitmapDrawable(context.resources, Bitmap.createScaledBitmap(bitmap, side, side, true))
@@ -3997,7 +4033,7 @@ internal class PanelView(
 					// the way: the picture stands on its own instead of sitting under an empty line.
 					if (message.text.isNotBlank() || message.emojis.isNotEmpty()) {
 						val bodyLine = TextView(context)
-						bodyLine.text = bodyText(message.text, message.emojis)
+						bodyLine.text = bodyText(bodyLine, message.text, message.emojis)
 						bodyLine.setTextColor(bodyColour)
 						bodyLine.textSize = style.msgSp
 						fitLineHeight(bodyLine)
@@ -4019,7 +4055,7 @@ internal class PanelView(
 					block.addView(nameLine)
 					if (message.text.isNotBlank() || message.emojis.isNotEmpty()) {
 						val bodyLine = TextView(context)
-						bodyLine.text = bodyText(message.text, message.emojis)
+						bodyLine.text = bodyText(bodyLine, message.text, message.emojis)
 						bodyLine.setTextColor(bodyColour)
 						bodyLine.textSize = style.msgSp
 						fitLineHeight(bodyLine)

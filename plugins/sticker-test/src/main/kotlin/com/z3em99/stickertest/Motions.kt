@@ -24,9 +24,13 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.ImageDecoder
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import java.nio.ByteBuffer
 
 /** The decoded frames of one sticker: the strip, its timing, and when the animation began. */
 internal class Frames(
@@ -132,6 +136,132 @@ internal class Motion(private val frames: Frames) : Drawable() {
 	}
 }
 
+/**
+ * A GIF the framework plays itself.
+ *
+ * A sticker is an APNG and is drawn by [Motion]; a custom emoji and a posted GIF are GIFs, and
+ * Android has played those since API 28 - so the frames are left to the platform and this wrapper
+ * only starts it when the row is on screen and stops it when it is not.
+ */
+internal class Framed(private val inner: Drawable) : Drawable() {
+	private var ticking = false
+
+	override fun draw(canvas: Canvas) {
+		inner.setBounds(bounds)
+		inner.alpha = alpha
+		inner.colorFilter = colorFilter
+		inner.draw(canvas)
+	}
+
+	override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
+		val changed = super.setVisible(visible, restart)
+		if (visible) start() else stop()
+		return changed
+	}
+
+	private fun start() {
+		if (ticking) return
+		val animated = inner as? AnimatedImageDrawable ?: return
+		if (!Motions.reserve()) return
+		ticking = true
+		try {
+			animated.start()
+		} catch (error: Throwable) {
+			ticking = false
+			Motions.release()
+		}
+	}
+
+	private fun stop() {
+		if (!ticking) return
+		ticking = false
+		try {
+			(inner as? AnimatedImageDrawable)?.stop()
+		} catch (error: Throwable) {
+			// A stopped animation that will not stop is not worth a crash in the panel.
+		}
+		Motions.release()
+	}
+
+	override fun setAlpha(alpha: Int) {
+		this.alpha = alpha
+	}
+
+	override fun setColorFilter(colorFilter: ColorFilter?) {
+		this.filter = colorFilter
+	}
+
+	private var alpha = 255
+	private var filter: ColorFilter? = null
+
+	@Deprecated("Deprecated in Drawable", ReplaceWith("PixelFormat.TRANSLUCENT"))
+	override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+	override fun getIntrinsicWidth(): Int = inner.intrinsicWidth
+
+	override fun getIntrinsicHeight(): Int = inner.intrinsicHeight
+}
+
+/**
+ * An animated drawable at the size a line of text wants it.
+ *
+ * An ImageSpan sizes what it draws from the drawable's intrinsic size, so an emoji's GIF would come
+ * out at its own 48 pixels instead of the size the panel draws emoji at. This reports that size and
+ * lets the picture fill it.
+ */
+internal class Sized(private val inner: Drawable, private val size: Int) : Drawable() {
+	override fun draw(canvas: Canvas) {
+		inner.setBounds(bounds)
+		inner.alpha = alpha
+		inner.colorFilter = colorFilter
+		inner.draw(canvas)
+	}
+
+	override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
+		inner.setVisible(visible, restart)
+		return super.setVisible(visible, restart)
+	}
+
+	override fun setAlpha(alpha: Int) {
+		this.alpha = alpha
+	}
+
+	override fun setColorFilter(colorFilter: ColorFilter?) {
+		this.filter = colorFilter
+	}
+
+	private var alpha = 255
+	private var filter: ColorFilter? = null
+
+	@Deprecated("Deprecated in Drawable", ReplaceWith("PixelFormat.TRANSLUCENT"))
+	override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+	override fun getIntrinsicWidth(): Int = size
+
+	override fun getIntrinsicHeight(): Int = size
+}
+
+/**
+ * The GIF decoder, kept in its own class so a phone older than API 28 never loads it.
+ */
+internal object Gif {
+	fun drawable(bytes: ByteArray): Drawable? {
+		if (Build.VERSION.SDK_INT < 28) return null
+		return try {
+			val decoded = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+			if (decoded is AnimatedImageDrawable) {
+				decoded.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+				Framed(decoded)
+			} else {
+				decoded
+			}
+		} catch (error: Throwable) {
+			null
+		}
+	}
+
+}
+
 /** The decoded stickers, and the work that decodes them. */
 internal object Motions {
 	/** A sticker animation is a few megabytes of bitmap; two or three of them are worth keeping. */
@@ -143,14 +273,29 @@ internal object Motions {
 	private const val MAX_PLAYING = 8
 
 	private val cache = LruStore<Frames>(BUDGET_BYTES) { it.byteCount }
+	// A GIF is small and the framework wants the whole file again for each view, so the bytes are
+	// kept and a drawable is built from them when a row asks.
+	private val gifs = LruStore<ByteArray>(4 * 1024 * 1024) { it.size }
 	private val loading = java.util.Collections.synchronizedSet(HashSet<String>())
 	private val pool = BoundedPool(3)
 	private val main = Handler(Looper.getMainLooper())
 	private val playing = java.util.concurrent.atomic.AtomicInteger(0)
 	private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-	/** A new drawable over frames already in hand, or null when this url has not been decoded. */
-	fun cached(url: String): Motion? = cache.get(url)?.let { Motion(it) }
+	/** Whether these bytes are a GIF, read here so [Gif] is never loaded on a phone without it. */
+	private fun isGif(bytes: ByteArray): Boolean =
+		bytes.size > 6 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+			bytes[2] == 'F'.code.toByte() && bytes[3] == '8'.code.toByte()
+
+	/**
+	 * A new drawable over what is already in hand - the APNG's frames, or the GIF itself - or null
+	 * when this url has not been decoded yet.
+	 */
+	fun cached(url: String): Drawable? {
+		cache.get(url)?.let { return Motion(it) }
+		gifs.get(url)?.let { return Gif.drawable(it) }
+		return null
+	}
 
 	/** How many stickers are moving right now, for the log. */
 	val moving: Int get() = playing.get()
@@ -178,7 +323,7 @@ internal object Motions {
 	 * either way the caller draws something. A url that just failed is left alone for a minute, the
 	 * same as the still pictures.
 	 */
-	fun load(url: String, ready: (Motion?, Bitmap?) -> Unit, failedNow: (() -> Unit)? = null) {
+	fun load(url: String, ready: (Drawable?, Bitmap?) -> Unit, failedNow: (() -> Unit)? = null) {
 		cached(url)?.let {
 			ready(it, null)
 			return
@@ -218,7 +363,12 @@ internal object Motions {
 					}
 				}
 			}
-			val still = if (frames == null) {
+			var animated: Drawable? = null
+			if (frames == null && isGif(bytes) && Build.VERSION.SDK_INT >= 28) {
+				animated = Gif.drawable(bytes)
+				if (animated != null) gifs.put(url, bytes)
+			}
+			val still = if (frames == null && animated == null) {
 				try {
 					BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
 				} catch (error: Throwable) {
@@ -234,6 +384,11 @@ internal object Motions {
 						cache.put(url, decoded)
 						failed.remove(url)
 						ready(Motion(decoded), null)
+					}
+
+					animated != null -> {
+						failed.remove(url)
+						ready(animated, null)
 					}
 
 					still != null -> {

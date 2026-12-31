@@ -122,9 +122,12 @@ export interface PickerItem {
  * This is the shape Fake Nitro puts on the wire, and the one parseEmojiUrl above reads back out, so
  * what the picker sends is what the panel draws and what Discord shows.
  */
-export function emojiSendLink(emoji: { id: string; name: string }): string {
+export function emojiSendLink(emoji: { id: string; name: string; animated?: boolean }): string {
 	const name = emoji.name || 'emoji'
-	return `[${name}](https://cdn.discordapp.com/emojis/${emoji.id}.webp?size=48&name=${encodeURIComponent(name)})`
+	// An animated emoji is a GIF. Sent as .webp it came back as one still frame, which is what an
+	// animated emoji that "does not animate" was.
+	const extension = emoji.animated ? 'gif' : 'webp'
+	return `[${name}](https://cdn.discordapp.com/emojis/${emoji.id}.${extension}?size=48&name=${encodeURIComponent(name)})`
 }
 
 /** The sticker as an account without Nitro has to send it: a plain link to the sticker itself. */
