@@ -10,6 +10,7 @@ import { AlertActionCreators } from '@valenced/discord/actions'
 import { Design } from '@valenced/discord/design'
 import { createElement, Fragment } from 'react'
 import * as api from './api'
+import { closeDialog, dialogAvailable, openDialog } from './dialog'
 import { log, noteError, toast } from './log'
 import { settings } from './store'
 
@@ -112,7 +113,7 @@ export async function check(show: boolean): Promise<number> {
 		log(`checked: ${items.length} update(s) among ${have.size} installed plugins`)
 
 		if (show) {
-			if (items.length) openUpdates()
+			if (items.length) showUpdates()
 			else toast('Everything is up to date')
 		}
 		return items.length
@@ -127,38 +128,74 @@ export async function check(show: boolean): Promise<number> {
 	}
 }
 
-/** The list of what can be updated, one tap each or all at once. */
-export function openUpdates(): void {
+/** The names of the installed plugins, so a row says a name and not an id. */
+async function nameOf(id: string, map: Map<string, string>): Promise<string> {
+	if (map.has(id)) return map.get(id) as string
+	const fresh = await names()
+	return fresh.get(id) ?? id
+}
+
+/** "1.0.0 -> 1.1.0", or just the new version when the old one is not known. */
+function versions(update: api.Update): string {
+	const from = update.installed ? `${update.installed} -> ` : ''
+	return `${from}${update.available ?? 'a new version'}`
+}
+
+/**
+ * What Check now shows: one line per plugin that has an update, name and both versions.
+ * Nothing is installed from here; this is the list.
+ */
+export function showUpdates(): void {
 	const items = state.items
 	if (!items.length) {
-		void check(true)
+		toast('Everything is up to date')
 		return
 	}
-
 	void names().then(map => {
-		const buttons = items.slice(0, 5).map(update => ({
-			key: update.id,
-			text: label(update, map),
-			variant: 'secondary',
-			onPress: () => void runUpdates([update], map),
-		}))
-		if (items.length > 1) {
-			buttons.push({
-				key: 'all',
-				text: `Update all ${items.length}`,
-				variant: 'primary',
-				onPress: () => void runUpdates(items, map),
+		const lines = items.map(
+			(update, index) => `${index + 1}. ${map.get(update.id) ?? update.id}   ${versions(update)}`,
+		)
+		const primary = { text: items.length === 1 ? 'Install it' : `Install all ${items.length}`, onPress: () => void runUpdates(items, map) }
+		if (dialogAvailable()) {
+			openDialog({
+				title: items.length === 1 ? '1 update available' : `${items.length} updates available`,
+				lines,
+				note: 'Nothing is downloaded yet.',
+				primary,
+				secondary: { text: 'Close' },
 			})
+			return
 		}
-		buttons.push({ key: 'cancel', text: 'Cancel', variant: 'tertiary' } as any)
-
-		const more = items.length > 5 ? `\nAnd ${items.length - 5} more.` : ''
 		modal(
-			'Updates',
-			`${items.length} plugin${items.length === 1 ? '' : 's'} can be updated.${more}\n\nThe new version is written to disk now and starts after one reload.`,
-			buttons as any,
+			items.length === 1 ? '1 update available' : `${items.length} updates available`,
+			`${lines.join('\n')}\n\nNothing is downloaded yet.`,
+			[
+				{ key: 'install', text: primary.text, variant: 'primary', onPress: primary.onPress },
+				{ key: 'close', text: 'Close', variant: 'secondary' },
+			],
 		)
 	})
+}
+
+/**
+ * What Update what is waiting does: find what is waiting if it is not known yet, install all of
+ * it, then say what was installed and at which versions. It never shows the list dialog.
+ */
+export async function updateAll(): Promise<void> {
+	if (state.checking) {
+		toast('Still checking, one moment')
+		return
+	}
+	if (!state.items.length) {
+		await check(false)
+	}
+	const items = state.items
+	if (!items.length) {
+		toast('Nothing is waiting')
+		return
+	}
+	const map = await names()
+	await runUpdates(items, map)
 }
 
 async function runUpdates(items: api.Update[], map: Map<string, string>): Promise<void> {
@@ -188,22 +225,32 @@ async function runUpdates(items: api.Update[], map: Map<string, string>): Promis
 
 function afterUpdate(done: api.Update[], map: Map<string, string>): void {
 	const current = settings()
-	const list = done.map(update => label(update, map)).join('\n')
+	const lines = done.map(
+		(update, index) => `${index + 1}. ${map.get(update.id) ?? update.id}   ${versions(update)}`,
+	)
+	const note = 'The new versions are on disk and start after a reload.'
 
 	if (current.reloadAfterUpdate && !current.askBeforeReload) {
-		toast('Updating, restarting')
+		toast(`Installed ${done.length}, restarting`)
 		api.reload()
 		return
 	}
 
-	modal(
-		'Updated',
-		`${list}\n\nThe new version is on disk. A reload starts it.`,
-		[
-			{ key: 'reload', text: 'Reload now', variant: 'primary', onPress: () => api.reload() },
-			{ key: 'later', text: 'Later', variant: 'secondary' },
-		],
-	)
+	if (dialogAvailable()) {
+		openDialog({
+			title: 'Installed',
+			lines,
+			note,
+			primary: { text: 'Reload now', onPress: () => api.reload() },
+			secondary: { text: 'Later' },
+		})
+		return
+	}
+
+	modal('Installed', `${lines.join('\n')}\n\n${note}`, [
+		{ key: 'reload', text: 'Reload now', variant: 'primary', onPress: () => api.reload() },
+		{ key: 'later', text: 'Later', variant: 'secondary' },
+	])
 }
 
 /** Removes an installed plugin in place, no reload needed. */

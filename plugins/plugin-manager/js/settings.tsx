@@ -7,7 +7,8 @@ import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { createElement, useEffect, useRef, useState } from 'react'
-import { check, count, openRemove, openUpdates, subscribe } from './flow'
+import { DialogHost } from './dialog'
+import { check, count, openRemove, showUpdates, subscribe, updateAll } from './flow'
 import { iconName } from './icons'
 import { copyLog, log } from './log'
 import { usable } from './live'
@@ -110,11 +111,22 @@ function getStyles(): Record<string, any> {
  */
 function CheckButton() {
 	const styles = getStyles()
+	// The count follows the check state directly: the app's own React re-renders this component
+	// the moment a check or an install changes it, so the chip can never be one step behind.
+	const live = (globalThis as any)?.valenced?.react?.React
+	const watched =
+		typeof live?.useSyncExternalStore === 'function'
+			? live.useSyncExternalStore(subscribe, count, count)
+			: undefined
 	const [updates, setUpdates] = useState(count())
 	const [busy, setBusy] = useState(false)
 	const said = useRef(false)
 
-	useEffect(() => subscribe(() => setUpdates(count())), [])
+	useEffect(() => {
+		if (typeof watched === 'number') return undefined
+		return subscribe(() => setUpdates(count()))
+	}, [watched])
+	const waiting = typeof watched === 'number' ? watched : updates
 	useEffect(() => {
 		if (said.current) return
 		said.current = true
@@ -137,6 +149,7 @@ function CheckButton() {
 				void check(true).finally(() => {
 					setUpdates(count())
 					setBusy(false)
+					log(`page: the check finished, ${count()} update(s) waiting`)
 				})
 			},
 			style: ({ pressed }: any) => [styles.button, pressed && styles.pressed],
@@ -144,13 +157,13 @@ function CheckButton() {
 		AppText
 			? createElement(AppText, { variant: 'body-md/semibold', color: 'text-strong' }, label)
 			: createElement(Text, { style: styles.buttonText }, label),
-		updates > 0
+		waiting > 0
 			? createElement(
 					View,
 					{ style: styles.badge },
 					AppText
-						? createElement(AppText, { variant: 'body-xs/semibold', color: 'text-strong' }, String(updates))
-						: createElement(Text, { style: styles.badgeText }, String(updates)),
+						? createElement(AppText, { variant: 'body-xs/semibold', color: 'text-strong' }, String(waiting))
+						: createElement(Text, { style: styles.badgeText }, String(waiting)),
 				)
 			: null,
 	)
@@ -224,7 +237,7 @@ export default function SettingsComponent({
 					icon={icon(['DownloadIcon'])}
 					label="Update what is waiting"
 					subLabel="Opens the list of updates"
-					onPress={() => openUpdates()}
+					onPress={() => void updateAll()}
 				/>
 				<TableRow
 					icon={icon(['CopyIcon'])}
@@ -238,6 +251,7 @@ export default function SettingsComponent({
 
 	return (
 		<PageView>
+			{createElement(DialogHost)}
 			{Scroll ? (
 				<Scroll contentContainerStyle={{ paddingBottom: BOTTOM_ROOM }}>
 					{rows}
