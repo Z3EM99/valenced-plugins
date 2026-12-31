@@ -1,0 +1,84 @@
+/*
+ * Part of Reload Test, which is free software under the GNU General Public
+ * License, version 3 or later. See the LICENSE file at the repository root.
+ *
+ * The test plugin's own page. It asks for a reload when it opens, and has a row to ask again
+ * and a row to copy the log.
+ */
+import Page from '@valenced/components/Page'
+import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
+import { Design } from '@valenced/discord/design'
+import { useEffect } from 'react'
+import { ScrollView } from 'react-native'
+import { copyLog, log } from './log'
+import { askReload } from './reload'
+
+const BOTTOM_ROOM = 72
+
+function usable(value: any): any {
+	try {
+		const peek = value?.[Symbol.for('valenced.live')]
+		const real = typeof peek === 'function' ? peek() : value
+		if (typeof real === 'function' || typeof real === 'string') return value
+		if (typeof real === 'object' && real !== null) return value
+	} catch {
+		// Not available.
+	}
+	return undefined
+}
+
+export default function SettingsComponent() {
+	const design = (Design ?? {}) as Record<string, any>
+	const PageView = usable(Page)
+	const Icon = usable(TableRowAssetIcon)
+	const Scroll = usable(ScrollView)
+	const Stack = usable(design.Stack)
+	const TableRow = usable(design.TableRow)
+	const TableRowGroup = usable(design.TableRowGroup)
+
+	// Asking here, a moment after the page is drawn, so the prompt is not inside the render.
+	useEffect(() => {
+		log('settings: the page opened')
+		const timer = setTimeout(
+			() => askReload('Reload required: the plugin settings page was opened'),
+			400,
+		)
+		return () => clearTimeout(timer)
+	}, [])
+
+	if (!PageView || !Stack || !TableRow || !TableRowGroup) {
+		log('settings: the app settings rows are not available, so the page draws nothing')
+		return null
+	}
+
+	const icon = (name: string) => (Icon ? <Icon name={name} /> : undefined)
+
+	const rows = (
+		<Stack spacing={24}>
+			<TableRowGroup title="Reload Test">
+				<TableRow
+					icon={icon('RetryIcon')}
+					label="Ask for a reload again"
+					subLabel="Shows the same prompt this page shows when it opens."
+					onPress={() => askReload('Reload required: you asked for the prompt again')}
+				/>
+				<TableRow
+					icon={icon('CopyIcon')}
+					label="Copy log"
+					subLabel="Puts what this plugin has done on the clipboard."
+					onPress={copyLog}
+				/>
+			</TableRowGroup>
+		</Stack>
+	)
+
+	return (
+		<PageView>
+			{Scroll ? (
+				<Scroll contentContainerStyle={{ paddingBottom: BOTTOM_ROOM }}>{rows}</Scroll>
+			) : (
+				rows
+			)}
+		</PageView>
+	)
+}
