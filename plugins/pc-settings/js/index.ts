@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.5'
+const VERSION = '1.0.6'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -481,12 +481,19 @@ function hookRuntime(cleanup) {
 			if (typeof target[key] !== 'function') continue
 			cleanup(
 				v.patcher.after(target, key, element => {
+					let out = element
 					try {
-						return maybeInject(element)
+						out = maybeInject(out)
 					} catch (error) {
-						noteError('jsx ' + key, error)
-						return element
+						noteError('rows ' + key, error)
+						out = element
 					}
+					try {
+						out = maybeAddDeleteGroup(out)
+					} catch (error) {
+						noteError('delete row ' + key, error)
+					}
+					return out
 				}),
 			)
 			log('hooked the jsx runtime (' + key + ')')
@@ -545,37 +552,6 @@ function maybeAddDeleteGroup(element) {
 	}
 }
 
-/** A second pass on the same runtime, for the trailing Delete Server group. */
-function hookDeleteGroup(cleanup) {
-	const v = V()
-	if (!v) return
-	let target = null
-	try {
-		const found = v.modules.finders.lookupModule(v.modules.finders.filters.withProps('jsx', 'jsxs'))
-		target = (found && found[0]) || v.react.ReactJSXRuntime
-	} catch {
-		target = v.react.ReactJSXRuntime
-	}
-	if (!target) return
-	for (const key of ['jsx', 'jsxs']) {
-		try {
-			if (typeof target[key] !== 'function') continue
-			cleanup(
-				v.patcher.after(target, key, element => {
-					try {
-						return maybeAddDeleteGroup(element)
-					} catch (error) {
-						noteError('delete group ' + key, error)
-						return element
-					}
-				}),
-			)
-			log('hooked the jsx runtime for the last row (' + key + ')')
-		} catch (error) {
-			noteError('hooking delete group ' + key, error)
-		}
-	}
-}
 
 let modalHooked = false
 
@@ -714,7 +690,6 @@ const definition = {
 			hookModal(cleanup)
 			hookLanding(cleanup)
 			hookRuntime(cleanup)
-			hookDeleteGroup(cleanup)
 			if (!modalHooked) log('no modal hook yet; the fallback carries the rows')
 		} catch (error) {
 			noteError('start', error)

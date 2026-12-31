@@ -154,3 +154,21 @@ so 1.0.5 restores the 1.0.3 source and changes only these things:
 `maybeInject`, `addToGroup`, `isRow`, `childrenOf`, `settingsOpen`,
 `hookRuntime`, `makeRow`, `pickIconComponent` and `iconFor` are byte-identical
 to 1.0.3, which is the build that worked on his phone.
+
+## 1.0.6 one patch on the JSX runtime, two steps inside it
+
+1.0.4 and 1.0.5 both added nothing. The cause was the second patcher.after on
+the same jsx/jsxs: on this runtime a second after-patch on the same property
+replaces the first, so the row injection was gone and only the Delete Server
+placement was left.
+
+There is now exactly one patch per jsx/jsxs, and its callback does two steps,
+each in its own try/catch:
+1. maybeInject - the 1.0.3 row injection, untouched.
+2. maybeAddDeleteGroup - appends the single Delete Server group after the last
+   group.
+
+Hooks in the plugin, and what each does:
+- jsx / jsxs (one patch each): rows into their groups, then Delete Server last.
+- GuildSettingsModal.default: logging and wrapping the landing screen (no injection).
+- GuildSettingsModalLanding.default: the fallback path, separate module.
