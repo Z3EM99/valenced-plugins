@@ -9,10 +9,17 @@
 import { log, noteError } from './log'
 import { askReload } from './reload'
 import SettingsComponent from './settings'
+import { bind, DEFAULTS } from './store'
+import type { Settings } from './store'
 
-export default plugin({
-	start() {
+export default plugin<{ jsonStorage: Settings }>({
+	jsonStorage: {
+		load: true,
+		default: DEFAULTS,
+	},
+	start({ jsonStorage }) {
 		try {
+			bind(jsonStorage)
 			log('start: the plugin started')
 			setTimeout(
 				() => askReload('Reload required: the plugin was just started'),

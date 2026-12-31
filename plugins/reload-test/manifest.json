@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "com.z3em99.reload-test",
 	"name": "Reload Test",
-	"description": "Asks for a reload at three moments: when it starts, when it is turned off, and when its settings page is opened.",
+	"description": "Asks for a reload at three moments, and has one real setting that only takes effect after a reload.",
 	"author": "Z3EM_EGY",
 	"icon": "RetryIcon",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"

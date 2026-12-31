@@ -9,11 +9,23 @@ import Page from '@valenced/components/Page'
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { useEffect } from 'react'
-import { ScrollView } from 'react-native'
+import { ScrollView, StyleSheet, View } from 'react-native'
 import { copyLog, log } from './log'
 import { askReload } from './reload'
+import { accent, update, useSettings } from './store'
 
 const BOTTOM_ROOM = 72
+
+const styles = StyleSheet.create({
+	// The accent bar: the setting's effect, as it was read when the plugin started.
+	accent: {
+		borderRadius: 12,
+		paddingVertical: 10,
+		paddingHorizontal: 14,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+})
 
 function usable(value: any): any {
 	try {
@@ -28,7 +40,9 @@ function usable(value: any): any {
 }
 
 export default function SettingsComponent() {
+	const current = useSettings()
 	const design = (Design ?? {}) as Record<string, any>
+	const TableSwitchRow = usable(design.TableSwitchRow)
 	const PageView = usable(Page)
 	const Icon = usable(TableRowAssetIcon)
 	const Scroll = usable(ScrollView)
@@ -55,6 +69,32 @@ export default function SettingsComponent() {
 
 	const rows = (
 		<Stack spacing={24}>
+			{/* The accent as it was read when the plugin started: it does not move until a reload. */}
+			<View style={[styles.accent, { backgroundColor: accent }]}>
+				{design.Text
+					? <design.Text variant="body-md/semibold" color="text-strong">
+							{`Accent for this run: ${accent === '#3fbf7f' ? 'green' : 'amber'}`}
+						</design.Text>
+					: null}
+			</View>
+
+			{TableSwitchRow ? (
+				<TableRowGroup>
+					<TableSwitchRow
+						icon={icon('PaintPaletteIcon') ?? icon('RetryIcon')}
+						label="Green accent"
+						subLabel="Draws this page in green. Applies after the reload."
+						value={Boolean(current.greenAccent)}
+						onValueChange={(value: boolean) => {
+							update({ greenAccent: value })
+							askReload(
+								`Reload required: the "Green accent" setting was turned ${value ? 'on' : 'off'}`,
+							)
+						}}
+					/>
+				</TableRowGroup>
+			) : null}
+
 			<TableRowGroup title="Reload Test">
 				<TableRow
 					icon={icon('RetryIcon')}
