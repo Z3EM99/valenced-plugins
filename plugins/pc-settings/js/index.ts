@@ -21,8 +21,8 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.15'
-const LOG_LIMIT = 200
+const VERSION = '1.0.16'
+const LOG_LIMIT = 60
 const ROW_PREFIX = 'pc-settings:'
 
 const lines = []
@@ -280,7 +280,6 @@ function press(spec) {
 			return
 		}
 		if (spec.delete) {
-			log('pressing ' + spec.section + ' (delete row)')
 			const module = actionCreators()
 			const guildId = currentGuildId()
 			if (module && typeof module.deleteGuild === 'function' && guildId) {
@@ -303,7 +302,6 @@ function press(spec) {
 		}
 		if (spec.section && typeof pushScreen === 'function') {
 			try {
-				log('pushing ' + spec.section)
 				pushScreen(spec.section)
 				log('pressed ' + spec.section + ' via pushScreen')
 				return
@@ -454,26 +452,12 @@ function addToGroup(group, guildId) {
 	}
 	if (added === 0) return group
 	injected += added
-
-	if (children.some(child => child.key === ROW_PREFIX + 'delete')) {
+	const firstRender = renderCount <= 1
+	if (firstRender && children.some(child => child.key === ROW_PREFIX + 'delete')) {
 		log('Delete Server at the bottom of ' + (isCommunity ? 'Community' : 'Overview'))
 	}
-	log(added + ' row(s) added to "' + String(group.props.title || 'group') + '"')
+	if (firstRender) log(added + ' row(s) added to "' + String(group.props.title || 'group') + '"')
 	return v.react.React.cloneElement(group, {}, children)
-}
-
-/** One line describing what a node is, for the log. */
-function describe(node) {
-	try {
-		if (Array.isArray(node)) return 'array(' + node.length + ')'
-		if (!node || typeof node !== 'object') return String(node)
-		const type = node.type
-		const name = typeof type === 'string' ? type : (type && (type.displayName || type.name)) || kindOf(type)
-		const kids = childrenOf(node).length
-		return name + ' with ' + kids + ' child(ren)'
-	} catch {
-		return 'unreadable'
-	}
 }
 
 /** Walks the landing tree and adds the rows to the groups it finds. */
@@ -510,10 +494,8 @@ function wrapScreens(result) {
 	const original = landing.render
 	landing.render = function patchedRender(...args) {
 		renderCount += 1
-		const detailed = renderCount <= 3
 		const tree = original.apply(this, args)
 		try {
-			if (detailed) log('render ' + renderCount + ': tree is ' + describe(tree))
 			if (tree && tree.props && typeof tree.props.guildId === 'string') {
 				lastGuildId = tree.props.guildId
 			}
@@ -522,8 +504,9 @@ function wrapScreens(result) {
 			lastGroupCount = 0
 			const before = injected
 			const out = injectRows(tree, lastGuildId)
-			if (detailed || injected !== before) {
-				log('render ' + renderCount + ': ' + lastGroupCount + ' row group(s) found, ' + (injected - before) + ' row(s) added')
+			if (injected !== before && !groupLinesLogged) {
+				groupLinesLogged = true
+				log('rows: ' + (injected - before) + ' added across ' + lastGroupCount + ' group(s)')
 			}
 			return out
 		} catch (error) {
@@ -585,11 +568,16 @@ function scheduleReloadPrompt() {
 }
 
 /** The screens the client actually registers, straight from the modal. */
+let screensLogged = false
+
 function readScreens(screens) {
 	try {
 		const keys = Object.keys(screens)
 		registered = keys
-		log('screens: ' + keys.join(', '))
+		if (screensLogged) return
+		screensLogged = true
+		const mine = ['SOUNDBOARD', 'SECURITY', 'INTEGRATIONS', 'MODERATION', 'COMMUNITY', 'ANALYTICS', 'GUILD_SPACE', 'OVERVIEW']
+		log('screens: ' + keys.length + ' registered, of the ones used here: ' + mine.filter(key => keys.indexOf(key) !== -1).join(', '))
 	} catch (error) {
 		noteError('reading screens', error)
 	}
@@ -666,8 +654,14 @@ function hasScreen(section) {
  */
 
 
+let groupLinesLogged = false
+
 function maybeInject(element) {
-	if (!settingsOpen()) return element
+	if (!settingsOpen()) {
+		renderCount = 0
+		groupLinesLogged = false
+		return element
+	}
 	if (!isElement(element)) return element
 	try {
 		if (!pushScreen && typeof element.props.pushScreen === 'function') {

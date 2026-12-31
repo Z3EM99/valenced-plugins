@@ -281,3 +281,18 @@ that is logged: `the app already has a row for <SECTION>; <label> is left out`.
 The reload prompt now fires whenever Community turns on, whether or not the rows
 turn up: `Community is on; asking for a reload` and a toast, 1.5s after the
 change. The live re-read stays.
+
+## 1.0.16 a short log
+
+The log is for one open-and-press session, not for every render.
+
+- `screens:` is logged once per app run, as a count plus the keys this plugin
+  uses that are present - the full list was the bulk of the log.
+- No per-render lines and no tree dumps.
+- Group lines (`N row(s) added to "..."`, `Delete Server at the bottom of ...`)
+  only on the first render after the settings open.
+- One line per press: `pressed <KEY> via pushScreen`, `pressed OVERVIEW via
+  deleteGuild`. No separate "pushing" line.
+- The buffer keeps the last 60 lines.
+
+A session of start + open + four renders + two presses comes to 16 lines.
