@@ -6,12 +6,11 @@
  * says so through the app's own toast, and the rest of the plugin work done where you are,
  * without a reload for anything that can be done without one.
  *
- * Our page comes from a row of our own in Settings, next to the app's Plugins row, done the way
- * the plugins that already work on this client do it: register a key of our own, add it to the
- * Valenced section, refresh. Nothing the app registered is read, copied, patched or wrapped.
+ * The button is one row of our own at the very top of the Settings page, in a section of our own
+ * with index 0, which the client unshifts above every section it adds itself. Nothing the app
+ * registered is read, copied, patched or wrapped.
  */
 import { AUTO_CHECK_DELAY_MS, autoCheck } from './auto'
-import { bindPluginSettings } from './page'
 import { addRow } from './register'
 import { log, noteError } from './log'
 import SettingsComponent from './settings'
@@ -32,7 +31,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.20 started')
+			log('Plugin Manager 1.0.21 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -45,27 +44,7 @@ export default plugin<{ jsonStorage: Settings }>({
 				log('start: the plugin started with the app, no reload needed')
 			}
 
-			// The app's plugin settings API: the internal valenced.settings.plugins plugin mounts it
-			// on every plugin that declares it as a dependency, through an API decorator.
-			const settingsApi =
-				(api as Any)?.pluginSettings ?? ((plugin as Any)?.api as Any)?.pluginSettings
-			if (settingsApi) {
-				bindPluginSettings(settingsApi)
-				cleanup(() => bindPluginSettings(null))
-				log(
-					`start: the plugin settings API came from ${
-						(api as Any)?.pluginSettings ? 'the start api' : 'plugin.api'
-					}`,
-				)
-			} else {
-				log(
-					`start: this build has no plugin settings API; the api exposes: ${Object.keys(
-						(api ?? {}) as Any,
-					).join(' ')}`,
-				)
-			}
-
-			log('start: adding the Plugins & Updates row to Settings')
+			log('start: adding the Check for updates row to Settings')
 			addRow(cleanup)
 			log('start: the row step is done')
 
