@@ -3,12 +3,8 @@
  * License, version 3 or later. See the LICENSE file at the repository root.
  */
 export interface Settings {
-	/** The Check for updates button at the top of the plugins list. */
-	button: boolean
-	/** The number of updates drawn on that button. */
-	count: boolean
-	/** Check on its own the first time the plugins list opens. */
-	checkOnOpen: boolean
+	/** Check by itself a few seconds after the app starts, and say what is waiting. */
+	autoCheck: boolean
 	/** Do the reload itself once the updates are on disk. */
 	reloadAfterUpdate: boolean
 	/** Ask once before that reload. */
@@ -17,19 +13,14 @@ export interface Settings {
 	installFile: boolean
 	/** A row that removes an installed plugin. */
 	removePlugin: boolean
-	/** Writes the app's settings entries into the log, one line each. */
-	registryDump: boolean
 }
 
 export const DEFAULTS: Settings = {
-	button: true,
-	count: true,
-	checkOnOpen: false,
+	autoCheck: true,
 	reloadAfterUpdate: true,
 	askBeforeReload: true,
 	installFile: true,
 	removePlugin: true,
-	registryDump: false,
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

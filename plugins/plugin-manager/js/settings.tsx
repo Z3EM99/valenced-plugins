@@ -22,22 +22,10 @@ const SWITCHES: Array<{
 	icon: string[]
 }> = [
 	{
-		key: 'button',
-		title: 'Check for updates button',
-		description: 'Shows the button at the top of the plugins list.',
+		key: 'autoCheck',
+		title: 'Check when the app starts',
+		description: 'Looks for updates a few seconds after start and says how many are waiting.',
 		icon: ['RetryIcon', 'RefreshIcon'],
-	},
-	{
-		key: 'count',
-		title: 'Show the count',
-		description: 'Puts how many plugins can be updated on the button.',
-		icon: ['NumberBadgeIcon', 'ListBulletsIcon', 'RetryIcon'],
-	},
-	{
-		key: 'checkOnOpen',
-		title: 'Check when the list opens',
-		description: 'Looks once by itself, the first time you open the plugins list.',
-		icon: ['EyeIcon', 'ScienceIcon', 'RetryIcon'],
 	},
 	{
 		key: 'reloadAfterUpdate',
@@ -56,12 +44,6 @@ const SWITCHES: Array<{
 		title: 'Install from file',
 		description: 'A row that installs a plugin ZIP from the phone.',
 		icon: ['PlusIcon', 'PlusLargeIcon', 'DownloadIcon'],
-	},
-	{
-		key: 'registryDump',
-		title: 'Log the app settings entries',
-		description: 'Writes the app\'s settings entries into the log, one line each.',
-		icon: ['ListBulletsIcon', 'RetryIcon'],
 	},
 	{
 		key: 'removePlugin',
