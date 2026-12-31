@@ -66,12 +66,22 @@ export const openOverlaySettings = (): Promise<null> => call<null>('openOverlayS
 /** Puts the bubble back on screen, whatever hid it. */
 export const showBubble = (): Promise<Snapshot> => call<Snapshot>('showBubble')
 
-/** Opens the native colour wheel over the app, starting from this colour. */
-export const openColorWheel = (hex: string, label: string): Promise<null> =>
-	call<null>('openColorWheel', [hex, label])
+/**
+ * Opens the native colour wheel over the app, starting from this colour.
+ *
+ * `darkness` is where the slider starts: 50 everywhere, 0 for the text box's own colour.
+ */
+export const openColorWheel = (hex: string, label: string, darkness = 50): Promise<null> =>
+	call<null>('openColorWheel', [hex, label, darkness])
 
 /** The colour the finger let go on, once, or null while nothing has been picked. */
 export const takeColor = (): Promise<string | null> => call<string | null>('takeColor')
+
+/** Whether the wheel is still on screen, so a cancel ends the wait without a colour. */
+export const colorWheelOpen = (): Promise<boolean> => call<boolean>('colorWheelOpen')
+
+/** Where the slider was left when the last colour was taken, so a colour reopens there. */
+export const takeColorDarkness = (): Promise<number | null> => call<number | null>('takeColorDarkness')
 export const getLog = (): Promise<string> => call<string>('log')
 export const clearLog = (): Promise<null> => call<null>('clearLog')
 export const pushChat = (payload: string): Promise<Snapshot> => call<Snapshot>('pushChat', [payload])

@@ -4,7 +4,9 @@ import { copyLog, log, noteError } from './log'
 import {
 	getLog,
 	getState,
+	colorWheelOpen,
 	openColorWheel,
+	takeColorDarkness,
 	openOverlaySettings,
 	showBubble,
 	takeColor,
@@ -24,6 +26,57 @@ import type { Settings as SettingsShape } from './store'
  * screen, who it stands for, how big it is, how much of the chat the panel shows, the unread count,
  * the permission, and Copy log. There is no updates row.
  */
+
+/**
+ * The wait for the colour wheel's answer.
+ *
+ * Only one wheel can be on screen, so there is one waiter. It is kept outside the component on
+ * purpose: the settings page re-renders while the wheel is open (the store updates, the preview
+ * moves), and a wait that lived in an effect was torn down and rebuilt on every one of those
+ * renders. A colour that arrived in that gap was read off the native side and then dropped, which
+ * is how Use came to do nothing at all.
+ */
+let wheelTimer: ReturnType<typeof setInterval> | null = null
+let wheelGiveUp: ReturnType<typeof setTimeout> | null = null
+let wheelAnswer: ((colour: string) => void) | null = null
+let wheelClosed: (() => void) | null = null
+
+function stopWheelWait(): void {
+	if (wheelTimer) clearInterval(wheelTimer)
+	if (wheelGiveUp) clearTimeout(wheelGiveUp)
+	wheelTimer = null
+	wheelGiveUp = null
+}
+
+function waitForColour(answer: (colour: string) => void, dismissed: () => void): void {
+	stopWheelWait()
+	wheelAnswer = answer
+	wheelClosed = dismissed
+	// Two minutes of looking, then the page stops waiting on its own.
+	wheelGiveUp = setTimeout(() => {
+		stopWheelWait()
+		wheelClosed?.()
+	}, 120000)
+	wheelTimer = setInterval(() => {
+		void takeColor()
+			.then(async (picked) => {
+				if (picked !== null) {
+					stopWheelWait()
+					log(`colour wheel: the script took ${picked}`)
+					wheelAnswer?.(picked)
+					return
+				}
+				// Nothing picked: a wheel that is no longer on screen was cancelled, and a cancel
+				// changes nothing at all.
+				const open = await colorWheelOpen().catch(() => true)
+				if (open) return
+				stopWheelWait()
+				log('colour wheel: closed without a colour, so nothing changes')
+				wheelClosed?.()
+			})
+			.catch((error: unknown) => noteError('reading the picked colour', error))
+	}, 250)
+}
 
 const BG = '#000000'
 const CARD = '#16171a'
@@ -271,48 +324,53 @@ function ColourControl({
 	value,
 	onChange,
 	first,
+	darkness = 50,
 }: {
 	label: string
 	hint?: string
 	value: string
 	onChange: (next: string) => void
 	first?: boolean
+	/**
+	 * Where the wheel's brightness slider starts. The text box's own text starts at 100: on the light
+	 * box that row wants black, and 0 would hand back white.
+	 */
+	darkness?: number
 }) {
 	const [draft, setDraft] = useState(value)
 	const [waiting, setWaiting] = useState(false)
+	// The wheel's answer arrives long after the render that opened it, so it is read from a ref: a
+	// stale closure here is another way for a picked colour to go nowhere.
+	const onChangeRef = useRef(onChange)
+	onChangeRef.current = onChange
 	useEffect(() => {
 		setDraft(value)
 	}, [value])
+	useEffect(() => stopWheelWait, [])
 
-	// While the native wheel is up, ask it for the colour the finger let go on.
-	useEffect(() => {
-		if (!waiting) return
-		let alive = true
-		const giveUp = setTimeout(() => {
-			if (alive) setWaiting(false)
-		}, 120000)
-		const timer = setInterval(() => {
-			void takeColor()
-				.then((picked) => {
-					if (!alive || picked === null) return
-					setWaiting(false)
-					// An empty answer means the wheel was dismissed; nothing changes.
-					if (picked === '') return
-					setDraft(picked)
-					onChange(picked)
-				})
-				.catch((error: unknown) => noteError('reading the picked colour', error))
-		}, 250)
-		return () => {
-			alive = false
-			clearTimeout(giveUp)
-			clearInterval(timer)
-		}
-	}, [waiting, onChange])
-
+	// The brightness this row was left at last time, so the wheel reopens where he left it.
+	const remembered = settings().wheelDarkness?.[label]
 	const openWheel = () => {
-		void openColorWheel(value, label)
-			.then(() => setWaiting(true))
+		void openColorWheel(value, label, remembered ?? darkness)
+			.then(() => {
+				setWaiting(true)
+				waitForColour(
+					(picked) => {
+						setWaiting(false)
+						setDraft(picked)
+						onChangeRef.current(picked)
+						// Where he left the slider comes back with the colour, so the next visit to this
+						// row opens there instead of at the default.
+						void takeColorDarkness()
+							.then((used) => {
+								if (used === null) return
+								update({ wheelDarkness: { ...(settings().wheelDarkness ?? {}), [label]: used } })
+							})
+							.catch((error: unknown) => noteError('reading the wheel brightness', error))
+					},
+					() => setWaiting(false),
+				)
+			})
 			.catch((error: unknown) => noteError('opening the colour wheel', error))
 	}
 
@@ -459,7 +517,9 @@ function PanelPreview({ values }: { values: SettingsShape }) {
 				</View>
 				<View style={styles.panelRow}>
 					<View style={[styles.panelField, { backgroundColor: values.fieldColor }]}>
-						<Text style={{ color: values.panelText, fontSize: values.msgSize }}>Message</Text>
+						<Text style={{ color: values.fieldText || values.panelText, fontSize: values.msgSize }}>
+							Message
+						</Text>
 					</View>
 					<View style={[styles.panelSend, { backgroundColor: values.sendColor }]}>
 						<Text style={[styles.panelSendText, { fontSize: values.msgSize }]}>Send</Text>
@@ -624,6 +684,12 @@ function DesignerPage({ values, onBack }: { values: SettingsShape; onBack: () =>
 					label="Text box"
 					value={values.fieldColor}
 					onChange={(next) => update({ fieldColor: next, theme: 'custom' })}
+				/>
+				<ColourRow
+					label="Text box text"
+					value={values.fieldText}
+					darkness={100}
+					onChange={(next) => update({ fieldText: next, theme: 'custom' })}
 				/>
 			</View>
 
@@ -864,7 +930,7 @@ export default function SettingsPage({ api }: { api: any }) {
 			copyLog(await getLog())
 		} catch (error) {
 			noteError('reading the log', error)
-			copyLog('Floating Bubbles: the native log could not be read.')
+			copyLog('Test: the native log could not be read.')
 		}
 	}, [])
 

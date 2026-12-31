@@ -37,6 +37,7 @@ export function panelStyle(values: Settings): Record<string, unknown> {
 		sendColor: hex8(values.sendColor, 'ff'),
 		sendText: hex8(values.sendText, 'ff'),
 		fieldColor: hex8(values.fieldColor, 'ff'),
+		fieldText: hex8(values.fieldText, 'ff'),
 		showHeader: values.showHeader,
 		showAvatar: values.showAvatar,
 		showClose: values.showClose,

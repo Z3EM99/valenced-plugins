@@ -14,6 +14,7 @@ import { bubbleOptions } from './look'
 import {
 	closePanel,
 	getState,
+	setEnabled,
 	setOptions,
 	setAppState,
 	setSendAvailable,
@@ -143,6 +144,13 @@ function startOnce(options: any): void {
 			} catch (error) {
 				noteError('applying the options', error)
 			}
+			// The switch lives here and nowhere else, so the native half is told what it is instead of
+			// keeping a second copy that can drift away from this one.
+			try {
+				await setEnabled(settings().bubble !== false)
+			} catch (error) {
+				noteError('telling the native half the switch', error)
+			}
 		}
 
 		const chatTick = async () => {
@@ -169,6 +177,9 @@ function startOnce(options: any): void {
 				if (hide === 'off') {
 					// The Hide setting says a hide means off, so the switch on the settings page follows.
 					update({ bubble: false })
+					await setEnabled(false).catch((error: unknown) =>
+						noteError('telling the native half the switch is off', error),
+					)
 					log('hidden from the panel; the switch in settings is now off')
 				} else if (hide === 'temporary') {
 					log('hidden from the panel until a new message')

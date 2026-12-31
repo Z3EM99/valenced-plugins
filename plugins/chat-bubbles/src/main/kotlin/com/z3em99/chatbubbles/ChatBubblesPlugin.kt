@@ -1,4 +1,4 @@
-@file:JvmName("ChatBubblesPlugin")
+@file:JvmName("StickerTestPlugin")
 
 package com.z3em99.chatbubbles
 
@@ -31,6 +31,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.Spannable
+import android.text.Spanned
 import android.text.SpannableStringBuilder
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
@@ -49,6 +50,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import app.valenced.plugins.PluginScope
 import app.valenced.plugins.plugin
@@ -72,12 +74,11 @@ import org.json.JSONObject
  * Nothing here throws into Discord: every window call is caught and logged.
  */
 
-private const val TAG = "ChatBubbles"
+private const val TAG = "StickerTest"
 private const val ID = "com.z3em99.chat-bubbles"
 private const val BUBBLE_DP = 56f
 private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
-private const val STATE_FILE = "state.txt"
 
 /** How many tiles the picker puts on one line. */
 private const val PICKER_COLUMNS = 6
@@ -130,7 +131,7 @@ private fun readAll(stream: java.io.InputStream, limit: Int): ByteArray {
  */
 private const val SCRIPT_SILENCE_MS = 90_000L
 
-val chatBubbles = plugin {
+val stickerTest = plugin {
     start {
         Overlay.start(this)
         registerNativeMethod("$ID.state") { args -> Overlay.snapshot() }
@@ -140,10 +141,17 @@ val chatBubbles = plugin {
             Overlay.openColorWheel(
                 args.getOrNull(0) as? String,
                 args.getOrNull(1) as? String,
+                (args.getOrNull(2) as? Number)?.toInt() ?: 50,
             )
             null
         }
         registerNativeMethod("$ID.takeColor") { args -> Overlay.takeColor() }
+        // Whether the wheel is still on screen, so the settings page stops waiting after a cancel
+        // without being handed a colour it did not pick.
+        registerNativeMethod("$ID.colorWheelOpen") { args -> Overlay.colorWheelOpen() }
+        // Where the slider was left when the last colour was taken, so a colour reopens at its own
+        // brightness instead of at the default.
+        registerNativeMethod("$ID.takeColorDarkness") { args -> Overlay.takeColorDarkness() }
         registerNativeMethod("$ID.openOverlaySettings") { args ->
             Overlay.openOverlaySettings()
             null
@@ -200,6 +208,17 @@ private val MENTION = Regex("@[\\w.\\-]+")
 /** A custom emoji as Discord writes it in a message: <:name:id>, or <a:name:id> when animated. */
 private val EMOJI_TOKEN = Regex("<a?:([A-Za-z0-9_~]+):(\\d{5,})>")
 
+/**
+ * An emoji written the way a picked one is written in the field: a markdown link to its picture.
+ *
+ * The picker puts an emoji into the field in this shape, because it is the shape that reaches
+ * Discord as a working emoji; the field draws the picture over it so it reads as an emoji and not as
+ * a line of markup.
+ */
+private val EMOJI_LINK = Regex(
+	"\\[[^\\]]*\\]\\((https?://(?:cdn\\.discordapp\\.com|media\\.discordapp\\.net)/emojis/(\\d{5,})\\.(webp|png|gif)[^)]*)\\)",
+)
+
 /** The picture a custom emoji token stands for. */
 private fun emojiTokenUrl(token: String, id: String): String =
     "https://cdn.discordapp.com/emojis/$id.${if (token.startsWith("<a:")) "gif" else "png"}?size=44"
@@ -250,6 +269,7 @@ internal object Overlay {
 
     private var enabled = false
     private var lastError: String? = null
+    @Volatile
     private var chat: ChatSnapshot? = null
     private var avatar: Bitmap? = null
     private var myAvatar: Bitmap? = null
@@ -308,9 +328,21 @@ internal object Overlay {
     private var wheelView: View? = null
     private var wheelWindow: WindowManager? = null
     private var pendingColor: String? = null
+    /** Where the slider was left the last time a colour was taken, so the wheel reopens there. */
+    private var lastColorDarkness: Int? = null
     private var confirmWindow: WindowManager? = null
     private var lastLookLog = 0L
     private var lastChatSignature = ""
+    private var lastJsonStamp = 0L
+    /** What the last cost line reported, so the next one can say what changed since. */
+    private var pushCount = 0
+    private var pushTotalMs = 0L
+    private var pushMaxMs = 0L
+    private var pushSkipped = 0
+    private var costAt = 0L
+    private val chatReader = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "sticker-chat-reader").apply { isDaemon = true }
+    }
     private var lastNewest = ""
 
     // The script pings on every poll. Silence means Discord is gone, and a bubble that can never
@@ -340,9 +372,12 @@ internal object Overlay {
 
     fun start(pluginScope: PluginScope) {
         scope = pluginScope
-        enabled = readEnabled(pluginScope)
+        // The switch lives in the script's own settings and nowhere else. This half keeps the value
+        // the script last gave it and writes nothing of its own: the copy on disk used to disagree
+        // with the settings page ("saved switch: off, stored switch: true") with nothing to settle it.
+        enabled = false
         note("native half loaded (${pluginScope.manifest.id}, package ${pluginScope.appInfo.packageName})")
-        note("saved switch: ${if (enabled) "on" else "off"}")
+        note("switch: waiting for the script, which holds it")
 
         startWatchdog()
         readPanelPosition()
@@ -377,11 +412,38 @@ internal object Overlay {
                         removeBubble("the script went away")
                     }
                 }
+                val now = System.currentTimeMillis()
+                if (costAt == 0L) costAt = now
+                if (now - costAt >= 30_000) {
+                    costAt = now
+                    note(costLine())
+                }
                 main.postDelayed(this, 5000)
             }
         }
         watchdog = tick
         main.postDelayed(tick, 5000)
+    }
+
+    /**
+     * One line every half minute saying what this plugin is costing the phone: the pushes it read
+     * and how long they took, the animations it is running, and the pictures it decoded. It is the
+     * only way a report of "the phone is heavy" can be pinned to something in a build with no
+     * device to measure on.
+     */
+    private fun costLine(): String {
+        val pushes = pushCount
+        val average = if (pushes > 0) pushTotalMs / pushes else 0L
+        val line =
+            "cost: ${pushes} push(es) read (avg ${average}ms, max ${pushMaxMs}ms), " +
+                "${pushSkipped} skipped as repeats, ${Motions.moving} animation(s) moving, " +
+                "${Motions.tilesMoving} tile(s) moving, ${Motions.tookDecodes()} picture(s) decoded, " +
+                "panel ${if (panelOpen) "open" else "closed"}"
+        pushCount = 0
+        pushTotalMs = 0L
+        pushMaxMs = 0L
+        pushSkipped = 0
+        return line
     }
 
     private fun stopWatchdog() {
@@ -401,8 +463,11 @@ internal object Overlay {
     }
 
     fun setEnabled(value: Boolean): Map<String, Any?> {
+        if (scope == null) {
+            // Said out loud rather than swallowed: without a scope there is nothing to add a bubble to.
+            note("switch: the native half has no scope yet, so the bubble cannot be shown")
+        }
         enabled = value
-        writeEnabled(value)
         note(if (value) "switch on" else "switch off")
 
         if (!value) closePanel("switch off")
@@ -435,6 +500,14 @@ internal object Overlay {
         if (json == null || json.isEmpty()) return snapshot()
 
         lastScriptPing = System.currentTimeMillis()
+        // The very same payload as last time is not read again. The script already holds its own
+        // pushes back, but a repeat costs nothing to notice and everything to skip.
+        val stamp = json.length.toLong() * 31 + json.hashCode()
+        if (stamp == lastJsonStamp) {
+            pushSkipped += 1
+            return snapshot()
+        }
+        lastJsonStamp = stamp
         if (scriptGone) {
             scriptGone = false
             note("the script is back; the bubble can show again")
@@ -487,12 +560,24 @@ internal object Overlay {
             return snapshot()
         }
 
-        val parsed = try {
-            parse(json)
-        } catch (t: Throwable) {
-            note("could not read the chat from the script: ${t.javaClass.simpleName}: ${t.message}")
-            return snapshot()
+        // Reading a hundred messages out of JSON is the expensive half of a push, and it used to
+        // happen on the thread the client called us on - Discord's own. It happens here instead, on
+        // one background thread, in the order the pushes arrived, and only the last step is posted
+        // back to the main thread.
+        val startedPush = System.currentTimeMillis()
+        chatReader.execute {
+            try {
+                readPush(json, startedPush)
+            } catch (t: Throwable) {
+                note("could not read the chat from the script: ${t.javaClass.simpleName}: ${t.message}")
+            }
         }
+        return snapshot()
+    }
+
+    /** The chat half of a push, off the client's thread. */
+    private fun readPush(json: String, startedPush: Long) {
+        val parsed = parse(json)
 
         val previous = chat
         chat = parsed
@@ -524,6 +609,10 @@ internal object Overlay {
         val changed = signature != lastChatSignature
         lastChatSignature = signature
 
+        val took = System.currentTimeMillis() - startedPush
+        pushCount += 1
+        pushTotalMs += took
+        if (took > pushMaxMs) pushMaxMs = took
         main.post {
             bubbleView?.setLabel(parsed.channelName)
             bubbleView?.setUnread(parsed.unread)
@@ -532,8 +621,6 @@ internal object Overlay {
             panelView?.setExpressions(pickerEmojis, pickerStickers, pickerGuilds, pickerLoading)
             updateVisibility()
         }
-
-        return snapshot()
     }
 
     /** The conversations the panel's list offers, newest activity first. */
@@ -1626,7 +1713,6 @@ internal object Overlay {
         hideWasPermanent = true
         muted = true
         enabled = false
-        writeEnabled(false)
         note("dropped on the X: the switch is off now")
         closePanel("dropped on the X")
         removeBubble("dropped on the X")
@@ -1771,7 +1857,7 @@ internal object Overlay {
      * the touch handling all live in onTouchEvent, the dot moves on the next frame with nothing in
      * between, and only the colour the finger lets go on is handed back to the script.
      */
-    fun openColorWheel(hex: String?, label: String?) {
+    fun openColorWheel(hex: String?, label: String?, startDarkness: Int = 50) {
         main.post {
             if (wheelView != null) return@post
             val context = appContext ?: activity?.applicationContext ?: return@post
@@ -1782,12 +1868,28 @@ internal object Overlay {
             val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
                 ?: return@post
             val density = context.resources.displayMetrics.density
+            // A colour left over from a wheel he closed is not this wheel's answer.
+            pendingColor = null
             val side = (260 * density).toInt()
             val start = (colorOf(hex, 0xFFFFFFFF.toInt()) or 0xFF000000.toInt())
+
+            // The wheel is a full-brightness palette and the slider is the only thing that takes the
+            // colour towards black. The brightness of the colour he already has is not fed back in,
+            // so the wheel can never open dark and can never darken a colour twice: it is applied
+            // once, on Use, and the swatch shows the same colour the wheel does.
+            var picked = fullBrightness(start)
+            var darkness = startDarkness.coerceIn(0, 100)
+
+            // The scrim is the whole screen, so a tap anywhere that is not the card is a tap outside
+            // it, and the card sits in the middle of it.
+            val scrim = FrameLayout(context)
+            scrim.setBackgroundColor(0x66000000)
+            scrim.setOnClickListener { closeColorWheel(cancelled = true) }
 
             val card = LinearLayout(context)
             card.orientation = LinearLayout.VERTICAL
             card.gravity = Gravity.CENTER_HORIZONTAL
+            card.isClickable = true
             card.setPadding(
                 (16 * density).toInt(),
                 (14 * density).toInt(),
@@ -1803,15 +1905,79 @@ internal object Overlay {
             title.typeface = Typeface.DEFAULT_BOLD
             card.addView(title)
 
-            val wheel = ColorWheelView(context, start) { picked ->
-                pendingColor = String.format("#%06x", 0xFFFFFF and picked)
-                note("colour picked: ${pendingColor}")
-                closeColorWheel()
+            // What the colour will look like after the slider, beside the wheel.
+            val preview = View(context)
+            preview.background = swatch(darkened(picked, darkness), density)
+            val previewParams = LinearLayout.LayoutParams((40 * density).toInt(), (14 * density).toInt())
+            previewParams.topMargin = (6 * density).toInt()
+            card.addView(preview, previewParams)
+
+            val wheel = ColorWheelView(context, start) { value ->
+                picked = value or 0xFF000000.toInt()
+                preview.background = swatch(darkened(picked, darkness), density)
             }
+            wheel.setDarkness(darkness)
             val wheelParams = LinearLayout.LayoutParams(side, side)
-            wheelParams.topMargin = (8 * density).toInt()
+            wheelParams.topMargin = (6 * density).toInt()
             card.addView(wheel, wheelParams)
 
+            // The slider is a brightness scale: 0 is the colour as bright as it goes and 100 is
+            // black. It is pinned left to right, because the app follows the phone's language and an
+            // Arabic layout mirrors a slider: with it mirrored, dragging left made the colour darker
+            // and the two ends read the wrong way round.
+            val scale = LinearLayout(context)
+            scale.orientation = LinearLayout.HORIZONTAL
+            scale.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val darkWord = TextView(context)
+            darkWord.text = "Brightness"
+            darkWord.setTextColor(panelStyle.other)
+            darkWord.textSize = 10f
+            val brightWord = TextView(context)
+            brightWord.text = "Darkness"
+            brightWord.setTextColor(panelStyle.other)
+            brightWord.textSize = 10f
+            brightWord.gravity = Gravity.END
+            scale.addView(darkWord, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            scale.addView(brightWord, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val scaleParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            scaleParams.topMargin = (6 * density).toInt()
+            card.addView(scale, scaleParams)
+
+            val darknessRow = LinearLayout(context)
+            darknessRow.orientation = LinearLayout.HORIZONTAL
+            darknessRow.gravity = Gravity.CENTER_VERTICAL
+            darknessRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val darknessValue = TextView(context)
+            darknessValue.text = darkness.toString()
+            darknessValue.setTextColor(panelStyle.other)
+            darknessValue.textSize = 12f
+            darknessValue.setPadding((6 * density).toInt(), 0, (6 * density).toInt(), 0)
+            darknessRow.addView(darknessValue)
+            val bar = SeekBar(context)
+            bar.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            bar.max = 100
+            bar.progress = darkness
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seek: SeekBar?, value: Int, fromUser: Boolean) {
+                    darkness = value.coerceIn(0, 100)
+                    darknessValue.text = darkness.toString()
+                    wheel.setDarkness(darkness)
+                    preview.background = swatch(darkened(picked, darkness), density)
+                }
+
+                override fun onStartTrackingTouch(seek: SeekBar?) {}
+
+                override fun onStopTrackingTouch(seek: SeekBar?) {}
+            })
+            darknessRow.addView(bar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val darknessParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            darknessParams.topMargin = (4 * density).toInt()
+            card.addView(darknessRow, darknessParams)
+
+            // Cancel and Use, side by side under the slider.
+            val buttons = LinearLayout(context)
+            buttons.orientation = LinearLayout.HORIZONTAL
+            buttons.gravity = Gravity.END
             val cancel = TextView(context)
             cancel.text = "Cancel"
             cancel.setTextColor(panelStyle.other)
@@ -1823,11 +1989,49 @@ internal object Overlay {
                 (6 * density).toInt(),
             )
             cancel.setOnClickListener { closeColorWheel(cancelled = true) }
-            card.addView(cancel)
+            buttons.addView(cancel)
+            val use = TextView(context)
+            use.text = "Use"
+            use.setTextColor(panelStyle.sendText)
+            use.textSize = 12f
+            use.typeface = Typeface.DEFAULT_BOLD
+            use.setPadding(
+                (16 * density).toInt(),
+                (8 * density).toInt(),
+                (16 * density).toInt(),
+                (6 * density).toInt(),
+            )
+            use.background = GradientDrawable().apply {
+                cornerRadius = 14f * density
+                setColor(panelStyle.sendColor)
+            }
+            use.setOnClickListener {
+                val chosen = darkened(picked, darkness)
+                pendingColor = String.format(java.util.Locale.ROOT, "#%06x", 0xFFFFFF and chosen)
+                lastColorDarkness = darkness
+                note("colour picked: $pendingColor (darkness $darkness)")
+                closeColorWheel()
+            }
+            val useParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            useParams.leftMargin = (8 * density).toInt()
+            buttons.addView(use, useParams)
+            card.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+            scrim.addView(
+                card,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER,
+                ),
+            )
 
             val layout = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -1835,15 +2039,57 @@ internal object Overlay {
             )
             layout.gravity = Gravity.CENTER
             try {
-                windowManager.addView(card, layout)
-                wheelView = card
+                windowManager.addView(scrim, layout)
+                wheelView = scrim
                 wheelWindow = windowManager
-                note("colour wheel open")
+                note("colour wheel open (darkness slider and tap-outside-close)")
             } catch (t: Throwable) {
                 note("could not open the colour wheel: ${t.javaClass.simpleName}: ${t.message}")
             }
         }
     }
+
+    /** The same hue and strength at full brightness: what the wheel hands back before the slider. */
+    private fun fullBrightness(colour: Int): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(colour, hsv)
+        return Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], 1f))
+    }
+
+    /**
+     * The colour at the slider's position: 50 is the colour itself, below 50 it moves towards white
+     * and above 50 towards black, so each side of the middle moves away from it its own way.
+     */
+    private fun darkened(colour: Int, percent: Int): Int {
+        val position = percent.coerceIn(0, 100)
+        val r = (colour ushr 16) and 0xFF
+        val g = (colour ushr 8) and 0xFF
+        val b = colour and 0xFF
+        fun shade(channel: Int): Int {
+            if (position == 50) return channel
+            return if (position < 50) {
+                val towardsWhite = (50 - position) / 50f
+                (channel + (255 - channel) * towardsWhite).roundToInt()
+            } else {
+                val towardsBlack = (position - 50) / 50f
+                (channel * (1f - towardsBlack)).roundToInt()
+            }
+        }
+        return (0xFF shl 24) or (shade(r) shl 16) or (shade(g) shl 8) or shade(b)
+    }
+
+    /** The little block that shows the colour the wheel and the slider have arrived at. */
+    private fun swatch(colour: Int, density: Float): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = 7f * density
+        setColor(colour or 0xFF000000.toInt())
+        setStroke((1 * density).toInt(), 0x55FFFFFF)
+    }
+
+    /** Where the slider was left when the last colour was taken. */
+    fun takeColorDarkness(): Int? = lastColorDarkness
+
+    /** Whether the wheel is on screen. The settings page stops waiting when it is not. */
+    fun colorWheelOpen(): Boolean = wheelView != null
 
     /** The colour the finger let go on, once. */
     fun takeColor(): String? {
@@ -1854,8 +2100,9 @@ internal object Overlay {
     }
 
     private fun closeColorWheel(cancelled: Boolean = false) {
-        // An empty answer tells the settings page the wheel was dismissed, so it stops waiting.
-        if (cancelled) pendingColor = ""
+        // Cancel is not a colour and never writes over one: a tap on the scrim that lands after Use
+        // must not wipe the colour Use just handed over. Nothing is put in the script's hand, and it
+        // asks colorWheelOpen whether the wheel is gone instead of reading an empty answer as one.
         val view = wheelView
         val windowManager = wheelWindow
         wheelView = null
@@ -1900,7 +2147,7 @@ internal object Overlay {
         hideWasPermanent = false
         if (!enabled) {
             enabled = true
-            writeEnabled(true)
+            note("bubble brought back by hand")
         }
         // A bring-back that leaves the bubble hidden again would be worse than no button at all, so
         // it drops the unread rule too; the settings page turns its switch off to match.
@@ -2296,16 +2543,6 @@ internal object Overlay {
 
     // ------------------------------------------------------------------ state on disk
 
-    private fun stateFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, STATE_FILE)
-
-    private fun readEnabled(pluginScope: PluginScope): Boolean = try {
-        val file = stateFile(pluginScope)
-        file.isFile && file.readText().trim() == "on"
-    } catch (t: Throwable) {
-        note("could not read the saved switch: ${t.message}")
-        false
-    }
-
     private fun positionFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, "panel-position.txt")
 
     private fun bubblePositionFile(pluginScope: PluginScope): File = File(pluginScope.storageDir, "bubble-position.txt")
@@ -2381,16 +2618,6 @@ internal object Overlay {
             positionFile(pluginScope).writeText("$x,$y")
         } catch (t: Throwable) {
             note("could not save the panel position: ${t.message}")
-        }
-    }
-
-    private fun writeEnabled(value: Boolean) {
-        val pluginScope = scope ?: return
-        try {
-            pluginScope.storageDir.mkdirs()
-            stateFile(pluginScope).writeText(if (value) "on" else "off")
-        } catch (t: Throwable) {
-            note("could not save the switch: ${t.message}")
         }
     }
 
@@ -2675,6 +2902,11 @@ internal data class PanelStyle(
 	val sendColor: Int = 0xFF5865F2.toInt(),
 	val sendText: Int = 0xFFFFFFFF.toInt(),
 	val fieldColor: Int = 0x1FFFFFFF,
+	/**
+	 * The colour of the text in the message box. Zero means "work it out": the box's own colour
+	 * decides whether that is dark ink or light ink, so a white box never gets white text again.
+	 */
+	val fieldText: Int = 0,
 	val showHeader: Boolean = true,
 	val showAvatar: Boolean = true,
 	val showClose: Boolean = true,
@@ -2713,6 +2945,7 @@ internal fun parsePanelStyle(root: JSONObject?, fallback: PanelStyle): PanelStyl
 		sendColor = colorOf(root.opt("sendColor"), fallback.sendColor),
 		sendText = colorOf(root.opt("sendText"), fallback.sendText),
 		fieldColor = colorOf(root.opt("fieldColor"), fallback.fieldColor),
+		fieldText = colorOf(root.opt("fieldText"), fallback.fieldText),
 		showHeader = root.optBoolean("showHeader", fallback.showHeader),
 		showAvatar = root.optBoolean("showAvatar", fallback.showAvatar),
 		showClose = root.optBoolean("showClose", fallback.showClose),
@@ -2837,6 +3070,21 @@ internal object Pictures {
     // The same three tries the avatars get: a message picture that was cut off on the way is a
     // blank in the chat, and a chat he reads by sight is no place for a blank.
     private fun fetch(url: String): Bitmap? {
+        val bytes = bytes(url) ?: return null
+        return try {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * The picture's own bytes, so a sticker can be read as the animation it is.
+     *
+     * The still path above decodes whatever the phone decodes, which for an APNG is one frame; the
+     * animation has to be walked from the file itself, so the bytes are handed over undecoded.
+     */
+    internal fun bytes(url: String): ByteArray? {
         for (attempt in 1..3) {
             try {
                 val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
@@ -2849,19 +3097,18 @@ internal object Pictures {
                     setRequestProperty("User-Agent", BROWSER_AGENT)
                     setRequestProperty("Accept-Encoding", "identity")
                 }
-                val bitmap = try {
+                val bytes = try {
                     if (connection.responseCode !in 200..299) {
                         null
                     } else {
                         // Read it all, then decode: a stream decoded as it arrives is what turns a
                         // slow or chunked response into "unexpected end of stream".
-                        val bytes = connection.inputStream.use { readAll(it, 8 * 1024 * 1024) }
-                        if (bytes.isEmpty()) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        connection.inputStream.use { readAll(it, 8 * 1024 * 1024) }
                     }
                 } finally {
                     connection.disconnect()
                 }
-                if (bitmap != null) return bitmap
+                if (bytes != null && bytes.isNotEmpty()) return bytes
             } catch (t: Throwable) {
                 // A cut-off stream and a dropped connection are both just another try.
             }
@@ -2875,6 +3122,11 @@ internal object Pictures {
             }
         }
         return null
+    }
+
+    /** A picture decoded somewhere else - a sticker's still frame - kept like any other. */
+    internal fun put(url: String, bitmap: Bitmap) {
+        cache.put(url, bitmap)
     }
 }
 
@@ -2909,6 +3161,61 @@ internal class PanelView(
 	private var warning: TextView? = null
 	private var sendReady = true
 	private var decorating = false
+	// The field that asked for the keyboard last: the message field, or the picker's search box.
+	private var keyboardTarget: TextView? = null
+
+	// A safety net under the drawables' own callbacks: while anything in the panel is moving, the
+	// message list is repainted a few times a second, so a frame can never be left painted once.
+	/**
+	 * The repaint tick.
+	 *
+	 * It used to invalidate the whole message list and the whole grid twenty-five times a second,
+	 * which redrew every visible row - avatars, glass backgrounds and all - for as long as a single
+	 * animated emoji was anywhere in the panel. A drawable that moves now repaints its own bounds
+	 * through its callback, so this only exists for the animations that have no callback to give
+	 * (a strip drawn inside a row that was rebuilt), and it touches nothing when there is nothing to
+	 * move.
+	 */
+	private val motionTick = object : Runnable {
+		override fun run() {
+			if (Motions.moving <= 0 && Motions.tilesMoving <= 0) return
+			// Only the rows that hold a moving picture, and only their own rectangle.
+			list?.let { rows ->
+				for (index in 0 until rows.childCount) {
+					val row = rows.getChildAt(index) as? android.view.ViewGroup ?: continue
+					if (holdsMotion(row)) row.invalidate()
+				}
+			}
+			grid?.let { host ->
+				for (index in 0 until host.childCount) {
+					val line = host.getChildAt(index) as? android.view.ViewGroup ?: continue
+					for (cell in 0 until line.childCount) {
+						val holder = line.getChildAt(cell) as? FrameLayout ?: continue
+						if (tileMotions.containsKey(holder)) holder.invalidate()
+					}
+				}
+			}
+			postDelayed(this, 60)
+		}
+	}
+
+	/** Whether this row holds a drawable that is moving right now. */
+	private fun holdsMotion(row: android.view.ViewGroup): Boolean {
+		for (index in 0 until row.childCount) {
+			val child = row.getChildAt(index)
+			if (child is TextView) {
+				val text = child.text
+				if (text is Spanned) {
+					for (span in text.getSpans(0, text.length, ImageSpan::class.java)) {
+						if (span.drawable is Stoppable) return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	// Pictures that did not load, so one broken url says so once instead of on every rebuild.
+	private val pictureFailures = java.util.Collections.synchronizedSet(HashSet<String>())
 	// The picker: a card above the field, opened from the smiley button, with a search box, the
 	// Emojis / Stickers switch and a six-across grid of the server's own emoji and stickers.
 	private var picker: LinearLayout? = null
@@ -2920,6 +3227,8 @@ internal class PanelView(
 	private var pillStickers: TextView? = null
 	private var smiley: TextView? = null
 	private var pickerTab = "emojis"
+	// The animation on each tile, so one that scrolls out of sight gives its slot back.
+	private val tileMotions = HashMap<View, Drawable>()
 	private var pickerEmojis: List<Expression> = emptyList()
 	private var pickerStickers: List<Expression> = emptyList()
 	private var pickerGuilds: List<Guild> = emptyList()
@@ -3115,8 +3424,10 @@ internal class PanelView(
 
 		val input = EditText(context)
 		input.hint = "Message"
-		input.setTextColor(style.text)
-		input.setHintTextColor(0x88FFFFFF.toInt())
+		// White text on a white box is what he saw: the ink is chosen against the box's own colour.
+		val ink = fieldInk()
+		input.setTextColor(ink)
+		input.setHintTextColor((ink and 0x00FFFFFF.toInt()) or 0x88000000.toInt())
 		input.textSize = style.msgSp
 		input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 		input.imeOptions = EditorInfo.IME_ACTION_SEND
@@ -3139,11 +3450,16 @@ internal class PanelView(
 			}
 		}
 		input.setOnTouchListener { _, event ->
-			if (event.actionMasked == MotionEvent.ACTION_DOWN) onFocus(true)
+			if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+				keyboardTarget = input
+				onFocus(true)
+			}
 			false
 		}
 		input.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
-			if (!hasFocus) onFocus(false)
+			// Only give the window back when nothing else in the panel wants the keyboard: the field
+			// losing focus to the search box is not the panel being finished with typing.
+			if (!hasFocus && !wantsKeyboard()) onFocus(false)
 		}
 		// A custom emoji in the field is a token, and a token in the box reads as nothing. The
 		// characters stay the token (that is what gets sent) while the picture is drawn over them.
@@ -3227,29 +3543,60 @@ internal class PanelView(
 				editable.removeSpan(span)
 			}
 			val text = editable.toString()
-			if (!text.contains("<:")) return
+			if (!text.contains("<:") && !text.contains("/emojis/")) return
 			val side = (style.msgSp * density * 1.3f).toInt().coerceIn(14, 48)
+			val drawn = ArrayList<Triple<Int, Int, String>>()
 			for (match in EMOJI_TOKEN.findAll(text)) {
-				val url = emojiTokenUrl(match.value, match.groupValues[2])
+				drawn.add(Triple(match.range.first, match.range.last + 1, emojiTokenUrl(match.value, match.groupValues[2])))
+			}
+			for (match in EMOJI_LINK.findAll(text)) {
+				val id = match.groupValues[2]
+				val extension = match.groupValues[3]
+				drawn.add(Triple(match.range.first, match.range.last + 1, "https://cdn.discordapp.com/emojis/$id.$extension?size=48"))
+			}
+			for ((start, end, url) in drawn) {
+				val source = text.substring(start, end)
+				// A GIF emoji moves in the field too, the same as in a message.
+				val moving = Motions.cached(url)
+				if (moving != null) {
+					val sized = Sized(moving, side)
+					sized.attach(field)
+					sized.setBounds(0, 0, side, side)
+					sized.setVisible(true, false)
+					editable.setSpan(ImageSpan(sized, source), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+					continue
+				}
 				val bitmap = Pictures.cached(url)
 				if (bitmap == null) {
-					// Pictures.load answers on the main thread already, so the field is decorated again
-					// as soon as the picture is in hand.
-					Pictures.load(url) { decorateEmoji() }
+					// The pictures answer on the main thread already, so the field is decorated again
+					// as soon as one is in hand.
+					Motions.load(url, ready = { _, _ -> decorateEmoji() })
 					continue
 				}
 				val drawable = BitmapDrawable(context.resources, Bitmap.createScaledBitmap(bitmap, side, side, true))
 				drawable.setBounds(0, 0, side, side)
-				editable.setSpan(
-					ImageSpan(drawable, match.value),
-					match.range.first,
-					match.range.last + 1,
-					Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
-				)
+				editable.setSpan(ImageSpan(drawable, source), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
 			}
 		} finally {
 			decorating = false
 		}
+	}
+
+	/**
+	 * The colour the message box's own text is drawn in.
+	 *
+	 * His choice when he has made one; otherwise dark ink on a light box and light ink on a dark one.
+	 * A translucent box is read against the panel behind it, which is dark in every theme here.
+	 */
+	private fun fieldInk(): Int {
+		if (style.fieldText != 0) return style.fieldText
+		val colour = style.fieldColor
+		val alpha = (colour ushr 24) and 0xFF
+		val r = (colour ushr 16) and 0xFF
+		val g = (colour ushr 8) and 0xFF
+		val b = colour and 0xFF
+		val luminance = if (alpha < 0x40) 0.12f else (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+		return if (luminance > 0.55f) 0xFF111318.toInt() else 0xFFFFFFFF.toInt()
 	}
 
 	/**
@@ -3276,6 +3623,24 @@ internal class PanelView(
 		input.requestFocus()
 	}
 
+	/**
+	 * Puts a picked emoji into the message he is writing, at the cursor, and brings the keyboard up.
+	 *
+	 * The text put in is the link shape the panel draws and Discord shows, so what he sees in the
+	 * field is what goes out.
+	 */
+	fun insertExpression(text: String) {
+		val input = field ?: return
+		val editable = input.text ?: return
+		val at = input.selectionStart.coerceIn(0, editable.length)
+		editable.insert(at, text)
+		input.setSelection((at + text.length).coerceIn(0, editable.length))
+		keyboardTarget = input
+		onFocus(true)
+		decorateEmoji()
+		closePicker()
+	}
+
 	/** A line under the field: why a message did not go, for instance. Empty hides it again. */
 	fun setNote(text: String) {
 		val line = warning ?: return
@@ -3288,9 +3653,15 @@ internal class PanelView(
 		line.visibility = View.VISIBLE
 	}
 
-	/** The window is focusable again: take the field and bring the keyboard up. */
+	/**
+	 * The window is focusable again: take the field that asked for the keyboard and bring it up.
+	 *
+	 * It used to take the message field every time, which is why tapping the picker's search box
+	 * closed the keyboard at once: the search box asked, the message field grabbed the focus, the
+	 * search box reported losing it, and the panel handed the window back to the app.
+	 */
 	fun takeKeyboard() {
-		val input = field ?: return
+		val input = keyboardTarget ?: field ?: return
 		input.requestFocus()
 		input.postDelayed({
 			val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -3298,13 +3669,20 @@ internal class PanelView(
 		}, 80)
 	}
 
-	/** Let the field go, so the window can go back to never holding focus. */
+	/** Let every field go, so the window can go back to never holding focus. */
 	fun dropKeyboard() {
-		val input = field ?: return
+		val input = keyboardTarget ?: field ?: return
 		val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
 		imm?.hideSoftInputFromWindow(input.windowToken, 0)
 		input.clearFocus()
+		field?.clearFocus()
+		search?.clearFocus()
+		keyboardTarget = null
 	}
+
+	/** Whether a field in this panel is holding the keyboard right now. */
+	private fun wantsKeyboard(): Boolean =
+		field?.hasFocus() == true || search?.hasFocus() == true
 
 	override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
 		super.onWindowFocusChanged(hasWindowFocus)
@@ -3362,11 +3740,14 @@ internal class PanelView(
 			}
 		})
 		box.setOnTouchListener { _, event ->
-			if (event.actionMasked == MotionEvent.ACTION_DOWN) onFocus(true)
+			if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+				keyboardTarget = box
+				onFocus(true)
+			}
 			false
 		}
 		box.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
-			if (!hasFocus) onFocus(false)
+			if (!hasFocus && !wantsKeyboard()) onFocus(false)
 		}
 		search = box
 
@@ -3596,6 +3977,9 @@ internal class PanelView(
 	/** The grid for the tab, the server and the search as they are right now. */
 	private fun fillGrid() {
 		val host = grid ?: return
+		// The tiles about to go are the only thing keeping their animations alive.
+		for (running in tileMotions.values) running.setVisible(false, false)
+		tileMotions.clear()
 		host.removeAllViews()
 		paintChips()
 		val query = search?.text?.toString()?.trim().orEmpty()
@@ -3699,28 +4083,70 @@ internal class PanelView(
 	private fun loadVisibleTiles() {
 		val host = grid ?: return
 		val scroller = gridScroll ?: return
+		// The grid's own animations need the repaint tick running, and the picker can be opened
+		// long after the last message rebuild.
+		removeCallbacks(motionTick)
+		postDelayed(motionTick, 40)
 		val top = scroller.scrollY
 		val bottom = top + scroller.height
+
+		// Which tiles are on screen, or a row away from it: a small scroll finds its pictures ready,
+		// and anything further gives its animation slot back.
+		val near = ArrayList<FrameLayout>()
 		for (index in 0 until host.childCount) {
-			val child = host.getChildAt(index)
-			if (child.bottom < top - child.height || child.top > bottom + child.height) continue
-			val line = child as? LinearLayout ?: continue
-			for (cell in 0 until line.childCount) {
-				val holder = line.getChildAt(cell) as? FrameLayout ?: continue
-				val picture = holder.getChildAt(0) as? ImageView ?: continue
-				val url = holder.tag as? String ?: continue
-				if (url.isEmpty() || picture.tag == "asked") continue
-				picture.tag = "asked"
-				val ready = Pictures.cached(url)
-				if (ready != null) {
-					picture.setImageBitmap(ready)
-					continue
+			val line = host.getChildAt(index) as? LinearLayout ?: continue
+			if (line.bottom < top - line.height || line.top > bottom + line.height) {
+				for (cell in 0 until line.childCount) {
+					val holder = line.getChildAt(cell) as? FrameLayout ?: continue
+					tileMotions[holder]?.setVisible(false, false)
 				}
-				Pictures.load(url) { bitmap ->
-					picture.setImageBitmap(bitmap)
-					picture.requestLayout()
-				}
+				continue
 			}
+			for (cell in 0 until line.childCount) {
+				(line.getChildAt(cell) as? FrameLayout)?.let { near.add(it) }
+			}
+		}
+		// The room is what is on screen, so a full grid moves and nothing is left waiting for a slot
+		// that a tile scrolled out of sight would never give back.
+		Motions.tileRoom(near.size)
+
+		for (holder in near) {
+			val picture = holder.getChildAt(0) as? ImageView ?: continue
+			val running = tileMotions[holder]
+			if (running != null) {
+				running.setVisible(true, false)
+				continue
+			}
+
+			val url = holder.tag as? String ?: continue
+			if (url.isEmpty() || picture.tag == "asked") continue
+			picture.tag = "asked"
+			val moving = Motions.cached(url, tile = true)
+			if (moving != null) {
+				picture.setImageDrawable(moving)
+				(moving as? Attachable)?.attach(picture)
+				tileMotions[holder] = moving
+				continue
+			}
+			val ready = Pictures.cached(url)
+			if (ready != null) {
+				picture.setImageBitmap(ready)
+				continue
+			}
+			Motions.load(
+				url,
+				ready = { motion, bitmap ->
+					if (motion != null) {
+						picture.setImageDrawable(motion)
+						(motion as? Attachable)?.attach(picture)
+						tileMotions[holder] = motion
+					} else if (bitmap != null) {
+						picture.setImageBitmap(bitmap)
+					}
+					picture.requestLayout()
+				},
+				tile = true,
+			)
 		}
 	}
 
@@ -3765,9 +4191,16 @@ internal class PanelView(
 			false
 		}
 		holder.setOnClickListener {
-			// The send record is made here, on the tap, rather than for every tile in every server.
-			closePicker()
-			onExpression(item.pickedRecord())
+			if (item.sticker) {
+				// A sticker is the message: it goes the moment it is tapped.
+				// The send record is made here, on the tap, rather than for every tile in every server.
+				closePicker()
+				onExpression(item.pickedRecord())
+			} else {
+				// An emoji is part of a sentence, so it goes into the field he is typing in and he
+				// sends it himself, with whatever he writes around it.
+				insertExpression(item.sendText())
+			}
 		}
 		return holder
 	}
@@ -3788,7 +4221,7 @@ internal class PanelView(
 	 * `<:name:id>` token, which used to be printed as raw text. Both are drawn the same way here, and
 	 * the shortcode stands in until the picture lands, so a line never shows a token.
 	 */
-	private fun bodyText(text: String, emojis: List<String>): CharSequence {
+	private fun bodyText(view: TextView, text: String, emojis: List<String>): CharSequence {
 		if (!text.contains("@") && !text.contains('\uFFFC') && !text.contains("<:")) return text
 
 		val span = SpannableStringBuilder()
@@ -3834,10 +4267,33 @@ internal class PanelView(
 
 		val side = (style.msgSp * density * 1.35f).toInt().coerceIn(14, 64)
 		for ((start, end, url) in pictures) {
+			// An animated emoji is a GIF, and a Bitmap of one is a single frame - which is exactly
+			// what "it does not animate" looked like. The animation is asked for first, and the span
+			// is given the row as its callback so every new frame redraws the text it sits in.
+			val moving = Motions.cached(url)
+			Motions.tell(
+				"emoji:$url",
+				"emoji ${Motions.short(url)}: " +
+					(if (moving != null) "animated drawable" else if (Pictures.cached(url) != null) "still bitmap" else "asked for") +
+					" at ${side}px",
+			)
+			if (moving != null) {
+				val sized = Sized(moving, side)
+				// The callback is what carries each frame into the text it is drawn in.
+				sized.attach(view)
+				sized.setBounds(0, 0, side, side)
+				// Nothing in a line of text ever calls setVisible on a span's drawable, so the
+				// animation is started here; the panel stops them all before it rebuilds its rows.
+				sized.setVisible(true, false)
+				span.setSpan(ImageSpan(sized), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+				continue
+			}
 			val bitmap = Pictures.cached(url)
 			if (bitmap == null) {
 				// The shortcode shows until it lands, and the row is redrawn when it does.
-				Pictures.load(url) { onPicture() }
+				// A picture that does not come leaves the shortcode showing; asking for a rebuild
+				// here would ask again, and the panel would rebuild itself in a loop.
+				Motions.load(url, ready = { _, _ -> onPicture() })
 				continue
 			}
 			val drawable = BitmapDrawable(context.resources, Bitmap.createScaledBitmap(bitmap, side, side, true))
@@ -3864,19 +4320,70 @@ internal class PanelView(
 			)
 			params.topMargin = (3 * density).toInt()
 			parent.addView(picture, params)
-			val ready = Pictures.cached(url)
-			if (ready != null) {
-				picture.setImageBitmap(ready)
-			} else {
-				Pictures.load(url) { bitmap ->
-					picture.setImageBitmap(bitmap)
-					picture.requestLayout()
-				}
+
+			// A quiet tile holds the picture's place until it lands. Without it a message that is only
+			// a sticker - no text of its own - is a blank row with a gap in it, which is exactly what a
+			// sticker looked like in the panel.
+			val waiting = (96 * density).toInt()
+			picture.minimumWidth = waiting
+			picture.minimumHeight = waiting
+			picture.background = GradientDrawable().apply {
+				cornerRadius = 10f * density
+				setColor(0x14FFFFFF)
 			}
+			val landed = {
+				picture.minimumWidth = 0
+				picture.minimumHeight = 0
+				picture.background = null
+				picture.requestLayout()
+			}
+
+			val still = Pictures.cached(url)
+			if (still != null) {
+				picture.setImageBitmap(still)
+				landed()
+				continue
+			}
+			// A sticker is an APNG, which this phone cannot play on its own: the frames are decoded
+			// beside the still picture and drawn from the clock, so it moves instead of standing still.
+			val moving = Motions.cached(url)
+			Motions.tell(
+				"picture:$url",
+				"picture ${Motions.short(url)}: " +
+					(if (moving != null) "animated drawable" else "still bitmap"),
+			)
+			if (moving != null) {
+				picture.setImageDrawable(moving)
+				// An ImageView gives its drawable a callback, but the animation inside the wrapper
+				// needs that callback itself or no frame ever reaches the screen.
+				(moving as? Attachable)?.attach(picture)
+				landed()
+				continue
+			}
+			Motions.load(
+				url,
+				ready = { motion, bitmap ->
+					if (motion != null) {
+						picture.setImageDrawable(motion)
+						(motion as? Attachable)?.attach(picture)
+					} else if (bitmap != null) {
+						picture.setImageBitmap(bitmap)
+					}
+					landed()
+				},
+				failedNow = {
+					if (pictureFailures.add(url)) {
+						Overlay.note("a message picture did not load: ${hostOf(url)}")
+					}
+				},
+			)
 		}
 	}
 
 	fun show(chat: ChatSnapshot?, avatar: Bitmap?, myAvatar: Bitmap? = null) {
+		// The rows about to be thrown away are the only thing keeping their animations alive.
+		Motions.haltAll()
+		removeCallbacks(motionTick)
 		// Read before the list is rebuilt, because the rebuild loses the scroll position either way.
 		val wasAtBottom = scroll?.let { !it.canScrollVertically(1) } ?: true
 		val previousChannel = lastChat?.channelId ?: ""
@@ -3937,12 +4444,16 @@ internal class PanelView(
 					nameLine.textSize = style.nameSp
 					fitLineHeight(nameLine)
 					text.addView(nameLine)
-					val bodyLine = TextView(context)
-					bodyLine.text = bodyText(message.text, message.emojis)
-					bodyLine.setTextColor(bodyColour)
-					bodyLine.textSize = style.msgSp
-					fitLineHeight(bodyLine)
-					text.addView(bodyLine)
+					// A row that is only a picture - a sticker, a posted image - keeps its line out of
+					// the way: the picture stands on its own instead of sitting under an empty line.
+					if (message.text.isNotBlank() || message.emojis.isNotEmpty()) {
+						val bodyLine = TextView(context)
+						bodyLine.text = bodyText(bodyLine, message.text, message.emojis)
+						bodyLine.setTextColor(bodyColour)
+						bodyLine.textSize = style.msgSp
+						fitLineHeight(bodyLine)
+						text.addView(bodyLine)
+					}
 					addPictures(text, message.images)
 					line.addView(text, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 					val rowParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -3957,12 +4468,14 @@ internal class PanelView(
 					nameLine.textSize = style.nameSp
 					fitLineHeight(nameLine)
 					block.addView(nameLine)
-					val bodyLine = TextView(context)
-					bodyLine.text = bodyText(message.text, message.emojis)
-					bodyLine.setTextColor(bodyColour)
-					bodyLine.textSize = style.msgSp
-					fitLineHeight(bodyLine)
-					block.addView(bodyLine)
+					if (message.text.isNotBlank() || message.emojis.isNotEmpty()) {
+						val bodyLine = TextView(context)
+						bodyLine.text = bodyText(bodyLine, message.text, message.emojis)
+						bodyLine.setTextColor(bodyColour)
+						bodyLine.textSize = style.msgSp
+						fitLineHeight(bodyLine)
+						block.addView(bodyLine)
+					}
 					addPictures(block, message.images)
 					val params = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
 					params.topMargin = (style.gapDp * density).toInt()
@@ -3970,6 +4483,8 @@ internal class PanelView(
 				}
 			}
 		}
+
+		postDelayed(motionTick, 40)
 
 		// Follow the newest message only when he was already at the bottom, or when the panel moved to
 		// another chat. A rebuild for a style change or a picture landing must not pull him off the
@@ -4167,16 +4682,46 @@ internal class ColorWheelView(
     private val hsv = FloatArray(3)
     private var hue = 0f
     private var saturation = 1f
-    private var brightness = 1f
     private var centreX = 0f
     private var centreY = 0f
     private var radius = 1f
+    /** How far the whole palette is taken towards black, 0 to 100. */
+    private var darkness = 0
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** Darkens the wheel itself, so what he sees is what he will get. */
+    fun setDarkness(percent: Int) {
+        val next = percent.coerceIn(0, 100)
+        if (next == darkness) return
+        darkness = next
+        invalidate()
+    }
 
     init {
         Color.colorToHSV(initial, hsv)
         hue = hsv[0]
         saturation = hsv[1]
-        brightness = if (hsv[2] <= 0f) 1f else hsv[2]
+    }
+
+    /** The colour under the finger at full brightness; the slider is what takes it down. */
+    private fun pickedColour(): Int = Color.HSVToColor(floatArrayOf(hue, saturation, 1f))
+
+    /** The same colour at the slider's position, which is what the wheel is showing there. */
+    private fun shaded(colour: Int): Int {
+        val r = (colour ushr 16) and 0xFF
+        val g = (colour ushr 8) and 0xFF
+        val b = colour and 0xFF
+        fun shade(channel: Int): Int {
+            if (darkness == 50) return channel
+            return if (darkness < 50) {
+                val towardsWhite = (50 - darkness) / 50f
+                (channel + (255 - channel) * towardsWhite).roundToInt()
+            } else {
+                val towardsBlack = (darkness - 50) / 50f
+                (channel * (1f - towardsBlack)).roundToInt()
+            }
+        }
+        return (0xFF shl 24) or (shade(r) shl 16) or (shade(g) shl 8) or shade(b)
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -4201,10 +4746,20 @@ internal class ColorWheelView(
     override fun onDraw(canvas: Canvas) {
         canvas.drawCircle(centreX, centreY, radius, sweep)
         canvas.drawCircle(centreX, centreY, radius, white)
+        if (darkness != 50) {
+            // The same move the slider makes to the picked colour, drawn over the whole circle: white
+            // below the middle, black above it. What he sees on the wheel is what Use will give him.
+            shade.color = if (darkness < 50) {
+                Color.argb((((50 - darkness) * 255) / 50), 255, 255, 255)
+            } else {
+                Color.argb((((darkness - 50) * 255) / 50), 0, 0, 0)
+            }
+            canvas.drawCircle(centreX, centreY, radius, shade)
+        }
         val angle = Math.toRadians(hue.toDouble())
         val x = centreX + (Math.cos(angle) * saturation * radius).toFloat()
         val y = centreY + (Math.sin(angle) * saturation * radius).toFloat()
-        dot.color = Color.HSVToColor(floatArrayOf(hue, saturation, brightness))
+        dot.color = shaded(pickedColour())
         canvas.drawCircle(x, y, 9f * density, dot)
         canvas.drawCircle(x, y, 9f * density, ring)
     }
@@ -4217,7 +4772,7 @@ internal class ColorWheelView(
             }
             MotionEvent.ACTION_UP -> {
                 pick(event.x, event.y)
-                onPicked(Color.HSVToColor(floatArrayOf(hue, saturation, brightness)))
+                onPicked(pickedColour())
                 return true
             }
             MotionEvent.ACTION_CANCEL -> return true

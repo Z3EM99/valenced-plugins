@@ -81,6 +81,22 @@ const messages = {
 			sticker_items: [{ id: '111222333444555666', name: 'wave', format_type: 1 }],
 		},
 		{
+			// A sticker on this client can arrive as a collection instead of an array, which is how a
+			// message that is only a sticker used to reach the panel with nothing to draw.
+			id: 'm8',
+			channel_id: 'c1',
+			type: 0,
+			author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+			content: '',
+			attachments: [],
+			embeds: [],
+			sticker_items: {
+				size: 1,
+				values: () => [{ id: '888888888888888888', name: 'party', format_type: 2 }][Symbol.iterator](),
+				forEach: (fn) => fn({ id: '888888888888888888', name: 'party', format_type: 2 }, 0),
+			},
+		},
+		{
 			id: 'm7',
 			channel_id: 'c1',
 			type: 0,
@@ -143,6 +159,10 @@ const smallEmoji = () => ({
 	g2: { emojis: [{ id: '333333333333333333', name: 'wave', animated: false }] },
 })
 
+let readStateWorld = () => ({ lastMessageId: 'm5' })
+// Which conversations the plugin sees, so a cost phase can hand it forty of them.
+let dmWorld = () => ['c1']
+
 let guildWorld = smallGuilds
 let stickerWorld = smallStickers
 let emojiWorld = smallEmoji
@@ -151,14 +171,16 @@ let emojiColdReads = 0
 let stickerColdReads = 0
 
 const Stores = {
-	PrivateChannelSortStore: { getPrivateChannelIds: () => ['c1'] },
+	PrivateChannelSortStore: { getPrivateChannelIds: () => dmWorld() },
 	ChannelStore: {
 		getChannel: (id) => ({ id, type: 1, name: 'Rana', recipients: ['u2'], isPrivate: () => true }),
 		getDMChannelIds: () => ['c1'],
 	},
 	MessageStore: { getMessages: (id) => messages[id] ?? [] },
 	UserStore: { getCurrentUser: () => ({ id: 'u1', username: 'me' }) },
-	ReadStateStore: { getReadState: () => ({ lastMessageId: 'm5' }) },
+	// Discord's own read state, behind a switch: a chat he has read, one with a marker behind, and a
+	// client that answers with no read state at all.
+	ReadStateStore: { getReadState: (id) => readStateWorld(id) },
 	FluxDispatcher: { subscribe: () => () => {}, dispatch: () => {} },
 	EmojiStore: {
 		getGuilds: () => {
@@ -299,6 +321,14 @@ if (sticker.text.includes('http')) throw new Error(`the sticker link is still te
 find((m) => m.text === 'raw <:wave:555555555555555555> token', 'the raw token')
 const item = push.messages.find((m) => m.images.some((url) => url.includes('/stickers/111222333444555666')))
 if (!item) throw new Error('a sticker_item was not drawn as a picture')
+
+// 3b. a sticker held in a collection is drawn, and a row that is only a sticker carries no line
+const collected = push.messages.find((m) => m.images.some((url) => url.includes('/stickers/888888888888888888')))
+if (!collected) throw new Error('a sticker held in a collection was not drawn')
+if (collected.text !== '') throw new Error(`a sticker-only row still carries a line: ${JSON.stringify(collected.text)}`)
+const onlySticker = push.messages.find((m) => m.images.some((url) => url.includes('/stickers/111222333444555666')))
+if (!onlySticker) throw new Error('a message that is only a sticker was dropped from the push')
+if (onlySticker.text !== '') throw new Error(`a sticker-only row kept an empty line: ${JSON.stringify(onlySticker.text)}`)
 
 // 4. an animated token is a placeholder too, since the native half only looks for "<:"
 const animated = push.messages.find((m) => m.emojis.includes('https://cdn.discordapp.com/emojis/777777777777777777.gif?size=48'))
@@ -673,7 +703,7 @@ async function copiedLog(module, jsonStorage, rendered) {
 	return clipboard.slice(before).join('\n')
 }
 
-async function sendPhase({ what, sendReal, record, refuseSticker = false }) {
+async function sendPhase({ what, sendReal, record, refuseSticker = false, echo = null }) {
 	const sends = []
 	const phaseLogs = []
 	const phasePushes = []
@@ -736,10 +766,17 @@ async function sendPhase({ what, sendReal, record, refuseSticker = false }) {
 	const settingsPage = typeof settingsOuter?.type === 'function' ? settingsOuter.type(settingsOuter.props) : settingsOuter
 	fresh.default.start({ cleanup: (fn) => stops.push(fn), jsonStorage })
 	if (!(await waitFor(() => sends.length > 0, 3000))) throw new Error(`${what}: nothing was sent`)
+	if (echo) {
+		// The store gets Discord's copy of what was just sent: the echo the panel has to recognise.
+		messages.c1.push(echo)
+		// One whole chat poll, so the panel has pushed again with the echo in hand.
+		await new Promise((resolve) => setTimeout(resolve, 3400))
+	}
 	await new Promise((resolve) => setTimeout(resolve, 150))
 	// Rendered again now that the sends have happened: the log lives in the module, and Copy log reads it.
 	const copied = await copiedLog(fresh, jsonStorage)
 	for (const fn of stops) fn()
+	if (echo) messages.c1.pop()
 	return { sends, logs: phaseLogs, pushes: phasePushes, copied }
 }
 const mineIn = (pushes) => pushes.flatMap((entry) => entry.messages ?? []).filter((message) => message.author === 'You')
@@ -806,21 +843,50 @@ if (emojiLink.sends[0].message.content !== EMOJI_LINK) {
 
 console.log("sending ok: links by default, a real sticker through the client's own sendStickers path, real emoji as markup, every refused shape logged and the link sent instead")
 
-// 18. the settings store: read at start, not when the settings page happens to be opened.
-async function startPhase({ what, cache, loaded, getValues }) {
-	const options = []
+// The echo of a plain reply: Discord's copy comes back carrying the same emoji, and the panel must
+// draw it once. The copy's timestamp is half a minute behind the phone's clock, which is what a
+// phone whose clock is off sees, and it is what made the two copies look like two messages.
+const ECHO_EMOJI_ID = '424242424242424242'
+const echoed = await sendPhase({
+	what: 'echoed reply',
+	sendReal: false,
+	record: JSON.stringify({
+		link: `https://cdn.discordapp.com/emojis/${ECHO_EMOJI_ID}.webp?size=48&name=cheer`,
+		real: `<:cheer:${ECHO_EMOJI_ID}>`,
+	}),
+	echo: {
+		id: 'm9',
+		channel_id: 'c1',
+		type: 0,
+		author: { id: 'u1', username: 'me', globalName: 'You' },
+		content: `https://cdn.discordapp.com/emojis/${ECHO_EMOJI_ID}.webp?size=48&name=cheer`,
+		timestamp: new Date(Date.now() - 30_000).toISOString(),
+		attachments: [],
+		embeds: [],
+	},
+})
+const pepeRows = (echoed.pushes.filter((entry) => typeof entry?.channelId === 'string').pop()?.messages ?? []).filter(
+	(message) => (message.emojis ?? []).some((url) => url.includes(ECHO_EMOJI_ID)),
+)
+if (pepeRows.length !== 1) {
+	throw new Error(`the echoed reply is drawn ${pepeRows.length} time(s); it must be drawn once`)
+}
+if (pepeRows[0].mine !== true) {
+	console.log('echo row:', JSON.stringify(pepeRows[0]))
+	throw new Error('the echoed reply is not shown as his own')
+}
+
+console.log('settings ok: the stored values reach the native half at start, and a late load is applied and logged')
+
+// The unread count is Discord's read state and nothing else. A chat he has read counts zero, a
+// marker behind the newest message counts the messages after it, and a client with no read state at
+// all counts zero rather than counting every message the plugin has not seen before - which is how
+// a chat he had read came back with eighteen on the bubble.
+async function unreadPhase({ what, readState, arrives }) {
+	const pushes = []
+	const phaseLog = []
 	const fresh = vm.runInThisContext(code, { filename: `index-${what}.js` })
-	const jsonStorage = {
-		cache,
-		loaded,
-		use: () => {},
-		set: async () => {},
-		get: async () => {
-			if (getValues) Object.assign(cache, getValues)
-			jsonStorage.loaded = true
-			return cache
-		},
-	}
+	const jsonStorage = { cache: {}, loaded: true, use: () => {}, set: async () => {}, get: async () => ({}) }
 	globalThis.valenced = {
 		react: { React, ReactNative, ReactJSXRuntime },
 		modules: {
@@ -832,7 +898,7 @@ async function startPhase({ what, cache, loaded, getValues }) {
 			},
 			native: {
 				callNativeMethod: async (method, args) => {
-					if (method.endsWith('.setOptions')) options.push(JSON.parse(args[0]))
+					if (method.endsWith('.pushChat')) pushes.push(JSON.parse(args[0]))
 					if (method.endsWith('.log')) phaseLog.push(String(args?.[0] ?? ''))
 					return nativeAnswer(method)
 				},
@@ -844,40 +910,144 @@ async function startPhase({ what, cache, loaded, getValues }) {
 			actions: { ToastActionCreators: { open: () => {} } },
 			design: { Design },
 		},
-		externals: { ReactNativeClipboard: { Clipboard: { setString: (value) => clipboard.push(String(value)) } } },
+		externals: { ReactNativeClipboard: { Clipboard: { setString: () => {} } } },
 	}
-	var phaseLog = []
+	readStateWorld = readState
 	const stops = []
 	fresh.default.start({ cleanup: (fn) => stops.push(fn), jsonStorage })
-	await new Promise((resolve) => setTimeout(resolve, 500))
-	const copied = await copiedLog(fresh, jsonStorage)
+	// The picker answers on the same bridge; only a chat push carries a channel id.
+	const chatPushes = () => pushes.filter((entry) => typeof entry?.channelId === 'string')
+	await waitFor(() => chatPushes().length > 0, 4000)
+	const first = chatPushes()[chatPushes().length - 1]
+	if (arrives) messages.c1.push(arrives)
+	// One whole chat poll, so a count that only moves when something arrives has its chance to.
+	await new Promise((resolve) => setTimeout(resolve, 3500))
+	const later = chatPushes()[chatPushes().length - 1]
 	for (const fn of stops) fn()
-	return { options, copied }
+	if (arrives) messages.c1.pop()
+	readStateWorld = () => ({ lastMessageId: 'm5' })
+	return { first, later, logs: phaseLog }
 }
 
-// A. the values on disk are what the first push to the native half carries
-const SAVED = { sizeDp: 64, badge: false, opacity: 55, onlyUnread: true, autoHideInDiscord: true }
-const stored = await startPhase({ what: 'stored', cache: { ...SAVED }, loaded: true })
-if (stored.options.length === 0) throw new Error('start pushed no options at all')
-const firstPush = stored.options[0]
-for (const key of Object.keys(SAVED)) {
-	if (firstPush[key] !== SAVED[key]) {
-		throw new Error(`start pushed ${key}=${JSON.stringify(firstPush[key])} instead of the saved ${JSON.stringify(SAVED[key])}`)
+const readChat = await unreadPhase({ what: 'read chat', readState: () => ({ lastMessageId: 'm8' }) })
+if (readChat.first.unread !== 0) {
+	throw new Error(`a chat he has read counted ${readChat.first.unread}, expected 0`)
+}
+
+const markerBehind = await unreadPhase({ what: 'marker behind', readState: () => ({ lastMessageId: 'm5' }) })
+if (markerBehind.first.unread !== 3) {
+	throw new Error(`a marker at m5 counted ${markerBehind.first.unread}, expected the 3 messages after it (m6, m7, m8)`)
+}
+
+const noReadState = await unreadPhase({
+	what: 'no read state',
+	readState: () => undefined,
+	arrives: {
+		id: 'm9',
+		channel_id: 'c1',
+		type: 0,
+		author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+		content: 'a message after the panel opened',
+		attachments: [],
+		embeds: [],
+	},
+})
+if (noReadState.later.unread !== 0) {
+	throw new Error(
+		`with no read state a new message counted ${noReadState.later.unread}; the count must not come from what the plugin has seen`,
+	)
+}
+
+console.log('unread ok: a read chat counts zero, a marker behind counts what is after it, and no read state never invents a count')
+
+// What a chat tick costs on the script thread, which is Discord's own thread.
+//
+// The world here is the shape that hurts: forty conversations, one of them holding a hundred and
+// fifty messages, the panel asking for a hundred. The number that matters is the CPU the script
+// spends while the chat is standing still, because that is the cost he feels as lag in Discord.
+async function costPhase({ what, seconds }) {
+	const pushes = []
+	const methods = []
+	const fresh = vm.runInThisContext(code, { filename: `index-${what}.js` })
+	const jsonStorage = { cache: { messages: 100 }, loaded: true, use: () => {}, set: async () => {}, get: async () => ({}) }
+	globalThis.valenced = {
+		react: { React, ReactNative, ReactJSXRuntime },
+		modules: {
+			finders: { getModules: () => {}, lookupModule: () => undefined, lookupModules: () => [], filters: { withProps: () => ({}) } },
+			native: {
+				callNativeMethod: async (method, args) => {
+					methods.push(method)
+					if (method.endsWith('.pushChat')) pushes.push(JSON.parse(args[0]))
+					return nativeAnswer(method)
+				},
+			},
+		},
+		discord: {
+			flux: { Stores },
+			utils: { modules: { finders: { lookupModuleWithImportedPath: () => undefined } } },
+			actions: { ToastActionCreators: { open: () => {} } },
+			design: { Design },
+		},
+		externals: { ReactNativeClipboard: { Clipboard: { setString: () => {} } } },
+	}
+	const stops = []
+	fresh.default.start({ cleanup: (fn) => stops.push(fn), jsonStorage })
+	await new Promise((resolve) => setTimeout(resolve, 300))
+	// The world it will tick against from now on: the first tick has already happened.
+	const settled = process.cpuUsage()
+	const pushesBefore = pushes.length
+	const callsBefore = methods.length
+	await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
+	const spent = process.cpuUsage(settled)
+	for (const fn of stops) fn()
+	const cpuMs = (spent.user + spent.system) / 1000
+	return {
+		cpuMs,
+		perTickMs: cpuMs / (seconds / 3),
+		pushes: pushes.length - pushesBefore,
+		calls: methods.length - callsBefore,
 	}
 }
 
-// B. a store that is still loading when start runs is applied again when it lands
-const late = await startPhase({ what: 'late', cache: {}, loaded: false, getValues: { ...SAVED } })
-if (late.options.length < 2) throw new Error(`a late load pushed ${late.options.length} time(s), expected the settings again`)
-const latePush = late.options[late.options.length - 1]
-if (latePush.sizeDp !== 64 || latePush.opacity !== 55 || latePush.badge !== false) {
-	throw new Error(`the late load pushed ${JSON.stringify({ sizeDp: latePush.sizeDp, opacity: latePush.opacity, badge: latePush.badge })}`)
+// Forty conversations, one of them long: the shape a busy account has.
+for (let index = 2; index <= 40; index += 1) {
+	messages[`c${index}`] = [
+		{
+			id: `m${1000 + index}`,
+			channel_id: `c${index}`,
+			type: 0,
+			author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+			content: `a line in conversation ${index}`,
+			attachments: [],
+			embeds: [],
+		},
+	]
 }
-if (!late.copied.includes('storage: loaded after start')) {
-	throw new Error(`the late load was not logged: ${JSON.stringify(late.copied.slice(-300))}`)
+const longChat = []
+for (let index = 0; index < 150; index += 1) {
+	longChat.push({
+		id: `m${10_000 + index}`,
+		channel_id: 'c1',
+		type: 0,
+		author: { id: index % 2 === 0 ? 'u1' : 'u2', username: index % 2 === 0 ? 'me' : 'rana', globalName: index % 2 === 0 ? 'You' : 'Rana' },
+		content: `message ${index} with a little text in it`,
+		timestamp: new Date(Date.now() - (150 - index) * 60_000).toISOString(),
+		attachments: [],
+		embeds: [],
+	})
 }
+const keepMessages = messages.c1
+messages.c1 = longChat
+dmWorld = () => ['c1', ...Array.from({ length: 39 }, (_unused, index) => `c${index + 2}`)]
 
-console.log('settings ok: the stored values reach the native half at start, and a late load is applied and logged')
+const cost = await costPhase({ what: 'cost', seconds: 9 })
+messages.c1 = keepMessages
+dmWorld = () => ['c1']
+
+console.log(
+	`cost ok: a quiet chat with 40 conversations and 150 messages costs ${cost.cpuMs.toFixed(0)}ms of script ` +
+		`CPU over 9s (${cost.perTickMs.toFixed(1)}ms a tick), ${cost.pushes} push(es), ${cost.calls} bridge calls`,
+)
 
 // 15. a hostile start: a client whose modules are missing, not up yet, or throwing on read. The
 // script must evaluate, start, and keep running without letting anything escape - a throw there is

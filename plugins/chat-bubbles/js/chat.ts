@@ -39,10 +39,10 @@ const DM_SCAN_LIMIT = 40
 let channelId = ''
 let channelName = ''
 let localMarker = ''
-let fallbackUnread = 0
-let seededFor = ''
 let lastLoggedUnread = -1
+let lastUnreadSource = ''
 let lastPush = ''
+let lastQuick = ''
 let pushPaused = false
 let pushInFlight = false
 let groupSkipLogged = false
@@ -52,7 +52,6 @@ let lastDmList = ''
 // The conversation he picked from the panel's list. While it is set the bubble stays on it: a
 // message somewhere else shows in the count, not by pulling the panel off the chat he chose.
 let pinnedChannelId = ""
-const counted = new Set<string>()
 
 /**
  * Replies sent from the panel that Discord's store may not hold yet.
@@ -61,28 +60,127 @@ const counted = new Set<string>()
  * that does not contain it and the panel would look as if nothing was sent. Each entry is shown
  * until a message with the same text from him is in the store, or until a minute passes.
  */
-const sentHere: { text: string; at: number; sticker?: string }[] = []
+const sentHere: {
+	text: string
+	at: number
+	/** The id the client gave the message back with, when it gave one: the exact echo match. */
+	id: string
+	/** The newest message the store held at send time: anything newer is this send's echo. */
+	after: string
+	sticker?: string
+	/** The stickers and emoji this message carries, by id: how the echo is recognised. */
+	stickers: string[]
+	emojis: string[]
+}[] = []
+
+/** The id the last sticker send resolved with, so its row is matched by id and not by guessing. */
+let lastStickerSendId = ''
+
+/** The ids of the stickers a piece of text points at, in any of the link shapes. */
+function stickerIdsInText(text: string): string[] {
+	const ids: string[] = []
+	const pattern = /\/stickers\/(\d+)/g
+	let match: RegExpExecArray | null
+	while ((match = pattern.exec(text)) !== null) ids.push(match[1])
+	return ids
+}
+
+/** The ids of the custom emoji a piece of text carries, however it is written. */
+function emojiIdsInText(text: string): string[] {
+	const ids: string[] = []
+	const pattern = /\/emojis\/(\d+)|<(?:a?):[\w~]+:(\d+)>/g
+	let match: RegExpExecArray | null
+	while ((match = pattern.exec(text)) !== null) ids.push(match[1] ?? match[2])
+	return ids
+}
+
+/** The id the client handed back for a send, or an empty string. */
+function sentIdOf(result: unknown): string {
+	try {
+		const value: any = result
+		if (value && typeof value === 'object') {
+			if (typeof value.id === 'string') return value.id
+			const inner = value.message ?? value.body ?? value
+			if (typeof inner?.id === 'string') return inner.id
+		}
+	} catch (error) {
+		noteError('reading the sent message id', error)
+	}
+	return ''
+}
+
+/**
+ * Whether a store message came after this send, so it can be that send's echo.
+ *
+ * The chat's own order answers it: newer than the newest message held when the send went is the
+ * echo, and the two clocks never have to agree. Only when there was nothing to compare against does
+ * the timestamp decide.
+ */
+function sentAfter(message: Any, sent: { after: string; at: number }): boolean {
+	const id = typeof message?.id === 'string' ? message.id : ''
+	if (sent.after && id) return newer(id, sent.after)
+	return aroundSendTime(message, sent.at)
+}
+
+/**
+ * Whether this message is the echo of something sent at `at`.
+ *
+ * The same sticker sent an hour ago must not hide the one just sent, so a message without a stamp
+ * never counts as the echo.
+ */
+function aroundSendTime(message: Any, at: number): boolean {
+	const stamp = typeof message?.timestamp === 'string' ? Date.parse(message.timestamp) : NaN
+	return Number.isFinite(stamp) && stamp >= at - 5000
+}
+
+/** The sticker id inside a picture url, or an empty string. */
+function stickerIdFromUrl(url: string): string {
+	const match = /\/stickers\/(\d+)/.exec(url)
+	return match ? match[1] : ''
+}
 
 /** Called once a send resolves: show it now, and make the next poll push even if nothing moved. */
-/** The stickers a message carries, whichever shape the store hands them over in. */
+/**
+ * The stickers a message carries, whichever shape the store hands them over in.
+ *
+ * A message's stickers arrive as an array on the API and as a collection on this client, and a
+ * collection is not an array: reading only arrays is how a message that is only a sticker reached
+ * the panel with nothing to draw and stood there as a blank row.
+ */
+function stickersOf(message: Any): Any[] {
+	const items = message?.stickerItems ?? message?.sticker_items
+	const list = toList(items)
+	const single = message?.sticker
+	if (single && typeof single === 'object' && list.length === 0) list.push(single)
+	return list
+}
+
 function stickerIdsOf(message: Any): string[] {
 	const out: string[] = []
-	const items = message?.stickerItems ?? message?.sticker_items
-	if (Array.isArray(items)) {
-		for (const item of items) {
-			const id = String(item?.id ?? '')
-			if (id) out.push(id)
-		}
+	for (const item of stickersOf(message)) {
+		const id = String(item?.id ?? '')
+		if (id) out.push(id)
 	}
-	const single = message?.sticker?.id
-	if (typeof single === 'string' && single) out.push(single)
 	return out
 }
 
-export function rememberSent(text: string, sticker?: string): void {
-	sentHere.push({ text, at: Date.now(), sticker })
+export function rememberSent(text: string, sticker?: string, id?: string): void {
+	sentHere.push({
+		text,
+		at: Date.now(),
+		id: id ?? '',
+		// The chat's own order, not the phone's clock: a message newer than the newest one held now
+		// is the echo of this send even when the two clocks disagree.
+		after: newestMessageId(rawMessages(channelId)),
+		sticker,
+		stickers: sticker ? [sticker] : stickerIdsInText(text),
+		emojis: emojiIdsInText(text),
+	})
 	while (sentHere.length > 5) sentHere.shift()
 	lastPush = ''
+	lastQuick = ''
+	// A send is a reason to look at the conversations again rather than trust the last scan.
+	dmPickCache = null
 	// He is looking at the chat he just wrote in, so nothing in it is unread: without this his own
 	// message came back as an arrival and put a count on the bubble.
 	clearUnread()
@@ -252,16 +350,66 @@ function newestDm(): { id: string; messages: Any[]; stamp: string } | null {
 	return best ? { id: best.id, messages: best.messages, stamp: best.stamp } : null
 }
 
-/** Where Discord says this chat was last read. */
+/**
+ * The pick from the last scan, kept for a few seconds.
+ *
+ * Choosing the DM means reading the message list of up to forty conversations, and that used to
+ * happen on every chat tick - every three seconds, on Discord's own script thread. A new message
+ * still moves the bubble at once, because a message event runs a tick and a send clears this.
+ */
+let dmPickCache: { id: string; messages: Any[]; stamp: string } | null = null
+let dmPickAt = 0
+const DM_PICK_MS = 8000
+
+function newestDmSoon(): { id: string; messages: Any[]; stamp: string } | null {
+	if (dmPickCache && Date.now() - dmPickAt < DM_PICK_MS) return dmPickCache
+	dmPickCache = newestDm()
+	dmPickAt = Date.now()
+	return dmPickCache
+}
+
+/**
+ * Where Discord says this chat was last read: `ReadStateStore.getReadState(channelId).lastMessageId`.
+ *
+ * Everything newer than that id is unread and nothing else is. A chat he has read has the marker on
+ * its newest message, so the count comes out as zero without this plugin remembering anything.
+ */
 function readMarker(id: string): string {
 	try {
-		const state = store('ReadStateStore')?.getReadState?.(id)
+		const readState = store('ReadStateStore')
+		if (!readState) {
+			if (!readStateMissingLogged) {
+				readStateMissingLogged = true
+				log('no ReadStateStore in the client: the unread count can only come from the chat itself')
+			}
+			return ''
+		}
+		const state = readState.getReadState?.(id)
 		const marker = state?.lastMessageId ?? state?.lastMessageIdSnowflake ?? ''
 		return typeof marker === 'string' ? marker : ''
 	} catch (error) {
 		noteError('getReadState', error)
 		return ''
 	}
+}
+
+let readStateMissingLogged = false
+
+/**
+ * Discord's own unread count for a channel, when this client keeps one.
+ *
+ * The marker is the count; this is the second opinion for a client that answers with the count
+ * itself (`ReadStateStore.getUnreadCount(channelId)`). It is only read when there is no marker, so
+ * the two can never be added together.
+ */
+function discordUnread(id: string): number | null {
+	try {
+		const count = store('ReadStateStore')?.getUnreadCount?.(id)
+		if (typeof count === 'number' && Number.isFinite(count)) return Math.max(0, Math.trunc(count))
+	} catch (error) {
+		noteError('getUnreadCount', error)
+	}
+	return null
 }
 
 /**
@@ -370,8 +518,7 @@ function imageUrls(message: Any): string[] {
 			urls.push(url)
 		}
 	}
-	const stickers = Array.isArray(message?.sticker_items) ? message.sticker_items : []
-	for (const sticker of stickers) {
+	for (const sticker of stickersOf(message)) {
 		const id = sticker?.id
 		const format = typeof sticker?.format_type === 'number' ? sticker.format_type : 1
 		if (!id || format === 3) continue
@@ -479,10 +626,10 @@ function panelBody(message: Any, mine: boolean): Drawn {
 /** The line a message with no text of its own gets, so it never reaches the panel blank. */
 function emptyLine(message: Any, mine: boolean): string {
 	// A sticker that came as a link has its picture drawn under this row: the row keeps its place
-	// without the link written out as text.
-	if (stickerLinksIn(message?.content).length > 0) return ' '
-	if (Array.isArray(message?.attachments) && message.attachments.length > 0) return ' '
-	if (message?.sticker_items || message?.stickerItems) return ' '
+	// without the link written out as text, and without an empty line above the picture.
+	if (stickerLinksIn(message?.content).length > 0) return ''
+	if (toList(message?.attachments).length > 0) return ''
+	if (stickersOf(message).length > 0) return ''
 	if (Array.isArray(message?.embeds) && message.embeds.length > 0) return 'Sent a link'
 	const mentioned = Array.isArray(message?.mentions)
 		? message.mentions.some((user: Any) => user?.id === currentUserId())
@@ -1120,7 +1267,9 @@ export async function pushDmsToNative(): Promise<void> {
 		const messages = rawMessages(id)
 		const marker = readMarker(id)
 		const incoming = messages.filter((message) => message?.author?.id !== me)
-		const unread = marker ? incoming.filter((message) => newer(String(message.id), marker)).length : 0
+		const unread = marker
+			? incoming.filter((message) => newer(String(message.id), marker)).length
+			: (discordUnread(id) ?? 0)
 		const stamp =
 			newestMessageId(messages) ||
 			(typeof channel?.lastMessageId === 'string' ? channel.lastMessageId : '')
@@ -1167,8 +1316,10 @@ export async function pushChatToNative(): Promise<void> {
 	const started = Date.now()
 	// How much of the chat the panel wants. The history fetch below needs it, so it is read here.
 	const wanted = Math.min(100, Math.max(1, settings().messages))
-	const newest = pinnedChat() ?? newestDm()
+	const newest = pinnedChat() ?? newestDmSoon()
+	let askedForHistory = false
 	if (newest && newest.messages.length < Math.min(20, wanted)) {
+		askedForHistory = true
 		// Discord puts the message it has just received into the store even for a DM whose history was
 		// never loaded, so "the store is empty" almost never held and the panel stayed on that one
 		// message: her complaint. Anything thinner than a screenful counts as not loaded and is asked
@@ -1177,13 +1328,19 @@ export async function pushChatToNative(): Promise<void> {
 	}
 	const picked = Date.now() - started
 	if (picked > 400) log(`picking the chat took ${picked}ms`)
+	// The store is empty until the history asked for above arrives, and a push of nothing is an
+	// empty panel for the three seconds until the next tick. The history lands as a message event,
+	// which runs this again, so this one is skipped instead of pushing a chat with no messages.
+	if (askedForHistory && newest && newest.messages.length === 0 && newest.id === channelId) {
+		logOnce('empty-first-push', 'the chat had no messages held yet, so the first push waited for the history')
+		return
+	}
 
 	if (!newest) {
 		if (channelId) {
 			channelId = ''
 			channelName = ''
 			localMarker = ''
-			fallbackUnread = 0
 			log('no direct messages found; the bubble has no chat to hold')
 		}
 		await call('pushChat', [
@@ -1202,7 +1359,6 @@ export async function pushChatToNative(): Promise<void> {
 			log(`the picked conversation is a group: ${pickedRecipients.length} recipients`)
 		}
 		localMarker = ''
-		fallbackUnread = 0
 		lastLoggedUnread = -1
 		log(`chat picked: ${channelName} (${channelId}), newest message ${newest.stamp || 'unknown'}`)
 	}
@@ -1237,9 +1393,13 @@ export async function pushChatToNative(): Promise<void> {
 	// His own picture as well, so his own messages carry one in the panel.
 	const myAvatarUrl = avatarOf(userOf(me))
 
-	const sorted = newest.messages
-		.filter((message) => typeof message?.id === 'string')
-		.sort((a, b) => (newer(String(b.id), String(a.id)) ? -1 : 1))
+	const held = new Map<string, Any>()
+	for (const message of newest.messages) {
+		if (typeof message?.id !== 'string') continue
+		// A store that hands the same message over twice would otherwise be drawn twice.
+		if (!held.has(message.id)) held.set(message.id, message)
+	}
+	const sorted = [...held.values()].sort((a, b) => (newer(String(b.id), String(a.id)) ? -1 : 1))
 
 	// Anything sent from the panel that Discord has not stored yet is kept on screen.
 	//
@@ -1251,17 +1411,35 @@ export async function pushChatToNative(): Promise<void> {
 	const unsent = sentHere
 		.filter((sent) => Date.now() - sent.at < 60_000)
 		.filter((sent) => {
-			// A sticker sent as a real sticker comes back with the sticker on it and no text, so the
-			// echo is matched by its id rather than by the line.
-			if (sent.sticker) {
-				return !sorted.some((message) => stickerIdsOf(message).includes(sent.sticker as string))
+			// The store holds the very message that was sent, by its own id: the local copy is not
+			// added at all. This is the one that settles a plain message, whose two copies used to
+			// be drawn by two different paths - the local one as a small picture, the stored one as
+			// the row it should be.
+			if (sent.id && sorted.some((message) => String(message?.id) === sent.id)) return false
+			// A sticker comes back as a sticker, with no text of its own, so the echo is recognised
+			// by the sticker it carries - in the message's sticker list, or in a picture url - and
+			// not by the line. Without this the panel drew it twice: once as his own copy and once
+			// from the store, which is what "I sent one and the panel shows two" was.
+			if (sent.stickers.length > 0) {
+				return !sorted.some((message) => {
+					if (!sentAfter(message, sent)) return false
+					if (stickerIdsOf(message).some((id) => sent.stickers.includes(id))) return true
+					return imageUrls(message).some((url) => sent.stickers.includes(stickerIdFromUrl(url)))
+				})
+			}
+			// An emoji is the same: the echo may spell it as a token where he sent a link.
+			if (sent.emojis.length > 0) {
+				return !sorted.some((message) => {
+					if (typeof message?.content !== 'string') return false
+					if (!sentAfter(message, sent)) return false
+					return emojiIdsInText(message.content).some((id) => sent.emojis.includes(id))
+				})
 			}
 			const wanted = emojiSignature(sent.text)
 			return !sorted.some((message) => {
 				if (typeof message?.content !== 'string') return false
 				if (emojiSignature(message.content) !== wanted) return false
-				const stamp = typeof message?.timestamp === 'string' ? Date.parse(message.timestamp) : NaN
-				return !Number.isFinite(stamp) || stamp >= sent.at - 5_000
+				return sentAfter(message, sent)
 			})
 		})
 	// The whole conversation he asked for, up to a hundred messages.
@@ -1281,36 +1459,50 @@ export async function pushChatToNative(): Promise<void> {
 	let marker = readMarker(channelId)
 	if (localMarker && newer(localMarker, marker)) marker = localMarker
 
+	// The count is Discord's own read state and nothing else: the messages newer than the marker it
+	// keeps for this channel. It used to fall back to counting every message this plugin had not seen
+	// before, which put a count of eighteen on a chat he had read.
+	const own = marker ? null : discordUnread(channelId)
 	let unread = 0
+	let source = 'nothing: this chat has no read state'
 	if (!me) {
 		// Without his id every message looks like somebody else's, so a count here would be a lie.
 		unread = 0
-		fallbackUnread = 0
+		source = 'nothing: his user id is not reachable yet'
 	} else if (marker) {
 		unread = incoming.filter((message) => newer(String(message.id), marker)).length
-	} else {
-		if (seededFor !== channelId) {
-			for (const message of incoming) counted.add(message.id)
-			seededFor = channelId
-		} else {
-			for (const message of incoming) {
-				if (counted.has(message.id)) continue
-				counted.add(message.id)
-				fallbackUnread += 1
-			}
-		}
-		unread = fallbackUnread
+		source = `ReadStateStore.getReadState(${channelId}).lastMessageId ${marker}`
+	} else if (own !== null) {
+		unread = own
+		source = `ReadStateStore.getUnreadCount(${channelId})`
 	}
 
-	if (unread !== lastLoggedUnread) {
-		log(`unread ${unread}`)
+	if (unread !== lastLoggedUnread || source !== lastUnreadSource) {
+		log(`unread ${unread} (${source})`)
 		lastLoggedUnread = unread
+		lastUnreadSource = source
 	}
+
+	// The cheap question first: has anything about this chat moved at all? The rows below cost a
+	// draw and a few passes over every message's text, and that used to be paid on every tick even
+	// when the chat was standing still - the largest single cost of the poll, on Discord's thread.
+	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
+	const quick =
+		`${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${memberAvatars.join(',')}|` +
+		`${newestId}|${sorted.length}|${Math.min(unread, 99)}|` +
+		`${unsent.map((sent) => sent.id || sent.text).join('\u0002')}`
+	if (quick === lastQuick) {
+		if (!pushPaused) {
+			pushPaused = true
+			log(`pushes paused: the chat is unchanged (${sorted.length} messages held)`)
+		}
+		return
+	}
+	lastQuick = quick
 
 	// The poll runs every few seconds and the chat mostly does not change. A push carries up to a
 	// hundred messages, so an unchanged chat is not pushed at all: that keeps the bridge quiet and
 	// the panel from rebuilding itself for nothing.
-	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
 	const signature =
 		`${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${memberAvatars.join(',')}|` +
 		`${[...senderAvatars.values()].join(',')}|` +
@@ -1370,8 +1562,10 @@ export async function pushChatToNative(): Promise<void> {
 					emojis: system ? [] : body.emojis.slice(0, 32),
 				}
 			})
-			// A message with nothing readable at all is dropped rather than drawn as an empty row.
-			.filter((message) => message.text.length > 0)
+			// A message with nothing readable at all is dropped rather than drawn as an empty row -
+			// but a message whose content is a picture keeps its place, because the picture is the
+			// message. That is the sticker that used to reach the panel as a blank line.
+			.filter((message) => message.text.length > 0 || message.images.length > 0)
 			// His own replies from here go last, so one sent a moment ago is in the list at once.
 			.concat(
 				unsent.map((sent) => {
@@ -1478,12 +1672,12 @@ async function deliverText(text: string, optimistic = true): Promise<boolean> {
 			try {
 				// Called with the object the function was read from as its receiver: detached, Discord's own
 				// code reads a property off undefined and the send dies inside its bundle.
-				const result = fn.method.apply(fn.receiver, shape.args)
+				let result: unknown = fn.method.apply(fn.receiver, shape.args)
 				if (result && typeof (result as Promise<unknown>).then === 'function') {
-					await (result as Promise<unknown>)
+					result = await (result as Promise<unknown>)
 				}
 				log(`the reply went in through ${shape.label} (found at ${fn.label}, called with its own object as receiver)`)
-				if (optimistic) rememberSent(text)
+				if (optimistic) rememberSent(text, undefined, sentIdOf(result))
 				return true
 			} catch (error) {
 				noteError(`${shape.label}`, error)
@@ -1535,7 +1729,7 @@ export async function flushPendingSend(): Promise<void> {
 			if (await deliverSticker(String(picked.sticker))) {
 				// The row shown while it settles is the sticker's picture, which is what a real
 				// sticker message draws as: the link is only the fallback that was never used.
-				rememberSent(link, String(picked.sticker))
+				rememberSent(link, String(picked.sticker), lastStickerSendId)
 				return
 			}
 			log('the real sticker send was refused; sending the link instead')
@@ -1642,11 +1836,12 @@ async function deliverSticker(stickerId: string): Promise<boolean> {
 			continue
 		}
 		try {
-			const result = fn.method.apply(fn.receiver, shape.args)
+			let result: unknown = fn.method.apply(fn.receiver, shape.args)
 			if (result && typeof (result as Promise<unknown>).then === 'function') {
-				await (result as Promise<unknown>)
+				result = await (result as Promise<unknown>)
 			}
 			log(`the sticker went in through ${shape.label} (found at ${fn.label})`)
+			lastStickerSendId = sentIdOf(result)
 			return true
 		} catch (error) {
 			noteError(shape.label, error)
@@ -2000,10 +2195,6 @@ export function clearUnread(): void {
 	const me = currentUserId()
 	const marker = newestMessageId(messages.filter((message) => message.author?.id !== me))
 	if (marker) localMarker = marker
-	fallbackUnread = 0
-	for (const message of messages) {
-		if (typeof message?.id === 'string') counted.add(message.id)
-	}
 	lastLoggedUnread = -1
 	log('unread cleared')
 }
