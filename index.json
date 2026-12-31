@@ -6357,7 +6357,7 @@
       "author": "Z3EM_EGY",
       "icon": "RetryIcon",
       "channels": {
-        "latest": "1.1.0"
+        "latest": "1.1.1"
       },
       "versions": {
         "1.0.0": {
@@ -6377,6 +6377,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.reload-test@1.1.0.zip",
           "sha256": "50b0422d8ef8f24b02c95ae60a8eaf603a60d4be8c72a308d5ed20949d64ecd7",
           "size": 3771,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.1.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.reload-test@1.1.1.zip",
+          "sha256": "28a5010bc993186757b30b4366383e074ee5861d0c35317f6fcfbc1715b4b4e3",
+          "size": 3791,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
