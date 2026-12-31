@@ -5787,7 +5787,7 @@
       "author": "Z3EM_EGY",
       "icon": "SettingsIcon",
       "channels": {
-        "latest": "1.0.22"
+        "latest": "1.0.23"
       },
       "versions": {
         "1.0.0": {
@@ -5950,6 +5950,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.pc-settings@1.0.22.zip",
           "sha256": "502dca862d566c5a5977c31cdd2cc373347c74353c5bcbd757f6c3fd4bf55ad6",
           "size": 7266,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.23": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.pc-settings@1.0.23.zip",
+          "sha256": "ba2fd9d8ab25b8dfc204d58cc174572f9ae165e5f44031f82353ef42e9b843d2",
+          "size": 7418,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
@@ -6920,6 +6933,30 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.status-presets@1.0.1.zip",
           "sha256": "5e94e31d233a9a1b1c42bc8fe278fec9d9bbf8e62bf321ab8a4c5803ed5ba2ca",
           "size": 9289,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.sticker-size-test": {
+      "name": "Floating Bubbles (Test)",
+      "description": "A floating bubble over every app holding your newest DM, with a glass panel to read and reply without opening Discord, and the server emojis and stickers drawn inside it.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.5"
+      },
+      "versions": {
+        "1.0.5": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.sticker-size-test@1.0.5.zip",
+          "sha256": "e3fa06265539471cdf9cf1fda2b68024da13bc7058ddd1f93e0aecf0a5228c7e",
+          "size": 143567,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
