@@ -1,0 +1,14 @@
+# Only needed if you deploy from a computer with Node + Wrangler.
+# The dashboard route (see VR-Status-setup.md) needs no file at all.
+name = "vr-status"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+# Run: wrangler kv namespace create VR
+# then paste the id it prints below.
+[[kv_namespaces]]
+binding = "VR"
+id = "PASTE_THE_NAMESPACE_ID_HERE"
