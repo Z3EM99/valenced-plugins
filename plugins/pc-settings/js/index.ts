@@ -21,6 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
+const VERSION = '1.0.2'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -145,6 +146,8 @@ function has(keys, key) {
 }
 
 let lastGuildId = null
+let lastGroupCount = 0
+let renderCount = 0
 let actions = null
 let injected = 0
 
@@ -262,18 +265,43 @@ function press(spec) {
 	}
 }
 
-function iconFor(Row, name) {
+function iconFor(IconComponent, name) {
 	try {
 		const v = V()
+		if (!IconComponent) return undefined
 		const source = v && v.assets.getAssetIdByName(name)
 		if (source == null) return undefined
-		return v.react.React.createElement(Row.Icon, { source })
+		return v.react.React.createElement(IconComponent, { source })
 	} catch {
 		return undefined
 	}
 }
 
-function makeRow(Row, spec) {
+/** The icon component a row in this group already uses. */
+function pickIconComponent(children) {
+	for (const child of children) {
+		try {
+			const icon = child && child.props ? child.props.icon : null
+			if (icon && icon.type) return icon.type
+		} catch {
+			// Keep looking.
+		}
+	}
+	return null
+}
+
+function kindOf(node) {
+	try {
+		if (node === null) return 'null'
+		if (typeof node !== 'object') return typeof node
+		if (node.$$typeof) return String(node.$$typeof)
+		return 'object'
+	} catch {
+		return 'unknown'
+	}
+}
+
+function makeRow(Row, spec, IconComponent) {
 	try {
 		const v = V()
 		if (!v) return null
@@ -283,7 +311,7 @@ function makeRow(Row, spec) {
 			arrow: true,
 			onPress: () => press(spec),
 		}
-		const icon = iconFor(Row, spec.icon)
+		const icon = iconFor(IconComponent, spec.icon)
 		if (icon) props.icon = icon
 		if (spec.subLabel) props.subLabel = spec.subLabel
 		if (spec.danger) props.variant = 'danger'
@@ -322,7 +350,12 @@ function addToGroup(group, guildId) {
 	if (children.length === 0) return group
 	const keys = children.map(child => (typeof child.key === 'string' ? child.key : null))
 	const Row = children[0].type
-	if (!Row || typeof Row !== 'function') return group
+	const IconComponent = pickIconComponent(children)
+	if (!Row) {
+		log('group "' + String(group.props.title || '') + '": first row has no component')
+		return group
+	}
+	if (typeof Row !== 'function') log('row component is ' + kindOf(Row) + ', not a plain function')
 
 	let added = 0
 	for (const spec of ROWS) {
@@ -330,7 +363,7 @@ function addToGroup(group, guildId) {
 			if (!spec.match(keys)) continue
 			if (children.some(child => child.key === ROW_PREFIX + spec.id)) continue
 			if (spec.skipKeys && spec.skipKeys.some(key => has(keys, key))) continue
-			const row = makeRow(Row, spec)
+			const row = makeRow(Row, spec, IconComponent)
 			if (!row) continue
 			let at = children.length
 			if (spec.afterKey) {
@@ -350,6 +383,20 @@ function addToGroup(group, guildId) {
 	return v.react.React.cloneElement(group, {}, children)
 }
 
+/** One line describing what a node is, for the log. */
+function describe(node) {
+	try {
+		if (Array.isArray(node)) return 'array(' + node.length + ')'
+		if (!node || typeof node !== 'object') return String(node)
+		const type = node.type
+		const name = typeof type === 'string' ? type : (type && (type.displayName || type.name)) || kindOf(type)
+		const kids = childrenOf(node).length
+		return name + ' with ' + kids + ' child(ren)'
+	} catch {
+		return 'unreadable'
+	}
+}
+
 /** Walks the landing tree and adds the rows to the groups it finds. */
 function injectRows(node, guildId) {
 	if (Array.isArray(node)) return node.map(child => injectRows(child, guildId))
@@ -365,7 +412,10 @@ function injectRows(node, guildId) {
 		element = V().react.React.cloneElement(node, {}, walked)
 	}
 	const kids = childrenOf(element)
-	if (kids.length > 0 && kids.every(isRow)) return addToGroup(element, guildId)
+	if (kids.length > 0 && kids.every(isRow)) {
+		lastGroupCount += 1
+		return addToGroup(element, guildId)
+	}
 	return element
 }
 
@@ -379,12 +429,21 @@ function wrapScreens(result) {
 
 	const original = landing.render
 	landing.render = function patchedRender(...args) {
+		renderCount += 1
+		const detailed = renderCount <= 3
 		const tree = original.apply(this, args)
 		try {
+			if (detailed) log('render ' + renderCount + ': tree is ' + describe(tree))
 			if (tree && tree.props && typeof tree.props.guildId === 'string') {
 				lastGuildId = tree.props.guildId
 			}
-			return injectRows(tree, lastGuildId)
+			lastGroupCount = 0
+			const before = injected
+			const out = injectRows(tree, lastGuildId)
+			if (detailed || injected !== before) {
+				log('render ' + renderCount + ': ' + lastGroupCount + ' row group(s) found, ' + (injected - before) + ' row(s) added')
+			}
+			return out
 		} catch (error) {
 			noteError('drawing the rows', error)
 			return tree
@@ -464,7 +523,13 @@ function hookLanding(cleanup) {
 						if (tree && tree.props && typeof tree.props.guildId === 'string') {
 							lastGuildId = tree.props.guildId
 						}
-						return injectRows(tree, lastGuildId)
+						lastGroupCount = 0
+						const before = injected
+						const out = injectRows(tree, lastGuildId)
+						if (injected !== before) {
+							log('fallback: ' + lastGroupCount + ' row group(s) found, ' + (injected - before) + ' row(s) added')
+						}
+						return out
 					} catch (error) {
 						noteError('landing fallback', error)
 						return tree
@@ -521,7 +586,7 @@ function SettingsComponent() {
 const definition = {
 	start(api) {
 		try {
-			log('PC Settings ' + '1.0.0' + ' started')
+			log('PC Settings ' + VERSION + ' started')
 			const cleanup = api && typeof api.cleanup === 'function' ? api.cleanup : () => {}
 			hookModal(cleanup)
 			hookLanding(cleanup)

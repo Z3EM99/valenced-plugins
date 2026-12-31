@@ -78,3 +78,27 @@ The packaged index.js is that built file, and it is checked two ways before it
 ships: `new Function(code)` parses it as a function body (which is exactly what
 failed for 1.0.0), and `vm.runInThisContext(code)` evaluates it and gives back
 `{ default: plugin }`.
+
+## 1.0.2 instrumentation
+
+1.0.1 hooked the settings modal and wrapped the landing screen, and both logged
+success, but no rows appeared on his phone. 1.0.2 logs what the wrapper is
+actually asked to draw so the next log says which of the three it is: the
+wrapper never called, called with something else, or called and the rows
+dropped.
+
+Log lines to look for, in order:
+- `PC Settings 1.0.2 started`
+- `server settings modal hooked` then `server settings landing wrapped`
+- `render 1: tree is <name> with N child(ren)` - the wrapper ran
+- `render 1: K row group(s) found, M row(s) added` - what it found and added
+- `group "Title": first row has no component` / `row component is ..., not a plain function`
+- `landing component hooked as a fallback` and `fallback: ...` if the modal path is not used
+
+If `server settings landing wrapped` appears but no `render 1:` line ever does,
+the screen the app draws is not the render function we wrapped.
+
+Also fixed in 1.0.2: the row component is no longer required to be a plain
+function (Discord's TableRow can be a memo object, which was bailing out of the
+injection), icons are taken from a sibling row's icon component, and the version
+in the log line now comes from a constant instead of a stale literal.
