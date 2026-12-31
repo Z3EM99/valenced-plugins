@@ -200,6 +200,17 @@ private val MENTION = Regex("@[\\w.\\-]+")
 /** A custom emoji as Discord writes it in a message: <:name:id>, or <a:name:id> when animated. */
 private val EMOJI_TOKEN = Regex("<a?:([A-Za-z0-9_~]+):(\\d{5,})>")
 
+/**
+ * An emoji written the way a picked one is written in the field: a markdown link to its picture.
+ *
+ * The picker puts an emoji into the field in this shape, because it is the shape that reaches
+ * Discord as a working emoji; the field draws the picture over it so it reads as an emoji and not as
+ * a line of markup.
+ */
+private val EMOJI_LINK = Regex(
+	"\\[[^\\]]*\\]\\((https?://(?:cdn\\.discordapp\\.com|media\\.discordapp\\.net)/emojis/(\\d{5,})\\.(webp|png|gif)[^)]*)\\)",
+)
+
 /** The picture a custom emoji token stands for. */
 private fun emojiTokenUrl(token: String, id: String): String =
     "https://cdn.discordapp.com/emojis/$id.${if (token.startsWith("<a:")) "gif" else "png"}?size=44"
@@ -2930,6 +2941,16 @@ internal class PanelView(
 	private var decorating = false
 	// The field that asked for the keyboard last: the message field, or the picker's search box.
 	private var keyboardTarget: TextView? = null
+
+	// A safety net under the drawables' own callbacks: while anything in the panel is moving, the
+	// message list is repainted a few times a second, so a frame can never be left painted once.
+	private val motionTick = object : Runnable {
+		override fun run() {
+			if (Motions.moving <= 0) return
+			list?.invalidate()
+			postDelayed(this, 40)
+		}
+	}
 	// Pictures that did not load, so one broken url says so once instead of on every rebuild.
 	private val pictureFailures = java.util.Collections.synchronizedSet(HashSet<String>())
 	// The picker: a card above the field, opened from the smiley button, with a search box, the
@@ -3255,25 +3276,39 @@ internal class PanelView(
 				editable.removeSpan(span)
 			}
 			val text = editable.toString()
-			if (!text.contains("<:")) return
+			if (!text.contains("<:") && !text.contains("/emojis/")) return
 			val side = (style.msgSp * density * 1.3f).toInt().coerceIn(14, 48)
+			val drawn = ArrayList<Triple<Int, Int, String>>()
 			for (match in EMOJI_TOKEN.findAll(text)) {
-				val url = emojiTokenUrl(match.value, match.groupValues[2])
+				drawn.add(Triple(match.range.first, match.range.last + 1, emojiTokenUrl(match.value, match.groupValues[2])))
+			}
+			for (match in EMOJI_LINK.findAll(text)) {
+				val id = match.groupValues[2]
+				val extension = match.groupValues[3]
+				drawn.add(Triple(match.range.first, match.range.last + 1, "https://cdn.discordapp.com/emojis/$id.$extension?size=48"))
+			}
+			for ((start, end, url) in drawn) {
+				val source = text.substring(start, end)
+				// A GIF emoji moves in the field too, the same as in a message.
+				val moving = Motions.cached(url)
+				if (moving != null) {
+					val sized = Sized(moving, side)
+					sized.attach(field)
+					sized.setBounds(0, 0, side, side)
+					sized.setVisible(true, false)
+					editable.setSpan(ImageSpan(sized, source), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+					continue
+				}
 				val bitmap = Pictures.cached(url)
 				if (bitmap == null) {
-					// Pictures.load answers on the main thread already, so the field is decorated again
-					// as soon as the picture is in hand.
-					Pictures.load(url) { decorateEmoji() }
+					// The pictures answer on the main thread already, so the field is decorated again
+					// as soon as one is in hand.
+					Motions.load(url, ready = { _, _ -> decorateEmoji() })
 					continue
 				}
 				val drawable = BitmapDrawable(context.resources, Bitmap.createScaledBitmap(bitmap, side, side, true))
 				drawable.setBounds(0, 0, side, side)
-				editable.setSpan(
-					ImageSpan(drawable, match.value),
-					match.range.first,
-					match.range.last + 1,
-					Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
-				)
+				editable.setSpan(ImageSpan(drawable, source), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
 			}
 		} finally {
 			decorating = false
@@ -3302,6 +3337,24 @@ internal class PanelView(
 		input.setText(if (typed.isEmpty()) text else "$text $typed")
 		input.setSelection(text.length)
 		input.requestFocus()
+	}
+
+	/**
+	 * Puts a picked emoji into the message he is writing, at the cursor, and brings the keyboard up.
+	 *
+	 * The text put in is the link shape the panel draws and Discord shows, so what he sees in the
+	 * field is what goes out.
+	 */
+	fun insertExpression(text: String) {
+		val input = field ?: return
+		val editable = input.text ?: return
+		val at = input.selectionStart.coerceIn(0, editable.length)
+		editable.insert(at, text)
+		input.setSelection((at + text.length).coerceIn(0, editable.length))
+		keyboardTarget = input
+		onFocus(true)
+		decorateEmoji()
+		closePicker()
 	}
 
 	/** A line under the field: why a message did not go, for instance. Empty hides it again. */
@@ -3755,15 +3808,26 @@ internal class PanelView(
 				val url = holder.tag as? String ?: continue
 				if (url.isEmpty() || picture.tag == "asked") continue
 				picture.tag = "asked"
+				// A tile moves too, out of a small budget of its own, so a screenful of tiles cannot
+				// take the animation away from the message he is reading.
+				val moving = Motions.cached(url, tile = true)
+				if (moving != null) {
+					picture.setImageDrawable(moving)
+					continue
+				}
 				val ready = Pictures.cached(url)
 				if (ready != null) {
 					picture.setImageBitmap(ready)
 					continue
 				}
-				Pictures.load(url) { bitmap ->
-					picture.setImageBitmap(bitmap)
-					picture.requestLayout()
-				}
+				Motions.load(
+					url,
+					ready = { motion, bitmap ->
+						if (motion != null) picture.setImageDrawable(motion) else if (bitmap != null) picture.setImageBitmap(bitmap)
+						picture.requestLayout()
+					},
+					tile = true,
+				)
 			}
 		}
 	}
@@ -3809,9 +3873,16 @@ internal class PanelView(
 			false
 		}
 		holder.setOnClickListener {
-			// The send record is made here, on the tap, rather than for every tile in every server.
-			closePicker()
-			onExpression(item.pickedRecord())
+			if (item.sticker) {
+				// A sticker is the message: it goes the moment it is tapped.
+				// The send record is made here, on the tap, rather than for every tile in every server.
+				closePicker()
+				onExpression(item.pickedRecord())
+			} else {
+				// An emoji is part of a sentence, so it goes into the field he is typing in and he
+				// sends it himself, with whatever he writes around it.
+				insertExpression(item.sendText())
+			}
 		}
 		return holder
 	}
@@ -3890,7 +3961,8 @@ internal class PanelView(
 			)
 			if (moving != null) {
 				val sized = Sized(moving, side)
-				sized.callback = view
+				// The callback is what carries each frame into the text it is drawn in.
+				sized.attach(view)
 				sized.setBounds(0, 0, side, side)
 				// Nothing in a line of text ever calls setVisible on a span's drawable, so the
 				// animation is started here; the panel stops them all before it rebuilds its rows.
@@ -3985,6 +4057,7 @@ internal class PanelView(
 	fun show(chat: ChatSnapshot?, avatar: Bitmap?, myAvatar: Bitmap? = null) {
 		// The rows about to be thrown away are the only thing keeping their animations alive.
 		Motions.haltAll()
+		removeCallbacks(motionTick)
 		// Read before the list is rebuilt, because the rebuild loses the scroll position either way.
 		val wasAtBottom = scroll?.let { !it.canScrollVertically(1) } ?: true
 		val previousChannel = lastChat?.channelId ?: ""
@@ -4084,6 +4157,8 @@ internal class PanelView(
 				}
 			}
 		}
+
+		postDelayed(motionTick, 40)
 
 		// Follow the newest message only when he was already at the bottom, or when the panel moved to
 		// another chat. A rebuild for a style change or a picture landing must not pull him off the

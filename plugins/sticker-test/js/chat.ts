@@ -61,7 +61,49 @@ const counted = new Set<string>()
  * that does not contain it and the panel would look as if nothing was sent. Each entry is shown
  * until a message with the same text from him is in the store, or until a minute passes.
  */
-const sentHere: { text: string; at: number; sticker?: string }[] = []
+const sentHere: {
+	text: string
+	at: number
+	sticker?: string
+	/** The stickers and emoji this message carries, by id: how the echo is recognised. */
+	stickers: string[]
+	emojis: string[]
+}[] = []
+
+/** The ids of the stickers a piece of text points at, in any of the link shapes. */
+function stickerIdsInText(text: string): string[] {
+	const ids: string[] = []
+	const pattern = /\/stickers\/(\d+)/g
+	let match: RegExpExecArray | null
+	while ((match = pattern.exec(text)) !== null) ids.push(match[1])
+	return ids
+}
+
+/** The ids of the custom emoji a piece of text carries, however it is written. */
+function emojiIdsInText(text: string): string[] {
+	const ids: string[] = []
+	const pattern = /\/emojis\/(\d+)|<(?:a?):[\w~]+:(\d+)>/g
+	let match: RegExpExecArray | null
+	while ((match = pattern.exec(text)) !== null) ids.push(match[1] ?? match[2])
+	return ids
+}
+
+/**
+ * Whether this message is the echo of something sent at `at`.
+ *
+ * The same sticker sent an hour ago must not hide the one just sent, so a message without a stamp
+ * never counts as the echo.
+ */
+function aroundSendTime(message: Any, at: number): boolean {
+	const stamp = typeof message?.timestamp === 'string' ? Date.parse(message.timestamp) : NaN
+	return Number.isFinite(stamp) && stamp >= at - 5000
+}
+
+/** The sticker id inside a picture url, or an empty string. */
+function stickerIdFromUrl(url: string): string {
+	const match = /\/stickers\/(\d+)/.exec(url)
+	return match ? match[1] : ''
+}
 
 /** Called once a send resolves: show it now, and make the next poll push even if nothing moved. */
 /**
@@ -89,7 +131,13 @@ function stickerIdsOf(message: Any): string[] {
 }
 
 export function rememberSent(text: string, sticker?: string): void {
-	sentHere.push({ text, at: Date.now(), sticker })
+	sentHere.push({
+		text,
+		at: Date.now(),
+		sticker,
+		stickers: sticker ? [sticker] : stickerIdsInText(text),
+		emojis: emojiIdsInText(text),
+	})
 	while (sentHere.length > 5) sentHere.shift()
 	lastPush = ''
 	// He is looking at the chat he just wrote in, so nothing in it is unread: without this his own
@@ -1259,10 +1307,24 @@ export async function pushChatToNative(): Promise<void> {
 	const unsent = sentHere
 		.filter((sent) => Date.now() - sent.at < 60_000)
 		.filter((sent) => {
-			// A sticker sent as a real sticker comes back with the sticker on it and no text, so the
-			// echo is matched by its id rather than by the line.
-			if (sent.sticker) {
-				return !sorted.some((message) => stickerIdsOf(message).includes(sent.sticker as string))
+			// A sticker comes back as a sticker, with no text of its own, so the echo is recognised
+			// by the sticker it carries - in the message's sticker list, or in a picture url - and
+			// not by the line. Without this the panel drew it twice: once as his own copy and once
+			// from the store, which is what "I sent one and the panel shows two" was.
+			if (sent.stickers.length > 0) {
+				return !sorted.some((message) => {
+					if (!aroundSendTime(message, sent.at)) return false
+					if (stickerIdsOf(message).some((id) => sent.stickers.includes(id))) return true
+					return imageUrls(message).some((url) => sent.stickers.includes(stickerIdFromUrl(url)))
+				})
+			}
+			// An emoji is the same: the echo may spell it as a token where he sent a link.
+			if (sent.emojis.length > 0) {
+				return !sorted.some((message) => {
+					if (typeof message?.content !== 'string') return false
+					if (!aroundSendTime(message, sent.at)) return false
+					return emojiIdsInText(message.content).some((id) => sent.emojis.includes(id))
+				})
 			}
 			const wanted = emojiSignature(sent.text)
 			return !sorted.some((message) => {

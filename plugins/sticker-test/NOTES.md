@@ -1,5 +1,34 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.4 adds over 1.0.3
+
+The instrumented log answered it: the GIF decoded, the drawable started, and nothing moved. Three
+things, in the order they showed up.
+
+- **Nothing repainted.** An animated drawable repaints itself through its own `Drawable.Callback`,
+  and nothing gives a span's drawable one, so the frames ran and the row kept the first one. The
+  wrappers now hand the row down to the animation inside (`Attachable.attach`), and the panel also
+  repaints its list while anything is moving, as a net under that.
+- **The cap was spent before the message he was reading.** Eight animations at once, asked for by
+  every animated emoji in the chat, and the rest waited forever. The room is 24 now, and a waiting
+  animation is put in line and given the next free slot instead of being dropped.
+- **Animated WebP was a still.** A 183KB 48x34 webp is an animation, and `BitmapFactory` gives one
+  frame of it. The framework's decoder is now asked for any GIF or WebP (a RIFF file), and only an
+  actual `AnimatedImageDrawable` is used; a still webp stays on the cheaper bitmap path.
+
+
+- **A sticker showed twice in the panel.** He sent one and the chat had one, the panel had two: the
+  copy shown while the send settled was never recognised as the same message when Discord's echo
+  arrived, because a sticker comes back with no text. The echo is now recognised by the sticker's id
+  (in the message's sticker list or in a picture url) and by an emoji's id, and only for a message
+  from around the time it was sent, so the same sticker sent an hour ago cannot hide the new one.
+- **An emoji now goes into the message he is writing**, not straight out: tapping an emoji tile puts
+  it in the field at the cursor, brings the keyboard up and closes the picker, so it can be sent
+  with words around it. A sticker still sends on the tap. The field draws the picked emoji as its
+  picture (`EMOJI_LINK`), so the line does not read as markup.
+- **The picker's tiles move too**, out of a budget of their own (8 tiles), so a grid of 2485 emoji
+  can never take the animation away from a message (24).
+
 ## What 1.0.3 adds over 1.0.2
 
 The animated emoji still stood still and the log could not say why, so the picture path now says
