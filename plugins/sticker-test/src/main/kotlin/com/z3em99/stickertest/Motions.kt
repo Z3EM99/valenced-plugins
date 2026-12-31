@@ -351,6 +351,13 @@ internal object Motions {
 	private const val BUDGET_BYTES = 16 * 1024 * 1024
 	private const val MAX_SIDE = 160
 	private const val MAX_FRAMES = 60
+	/**
+	 * A picker tile is drawn at about 44dp, so its frames are decoded at 80 pixels and at most 32 of
+	 * them: a 160-pixel strip with sixty frames was four times the bitmap and the decode work for a
+	 * picture the size of a thumb, on tiles that mostly scroll past.
+	 */
+	private const val TILE_SIDE = 80
+	private const val TILE_FRAMES = 32
 
 	/**
 	 * How many pictures may move at once. Every animated emoji in a chat asks, and eight was spent
@@ -430,6 +437,11 @@ internal object Motions {
 	// One line per url: an emoji that stays still has to say in the log which step it stopped at,
 	// instead of leaving the next build to guess.
 	private val told = java.util.Collections.synchronizedSet(HashSet<String>())
+
+	/** How many animations have been decoded since the last cost line. */
+	private val decoded = java.util.concurrent.atomic.AtomicInteger(0)
+
+	internal fun tookDecodes(): Int = decoded.getAndSet(0)
 
 	/** How many picker tiles are moving, for the log. */
 	val tilesMoving: Int get() = tilesPlaying.get()
@@ -536,7 +548,11 @@ internal object Motions {
 			tell("bytes:$url", "picture ${short(url)}: ${bytes.size} bytes, apng=$apng gif-or-webp=$gif")
 			var frames: Frames? = null
 			if (Apng.isAnimated(bytes)) {
-				val strip = Apng.decode(bytes, MAX_SIDE, MAX_FRAMES)
+				val strip = Apng.decode(
+					bytes,
+					if (tile) TILE_SIDE else MAX_SIDE,
+					if (tile) TILE_FRAMES else MAX_FRAMES,
+				)
 				if (strip != null) {
 					val bitmap = try {
 						Bitmap.createBitmap(strip.pixels, strip.stripWidth, strip.frameHeight, Bitmap.Config.ARGB_8888)
@@ -574,6 +590,7 @@ internal object Motions {
 			} else {
 				null
 			}
+			if (frames != null || animated != null) decoded.incrementAndGet()
 			if (frames == null) {
 				tell(
 					"done:$url",

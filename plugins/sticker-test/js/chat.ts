@@ -42,6 +42,7 @@ let localMarker = ''
 let lastLoggedUnread = -1
 let lastUnreadSource = ''
 let lastPush = ''
+let lastQuick = ''
 let pushPaused = false
 let pushInFlight = false
 let groupSkipLogged = false
@@ -177,6 +178,9 @@ export function rememberSent(text: string, sticker?: string, id?: string): void 
 	})
 	while (sentHere.length > 5) sentHere.shift()
 	lastPush = ''
+	lastQuick = ''
+	// A send is a reason to look at the conversations again rather than trust the last scan.
+	dmPickCache = null
 	// He is looking at the chat he just wrote in, so nothing in it is unread: without this his own
 	// message came back as an arrival and put a count on the bubble.
 	clearUnread()
@@ -344,6 +348,24 @@ function newestDm(): { id: string; messages: Any[]; stamp: string } | null {
 		if (!stamp && !best.stamp && rank < best.rank) best = { id, messages, stamp, rank }
 	}
 	return best ? { id: best.id, messages: best.messages, stamp: best.stamp } : null
+}
+
+/**
+ * The pick from the last scan, kept for a few seconds.
+ *
+ * Choosing the DM means reading the message list of up to forty conversations, and that used to
+ * happen on every chat tick - every three seconds, on Discord's own script thread. A new message
+ * still moves the bubble at once, because a message event runs a tick and a send clears this.
+ */
+let dmPickCache: { id: string; messages: Any[]; stamp: string } | null = null
+let dmPickAt = 0
+const DM_PICK_MS = 8000
+
+function newestDmSoon(): { id: string; messages: Any[]; stamp: string } | null {
+	if (dmPickCache && Date.now() - dmPickAt < DM_PICK_MS) return dmPickCache
+	dmPickCache = newestDm()
+	dmPickAt = Date.now()
+	return dmPickCache
 }
 
 /**
@@ -1294,7 +1316,7 @@ export async function pushChatToNative(): Promise<void> {
 	const started = Date.now()
 	// How much of the chat the panel wants. The history fetch below needs it, so it is read here.
 	const wanted = Math.min(100, Math.max(1, settings().messages))
-	const newest = pinnedChat() ?? newestDm()
+	const newest = pinnedChat() ?? newestDmSoon()
 	if (newest && newest.messages.length < Math.min(20, wanted)) {
 		// Discord puts the message it has just received into the store even for a DM whose history was
 		// never loaded, so "the store is empty" almost never held and the panel stayed on that one
@@ -1452,10 +1474,26 @@ export async function pushChatToNative(): Promise<void> {
 		lastUnreadSource = source
 	}
 
+	// The cheap question first: has anything about this chat moved at all? The rows below cost a
+	// draw and a few passes over every message's text, and that used to be paid on every tick even
+	// when the chat was standing still - the largest single cost of the poll, on Discord's thread.
+	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
+	const quick =
+		`${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${memberAvatars.join(',')}|` +
+		`${newestId}|${sorted.length}|${Math.min(unread, 99)}|` +
+		`${unsent.map((sent) => sent.id || sent.text).join('\u0002')}`
+	if (quick === lastQuick) {
+		if (!pushPaused) {
+			pushPaused = true
+			log(`pushes paused: the chat is unchanged (${sorted.length} messages held)`)
+		}
+		return
+	}
+	lastQuick = quick
+
 	// The poll runs every few seconds and the chat mostly does not change. A push carries up to a
 	// hundred messages, so an unchanged chat is not pushed at all: that keeps the bridge quiet and
 	// the panel from rebuilding itself for nothing.
-	const newestId = sorted.length > 0 ? String(sorted[sorted.length - 1].id ?? '') : ''
 	const signature =
 		`${channelId}|${channelName}|${avatarUrl}|${myAvatarUrl}|${memberAvatars.join(',')}|` +
 		`${[...senderAvatars.values()].join(',')}|` +

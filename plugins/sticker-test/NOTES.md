@@ -1,5 +1,29 @@
 # Test (com.z3em99.sticker-test)
 
+## What 1.0.11 adds over 1.0.10
+
+The colour slider's scale, and the phone's cost.
+
+- **The slider is a two-sided scale.** 50 is the colour itself; below 50 it moves towards white and
+  above 50 towards black, so each side of the middle moves away from it its own way. The wheel's
+  palette follows the same scale as he drags, and the words over the ends are the right way round
+  now: "Brightness" over the left end, "Darkness" over the right.
+- **The repaint tick stopped redrawing the panel.** It used to invalidate the whole message list and
+  the whole grid twenty-five times a second while any animation was running, which redrew every
+  visible row - avatars, glass backgrounds and all - for one moving emoji. It now invalidates only
+  the rows that hold a moving picture, and it runs at 60ms instead of 40.
+- **A push is read off the client's thread.** Reading a hundred messages out of JSON and building
+  the row signature used to happen on the thread the client called the plugin on, which is Discord's
+  own. It happens on one background thread now, in arrival order, and only the UI step is posted
+  back. A payload identical to the last one is not read at all.
+- **Picker tiles are decoded small.** A tile is drawn at about 44dp, so its frames are decoded at 80
+  pixels and at most 32 of them instead of 160 pixels and 60 frames: a quarter of the bitmap and of
+  the decode work, on tiles that mostly scroll past. What it gives up: a tile that is enlarged on a
+  very large screen is a little softer.
+- **A cost line every half minute** in the log: pushes read (average and worst), repeats skipped,
+  animations moving, pictures decoded, panel open or closed. That is how the next report of "the
+  phone is heavy" can be pinned to a number.
+
 ## What 1.0.10 adds over 1.0.9
 
 - **A message sent from the panel is drawn once.** Discord's copy and the panel's own copy were two

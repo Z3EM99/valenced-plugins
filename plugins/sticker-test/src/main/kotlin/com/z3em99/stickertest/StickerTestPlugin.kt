@@ -31,6 +31,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.Spannable
+import android.text.Spanned
 import android.text.SpannableStringBuilder
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
@@ -268,6 +269,7 @@ internal object Overlay {
 
     private var enabled = false
     private var lastError: String? = null
+    @Volatile
     private var chat: ChatSnapshot? = null
     private var avatar: Bitmap? = null
     private var myAvatar: Bitmap? = null
@@ -331,6 +333,16 @@ internal object Overlay {
     private var confirmWindow: WindowManager? = null
     private var lastLookLog = 0L
     private var lastChatSignature = ""
+    private var lastJsonStamp = 0L
+    /** What the last cost line reported, so the next one can say what changed since. */
+    private var pushCount = 0
+    private var pushTotalMs = 0L
+    private var pushMaxMs = 0L
+    private var pushSkipped = 0
+    private var costAt = 0L
+    private val chatReader = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "sticker-chat-reader").apply { isDaemon = true }
+    }
     private var lastNewest = ""
 
     // The script pings on every poll. Silence means Discord is gone, and a bubble that can never
@@ -400,11 +412,38 @@ internal object Overlay {
                         removeBubble("the script went away")
                     }
                 }
+                val now = System.currentTimeMillis()
+                if (costAt == 0L) costAt = now
+                if (now - costAt >= 30_000) {
+                    costAt = now
+                    note(costLine())
+                }
                 main.postDelayed(this, 5000)
             }
         }
         watchdog = tick
         main.postDelayed(tick, 5000)
+    }
+
+    /**
+     * One line every half minute saying what this plugin is costing the phone: the pushes it read
+     * and how long they took, the animations it is running, and the pictures it decoded. It is the
+     * only way a report of "the phone is heavy" can be pinned to something in a build with no
+     * device to measure on.
+     */
+    private fun costLine(): String {
+        val pushes = pushCount
+        val average = if (pushes > 0) pushTotalMs / pushes else 0L
+        val line =
+            "cost: ${pushes} push(es) read (avg ${average}ms, max ${pushMaxMs}ms), " +
+                "${pushSkipped} skipped as repeats, ${Motions.moving} animation(s) moving, " +
+                "${Motions.tilesMoving} tile(s) moving, ${Motions.tookDecodes()} picture(s) decoded, " +
+                "panel ${if (panelOpen) "open" else "closed"}"
+        pushCount = 0
+        pushTotalMs = 0L
+        pushMaxMs = 0L
+        pushSkipped = 0
+        return line
     }
 
     private fun stopWatchdog() {
@@ -461,6 +500,14 @@ internal object Overlay {
         if (json == null || json.isEmpty()) return snapshot()
 
         lastScriptPing = System.currentTimeMillis()
+        // The very same payload as last time is not read again. The script already holds its own
+        // pushes back, but a repeat costs nothing to notice and everything to skip.
+        val stamp = json.length.toLong() * 31 + json.hashCode()
+        if (stamp == lastJsonStamp) {
+            pushSkipped += 1
+            return snapshot()
+        }
+        lastJsonStamp = stamp
         if (scriptGone) {
             scriptGone = false
             note("the script is back; the bubble can show again")
@@ -513,12 +560,24 @@ internal object Overlay {
             return snapshot()
         }
 
-        val parsed = try {
-            parse(json)
-        } catch (t: Throwable) {
-            note("could not read the chat from the script: ${t.javaClass.simpleName}: ${t.message}")
-            return snapshot()
+        // Reading a hundred messages out of JSON is the expensive half of a push, and it used to
+        // happen on the thread the client called us on - Discord's own. It happens here instead, on
+        // one background thread, in the order the pushes arrived, and only the last step is posted
+        // back to the main thread.
+        val startedPush = System.currentTimeMillis()
+        chatReader.execute {
+            try {
+                readPush(json, startedPush)
+            } catch (t: Throwable) {
+                note("could not read the chat from the script: ${t.javaClass.simpleName}: ${t.message}")
+            }
         }
+        return snapshot()
+    }
+
+    /** The chat half of a push, off the client's thread. */
+    private fun readPush(json: String, startedPush: Long) {
+        val parsed = parse(json)
 
         val previous = chat
         chat = parsed
@@ -550,6 +609,10 @@ internal object Overlay {
         val changed = signature != lastChatSignature
         lastChatSignature = signature
 
+        val took = System.currentTimeMillis() - startedPush
+        pushCount += 1
+        pushTotalMs += took
+        if (took > pushMaxMs) pushMaxMs = took
         main.post {
             bubbleView?.setLabel(parsed.channelName)
             bubbleView?.setUnread(parsed.unread)
@@ -558,8 +621,6 @@ internal object Overlay {
             panelView?.setExpressions(pickerEmojis, pickerStickers, pickerGuilds, pickerLoading)
             updateVisibility()
         }
-
-        return snapshot()
     }
 
     /** The conversations the panel's list offers, newest activity first. */
@@ -1868,11 +1929,11 @@ internal object Overlay {
             scale.orientation = LinearLayout.HORIZONTAL
             scale.layoutDirection = View.LAYOUT_DIRECTION_LTR
             val darkWord = TextView(context)
-            darkWord.text = "Darkness"
+            darkWord.text = "Brightness"
             darkWord.setTextColor(panelStyle.other)
             darkWord.textSize = 10f
             val brightWord = TextView(context)
-            brightWord.text = "Brightness"
+            brightWord.text = "Darkness"
             brightWord.setTextColor(panelStyle.other)
             brightWord.textSize = 10f
             brightWord.gravity = Gravity.END
@@ -1995,13 +2056,26 @@ internal object Overlay {
         return Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], 1f))
     }
 
-    /** A colour taken part of the way to black, which is what the darkness slider does. */
+    /**
+     * The colour at the slider's position: 50 is the colour itself, below 50 it moves towards white
+     * and above 50 towards black, so each side of the middle moves away from it its own way.
+     */
     private fun darkened(colour: Int, percent: Int): Int {
-        val keep = (100 - percent.coerceIn(0, 100)) / 100f
-        val r = (((colour ushr 16) and 0xFF) * keep).toInt()
-        val g = (((colour ushr 8) and 0xFF) * keep).toInt()
-        val b = ((colour and 0xFF) * keep).toInt()
-        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        val position = percent.coerceIn(0, 100)
+        val r = (colour ushr 16) and 0xFF
+        val g = (colour ushr 8) and 0xFF
+        val b = colour and 0xFF
+        fun shade(channel: Int): Int {
+            if (position == 50) return channel
+            return if (position < 50) {
+                val towardsWhite = (50 - position) / 50f
+                (channel + (255 - channel) * towardsWhite).roundToInt()
+            } else {
+                val towardsBlack = (position - 50) / 50f
+                (channel * (1f - towardsBlack)).roundToInt()
+            }
+        }
+        return (0xFF shl 24) or (shade(r) shl 16) or (shade(g) shl 8) or shade(b)
     }
 
     /** The little block that shows the colour the wheel and the slider have arrived at. */
@@ -3092,15 +3166,53 @@ internal class PanelView(
 
 	// A safety net under the drawables' own callbacks: while anything in the panel is moving, the
 	// message list is repainted a few times a second, so a frame can never be left painted once.
+	/**
+	 * The repaint tick.
+	 *
+	 * It used to invalidate the whole message list and the whole grid twenty-five times a second,
+	 * which redrew every visible row - avatars, glass backgrounds and all - for as long as a single
+	 * animated emoji was anywhere in the panel. A drawable that moves now repaints its own bounds
+	 * through its callback, so this only exists for the animations that have no callback to give
+	 * (a strip drawn inside a row that was rebuilt), and it touches nothing when there is nothing to
+	 * move.
+	 */
 	private val motionTick = object : Runnable {
 		override fun run() {
 			if (Motions.moving <= 0 && Motions.tilesMoving <= 0) return
-			list?.invalidate()
-			// The picker's tiles move too, and a grid is not the message list.
-			grid?.invalidate()
-			gridScroll?.invalidate()
-			postDelayed(this, 40)
+			// Only the rows that hold a moving picture, and only their own rectangle.
+			list?.let { rows ->
+				for (index in 0 until rows.childCount) {
+					val row = rows.getChildAt(index) as? android.view.ViewGroup ?: continue
+					if (holdsMotion(row)) row.invalidate()
+				}
+			}
+			grid?.let { host ->
+				for (index in 0 until host.childCount) {
+					val line = host.getChildAt(index) as? android.view.ViewGroup ?: continue
+					for (cell in 0 until line.childCount) {
+						val holder = line.getChildAt(cell) as? FrameLayout ?: continue
+						if (tileMotions.containsKey(holder)) holder.invalidate()
+					}
+				}
+			}
+			postDelayed(this, 60)
 		}
+	}
+
+	/** Whether this row holds a drawable that is moving right now. */
+	private fun holdsMotion(row: android.view.ViewGroup): Boolean {
+		for (index in 0 until row.childCount) {
+			val child = row.getChildAt(index)
+			if (child is TextView) {
+				val text = child.text
+				if (text is Spanned) {
+					for (span in text.getSpans(0, text.length, ImageSpan::class.java)) {
+						if (span.drawable is Stoppable) return true
+					}
+				}
+			}
+		}
+		return false
 	}
 	// Pictures that did not load, so one broken url says so once instead of on every rebuild.
 	private val pictureFailures = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -4594,13 +4706,22 @@ internal class ColorWheelView(
     /** The colour under the finger at full brightness; the slider is what takes it down. */
     private fun pickedColour(): Int = Color.HSVToColor(floatArrayOf(hue, saturation, 1f))
 
-    /** The same colour at the slider's darkness, which is what the wheel is showing there. */
+    /** The same colour at the slider's position, which is what the wheel is showing there. */
     private fun shaded(colour: Int): Int {
-        val keep = (100 - darkness) / 100f
-        val r = (((colour ushr 16) and 0xFF) * keep).toInt()
-        val g = (((colour ushr 8) and 0xFF) * keep).toInt()
-        val b = ((colour and 0xFF) * keep).toInt()
-        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        val r = (colour ushr 16) and 0xFF
+        val g = (colour ushr 8) and 0xFF
+        val b = colour and 0xFF
+        fun shade(channel: Int): Int {
+            if (darkness == 50) return channel
+            return if (darkness < 50) {
+                val towardsWhite = (50 - darkness) / 50f
+                (channel + (255 - channel) * towardsWhite).roundToInt()
+            } else {
+                val towardsBlack = (darkness - 50) / 50f
+                (channel * (1f - towardsBlack)).roundToInt()
+            }
+        }
+        return (0xFF shl 24) or (shade(r) shl 16) or (shade(g) shl 8) or shade(b)
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -4625,10 +4746,14 @@ internal class ColorWheelView(
     override fun onDraw(canvas: Canvas) {
         canvas.drawCircle(centreX, centreY, radius, sweep)
         canvas.drawCircle(centreX, centreY, radius, white)
-        if (darkness > 0) {
-            // A black wash over the circle is the same as multiplying every colour in it, so the
-            // palette he is looking at is the one the slider will give him.
-            shade.color = Color.argb((darkness * 255) / 100, 0, 0, 0)
+        if (darkness != 50) {
+            // The same move the slider makes to the picked colour, drawn over the whole circle: white
+            // below the middle, black above it. What he sees on the wheel is what Use will give him.
+            shade.color = if (darkness < 50) {
+                Color.argb((((50 - darkness) * 255) / 50), 255, 255, 255)
+            } else {
+                Color.argb((((darkness - 50) * 255) / 50), 0, 0, 0)
+            }
             canvas.drawCircle(centreX, centreY, radius, shade)
         }
         val angle = Math.toRadians(hue.toDouble())

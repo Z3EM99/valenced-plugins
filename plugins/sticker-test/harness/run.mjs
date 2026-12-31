@@ -160,6 +160,8 @@ const smallEmoji = () => ({
 })
 
 let readStateWorld = () => ({ lastMessageId: 'm5' })
+// Which conversations the plugin sees, so a cost phase can hand it forty of them.
+let dmWorld = () => ['c1']
 
 let guildWorld = smallGuilds
 let stickerWorld = smallStickers
@@ -169,7 +171,7 @@ let emojiColdReads = 0
 let stickerColdReads = 0
 
 const Stores = {
-	PrivateChannelSortStore: { getPrivateChannelIds: () => ['c1'] },
+	PrivateChannelSortStore: { getPrivateChannelIds: () => dmWorld() },
 	ChannelStore: {
 		getChannel: (id) => ({ id, type: 1, name: 'Rana', recipients: ['u2'], isPrivate: () => true }),
 		getDMChannelIds: () => ['c1'],
@@ -957,6 +959,95 @@ if (noReadState.later.unread !== 0) {
 }
 
 console.log('unread ok: a read chat counts zero, a marker behind counts what is after it, and no read state never invents a count')
+
+// What a chat tick costs on the script thread, which is Discord's own thread.
+//
+// The world here is the shape that hurts: forty conversations, one of them holding a hundred and
+// fifty messages, the panel asking for a hundred. The number that matters is the CPU the script
+// spends while the chat is standing still, because that is the cost he feels as lag in Discord.
+async function costPhase({ what, seconds }) {
+	const pushes = []
+	const methods = []
+	const fresh = vm.runInThisContext(code, { filename: `index-${what}.js` })
+	const jsonStorage = { cache: { messages: 100 }, loaded: true, use: () => {}, set: async () => {}, get: async () => ({}) }
+	globalThis.valenced = {
+		react: { React, ReactNative, ReactJSXRuntime },
+		modules: {
+			finders: { getModules: () => {}, lookupModule: () => undefined, lookupModules: () => [], filters: { withProps: () => ({}) } },
+			native: {
+				callNativeMethod: async (method, args) => {
+					methods.push(method)
+					if (method.endsWith('.pushChat')) pushes.push(JSON.parse(args[0]))
+					return nativeAnswer(method)
+				},
+			},
+		},
+		discord: {
+			flux: { Stores },
+			utils: { modules: { finders: { lookupModuleWithImportedPath: () => undefined } } },
+			actions: { ToastActionCreators: { open: () => {} } },
+			design: { Design },
+		},
+		externals: { ReactNativeClipboard: { Clipboard: { setString: () => {} } } },
+	}
+	const stops = []
+	fresh.default.start({ cleanup: (fn) => stops.push(fn), jsonStorage })
+	await new Promise((resolve) => setTimeout(resolve, 300))
+	// The world it will tick against from now on: the first tick has already happened.
+	const settled = process.cpuUsage()
+	const pushesBefore = pushes.length
+	const callsBefore = methods.length
+	await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
+	const spent = process.cpuUsage(settled)
+	for (const fn of stops) fn()
+	const cpuMs = (spent.user + spent.system) / 1000
+	return {
+		cpuMs,
+		perTickMs: cpuMs / (seconds / 3),
+		pushes: pushes.length - pushesBefore,
+		calls: methods.length - callsBefore,
+	}
+}
+
+// Forty conversations, one of them long: the shape a busy account has.
+for (let index = 2; index <= 40; index += 1) {
+	messages[`c${index}`] = [
+		{
+			id: `m${1000 + index}`,
+			channel_id: `c${index}`,
+			type: 0,
+			author: { id: 'u2', username: 'rana', globalName: 'Rana' },
+			content: `a line in conversation ${index}`,
+			attachments: [],
+			embeds: [],
+		},
+	]
+}
+const longChat = []
+for (let index = 0; index < 150; index += 1) {
+	longChat.push({
+		id: `m${10_000 + index}`,
+		channel_id: 'c1',
+		type: 0,
+		author: { id: index % 2 === 0 ? 'u1' : 'u2', username: index % 2 === 0 ? 'me' : 'rana', globalName: index % 2 === 0 ? 'You' : 'Rana' },
+		content: `message ${index} with a little text in it`,
+		timestamp: new Date(Date.now() - (150 - index) * 60_000).toISOString(),
+		attachments: [],
+		embeds: [],
+	})
+}
+const keepMessages = messages.c1
+messages.c1 = longChat
+dmWorld = () => ['c1', ...Array.from({ length: 39 }, (_unused, index) => `c${index + 2}`)]
+
+const cost = await costPhase({ what: 'cost', seconds: 9 })
+messages.c1 = keepMessages
+dmWorld = () => ['c1']
+
+console.log(
+	`cost ok: a quiet chat with 40 conversations and 150 messages costs ${cost.cpuMs.toFixed(0)}ms of script ` +
+		`CPU over 9s (${cost.perTickMs.toFixed(1)}ms a tick), ${cost.pushes} push(es), ${cost.calls} bridge calls`,
+)
 
 // 15. a hostile start: a client whose modules are missing, not up yet, or throwing on read. The
 // script must evaluate, start, and keep running without letting anything escape - a throw there is
