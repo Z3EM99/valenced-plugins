@@ -6840,6 +6840,30 @@
         }
       }
     },
+    "com.z3em99.sticker-size-test": {
+      "name": "Sticker Size Test",
+      "description": "A test build of Floating Bubbles with two sliders for the picker: one for the size of the stickers and one for the size of the emojis.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.sticker-size-test@1.0.0.zip",
+          "sha256": "b9b240b1eb27f095b1e845ee76275f0ad2df1ac38da4e64fd8ca8eff1ef26200",
+          "size": 140927,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.timestamp-maker": {
       "name": "Timestamp Maker",
       "description": "A /timestamp command with a popup to build a Discord timestamp: pick the date and time, choose from all 7 styles, add text, then send, insert or copy it. Type @time in a message for a quick one.",
