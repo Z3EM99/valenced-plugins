@@ -197,3 +197,22 @@ children is logged as `shape N: type=... kids=N` with one line per child
 three elements whose children are all labelled are logged the same way. That
 shows whether rows are memo-wrapped, where the label sits, and what the group
 element's type is called in this build.
+
+## 1.0.9 the mechanism that a published plugin uses
+
+nexpid/RevengePlugins app-directory, src/plugins/app-directory/src/stuff/patcher.ts:
+it patches the settings modal and then patches the `type` of the element the
+landing returns (`after("type", main, ...)`), so its callback receives the tree
+the landing component renders.
+
+1.0.9 does the same and nothing else:
+- The jsx/jsxs hook, the probes and the second placement hook are gone.
+- `screens.LANDING.render` is wrapped; the element it returns has its `type`
+  patched, and the callback runs the existing injectRows on the rendered tree.
+- injectRows is the 1.0.3 matching code, plus one step: when it reaches the
+  element whose children are the groups, it appends the single Delete Server
+  group below them.
+- hookLanding (patching the landing module itself) stays as the fallback.
+
+Log line that proves placement: `landing type patched`, then
+`row(s) added to "<group>"` per group and `Delete Server added below every group`.

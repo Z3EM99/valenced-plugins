@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.8'
+const VERSION = '1.0.9'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -398,6 +398,13 @@ function injectRows(node, guildId) {
 		lastGroupCount += 1
 		return addToGroup(element, guildId)
 	}
+	if (!deletePlaced && kids.length >= 2) {
+		const groups = kids.filter(isGroupElement)
+		const settingsLike = groups.some(group =>
+			childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'),
+		)
+		if (groups.length >= 2 && settingsLike) return withDeleteGroup(element, kids)
+	}
 	return element
 }
 
@@ -419,13 +426,7 @@ function wrapScreens(result) {
 			if (tree && tree.props && typeof tree.props.guildId === 'string') {
 				lastGuildId = tree.props.guildId
 			}
-			lastGroupCount = 0
-			const before = injected
-			const out = injectRows(tree, lastGuildId)
-			if (detailed || injected !== before) {
-				log('render ' + renderCount + ': ' + lastGroupCount + ' row group(s) found, ' + (injected - before) + ' row(s) added')
-			}
-			return out
+			return patchLandingElement(tree)
 		} catch (error) {
 			noteError('drawing the rows', error)
 			return tree
@@ -518,45 +519,6 @@ function typeNameOf(node) {
 	}
 }
 
-let shapeCount = 0
-let allLabelledCount = 0
-const touched = new WeakSet()
-
-function childLine(child, index) {
-	const labelled = child && typeof child === 'object' && child.props && typeof child.props.label === 'string' ? 'yes' : 'no'
-	const key = child && typeof child === 'object' && typeof child.key === 'string' ? child.key : 'none'
-	return '  child ' + index + ': type=' + typeNameOf(child) + ' labelled=' + labelled + ' key=' + key
-}
-
-function describeChildren(element, kids) {
-	const max = Math.min(kids.length, 12)
-	for (let index = 0; index < max; index += 1) log(childLine(kids[index], index))
-	if (kids.length > max) log('  ... ' + (kids.length - max) + ' more child(ren)')
-}
-
-/** What the jsx hook is actually seeing while settings are open. */
-function probe(element) {
-	try {
-		if (!settingsOpen()) return
-		if (!isElement(element)) return
-		const kids = childrenOf(element)
-		if (kids.length < 2) return
-		if (shapeCount < 60) {
-			shapeCount += 1
-			log('shape ' + shapeCount + ': type=' + typeNameOf(element) + ' kids=' + kids.length)
-			describeChildren(element, kids)
-		}
-		const allLabelled = kids.every(child => child && typeof child === 'object' && child.props && typeof child.props.label === 'string')
-		if (allLabelled && allLabelledCount < 3) {
-			allLabelledCount += 1
-			log('all-labelled ' + allLabelledCount + ': type=' + typeNameOf(element) + ' kids=' + kids.length)
-			describeChildren(element, kids)
-		}
-	} catch (error) {
-		noteError('probe', error)
-	}
-}
-
 /** A group is an element whose children are all rows. */
 function isGroupElement(node) {
 	try {
@@ -568,118 +530,73 @@ function isGroupElement(node) {
 	}
 }
 
+let deletePlaced = false
+
 /** Delete Server goes below every group, on its own. */
-function maybeAddDeleteGroup(element) {
-	try {
-		if (!settingsOpen()) return element
-		if (!isElement(element)) return element
-		const kids = childrenOf(element)
-		if (kids.length < 2) return element
-		if (kids.some(child => child.key === ROW_PREFIX + 'group')) return element
-		const groups = kids.filter(isGroupElement)
-		if (groups.length < 2) return element
-		const looksLikeSettings = groups.some(group =>
-			childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'),
-		)
-		if (!looksLikeSettings) return element
-		const source = groups[0]
-		const rows = childrenOf(source)
-		const Group = source.type
-		const Row = rows[0] ? rows[0].type : null
-		if (!Group || !Row) return element
-		const row = makeRow(Row, DELETE_ROW, pickIconComponent(rows))
-		if (!row) return element
-		const v = V()
-		const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [row])
-		const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
-		const next = kids.slice()
-		next.splice(at, 0, group)
-		injected += 1
-		log('Delete Server added below every group')
-		return v.react.React.cloneElement(element, {}, next)
-	} catch (error) {
-		noteError('placing Delete Server', error)
-		return element
-	}
+function withDeleteGroup(element, kids) {
+	const v = V()
+	if (!v) return element
+	if (kids.some(child => child.key === ROW_PREFIX + 'group')) return element
+	const groups = kids.filter(isGroupElement)
+	if (groups.length < 2) return element
+	const source = groups[0]
+	const rows = childrenOf(source)
+	const Group = source.type
+	const Row = rows[0] ? rows[0].type : null
+	if (!Group || !Row) return element
+	const row = makeRow(Row, DELETE_ROW, pickIconComponent(rows))
+	if (!row) return element
+	const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [row])
+	const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
+	const next = kids.slice()
+	next.splice(at, 0, group)
+	injected += 1
+	deletePlaced = true
+	log('Delete Server added below every group')
+	return v.react.React.cloneElement(element, {}, next)
 }
 
-/** The name of an element's type, for the log. */
-function typeNameOf(node) {
-	try {
-		if (!node || typeof node !== 'object') return String(node)
-		const type = node.type
-		if (typeof type === 'string') return type
-		if (typeof type === 'function') return type.displayName || type.name || 'anonymous'
-		if (type && typeof type === 'object') return 'memo/object'
-		return String(type)
-	} catch {
-		return 'unknown'
-	}
+function injectAll(tree, guildId) {
+	deletePlaced = false
+	lastGroupCount = 0
+	return injectRows(tree, guildId)
 }
 
 /**
- * The landing's render only hands back the landing element, not the rows it
- * draws, so the rows are added where they are made: at the JSX runtime.
+ * The landing's render hands back the landing element, not the rows it draws.
+ * Patch that element's type, the way nexpid's app-directory plugin does with
+ * `after("type", main, ...)`, so our callback receives the tree the landing
+ * component actually renders.
  */
-function hookRuntime(cleanup) {
-	const v = V()
-	if (!v) return
-	let found = null
+function patchLandingElement(element) {
+	if (!isElement(element)) {
+		log('landing element is ' + kindOf(element))
+		return element
+	}
+	const type = element.type
+	if (typeof type !== 'function') {
+		log('landing element type is ' + kindOf(type))
+		return element
+	}
 	try {
-		const result = v.modules.finders.lookupModule(v.modules.finders.filters.withProps('jsx', 'jsxs'))
-		found = result && result[0]
-	} catch {
-		found = null
-	}
-	const runtime = v.react.ReactJSXRuntime
-	const targets = []
-	if (found) {
-		targets.push({ target: found, how: 'finder' })
-	}
-	if (runtime && runtime !== found) {
-		targets.push({ target: runtime, how: 'react runtime' })
-	}
-	if (targets.length === 0) {
-		log('jsx target: none found')
-		return
-	}
-
-	for (const entry of targets) {
-		const target = entry.target
-		const ctor = target && target.constructor ? target.constructor.name : 'none'
-		const same = target === runtime
-		log('jsx target: ' + entry.how + ' (constructor=' + ctor + ', isReactRuntime=' + same + ')')
-		for (const key of ['jsx', 'jsxs']) {
+		V().patcher.after(element, 'type', content => {
 			try {
-				if (typeof target[key] !== 'function') continue
-				cleanup(
-					v.patcher.after(target, key, element => {
-						if (element && typeof element === 'object') {
-							if (touched.has(element)) return element
-							touched.add(element)
-						}
-						probe(element)
-						let out = element
-						try {
-							out = maybeInject(out)
-						} catch (error) {
-							noteError('rows ' + key, error)
-							out = element
-						}
-						try {
-							out = maybeAddDeleteGroup(out)
-						} catch (error) {
-							noteError('delete row ' + key, error)
-						}
-						return out
-					}),
-				)
-				log('hooked the jsx runtime (' + key + ') via ' + entry.how)
+				return injectAll(content, lastGuildId)
 			} catch (error) {
-				noteError('hooking ' + key + ' via ' + entry.how, error)
+				noteError('landing content', error)
+				return content
 			}
+		})
+		try {
+			element.__pcSettingsType = true
+		} catch {
+			// Frozen element: the patch still holds.
 		}
+		log('landing type patched')
+	} catch (error) {
+		noteError('patching the landing type', error)
 	}
+	return element
 }
 
 let modalHooked = false
@@ -753,7 +670,7 @@ function hookLanding(cleanup) {
 						}
 						lastGroupCount = 0
 						const before = injected
-						const out = injectRows(tree, lastGuildId)
+						const out = injectAll(tree, lastGuildId)
 						if (injected !== before) {
 							log('fallback: ' + lastGroupCount + ' row group(s) found, ' + (injected - before) + ' row(s) added')
 						}
@@ -818,7 +735,6 @@ const definition = {
 			const cleanup = api && typeof api.cleanup === 'function' ? api.cleanup : () => {}
 			hookModal(cleanup)
 			hookLanding(cleanup)
-			hookRuntime(cleanup)
 			if (!modalHooked) log('no modal hook yet; the fallback carries the rows')
 		} catch (error) {
 			noteError('start', error)
