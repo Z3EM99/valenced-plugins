@@ -2,14 +2,15 @@
 // module source becomes one IIFE whose completion value is the exports object,
 // with no export statement anywhere (the client evaluates the script as a
 // function body, so a top-level export is a syntax error).
+//
+// Run from the plugin folder: node build-pc-settings.mjs
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = dirname(fileURLToPath(import.meta.url))
-
-const SRC = join(ROOT, 'js', 'index.ts')
-const OUT = join(ROOT, 'build', 'js', 'index.js')
+const here = dirname(fileURLToPath(import.meta.url))
+const SRC = join(here, 'js', 'index.ts')
+const OUT = join(here, 'build', 'js', 'index.js')
 
 const source = readFileSync(SRC, 'utf8')
 const lines = source.split('\n')
@@ -24,6 +25,6 @@ ${body}
 e.default=${expression};
 return e})({});`
 
-mkdirSync(join(ROOT, 'build', 'js'), { recursive: true })
+mkdirSync(dirname(OUT), { recursive: true })
 writeFileSync(OUT, out, 'utf8')
 console.log('built', OUT, out.length, 'bytes')

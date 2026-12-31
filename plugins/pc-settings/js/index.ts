@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.2'
+const VERSION = '1.0.3'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -454,6 +454,66 @@ function wrapScreens(result) {
 	return true
 }
 
+/** True while a server's settings are open. */
+function settingsOpen() {
+	try {
+		const v = V()
+		const store = v && v.discord.flux.Stores.GuildSettingsStore
+		const id = store && typeof store.getGuildId === 'function' ? store.getGuildId() : null
+		return typeof id === 'string' && id.length > 0
+	} catch {
+		return false
+	}
+}
+
+/** Runs on every element the JSX runtime makes while settings are open. */
+function maybeInject(element) {
+	if (!settingsOpen()) return element
+	if (!isElement(element)) return element
+	const kids = childrenOf(element)
+	if (kids.length === 0 || !kids.every(isRow)) return element
+	lastGroupCount += 1
+	return addToGroup(element, currentGuildId())
+}
+
+/**
+ * The landing's render only hands back the landing element, not the rows it
+ * draws, so the rows are added where they are made: at the JSX runtime.
+ */
+function hookRuntime(cleanup) {
+	const v = V()
+	if (!v) return
+	let target = null
+	try {
+		const found = v.modules.finders.lookupModule(v.modules.finders.filters.withProps('jsx', 'jsxs'))
+		target = (found && found[0]) || v.react.ReactJSXRuntime
+	} catch {
+		target = v.react.ReactJSXRuntime
+	}
+	if (!target) {
+		log('jsx runtime not found')
+		return
+	}
+	for (const key of ['jsx', 'jsxs']) {
+		try {
+			if (typeof target[key] !== 'function') continue
+			cleanup(
+				v.patcher.after(target, key, element => {
+					try {
+						return maybeInject(element)
+					} catch (error) {
+						noteError('jsx ' + key, error)
+						return element
+					}
+				}),
+			)
+			log('hooked the jsx runtime (' + key + ')')
+		} catch (error) {
+			noteError('hooking ' + key, error)
+		}
+	}
+}
+
 let modalHooked = false
 
 function hookModal(cleanup) {
@@ -590,6 +650,7 @@ const definition = {
 			const cleanup = api && typeof api.cleanup === 'function' ? api.cleanup : () => {}
 			hookModal(cleanup)
 			hookLanding(cleanup)
+			hookRuntime(cleanup)
 			if (!modalHooked) log('no modal hook yet; the fallback carries the rows')
 		} catch (error) {
 			noteError('start', error)

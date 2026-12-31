@@ -102,3 +102,23 @@ Also fixed in 1.0.2: the row component is no longer required to be a plain
 function (Discord's TableRow can be a memo object, which was bailing out of the
 injection), icons are taken from a sibling row's icon component, and the version
 in the log line now comes from a constant instead of a stale literal.
+
+## 1.0.3 where the rows are added now
+
+The 1.0.2 log settled it: the settings modal's `screens.LANDING.render` hands
+back the landing *element*, not the rows the landing draws ("render 1: tree is
+GuildSettingsModalLanding with 0 child(ren)"). Wrapping it can never see a row
+group.
+
+1.0.3 adds the rows where they are made: it patches the JSX runtime
+(`valenced.react.ReactJSXRuntime`, jsx and jsxs), the same way message-reminders
+in this repo does, and when a row group is created while a server's settings are
+open, the rows are appended to it. `settingsOpen()` is `GuildSettingsStore.
+getGuildId()` returning a guild id, so nothing outside server settings is
+touched, and the group match is by the keys of the rows already in it.
+
+Log lines to look for now:
+- `PC Settings 1.0.3 started`
+- `hooked the jsx runtime (jsx)` and `hooked the jsx runtime (jsxs)`
+- `1 row(s) added to "Expressions"` and the same for each group that matched
+- `jsx runtime not found` if the runtime module is not reachable
