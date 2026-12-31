@@ -116,6 +116,11 @@ function reloadInsteadOfAsking(): void {
 function settleInPlace(): void {
 	void (async () => {
 		try {
+			if (!settings().lateStart) {
+				log('guard: starting plugins in place is off, so the app is reloaded')
+				reloadInsteadOfAsking()
+				return
+			}
 			const ids = pendingReloadIds().filter((id) => id !== OWN_ID)
 			log(`guard: ${ids.length} plugin(s) are flagged for a reload`)
 			if (!ids.length) {
@@ -194,7 +199,7 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 				const body = `${textOf(props?.content)} ${textOf(props?.children)}`
 				const fromApp = String(key) === APP_RELOAD_KEY || APP_RELOAD_BODY.test(body)
 				if (fromApp) {
-					log('guard: reload required, starting what is waiting instead of asking')
+					log('guard: reload required, handling it without asking')
 					settleInPlace()
 					return undefined
 				}

@@ -219,7 +219,7 @@ async function runUpdates(items: api.Update[], map: Map<string, string>): Promis
 
 	// The files are on disk; only a reload makes them run.
 	set({ items: state.items.filter(item => !done.some(other => other.id === item.id)) })
-	log('update: on disk, trying to start them without a reload')
+	log('update: on disk')
 	void started(done, map)
 	// Read the state again straight away, so what is left to update is what is really left.
 	void check(false)
@@ -231,6 +231,11 @@ async function runUpdates(items: api.Update[], map: Map<string, string>): Promis
  */
 async function started(done: api.Update[], map: Map<string, string>): Promise<void> {
 	let outcome: Awaited<ReturnType<typeof makeLive>>
+	if (!settings().lateStart) {
+		log('updates: starting in place is off, so the app is reloaded')
+		afterUpdate(done, map)
+		return
+	}
 	try {
 		// The app registers a plugin on its own install event, which lands just after the install
 		// call returns. Without this the late start can look for a plugin that is not there yet.

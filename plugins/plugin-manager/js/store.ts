@@ -13,6 +13,11 @@ export interface Settings {
 	installFile: boolean
 	/** A row that removes an installed plugin. */
 	removePlugin: boolean
+	/**
+	 * Start a plugin that is waiting for a reload in place, instead of reloading the app.
+	 * Off by default: a plugin that patches the app as it starts can crash it this way.
+	 */
+	lateStart: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -21,6 +26,7 @@ export const DEFAULTS: Settings = {
 	askBeforeReload: true,
 	installFile: true,
 	removePlugin: true,
+	lateStart: false,
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

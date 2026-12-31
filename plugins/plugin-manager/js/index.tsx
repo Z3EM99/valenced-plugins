@@ -30,7 +30,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			log('start: the plugin is starting')
 			bind(jsonStorage)
 			log('start: the settings storage is bound')
-			log('Plugin Manager 1.0.31 started')
+			log('Plugin Manager 1.0.32 started')
 
 			cleanup(() => bind(null))
 			log('start: the storage cleanup is registered')
@@ -43,6 +43,11 @@ export default plugin<{ jsonStorage: Settings }>({
 				log('start: the plugin started with the app, no reload needed')
 			}
 
+			log(
+				settings().lateStart
+					? 'start: starting plugins in place is ON, some plugins may crash the app this way'
+					: 'start: starting plugins in place is off, a reload is the way plugins are applied',
+			)
 			log('start: taking over the app\'s plugin-change reload prompt')
 			guardReloadPrompts(cleanup)
 			log('start: the reload guard step is done')

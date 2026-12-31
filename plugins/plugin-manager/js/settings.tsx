@@ -48,6 +48,13 @@ const SWITCHES: Array<{
 		icon: ['PlusIcon', 'PlusLargeIcon', 'DownloadIcon'],
 	},
 	{
+		key: 'lateStart',
+		title: 'Start plugins without a reload',
+		description:
+			'Experimental. Starts a new or updated plugin in place instead of reloading the app. Some plugins will crash the app this way.',
+		icon: ['ScienceIcon', 'WrenchIcon', 'RetryIcon'],
+	},
+	{
 		key: 'removePlugin',
 		title: 'Remove a plugin',
 		description: 'A row that uninstalls a plugin without a reload.',
