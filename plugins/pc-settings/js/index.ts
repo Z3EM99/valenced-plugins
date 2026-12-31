@@ -21,7 +21,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.12'
+const VERSION = '1.0.13'
 const LOG_LIMIT = 200
 const ROW_PREFIX = 'pc-settings:'
 
@@ -108,30 +108,36 @@ const ROWS = [
 		section: 'INTEGRATIONS',
 	},
 	{
+		id: 'safety',
+		label: 'Safety Setup',
+		icon: 'ShieldUserIcon',
+		match: keys => has(keys, 'moderation') || has(keys, 'automod') || has(keys, 'security'),
+		section: 'MODERATION',
+	},
+	{
 		id: 'community-overview',
-		community: true,
 		label: 'Community Overview',
 		icon: 'TreehouseIcon',
+		community: true,
 		match: keys => has(keys, 'community-overview') || has(keys, 'community-intro'),
 		skipKeys: ['community-overview'],
 		section: 'COMMUNITY',
 	},
 	{
 		id: 'analytics',
-		community: true,
 		label: 'Server Insights',
 		icon: 'AnalyticsIcon',
+		community: true,
 		match: keys => has(keys, 'community-overview') || has(keys, 'community-intro'),
 		skipKeys: ['analytics'],
 		section: 'ANALYTICS',
 	},
 	{
-		id: 'onboarding',
-		community: true,
-		label: 'Onboarding',
-		icon: 'SparklesIcon',
-		match: keys => has(keys, 'community-overview') || has(keys, 'community-intro'),
-		section: 'COMMUNITY_INTRO',
+		id: 'web-page',
+		label: 'Server Web Page',
+		icon: 'GlobeEarthIcon',
+		match: keys => has(keys, 'overview'),
+		section: 'GUILD_SPACE',
 	},
 	{
 		id: 'delete',
@@ -265,7 +271,23 @@ function press(spec) {
 			toast('That page is not in this build')
 			return
 		}
-		if (spec.section) openSection(spec.section)
+		if (!pushScreen && !pushScreenLogged) {
+			pushScreenLogged = true
+			log('pushScreen: no')
+		}
+		if (spec.section && typeof pushScreen === 'function') {
+			try {
+				pushScreen(spec.section)
+				log('pressed ' + spec.section + ' via pushScreen')
+				return
+			} catch (error) {
+				noteError('pushScreen ' + spec.section, error)
+			}
+		}
+		if (spec.section) {
+			log('pressed ' + spec.section + ' via open')
+			openSection(spec.section)
+		}
 	} catch (error) {
 		noteError('row ' + spec.id, error)
 	}
@@ -450,6 +472,7 @@ function wrapScreens(result) {
 				lastGuildId = tree.props.guildId
 			}
 			readCommunity(lastGuildId || currentGuildId())
+
 			lastGroupCount = 0
 			const before = injected
 			const out = injectRows(tree, lastGuildId)
@@ -480,7 +503,73 @@ function settingsOpen() {
 }
 
 /** Runs on every element the JSX runtime makes while settings are open. */
+let deletePlaced = false
+
+/** A group is an element whose children are all rows. */
+function isGroupElement(node) {
+	try {
+		if (!isElement(node)) return false
+		const kids = childrenOf(node)
+		return kids.length > 0 && kids.every(isRow)
+	} catch {
+		return false
+	}
+}
+
+/**
+ * Moves the Delete Server row out of its group. `where` is 'own' for its own
+ * group below every group, or 'last' for the end of the last group. Returns the
+ * new element, or null when it cannot be done.
+ */
+function placeDelete(element, kids, where) {
+	const v = V()
+	if (!v) return null
+	const groups = kids.filter(isGroupElement)
+	if (groups.length < 2) return null
+	const looksLikeSettings = groups.some(group =>
+		childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'),
+	)
+	if (!looksLikeSettings) return null
+
+	let deleteRow = null
+	let cleaned = kids.map(child => {
+		try {
+			if (!isGroupElement(child)) return child
+			const rows = childrenOf(child)
+			const index = rows.findIndex(row => row.key === ROW_PREFIX + 'delete')
+			if (index === -1) return child
+			deleteRow = rows[index]
+			return v.react.React.cloneElement(child, {}, rows.filter((row, at) => at !== index))
+		} catch (error) {
+			noteError('lifting Delete Server', error)
+			return child
+		}
+	})
+	if (!deleteRow) return null
+
+	if (where === 'own') {
+		const Group = groups[0].type
+		if (!Group) return null
+		const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [deleteRow])
+		const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
+		const next = cleaned.slice()
+		next.splice(at, 0, group)
+		return v.react.React.cloneElement(element, {}, next)
+	}
+
+	// 'last': the row goes at the end of the last group
+	const lastIndex = kids.lastIndexOf(groups[groups.length - 1])
+	if (lastIndex === -1) return null
+	const lastGroup = cleaned[lastIndex]
+	if (!isGroupElement(lastGroup)) return null
+	const rows = childrenOf(lastGroup)
+	cleaned[lastIndex] = v.react.React.cloneElement(lastGroup, {}, rows.concat([deleteRow]))
+	return v.react.React.cloneElement(element, {}, cleaned)
+}
+
 let registered = null
+let pushScreen = null
+let pushScreenLogged = false
 let community = null
 let communityLogged = false
 
@@ -492,6 +581,29 @@ function readScreens(screens) {
 		log('screens: ' + keys.join(', '))
 	} catch (error) {
 		noteError('reading screens', error)
+	}
+}
+
+/** The settings navigator's own pushScreen, if the landing exposes it. */
+function readPushScreen(node) {
+	try {
+		if (pushScreen) return
+		if (Array.isArray(node)) {
+			for (const child of node) readPushScreen(child)
+			return
+		}
+		if (!isElement(node)) return
+		if (typeof node.props.pushScreen === 'function') {
+			pushScreen = node.props.pushScreen
+		} else {
+			readPushScreen(childrenOf(node))
+		}
+		if (pushScreen && !pushScreenLogged) {
+			pushScreenLogged = true
+			log('pushScreen: yes')
+		}
+	} catch {
+		// Keep looking.
 	}
 }
 
@@ -520,91 +632,53 @@ function hasScreen(section) {
 	return !registered || registered.indexOf(section) !== -1
 }
 
-let deletePlaced = false
-let deleteInGroup = false
 
 /** Called at the start of the landing's groups, once per render. */
-function resetPlacement() {
-	if (deleteInGroup && !deletePlaced) {
-		log('Delete Server back in its group (placement unavailable)')
-	}
-	deletePlaced = false
-	deleteInGroup = false
-}
+
 
 /** A group is an element whose children are all rows. */
-function isGroupElement(node) {
-	try {
-		if (!isElement(node)) return false
-		const kids = childrenOf(node)
-		return kids.length > 0 && kids.every(isRow)
-	} catch {
-		return false
-	}
-}
+
 
 /**
  * Moves the Delete Server row out of its group and below every group. Returns
  * the new element, or null when it cannot be done - in which case the caller
  * keeps the element it already has, with the row still in its group.
  */
-function withDeleteGroup(element, kids) {
-	const v = V()
-	if (!v) return null
-	const groups = kids.filter(isGroupElement)
-	if (groups.length < 2) return null
-	const looksLikeSettings = groups.some(group =>
-		childrenOf(group).some(row => row.key === 'overview' || row.key === 'emoji' || row.key === 'members'),
-	)
-	if (!looksLikeSettings) return null
 
-	let deleteRow = null
-	const cleaned = kids.map(child => {
-		try {
-			if (!isGroupElement(child)) return child
-			const rows = childrenOf(child)
-			const index = rows.findIndex(row => row.key === ROW_PREFIX + 'delete')
-			if (index === -1) return child
-			deleteRow = rows[index]
-			return v.react.React.cloneElement(child, {}, rows.filter((row, at) => at !== index))
-		} catch (error) {
-			noteError('lifting Delete Server', error)
-			return child
-		}
-	})
-	if (!deleteRow) return null
-	const Group = groups[0].type
-	if (!Group) return null
-	const group = v.react.React.createElement(Group, { key: ROW_PREFIX + 'group' }, [deleteRow])
-	const at = kids.lastIndexOf(groups[groups.length - 1]) + 1
-	const next = cleaned.slice()
-	next.splice(at, 0, group)
-	return v.react.React.cloneElement(element, {}, next)
-}
 
 function maybeInject(element) {
 	if (!settingsOpen()) return element
 	if (!isElement(element)) return element
+	try {
+		if (!pushScreen && typeof element.props.pushScreen === 'function') {
+			pushScreen = element.props.pushScreen
+			if (!pushScreenLogged) {
+				pushScreenLogged = true
+				log('pushScreen: yes')
+			}
+		}
+	} catch {
+		// Not this element.
+	}
 	const kids = childrenOf(element)
 	if (kids.length === 0) return element
 	if (kids.every(isRow)) {
-		if (kids.some(row => row.key === 'overview')) resetPlacement()
 		lastGroupCount += 1
-		const out = addToGroup(element, currentGuildId())
-		try {
-			if (childrenOf(out).some(row => row.key === ROW_PREFIX + 'delete')) deleteInGroup = true
-		} catch {
-			// Nothing to mark.
-		}
-		return out
+		return addToGroup(element, currentGuildId())
 	}
 	if (!deletePlaced && kids.length >= 2) {
 		try {
-			const placed = withDeleteGroup(element, kids)
-			if (placed) {
+			const own = placeDelete(element, kids, 'own')
+			if (own) {
 				deletePlaced = true
 				log('Delete Server below every group')
-				return placed
+				return own
+			}
+			const last = placeDelete(element, kids, 'last')
+			if (last) {
+				deletePlaced = true
+				log('Delete Server at the end of the last group')
+				return last
 			}
 		} catch (error) {
 			noteError('placing Delete Server', error)

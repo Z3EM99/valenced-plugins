@@ -228,3 +228,20 @@ Log line that proves placement: `landing type patched`, then
 - Community Overview, Server Insights and Onboarding are only added when the
   guild's features include COMMUNITY (`community: yes|no` in the log).
 - The 1.0.11 Delete Server placement is unchanged, both paths.
+
+## 1.0.13 the rows he asked for, and the route that actually navigates
+
+Rows, in his order: Soundboard (SOUNDBOARD), Access (SECURITY), App Directory
+(INTEGRATIONS), Safety Setup (MODERATION), Community Overview (COMMUNITY),
+Server Insights (ANALYTICS), Server Web Page (GUILD_SPACE). Onboarding is gone.
+Community Overview and Server Insights are hidden unless the guild has
+COMMUNITY.
+
+Delete Server is last: it is added to the Overview group first, then lifted out.
+Two attempts in order: its own group below every group (`Delete Server below
+every group`), else the end of the last group (`Delete Server at the end of the
+last group`). If both fail it stays in Overview, so it never disappears.
+
+Pressing a row uses the settings navigator's own `pushScreen` when the landing
+exposes it (`pushScreen: yes` / `pushScreen: no` in the log), and falls back to
+the guild settings action creators (`pressed <key> via open`).
