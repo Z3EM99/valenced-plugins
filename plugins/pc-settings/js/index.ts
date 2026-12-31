@@ -17,7 +17,7 @@
  */
 
 const ID = 'com.z3em99.pc-settings'
-const VERSION = '1.0.24'
+const VERSION = '1.0.25'
 const LOG_LIMIT = 60
 const ROW_PREFIX = 'pc-settings:'
 
@@ -377,13 +377,9 @@ function addToGroup(group, guildId) {
 	let added = 0
 	for (const spec of ROWS) {
 		try {
-			// Delete Server: the bottom of Community, or the end of Overview when
-			// this server draws no Community group at all.
-			if (spec.delete) {
-				// Only the Community group here. On a page with no Community group
-				// the row is added to the last group further up.
-				if (!isCommunity) continue
-			} else if (!spec.match(keys)) continue
+			// Delete Server is placed once, from the whole list, not per group.
+			if (spec.delete) continue
+			if (!spec.match(keys)) continue
 			if (spec.section && !hasScreen(spec.section)) {
 				log('no screen for ' + spec.section + '; that row is left out')
 				continue
@@ -409,11 +405,7 @@ function addToGroup(group, guildId) {
 	}
 	if (added === 0) return group
 	injected += added
-	const firstRender = renderCount <= 1
-	if (firstRender && isCommunity && children.some(child => child.key === ROW_PREFIX + 'delete')) {
-		log('Delete Server at the bottom of "' + String(group.props.title || 'Community') + '"')
-	}
-	if (firstRender) log(added + ' row(s) added to "' + String(group.props.title || 'group') + '"')
+	if (renderCount <= 1) log(added + ' row(s) added to "' + String(group.props.title || 'group') + '"')
 	return v.react.React.cloneElement(group, {}, children)
 }
 
@@ -675,10 +667,20 @@ function hasScreen(section) {
 
 let groupLinesLogged = false
 
+const touched = typeof WeakSet === 'function' ? new WeakSet() : null
+
+/** True for the settings list: a container whose children are all groups. */
+function isSettingsList(element) {
+	const kids = childrenOf(element)
+	if (kids.filter(isGroupish).length < 2) return false
+	// The landing's own list always holds the app's Overview row. Discord's own
+	// setup screens have groups of rows too, and none of them do.
+	return kids.some(group => childrenOf(group).some(row => row.key === 'overview'))
+}
+
 function maybeInject(element) {
 	if (!settingsOpen()) {
 		renderCount = 0
-		groupLinesLogged = false
 		return element
 	}
 	if (!isElement(element)) return element
@@ -693,16 +695,18 @@ function maybeInject(element) {
 	} catch {
 		// Not this element.
 	}
-	const kids = childrenOf(element)
-	if (kids.length === 0) return element
-	if (kids.every(isRow)) {
-		lastGroupCount += 1
-		return addToGroup(element, currentGuildId())
-	}
 	try {
-		return placeDeleteRow(element)
+		if (!isSettingsList(element)) return element
+		if (touched && touched.has(element)) return element
+		if (touched) touched.add(element)
+		const v = V()
+		if (!v) return element
+		const guildId = currentGuildId()
+		const groups = childrenOf(element).map(child => (isGroupish(child) ? addToGroup(child, guildId) : child))
+		const list = v.react.React.cloneElement(element, {}, groups)
+		return placeDeleteRow(list)
 	} catch (error) {
-		noteError('moving Delete Server', error)
+		noteError('drawing the rows', error)
 		return element
 	}
 }

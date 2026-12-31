@@ -349,3 +349,14 @@ last group. If that group cannot be built, the row goes to the end of the last
 group - 1.0.22's behaviour - and never disappears.
 Log: `Delete Server in the Community group` when one was built, otherwise
 `Delete Server at the bottom of "<group>"`.
+
+## 1.0.25 only the landing's own list is touched
+
+The rows are no longer added group by group as the tree is made. The plugin now
+acts on one element only: the settings list itself - a container with at least
+two groups of rows, one of which holds the app's Overview row. Discord's own
+setup screens (the "Keep your community safe" flow, for instance) have groups of
+rows but no Overview row, so they are never touched.
+Each container element is remembered, so one render cannot add a row twice, and
+the delete placement runs once per list. That is also why
+`Delete Server in the Community group` can no longer repeat.
