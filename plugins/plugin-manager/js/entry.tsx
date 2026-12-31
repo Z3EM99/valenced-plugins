@@ -6,9 +6,11 @@
  * that lists every installed plugin.
  *
  * That page is an entry in the app's settings config, which lives on a module the app itself
- * reaches with withProps("SETTING_RENDERER_CONFIG"). The lookup has to pass
- * { initialize: true, cached: false } - without it the finder answers with an empty array - and
- * that is the only lookup this plugin makes. The app's own entry is then patched in place: only
+ * reaches with withProps("SETTING_RENDERER_CONFIG"). This plugin looks for it with the finder's
+ * own default options and never asks it to initialize: forcing that module to initialize is what
+ * took the app's settings navigator down in 1.0.13 and 1.0.15. So it looks once the settings
+ * modules say they are loaded, then again every three seconds, up to forty times, and gives up
+ * quietly if the config never appears. The app's own entry is then patched in place: only
  * getComponent on its own screen object is swapped, nothing is copied, and the original function
  * goes back when the plugin stops.
  *
@@ -76,10 +78,7 @@ function navigationLibrary(): Any | undefined {
 	}
 	try {
 		const modules = (globalThis as Any)?.valenced?.modules
-		const found = modules?.finders?.lookupModule?.(modules?.finders?.filters?.withProps?.('NavigationContainer'), {
-			initialize: true,
-			cached: false,
-		})
+		const found = modules?.finders?.lookupModule?.(modules?.finders?.filters?.withProps?.('NavigationContainer'))
 		const first = Array.isArray(found) ? found[0] : found
 		return first ?? undefined
 	} catch {
@@ -444,65 +443,70 @@ function configOn(module: Any): Any | null {
 	return null
 }
 
-/** Puts the glass button over the Plugins page, once, and never rebuilds the app's own UI. */
-export function addEntry(cleanup: (fn: () => unknown) => unknown): void {
+/** How many times the app settings config is looked for before the plugin gives up. */
+const ATTEMPT_LIMIT = 40
+/** How often those attempts are made. */
+const ATTEMPT_EVERY_MS = 3000
+
+/** The retry timer, cleared on stop and as soon as the config is found. */
+let timer: ReturnType<typeof setInterval> | null = null
+/** How many attempts have been made. */
+let tries = 0
+
+/** Stops the retries, if any are running. */
+function stopTrying(): void {
+	if (timer === null) return
+	try {
+		clearInterval(timer)
+	} catch {
+		// Nothing to clear.
+	}
+	timer = null
+}
+
+/** Puts the glass button over the Plugins page, once, and never rebuilds the app's own UI. */export function addEntry(cleanup: (fn: () => unknown) => unknown): void {
 	stopped = false
 	killed = false
+	tries = 0
+	stopTrying()
 	cleanup(() => {
 		stopped = true
+		stopTrying()
 		log('header: the plugin is stopping, putting the app back')
 		putBack()
 	})
 
-	const install = () => {
-		if (stopped) {
-			log('header: the plugin has stopped, so the app is left untouched')
-			return
-		}
-		if (killed) {
-			log('header: the header step is off after a failure, so the page stays the app\'s own')
-			return
-		}
-
-		// The one lookup: the app's own prop, with the options the app's own finder needs.
-		let config: Any | null = null
-		let foundBy = ''
-		try {
-			const namespace = (globalThis as Any)?.valenced?.modules?.finders
-			const finders = namespace ?? { lookupModule, filters: { withProps } }
-			const filters = finders.filters ?? { withProps }
-			for (const prop of CONFIG_KEYS) {
-				try {
-					const result = finders.lookupModule(filters.withProps(prop), {
-						initialize: true,
-						cached: false,
-					})
-					const first = Array.isArray(result) ? result[0] : result
-					const found = configOn(first)
+	/**
+	 * One look for the app's settings config, with the finder's own default options.
+	 * Nothing is forced to initialize: asking for that is what the last build did, and it
+	 * took the settings navigator down with it.
+	 */
+	const look = (verbose: boolean): { config: Any; foundBy: string } | null => {
+		const namespace = (globalThis as Any)?.valenced?.modules?.finders
+		const finders = namespace ?? { lookupModule, filters: { withProps } }
+		const filters = finders.filters ?? { withProps }
+		for (const prop of CONFIG_KEYS) {
+			try {
+				const result = finders.lookupModule(filters.withProps(prop))
+				const first = Array.isArray(result) ? result[0] : result
+				const found = configOn(first)
+				if (verbose || found) {
 					log(
 						`header: lookupModule(withProps("${prop}")) -> ${
 							Array.isArray(result) ? `an array of ${result.length}` : String(typeof result)
 						}${found ? `, ${Object.keys(found).length} settings entries` : ', no settings config'}`,
 					)
-					if (found) {
-						config = found
-						foundBy = prop
-						break
-					}
-				} catch (error) {
-					log(`header: lookupModule(withProps("${prop}")) -> threw`)
 				}
+				if (found) return { config: found, foundBy: prop }
+			} catch {
+				if (verbose) log(`header: lookupModule(withProps("${prop}")) -> threw`)
 			}
-		} catch (error) {
-			noteError('header: looking up the app settings config', error)
 		}
+		return null
+	}
 
-		if (!config) {
-			log('header: the app settings config was not found, so nothing is changed')
-			return
-		}
-		log(`header: the app settings config came from withProps("${foundBy}")`)
-
+	/** Patches the app's own entry in place, once the config is there. */
+	const apply = (config: Any): void => {
 		let key = ''
 		let entry: Any
 		let screen: Any
@@ -590,12 +594,47 @@ export function addEntry(cleanup: (fn: () => unknown) => unknown): void {
 		}
 	}
 
+	/** One attempt: look, then patch if it is there. A throw ends the retries. */
+	const attempt = (): void => {
+		try {
+			if (stopped || killed || taken || tries >= ATTEMPT_LIMIT) {
+				stopTrying()
+				return
+			}
+			tries += 1
+			const found = look(tries === 1 || tries % 10 === 0)
+			if (found) {
+				stopTrying()
+				log(`header: attempt ${tries} found the app settings config through withProps("${found.foundBy}")`)
+				apply(found.config)
+				return
+			}
+			if (tries >= ATTEMPT_LIMIT) {
+				stopTrying()
+				log(`header: all ${ATTEMPT_LIMIT} attempts missed, so the app settings config never appeared without forcing it`)
+				return
+			}
+			if (tries === 1 || tries % 10 === 0) {
+				log(`header: attempt ${tries}, the settings config is not there yet`)
+			}
+		} catch (error) {
+			stopTrying()
+			noteError(`header: attempt ${tries} threw, so the retries stop`, error)
+		}
+	}
+
 	try {
 		keep(
 			cleanup,
 			onSettingsModulesLoaded(() => {
 				log('header: the settings modules are loaded, looking for the Plugins section')
-				install()
+				attempt()
+				if (taken || killed || stopped) return
+				try {
+					timer = setInterval(attempt, ATTEMPT_EVERY_MS)
+				} catch (error) {
+					noteError('header: starting the retries', error)
+				}
 			}),
 		)
 	} catch (error) {
