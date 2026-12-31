@@ -183,7 +183,7 @@ export async function makeLive(ids: string[]): Promise<LateOutcome> {
 			const pendingUpdate = Number(api.PluginFlags?.PendingUpdate ?? 0)
 			const updating = Boolean(flagsOf(api, plugin) & pendingUpdate)
 			const dependents = dependentsOf(api, plugin)
-			if (updating && dependents) {
+			if (dependents) {
 				outcome.failed.push({
 					id,
 					reason: `${dependents} other plugin(s) depend on it`,
@@ -248,6 +248,25 @@ export async function makeLive(ids: string[]): Promise<LateOutcome> {
 		for (const item of outcome.failed) log(`late: ${item.id} not started without a reload: ${item.reason}`)
 	}
 	return outcome
+}
+
+/**
+ * Every plugin the runtime currently has flagged for a reload - the same set the app's own
+ * "Reload to apply changes" banner counts, since both read this flag.
+ */
+export function pendingReloadIds(): string[] {
+	const api = registry()
+	if (!api) return []
+	const pending = Number(api.PluginFlags?.PendingReload ?? 0)
+	const ids: string[] = []
+	try {
+		for (const [id, plugin] of api.pList ?? []) {
+			if (pending && flagsOf(api, plugin) & pending) ids.push(String(id))
+		}
+	} catch (error) {
+		noteError('late: reading the plugins waiting for a reload', error)
+	}
+	return ids
 }
 
 /** Whether a late start can even be attempted here, for the caller to decide what to say. */

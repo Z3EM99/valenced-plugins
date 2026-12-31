@@ -15,6 +15,7 @@
  */
 import { AlertActionCreators, ToastActionCreators } from '@valenced/discord/actions'
 import { reload } from './api'
+import { makeLive, pendingReloadIds } from './late'
 import { live } from './live'
 import { log, noteError } from './log'
 import { settings } from './store'
@@ -37,6 +38,9 @@ const SKIPPED = 'Reload Skipped By Plugin Manager'
  * plugin behind.
  */
 const RELOAD_DELAY_MS = 800
+
+/** This plugin's own id: it is running already and must never be started again. */
+const OWN_ID = 'com.z3em99.plugin-manager'
 
 /** Reloads that are waiting for the install to settle, so a stop can call them off. */
 const pending = new Set<ReturnType<typeof setTimeout>>()
@@ -101,6 +105,49 @@ function reloadInsteadOfAsking(): void {
 	}
 }
 
+/**
+ * Starts everything that is waiting for a reload, in place, instead of reloading.
+ *
+ * This is the path that matters when he installs from the app's own Browse Plugins page: our own
+ * install code never runs there, but the app still raises its prompt, and the prompt is raised
+ * only when a plugin is flagged for a reload. Those flagged plugins are exactly what has to start.
+ * If any of them cannot be started here, the reload happens as before, and the log says why.
+ */
+function settleInPlace(): void {
+	void (async () => {
+		try {
+			const ids = pendingReloadIds().filter((id) => id !== OWN_ID)
+			log(`guard: ${ids.length} plugin(s) are flagged for a reload`)
+			if (!ids.length) {
+				log('guard: nothing is flagged, so a reload is the only way')
+				reloadInsteadOfAsking()
+				return
+			}
+			const outcome = await makeLive(ids)
+			if (outcome.late.length && !outcome.failed.length) {
+				dismiss()
+				log(`guard: started ${outcome.late.length} plugin(s) in place, no reload`)
+				return
+			}
+			log(`guard: ${outcome.failed.length} of ${ids.length} could not start in place, reloading`)
+			reloadInsteadOfAsking()
+		} catch (error) {
+			noteError('guard: starting the waiting plugins in place', error)
+			reloadInsteadOfAsking()
+		}
+	})()
+}
+
+/** Takes the app's own reload prompt down. */
+function dismiss(): void {
+	try {
+		const actions = live(AlertActionCreators) ?? (AlertActionCreators as Any)
+		actions?.dismissAlert?.(APP_RELOAD_KEY)
+	} catch (error) {
+		noteError('guard: taking the prompt down', error)
+	}
+}
+
 /** What is put back when the plugin stops. */
 let restore: (() => void) | null = null
 
@@ -147,8 +194,8 @@ export function guardReloadPrompts(cleanup: (fn: () => unknown) => unknown): voi
 				const body = `${textOf(props?.content)} ${textOf(props?.children)}`
 				const fromApp = String(key) === APP_RELOAD_KEY || APP_RELOAD_BODY.test(body)
 				if (fromApp) {
-					log('guard: reload required, reloading now instead of asking')
-					reloadInsteadOfAsking()
+					log('guard: reload required, starting what is waiting instead of asking')
+					settleInPlace()
 					return undefined
 				}
 			} catch (error) {

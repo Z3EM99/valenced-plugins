@@ -5,7 +5,7 @@
 	"description": "Checks every installed plugin for updates from the plugins list, and does the rest in place.",
 	"author": "Z3EM_EGY",
 	"icon": "WrenchIcon",
-	"version": "1.0.30",
+	"version": "1.0.31",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1"
