@@ -20,11 +20,7 @@
 import TableRowAssetIcon from '@valenced/components/TableRowAssetIcon'
 import { Design } from '@valenced/discord/design'
 import { sConfig } from '@valenced/discord/_/modules/settings'
-import {
-	onSettingsModulesLoaded,
-	refreshSettings,
-	registerSettingsItem,
-} from '@valenced/discord/modules/settings'
+import { onSettingsModulesLoaded, refreshSettings } from '@valenced/discord/modules/settings'
 import { ReactNavigationNative } from '@valenced/externals/react-navigation'
 import { getModules, lookupModule } from '@valenced/modules/finders'
 import { withName, withProps } from '@valenced/modules/finders/filters'
@@ -42,8 +38,17 @@ const TITLE = 'Plugins'
 /** Marks the options this plugin sets itself, so they are never wrapped again. */
 const OWN_OPTIONS = 'com.z3em99.plugin-manager.headerRight'
 
-/** The app's entry, kept while ours is registered over it. */
-let taken: { key: string; previous: Any | undefined; undo: () => void } | null = null
+/**
+ * The app's own entry, patched in place: the screen object, the getComponent it had, and how the
+ * patch was made so it can be undone exactly.
+ */
+let taken: {
+	key: string
+	screen: Any
+	original: () => any
+	defined: boolean
+	descriptor?: PropertyDescriptor
+} | null = null
 /** Set when the plugin stops, so a late settings load cannot change the app after that. */
 let stopped = false
 /** The screen component already wrapped, so a rebuild does not remount the screen. */
@@ -243,10 +248,10 @@ function makeScreen(Original: any) {
 }
 
 /** The app's screen component, wrapped once and kept, so a rebuild does not remount it. */
-function wrapScreen(screen: Any): any {
+function wrapScreen(getComponent: () => any): any {
 	let original: any
 	try {
-		original = screen.getComponent()
+		original = getComponent()
 	} catch (error) {
 		noteError('header: asking the item for its screen', error)
 		return undefined
@@ -260,24 +265,20 @@ function wrapScreen(screen: Any): any {
 	return wrapped.component
 }
 
-/** The app's own entry, put back exactly. */
+/** The app's own screen component, put back exactly as it was. */
 function putBack(): void {
 	if (!taken) {
 		log('header: nothing was taken, so there is nothing to put back')
 		return
 	}
-	const { key, previous, undo } = taken
+	const { key, screen, original, defined, descriptor } = taken
 	taken = null
 	try {
-		if (previous) {
-			registerSettingsItem(key, previous)
-			log(`header: the app's own entry is back under ${key}`)
-		} else {
-			undo()
-			log(`header: our entry is out of ${key}, the app's own is underneath again`)
-		}
+		if (defined && descriptor) Object.defineProperty(screen, 'getComponent', descriptor)
+		else screen.getComponent = original
+		log(`header: the app's own screen component is back on ${key}`)
 	} catch (error) {
-		noteError('header: putting the entry back', error)
+		noteError('header: putting the screen component back', error)
 	}
 	try {
 		refreshSettings()
@@ -590,31 +591,39 @@ export function addEntry(cleanup: (fn: () => unknown) => unknown): void {
 					return
 				}
 				log(`header: the route is "${String(screen.route)}"`)
-				if (registry == null) log('header: the plugin registry is not reachable, registering anyway')
+				if (registry == null) log('header: the plugin registry is not reachable, patching anyway')
 			} catch (error) {
 				noteError('header: reading the app settings config', error)
 				return
 			}
 
-			const replacement = {
-				...entry,
-				screen: { ...screen, getComponent: () => wrapScreen(screen) },
-			}
-
+			// The app's own entry object, patched in place: nothing is copied, so every other
+			// field keeps its identity and the navigator sees the entry it built itself.
+			const original = screen.getComponent
+			const patched = () => wrapScreen(original)
 			try {
-				const registry = live(sConfig) as Any
-				const previous = registry ? registry[key] : undefined
-				const undo = registerSettingsItem(key, replacement)
-				taken = {
-					key,
-					previous,
-					undo: typeof undo === 'function' ? (undo as () => void) : () => {},
+				screen.getComponent = patched
+				if (screen.getComponent !== patched) {
+					throw new Error('the property did not take the new value')
 				}
-				log(`header: ${key} now hands out the wrapped screen${previous ? ', over the entry the registry already had' : ''}`)
-			} catch (error) {
-				taken = null
-				noteError('header: registering the wrapped entry', error)
-				return
+				taken = { key, screen, original, defined: false }
+				log(`header: ${key} now hands out the wrapped screen, patched in place`)
+			} catch (assignError) {
+				try {
+					const descriptor = Object.getOwnPropertyDescriptor(screen, 'getComponent')
+					Object.defineProperty(screen, 'getComponent', {
+						...(descriptor ?? { configurable: true, enumerable: true }),
+						value: patched,
+						writable: true,
+					})
+					taken = { key, screen, original, defined: true, descriptor }
+					log(`header: ${key} now hands out the wrapped screen, property defined`)
+				} catch (defineError) {
+					taken = null
+					noteError('header: patching the entry in place', defineError)
+					log('header: the entry cannot be patched, so it is left exactly as it is')
+					return
+				}
 			}
 
 			try {
