@@ -6647,6 +6647,30 @@
         }
       }
     },
+    "com.z3em99.sticker-test": {
+      "name": "Test",
+      "description": "A copy of Floating Bubbles 1.0.50 with the sticker work in it, for testing on a phone.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.sticker-test@1.0.0.zip",
+          "sha256": "41a9982592676dde65d172c3bcf52de3923f6342aefbb1d1e7d728afe7f73d72",
+          "size": 124104,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.timestamp-maker": {
       "name": "Timestamp Maker",
       "description": "A /timestamp command with a popup to build a Discord timestamp: pick the date and time, choose from all 7 styles, add text, then send, insert or copy it. Type @time in a message for a quick one.",
