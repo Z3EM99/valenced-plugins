@@ -28,20 +28,11 @@ internal data class Expression(
 ) {
 	/** The picture the tile draws. */
 	val picture: String
-		get() = pictureAt(48)
-
-	/**
-	 * The same picture at the size the tile is drawn at.
-	 *
-	 * An emoji is served at the size it is asked for, so a tile the slider has grown would show a
-	 * 48 pixel picture stretched over twice the room; the CDN's own sizes are picked from there. A
-	 * sticker is served at its own size whatever is asked, so its url does not change.
-	 */
-	fun pictureAt(pixels: Int): String = if (sticker) {
-		"https://cdn.discordapp.com/stickers/$id.$extension?size=160"
-	} else {
-		"https://cdn.discordapp.com/emojis/$id.${if (animated) "gif" else "png"}?size=${emojiSide(pixels)}"
-	}
+		get() = if (sticker) {
+			"https://cdn.discordapp.com/stickers/$id.$extension?size=160"
+		} else {
+			"https://cdn.discordapp.com/emojis/$id.${if (animated) "gif" else "png"}?size=48"
+		}
 
 	/**
 	 * The text a tap sends: the shapes an account without Nitro has to use, and the same shapes
@@ -74,35 +65,6 @@ internal data class Expression(
 		if (sticker) record.put("sticker", id)
 		return record.toString()
 	}
-}
-
-/** The emoji CDN's sizes: the smallest one at or above what the tile is drawn at. */
-internal fun emojiSide(pixels: Int): Int {
-	val wanted = pixels.coerceIn(48, 160)
-	for (size in intArrayOf(48, 64, 96, 128, 160)) {
-		if (size >= wanted) return size
-	}
-	return 160
-}
-
-/** The gap between two tiles, in dp: the same at every size, so the row still reads as a row. */
-internal const val PICKER_TILE_GAP_DP = 4
-
-/** The most tiles a line may hold, and the fewest: six is the grid it ships at, three is the floor. */
-internal const val PICKER_MAX_COLUMNS = 6
-internal const val PICKER_MIN_COLUMNS = 3
-
-/**
- * How many tiles fit on one line of the grid at this size.
- *
- * A tile is as tall as the slider says and takes an equal share of the width, so the number on a
- * line follows the size: a bigger sticker means fewer, wider tiles rather than the same six columns
- * with the picture still squeezed to a thumb. A line never holds fewer than three.
- */
-internal fun pickerColumns(sizeDp: Int, widthDp: Int): Int {
-	if (sizeDp <= 0 || widthDp <= 0) return PICKER_MAX_COLUMNS
-	val fit = (widthDp - PICKER_TILE_GAP_DP) / (sizeDp + PICKER_TILE_GAP_DP)
-	return fit.coerceIn(PICKER_MIN_COLUMNS, PICKER_MAX_COLUMNS)
 }
 
 /** Percent-encoding for the name= a link carries; emoji names are already plain, so this rarely bites. */

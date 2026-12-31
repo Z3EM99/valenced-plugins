@@ -425,8 +425,8 @@ internal object Motions {
 	 * A new drawable over what is already in hand - the APNG's frames, or the GIF itself - or null
 	 * when this url has not been decoded yet.
 	 */
-	fun cached(url: String, tile: Boolean = false, side: Int = TILE_SIDE): Drawable? {
-		cache.get(key(url, tile, side))?.let { return Motion(it, short(url), tile) }
+	fun cached(url: String, tile: Boolean = false): Drawable? {
+		cache.get(url)?.let { return Motion(it, short(url), tile) }
 		gifs.get(url)?.let { return Gif.drawable(it, short(url), tile) }
 		return null
 	}
@@ -454,15 +454,6 @@ internal object Motions {
 			// A log line is never worth a throw inside the panel.
 		}
 	}
-
-	/**
-	 * What a decoded picture is kept under.
-	 *
-	 * A picker tile is decoded at the size the slider gives it, so one url can be held at more than
-	 * one size; a message's picture is always decoded at the same size, and keeps the url alone.
-	 */
-	private fun key(url: String, tile: Boolean, side: Int): String =
-		if (tile) "$url#$side" else url
 
 	/** The last part of a url, which is the only part a log needs: emojis/123.gif?size=48. */
 	internal fun short(url: String): String = url.substringAfterLast('/').take(48)
@@ -532,25 +523,23 @@ internal object Motions {
 		ready: (Drawable?, Bitmap?) -> Unit,
 		failedNow: (() -> Unit)? = null,
 		tile: Boolean = false,
-		side: Int = TILE_SIDE,
 	) {
-		val cacheKey = key(url, tile, side)
-		cached(url, tile, side)?.let {
+		cached(url, tile)?.let {
 			ready(it, null)
 			return
 		}
-		val failedAt = failed[cacheKey]
+		val failedAt = failed[url]
 		if (failedAt != null && System.currentTimeMillis() - failedAt < 60_000L) {
 			failedNow?.invoke()
 			return
 		}
-		if (!loading.add(cacheKey)) return
+		if (!loading.add(url)) return
 		pool.submit {
 			val bytes = Pictures.bytes(url)
-			loading.remove(cacheKey)
+			loading.remove(url)
 			if (bytes == null) {
 				tell("bytes:$url", "picture ${short(url)}: download failed")
-				failed[cacheKey] = System.currentTimeMillis()
+				failed[url] = System.currentTimeMillis()
 				main.post { failedNow?.invoke() }
 				return@submit
 			}
@@ -561,7 +550,7 @@ internal object Motions {
 			if (Apng.isAnimated(bytes)) {
 				val strip = Apng.decode(
 					bytes,
-					if (tile) side.coerceIn(32, 220) else MAX_SIDE,
+					if (tile) TILE_SIDE else MAX_SIDE,
 					if (tile) TILE_FRAMES else MAX_FRAMES,
 				)
 				if (strip != null) {
@@ -616,24 +605,24 @@ internal object Motions {
 				val decoded = frames
 				when {
 					decoded != null -> {
-						cache.put(cacheKey, decoded)
-						failed.remove(cacheKey)
+						cache.put(url, decoded)
+						failed.remove(url)
 						ready(Motion(decoded, short(url), tile), null)
 					}
 
 					animated != null -> {
-						failed.remove(cacheKey)
+						failed.remove(url)
 						ready(animated, null)
 					}
 
 					still != null -> {
 						Pictures.put(url, still)
-						failed.remove(cacheKey)
+						failed.remove(url)
 						ready(null, still)
 					}
 
 					else -> {
-						failed[cacheKey] = System.currentTimeMillis()
+						failed[url] = System.currentTimeMillis()
 						failedNow?.invoke()
 					}
 				}

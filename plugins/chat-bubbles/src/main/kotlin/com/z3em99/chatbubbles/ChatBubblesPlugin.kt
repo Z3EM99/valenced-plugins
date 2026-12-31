@@ -76,23 +76,15 @@ import org.json.JSONObject
 
 private const val TAG = "FloatingBubbles"
 private const val ID = "com.z3em99.chat-bubbles"
+
+/** How many methods the bridge carries, for the line that says the bridge is complete. */
+private const val BRIDGE_METHODS = 24
 private const val BUBBLE_DP = 56f
 private const val MAX_BUBBLE_DP = 72f
 private const val LOG_LIMIT = 200
 
-/**
- * The picker's tile size, in dp: what the two sliders set, and the size the grid ships at.
- *
- * A tile is as tall as this and takes an equal share of the width, so the picture inside it grows
- * with the number; the default is the size the grid has always been drawn at, so a slider nobody
- * has touched changes nothing.
- */
-private const val TILE_DEFAULT_DP = 34
-private const val TILE_MIN_DP = 24
-private const val TILE_MAX_DP = 64
-
-/** How many methods the bridge carries, for the line that says the bridge is complete. */
-private const val BRIDGE_METHODS = 24
+/** How many tiles the picker puts on one line. */
+private const val PICKER_COLUMNS = 6
 
 /**
  * How long the picker's lists are reused before the script is asked again.
@@ -338,10 +330,6 @@ internal object Overlay {
     private var pickerStickersAt = 0L
     private var pickerLoading = false
     private var sizeDp = BUBBLE_DP
-
-    /** The picker's tile sizes, in dp, as the two sliders set them. */
-    private var stickerTileDp = TILE_DEFAULT_DP
-    private var emojiTileDp = TILE_DEFAULT_DP
     private var badge = true
     private var hideRequested = false
     private var inForeground = false
@@ -734,16 +722,6 @@ internal object Overlay {
                     note("bubble size set to ${sizeDp.toInt()} dp")
                     // Resized where it stands: no remove and re-add, so it neither moves nor flickers.
                     main.post { resizeBubble() }
-                }
-            }
-            if (root.has("stickerSize") || root.has("emojiSize")) {
-                val wantedSticker = root.optInt("stickerSize", stickerTileDp).coerceIn(TILE_MIN_DP, TILE_MAX_DP)
-                val wantedEmoji = root.optInt("emojiSize", emojiTileDp).coerceIn(TILE_MIN_DP, TILE_MAX_DP)
-                if (wantedSticker != stickerTileDp || wantedEmoji != emojiTileDp) {
-                    stickerTileDp = wantedSticker
-                    emojiTileDp = wantedEmoji
-                    note("picker tile sizes: stickers ${stickerTileDp}dp, emojis ${emojiTileDp}dp")
-                    main.post { panelView?.setTileSizes(stickerTileDp, emojiTileDp) }
                 }
             }
             if (root.has("opacity")) {
@@ -2341,7 +2319,6 @@ internal object Overlay {
             )
             view.setAvatarCache(avatarCache)
             view.setSendAvailable(sendAvailable)
-            view.setTileSizes(stickerTileDp, emojiTileDp)
             // The look is sent by the script at start now, and its background picture with it; a panel
             // opened after a restart used to come up without either until the settings page was opened.
             view.setPicture(panelPicture)
@@ -3286,13 +3263,6 @@ internal class PanelView(
 	private var search: EditText? = null
 	private var chips: LinearLayout? = null
 	private var grid: LinearLayout? = null
-
-	/** The two tile sizes, in dp: one for the stickers, one for the emojis, each its own. */
-	private var stickerTileDp = TILE_DEFAULT_DP
-	private var emojiTileDp = TILE_DEFAULT_DP
-
-	/** The size the grid was last built at, so a tile scrolling in asks for its picture at that size. */
-	private var tileDpNow = TILE_DEFAULT_DP
 	private var gridScroll: ScrollView? = null
 	private var pillEmojis: TextView? = null
 	private var pillStickers: TextView? = null
@@ -3770,31 +3740,6 @@ internal class PanelView(
 	private fun dp(value: Number): Int = (value.toFloat() * density).toInt()
 
 	/**
-	 * The two tile sizes, in dp, as the settings page sets them.
-	 *
-	 * A size is taken at once, not on the next open, so a grid already on screen grows where it
-	 * stands: the tiles are rebuilt and the scroller is measured again, because how many fit on a
-	 * line follows the size.
-	 */
-	fun setTileSizes(stickerDp: Int, emojiDp: Int) {
-		val nextSticker = stickerDp.coerceIn(TILE_MIN_DP, TILE_MAX_DP)
-		val nextEmoji = emojiDp.coerceIn(TILE_MIN_DP, TILE_MAX_DP)
-		if (nextSticker == stickerTileDp && nextEmoji == emojiTileDp) return
-		stickerTileDp = nextSticker
-		emojiTileDp = nextEmoji
-		if (gridBuilt) fillGrid()
-	}
-
-	/**
-	 * The pixels a tile's picture is decoded at.
-	 *
-	 * A decoded sticker is drawn at twice its decoded size (see Motion), so half the tile's own
-	 * pixels is the size it is drawn at. It never goes below 48, and a bigger tile gets a bigger
-	 * strip rather than a soft one.
-	 */
-	private fun tileDecodeSide(): Int = ((tileDpNow * density) / 2f).toInt().coerceIn(48, 120)
-
-	/**
 	 * The picker: a search box, the Emojis / Stickers switch, and a six-across grid of tiles.
 	 *
 	 * Nothing in it is filled in until the sheet is opened, and the grid is rebuilt only when it is
@@ -4095,27 +4040,6 @@ internal class PanelView(
 			host.addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, dp(60)))
 			return
 		}
-		// The size this tab's tiles are drawn at, and how many of them fit on a line: a bigger tile
-		// takes a wider share, so the pictures really grow instead of being squeezed back into six
-		// fixed columns.
-		val sizeDp = if (pickerTab == "stickers") stickerTileDp else emojiTileDp
-		tileDpNow = sizeDp
-		// The panel pads itself 14dp a side and the card 8dp a side, so the grid's own room is the
-		// panel's width less 44dp until it has been measured once.
-		val roomDp = if (host.width > 0) {
-			(host.width / density).toInt()
-		} else {
-			(style.widthDp.toInt() - 44).coerceAtLeast(120)
-		}
-		val columns = pickerColumns(sizeDp, roomDp)
-		// Two rows of this size, so a taller tile is not cut off at the bottom of the grid.
-		gridScroll?.let { scroller ->
-			val params = scroller.layoutParams
-			if (params != null && params.height != dp(sizeDp * 2)) {
-				params.height = dp(sizeDp * 2)
-				scroller.layoutParams = params
-			}
-		}
 		// Grouped by server in the All view, so a tile says where it comes from; a server he has
 		// narrowed to needs no header, because every tile in the grid is that server's.
 		for (group in pickerGroups(all, pickerGuilds, pickerGuild, query)) {
@@ -4124,13 +4048,13 @@ internal class PanelView(
 			}
 			var line: LinearLayout? = null
 			for ((index, item) in group.tiles.withIndex()) {
-				if (index % columns == 0) {
+				if (index % PICKER_COLUMNS == 0) {
 					val next = LinearLayout(context)
 					next.orientation = HORIZONTAL
 					host.addView(next, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 					line = next
 				}
-				line?.addView(tile(item, sizeDp), LayoutParams(0, dp(sizeDp), 1f))
+				line?.addView(tile(item), LayoutParams(0, dp(34), 1f))
 			}
 		}
 		if (loading) {
@@ -4238,7 +4162,7 @@ internal class PanelView(
 			val url = holder.tag as? String ?: continue
 			if (url.isEmpty() || picture.tag == "asked") continue
 			picture.tag = "asked"
-			val moving = Motions.cached(url, tile = true, side = tileDecodeSide())
+			val moving = Motions.cached(url, tile = true)
 			if (moving != null) {
 				picture.setImageDrawable(moving)
 				(moving as? Attachable)?.attach(picture)
@@ -4263,7 +4187,6 @@ internal class PanelView(
 					picture.requestLayout()
 				},
 				tile = true,
-				side = tileDecodeSide(),
 			)
 		}
 	}
@@ -4274,11 +4197,8 @@ internal class PanelView(
 	 * A tile sends at once, with no draft step, so the ring is only the finger's answer and the
 	 * sheet closes on the way out.
 	 */
-	private fun tile(item: Expression, sizeDp: Int): View {
+	private fun tile(item: Expression): View {
 		val holder = FrameLayout(context)
-		// The picture keeps the same share of the tile at every size, so a bigger tile is a bigger
-		// sticker and not the same one with more room around it.
-		val inset = (sizeDp * 0.17f).toInt().coerceAtLeast(4)
 		val plain = GradientDrawable().apply {
 			cornerRadius = 12f * density
 			// A quiet square, so a tile whose picture is still coming looks like a tile and not
@@ -4294,7 +4214,7 @@ internal class PanelView(
 
 		val picture = ImageView(context)
 		picture.scaleType = ImageView.ScaleType.FIT_CENTER
-		picture.setPadding(dp(inset), dp(inset), dp(inset), dp(inset))
+		picture.setPadding(dp(6), dp(6), dp(6), dp(6))
 		holder.addView(
 			picture,
 			FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
@@ -4302,7 +4222,7 @@ internal class PanelView(
 
 		// The picture is fetched when the row scrolls into view, not when the grid is built: a
 		// server with two hundred emoji would otherwise ask the network for all of them at once.
-		holder.tag = item.pictureAt((sizeDp * density).toInt())
+		holder.tag = item.picture
 
 		holder.setOnTouchListener { _, event ->
 			when (event.actionMasked) {
