@@ -9,6 +9,8 @@ import {
 	takeColorDarkness,
 	openOverlaySettings,
 	permissionReport,
+	permissionReportSafe,
+	getStateSafe,
 	showBubble,
 	takeColor,
 	setEnabled,
@@ -836,16 +838,18 @@ export default function SettingsPage({ api }: { api: any }) {
 	const [page, setPage] = useState<'main' | 'designer'>('main')
 
 	const refresh = useCallback(async () => {
-		try {
-			const next = await getState()
-			setState(next)
-			log(
-				`state: enabled=${next.enabled} window=${next.window} panel=${next.panel} ` +
-					`permission=${next.permission} stored switch=${settings().bubble}`,
-			)
-		} catch (error) {
-			noteError('reading the state', error)
+		// Read through the guard: a bridge that is not there yet leaves the page drawing from what is
+		// stored, instead of failing while it mounts.
+		const next = await getStateSafe()
+		if (!next) {
+			log('the native half did not answer; the page is showing the stored settings')
+			return
 		}
+		setState(next)
+		log(
+			`state: enabled=${next.enabled} window=${next.window} panel=${next.panel} ` +
+				`permission=${next.permission} stored switch=${settings().bubble}`,
+		)
 	}, [])
 
 	// The permission is Android's answer, and it can only change while another app is on screen: the
@@ -963,11 +967,8 @@ export default function SettingsPage({ api }: { api: any }) {
 		// The report first, on its own line: what the button has to work with, before anything is
 		// started. If the screen still does not open, this line says whether there was an activity to
 		// start it from at all.
-		try {
-			log(await permissionReport())
-		} catch (error) {
-			noteError('reading the permission report', error)
-		}
+		const report = await permissionReportSafe()
+		if (report) log(report)
 		try {
 			await openOverlaySettings()
 			log('asked Android for the Display over other apps screen')
@@ -976,16 +977,6 @@ export default function SettingsPage({ api }: { api: any }) {
 		}
 	}, [])
 
-	// The same line once when the page opens without the permission, so a log taken straight after
-	// installing already says what the button is up against.
-	const reported = useRef(false)
-	useEffect(() => {
-		if (state?.permission !== false || reported.current) return
-		reported.current = true
-		void permissionReport()
-			.then((line) => log(line))
-			.catch((error) => noteError('reading the permission report', error))
-	}, [state?.permission])
 
 	const copy = useCallback(async () => {
 		try {

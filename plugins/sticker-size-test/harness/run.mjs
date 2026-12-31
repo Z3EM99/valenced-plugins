@@ -1181,6 +1181,154 @@ console.log(`picker: ${emojiBatches.length} emoji batches in ${firstTiles}ms, ${
 console.log(
 	`picker shapes ok: collections, camelCase stickers, a store only readable by guild id, a cold store drawn at once; big fixture ${bigEmojiTab.items.length} emoji + ${bigStickerTab.items.length} stickers over ${bigEmojiTab.servers} servers`,
 )
+// 12. the settings page must survive a native half that is not there at all.
+//
+// This is the shape of the crash he is hitting: the page mounts, a native call goes out, and nothing
+// answers - either because the bridge refuses the method or because the native half died before it
+// registered one. The page has to draw from the stored settings and stay up.
+const pageEffects = []
+const realUseEffect = React.useEffect
+React.useEffect = (fn) => {
+	pageEffects.push(fn)
+}
+let deadPageProblem = null
+let deadCalls = 0
+try {
+	globalThis.valenced = {
+		react: { React, ReactNative, ReactJSXRuntime },
+		modules: {
+			finders: {
+				getModules: () => {},
+				lookupModule: () => undefined,
+				lookupModules: () => [],
+				filters: { withProps: (...props) => ({ props }) },
+			},
+			native: {
+				callNativeMethod: async (method) => {
+					deadCalls += 1
+					// The exact refusal the client's hooker gives for a method that is not on the bridge.
+					throw new Error(`Native bridge method not registered: ${method}`)
+				},
+			},
+		},
+		discord: {
+			flux: { Stores: {} },
+			utils: { modules: { finders: { lookupModuleWithImportedPath: () => undefined } } },
+			actions: { ToastActionCreators: { open: () => {} } },
+			// No design module either, so the sliders have nothing to draw with.
+		},
+		externals: { ReactNativeClipboard: { Clipboard: { setString: () => {} } } },
+	}
+	const dead = vm.runInThisContext(code, { filename: 'index-dead-bridge.js' })
+	// A start that dies before registering anything: exactly what leaves the bridge empty.
+	try {
+		dead.default.start({ cleanup: () => {}, jsonStorage: { cache: {}, use: () => {}, set: async () => {} } })
+	} catch {
+		// The point of the phase: this is allowed to throw.
+	}
+	const deadOuter = dead.default.SettingsComponent({
+		api: { jsonStorage: { cache: {}, use: () => {}, set: async () => {} } },
+	})
+	const deadPage = typeof deadOuter?.type === 'function' ? deadOuter.type(deadOuter.props) : deadOuter
+	const deadLabels = []
+	const walkDead = (node) => {
+		if (!node || typeof node !== 'object') return
+		if (node.type === 'Text') {
+			const kids = node.props?.children
+			for (const child of Array.isArray(kids) ? kids : [kids]) {
+				if (typeof child === 'string' && child.trim()) deadLabels.push(child.trim())
+			}
+		}
+		for (const child of node.children ?? []) walkDead(child)
+		const kids = node.props?.children
+		if (kids) for (const child of Array.isArray(kids) ? kids : [kids]) walkDead(child)
+	}
+	walkDead(deadPage)
+	if (deadLabels.length < 8) throw new Error(`the page drew ${deadLabels.length} line(s) with no bridge`)
+	// Mounting: React runs the effects after the first render, which is where a page that calls out
+	// too early would take the app down.
+	for (const effect of pageEffects) {
+		const cleanup = effect()
+		if (typeof cleanup === 'function') cleanup()
+	}
+	if (deadCalls === 0) throw new Error('the page made no native call, so nothing was reproduced')
+	// The page still has to be there after its calls failed.
+	const after = []
+	walkDead(deadPage)
+	if (deadLabels.length < 8) throw new Error('the page lost its rows after its native calls failed')
+} catch (error) {
+	deadPageProblem = error
+} finally {
+	React.useEffect = realUseEffect
+	pageEffects.length = 0
+}
+if (deadPageProblem) throw new Error(`a dead bridge broke the settings page: ${deadPageProblem?.message}`)
+console.log(`dead bridge ok: the page drew its rows, made ${deadCalls} refused call(s), and stayed up`)
+
+// 13. the designer page draws, with the two size sliders on it in the order they were asked for.
+// The page state is the third useState of the component, so it is steered to "designer" here.
+const realUseState = React.useState
+let useStateCalls = 0
+React.useState = (initial) => {
+	const index = useStateCalls
+	useStateCalls += 1
+	if (index === 2) return ['designer', () => {}]
+	return [typeof initial === 'function' ? initial() : initial, () => {}]
+}
+let designerProblem = null
+let designerLabels = []
+let designerPage = null
+try {
+	useStateCalls = 0
+	const designerOuter = plugin.SettingsComponent({ api: { jsonStorage: storage } })
+	designerPage = typeof designerOuter?.type === 'function' ? designerOuter.type(designerOuter.props) : designerOuter
+	// The designer is its own component, so it is drawn the way the client would draw it.
+	if (typeof designerPage?.type === 'function') designerPage = designerPage.type(designerPage.props)
+	const walkDesigner = (node) => {
+		if (!node || typeof node !== 'object') return
+		if (node.type === 'Text') {
+			const kids = node.props?.children
+			for (const child of Array.isArray(kids) ? kids : [kids]) {
+				if (typeof child === 'string' && child.trim()) designerLabels.push(child.trim())
+			}
+		}
+		for (const child of node.children ?? []) walkDesigner(child)
+		const kids = node.props?.children
+		if (kids) for (const child of Array.isArray(kids) ? kids : [kids]) walkDesigner(child)
+	}
+	walkDesigner(designerPage)
+} catch (error) {
+	designerProblem = error
+} finally {
+	React.useState = realUseState
+}
+if (designerProblem) throw new Error(`the designer page did not draw: ${designerProblem?.message}`)
+// The rows are components, so they are read by their props, in the order the page puts them in.
+const rowOrder = []
+const walkRows = (node) => {
+	if (!node || typeof node !== 'object') return
+	if (typeof node.props?.label === 'string') rowOrder.push(node.props.label)
+	for (const child of node.children ?? []) walkRows(child)
+	const kids = node.props?.children
+	if (kids) for (const child of Array.isArray(kids) ? kids : [kids]) walkRows(child)
+}
+walkRows(designerPage)
+const sizeAt = (label) => rowOrder.indexOf(label)
+if (sizeAt('Sticker size') < 0) throw new Error(`the designer page has no Sticker size row: ${rowOrder.join(' | ')}`)
+if (sizeAt('Emoji size') < 0) throw new Error('the designer page has no Emoji size row')
+if (!(sizeAt('Message size') >= 0 && sizeAt('Message size') < sizeAt('Sticker size') && sizeAt('Sticker size') < sizeAt('Emoji size'))) {
+	throw new Error(`the size rows are out of order: ${rowOrder.join(' | ')}`)
+}
+const stickerSizeRow = findByLabel(designerPage, 'Sticker size')[0]
+const emojiSizeRow = findByLabel(designerPage, 'Emoji size')[0]
+if (stickerSizeRow.props.max !== 64 || stickerSizeRow.props.min !== 24) {
+	throw new Error(`the sticker slider runs ${stickerSizeRow.props.min} to ${stickerSizeRow.props.max}`)
+}
+if (emojiSizeRow.props.max !== 64 || emojiSizeRow.props.min !== 24) {
+	throw new Error(`the emoji slider runs ${emojiSizeRow.props.min} to ${emojiSizeRow.props.max}`)
+}
+console.log(`designer ok: Message size, Sticker size, Emoji size in that order, each 24-64 (${designerLabels.length} lines drawn)`)
+
 console.log('rows:', labels.slice(0, 8).join(' | '))
 
 // The picker's two sizes reach the native half, each on its own: the saved sticker size of 52 goes

@@ -50,6 +50,23 @@ export async function call<T>(method: string, args: unknown[] = []): Promise<T> 
 }
 
 export const getState = (): Promise<Snapshot> => call<Snapshot>('state')
+
+/**
+ * The same call, but a bridge that refuses costs null instead of a throw.
+ *
+ * The settings page reads its state through this: a page that cannot reach the native half has to
+ * draw from what is stored and carry on, not fail at mount.
+ */
+export async function tryCall<T>(method: string, args: unknown[] = []): Promise<T | null> {
+	try {
+		return await call<T>(method, args)
+	} catch {
+		return null
+	}
+}
+
+/** The state, or null when the native half is not answering. */
+export const getStateSafe = (): Promise<Snapshot | null> => tryCall<Snapshot>('state')
 export const setEnabled = (on: boolean): Promise<Snapshot> => call<Snapshot>('setEnabled', [on])
 
 /**
@@ -70,6 +87,9 @@ export const openOverlaySettings = (): Promise<null> => call<null>('openOverlayS
  * where it stopped.
  */
 export const permissionReport = (): Promise<string> => call<string>('permissionReport')
+
+/** The same, or null: the page must draw without it. */
+export const permissionReportSafe = (): Promise<string | null> => tryCall<string>('permissionReport')
 
 /** Puts the bubble back on screen, whatever hid it. */
 export const showBubble = (): Promise<Snapshot> => call<Snapshot>('showBubble')

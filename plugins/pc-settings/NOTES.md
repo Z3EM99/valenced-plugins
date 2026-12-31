@@ -338,3 +338,12 @@ group and put it at the top. It is added to the end of the last group the page
 draws, whatever that group is, and the log names it:
 `Delete Server at the bottom of "<group>"`. With a Community group nothing
 changes: it is the last row of that group.
+
+## 1.0.23 Delete Server in its own group at the bottom
+
+The delete row is lifted out of the Community group once the whole list is
+built, and put in a group of its own after the last group. The group is made
+from the last group's own component and props with the title dropped, so it has
+no header. If that group cannot be built, the row goes to the end of the last
+group instead - the 1.0.22 behaviour. The log says which:
+`Delete Server in its own group` or `Delete Server at the bottom of "<group>"`.
