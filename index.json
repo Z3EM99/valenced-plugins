@@ -5,11 +5,11 @@
   "plugins": {
     "com.z3em99.appdir": {
       "name": "Server Pages",
-      "description": "Server settings opens in Discord's own web client inside the app, on the server you are in, so every page the Android client leaves out is there as it is on the desktop. A Native button goes back to the client's settings, and the Soundboard, Server Hub and Apply to Join rows are kept.",
+      "description": "Adds rows to the server settings screen for pages the Android client already has but hides: Soundboard, Server Hub, Linked Channels, Community Intro, Role Subscriptions, Server Tag Customize, Audit Log Filter, Automod Rule and Webhooks. Every row opens the real Discord page.",
       "author": "Z3EM_EGY",
       "icon": "SettingsIcon",
       "channels": {
-        "latest": "1.6.2"
+        "latest": "1.7.0"
       },
       "versions": {
         "1.0.0": {
@@ -341,6 +341,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.6.2.zip",
           "sha256": "0bff744c6d025f53f970b919a3d2542a7da4b864186667d5a2316e54d3085f1b",
           "size": 19627,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.7.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.7.0.zip",
+          "sha256": "9d31c285b3fbce33244efdd37187abdbab471653f48075f119a9ff889bc98323",
+          "size": 12675,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
