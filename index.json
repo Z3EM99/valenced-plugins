@@ -7319,43 +7319,6 @@
         }
       }
     },
-    "com.z3em99.test-webview": {
-      "name": "Test WebView",
-      "description": "Throwaway test: opens a discord.com settings page inside the app in the client's own WebView, and says whether it loaded and whether it is signed in.",
-      "author": "Z3EM_EGY",
-      "icon": "SettingsIcon",
-      "channels": {
-        "latest": "1.0.1"
-      },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-webview@1.0.0.zip",
-          "sha256": "8a4d0deda660dc71272530712875fe46174dd40a8aae0363578fb24c8641579a",
-          "size": 5514,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-webview@1.0.1.zip",
-          "sha256": "d88414bb5cc474c5f830403abf8c64b44b275105ffcc50b5833b0fdfdf5c74c9",
-          "size": 7162,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
     "com.z3em99.timestamp-maker": {
       "name": "Timestamp Maker",
       "description": "A /timestamp command with a popup to build a Discord timestamp: pick the date and time, choose from all 7 styles, add text, then send, insert or copy it. Type @time in a message for a quick one.",
