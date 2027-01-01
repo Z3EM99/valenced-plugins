@@ -5,11 +5,11 @@
   "plugins": {
     "com.z3em99.appdir": {
       "name": "Server Pages",
-      "description": "The server settings pages the Android client leaves out: App Directory, Safety Setup, Access and Web Presence, added to the categories they belong to and opened inside the app.",
+      "description": "Adds the server settings rows the Android client leaves out, each one opening the client's own screen: Safety Setup (the Security section), Apply to Join (the member verification form), plus the Soundboard and Server Hub sections. Nothing is drawn by the plugin.",
       "author": "Z3EM_EGY",
       "icon": "SettingsIcon",
       "channels": {
-        "latest": "1.2.6"
+        "latest": "1.3.0"
       },
       "versions": {
         "1.0.0": {
@@ -237,6 +237,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.2.6.zip",
           "sha256": "513b63dceb4727ba03520880dce25565d22c65106491c6fcabd31f0ef26d6348",
           "size": 24147,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.3.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.3.0.zip",
+          "sha256": "1bc290e43515a78631d62336fdbc3bdaeb9dc3a0f05a37ee30f744cbcce6b61c",
+          "size": 12370,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
