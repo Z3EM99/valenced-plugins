@@ -7638,8 +7638,8 @@
       "versions": {
         "1.0.0": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.username-bubble@1.0.0.zip",
-          "sha256": "a2a5c24625645a491f195b1db8fd7263eb13ec3979d7370ac86c421e10bb617b",
-          "size": 22407,
+          "sha256": "6d34b19b3b72c27b79f49b7be0f32ae5b17837015eed58b2c96de9329bb87167",
+          "size": 22618,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
