@@ -5,11 +5,11 @@
   "plugins": {
     "com.z3em99.appdir": {
       "name": "Server Pages",
-      "description": "Adds a Discord Web row that opens Discord's full web client inside the app, so the server settings pages the Android client leaves out are there as they are on the desktop. Also adds the Soundboard and Server Hub sections and the Apply to Join form, each opening the client's own screen.",
+      "description": "Server settings opens in Discord's own web client inside the app, on the server you are in, so every page the Android client leaves out is there as it is on the desktop. A Native button goes back to the client's settings, and the Soundboard, Server Hub and Apply to Join rows are kept.",
       "author": "Z3EM_EGY",
       "icon": "SettingsIcon",
       "channels": {
-        "latest": "1.4.0"
+        "latest": "1.5.1"
       },
       "versions": {
         "1.0.0": {
@@ -276,6 +276,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.4.0.zip",
           "sha256": "b94d0abf2e6e011568782a6be5523671c03a18525ede7ad79aad30fc5e106320",
           "size": 14216,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.5.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.5.1.zip",
+          "sha256": "6cd46edc8270d2fa889d6ff6706c08817231555e360fe7cf833b90dfb27a8224",
+          "size": 15328,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
