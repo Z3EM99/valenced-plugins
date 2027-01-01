@@ -3,6 +3,30 @@
   "name": "Z3EM_EGY",
   "description": "Plugins made by Z3EM_EGY for Valenced.",
   "plugins": {
+    "com.z3em99.appdir": {
+      "name": "App Directory",
+      "description": "The App Directory the desktop client has and the Android client does not: search, categories, app pages, built on Discord's own directory endpoints. No login, no WebView.",
+      "author": "Z3EM_EGY",
+      "icon": "SettingsIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.0.0.zip",
+          "sha256": "ad60cbdafc1492f57912b3bacf91bfce4b3577663c791ed97675333f64f4b4a4",
+          "size": 5369,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.apple-emojis": {
       "name": "Apple Emojis",
       "description": "Apple emoji font pack for Discord, on this phone only.",
@@ -7284,43 +7308,6 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.status-presets@1.0.1.zip",
           "sha256": "5e94e31d233a9a1b1c42bc8fe278fec9d9bbf8e62bf321ab8a4c5803ed5ba2ca",
           "size": 9289,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
-    },
-    "com.z3em99.test-appdir": {
-      "name": "Test App Directory",
-      "description": "Throwaway test: the App Directory the desktop client has and the Android client does not, built on Discord's own directory endpoints. No login, no WebView.",
-      "author": "Z3EM_EGY",
-      "icon": "SettingsIcon",
-      "channels": {
-        "latest": "1.0.1"
-      },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-appdir@1.0.0.zip",
-          "sha256": "8178a2fec3ba80cb6d3d8946c4450a34ba1c02b8f512e21a0b3a62b94dae1021",
-          "size": 4761,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        },
-        "1.0.1": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-appdir@1.0.1.zip",
-          "sha256": "d9982babd1956897e130f08ef5806ac36d38cfa5be3a7795586e3cfe3b839a8b",
-          "size": 5398,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
