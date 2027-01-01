@@ -7282,6 +7282,30 @@
         }
       }
     },
+    "com.z3em99.test-appdir": {
+      "name": "Test App Directory",
+      "description": "Throwaway test: the App Directory the desktop client has and the Android client does not, built on Discord's own directory endpoints. No login, no WebView.",
+      "author": "Z3EM_EGY",
+      "icon": "SettingsIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-appdir@1.0.0.zip",
+          "sha256": "8178a2fec3ba80cb6d3d8946c4450a34ba1c02b8f512e21a0b3a62b94dae1021",
+          "size": 4761,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
     "com.z3em99.test-sticker": {
       "name": "Sticker Size Test",
       "description": "A test plugin: one slider for how big the stickers are drawn inside the bubble panel.",
