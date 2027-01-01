@@ -4,12 +4,12 @@
   "description": "Plugins made by Z3EM_EGY for Valenced.",
   "plugins": {
     "com.z3em99.appdir": {
-      "name": "App Directory",
-      "description": "The App Directory the desktop client has and the Android client does not: search, categories, app pages, built on Discord's own directory endpoints. No login, no WebView.",
+      "name": "Server Pages",
+      "description": "The server settings pages the Android client leaves out: App Directory, Safety Setup, Access and Web Presence, added to the categories they belong to and opened inside the app.",
       "author": "Z3EM_EGY",
       "icon": "SettingsIcon",
       "channels": {
-        "latest": "1.0.6"
+        "latest": "1.1.0"
       },
       "versions": {
         "1.0.0": {
@@ -94,6 +94,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.0.6.zip",
           "sha256": "0b4678b8e70105f041b12fbb3f19ebbdd73b013c25f9bc73069e11fa7e4eef93",
           "size": 10739,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.1.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.1.0.zip",
+          "sha256": "5612b619a7bf857b2e11fee134a798d90ab8c920b673951555e270ffb4fe83db",
+          "size": 17428,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
