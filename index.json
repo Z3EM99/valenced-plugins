@@ -5,11 +5,11 @@
   "plugins": {
     "com.z3em99.appdir": {
       "name": "Server Pages",
-      "description": "Adds rows to the server settings screen for pages the Android client already has but hides: Soundboard, Server Hub, Linked Channels, Server Tag Customize, Audit Log Filter, Automod Rule and Webhooks. Every row opens the real Discord page inside the settings modal.",
+      "description": "Adds rows to the server settings screen for pages the Android client already has but hides: Soundboard, Server Hub, Linked Channels, Server Tag Customize, Audit Log Filter, Automod Rule and Webhooks, plus Role Subscriptions on servers where Discord has that feature switched on. Every row opens the real Discord page inside the settings modal.",
       "author": "Z3EM_EGY",
       "icon": "SettingsIcon",
       "channels": {
-        "latest": "1.7.1"
+        "latest": "1.7.2"
       },
       "versions": {
         "1.0.0": {
@@ -367,6 +367,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.7.1.zip",
           "sha256": "7eab678c5f81168e95eeb4f5ff3389f8a4dca684aeedb3cab15f2e7ade7298b9",
           "size": 12963,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.7.2": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.7.2.zip",
+          "sha256": "0233d0a38289124ae28a1df94477efd0986d73c96d716ebe8956aceb6fd0f1a1",
+          "size": 13423,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
