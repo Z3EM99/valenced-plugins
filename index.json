@@ -5,11 +5,11 @@
   "plugins": {
     "com.z3em99.appdir": {
       "name": "Server Pages",
-      "description": "Adds the server settings rows the Android client leaves out, each one opening the client's own screen: Safety Setup (the Security section), Apply to Join (the member verification form), plus the Soundboard and Server Hub sections. Nothing is drawn by the plugin.",
+      "description": "Adds a Discord Web row that opens Discord's full web client inside the app, so the server settings pages the Android client leaves out are there as they are on the desktop. Also adds the Soundboard and Server Hub sections and the Apply to Join form, each opening the client's own screen.",
       "author": "Z3EM_EGY",
       "icon": "SettingsIcon",
       "channels": {
-        "latest": "1.3.1"
+        "latest": "1.4.0"
       },
       "versions": {
         "1.0.0": {
@@ -263,6 +263,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.3.1.zip",
           "sha256": "cf67e85dee1b737b31293654305e2e2ae4cfd7e16590d80cb4b545615285e89a",
           "size": 12518,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.4.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.appdir@1.4.0.zip",
+          "sha256": "b94d0abf2e6e011568782a6be5523671c03a18525ede7ad79aad30fc5e106320",
+          "size": 14216,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
