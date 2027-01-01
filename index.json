@@ -7626,30 +7626,6 @@
           }
         }
       }
-    },
-    "com.z3em99.username-bubble": {
-      "name": "Username Bubble",
-      "description": "Watches the channels you pick and puts a bubble on screen the moment a short username is posted. Tap the bubble and your Discord username becomes that name.",
-      "author": "Z3EM_EGY",
-      "icon": "SparklesIcon",
-      "channels": {
-        "latest": "1.0.0"
-      },
-      "versions": {
-        "1.0.0": {
-          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.username-bubble@1.0.0.zip",
-          "sha256": "3597abcff441319beb708b54f5dd29e431a0e01b7dc82378cb6a81032e810699",
-          "size": 22698,
-          "dependencies": {
-            "valenced.api": {
-              "version": ">=1"
-            },
-            "discord": {
-              "version": ">=358.15"
-            }
-          }
-        }
-      }
     }
   }
 }
