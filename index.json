@@ -264,7 +264,7 @@
       "author": "Z3EM_EGY",
       "icon": "SparklesIcon",
       "channels": {
-        "latest": "1.3.0"
+        "latest": "1.3.1"
       },
       "versions": {
         "1.0.0": {
@@ -960,6 +960,19 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.3.0.zip",
           "sha256": "6138f08e3e57e1dd31a8530013b6f82d11e26dbd916c9fdbfd0d9640ba7da835",
           "size": 143183,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.3.1": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.chat-bubbles@1.3.1.zip",
+          "sha256": "141f082b4679431002417e924e32100bbb995f1a0cac6c2af1e06b39adbd378d",
+          "size": 143115,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
@@ -7258,6 +7271,30 @@
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.status-presets@1.0.1.zip",
           "sha256": "5e94e31d233a9a1b1c42bc8fe278fec9d9bbf8e62bf321ab8a4c5803ed5ba2ca",
           "size": 9289,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        }
+      }
+    },
+    "com.z3em99.test-sticker": {
+      "name": "Sticker Size Test",
+      "description": "A test plugin: one slider for how big the stickers are drawn inside the bubble panel.",
+      "author": "Z3EM_EGY",
+      "icon": "SparklesIcon",
+      "channels": {
+        "latest": "1.0.0"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.test-sticker@1.0.0.zip",
+          "sha256": "b95b7feeb8c6a06538117233d896aa30144559f41d7d319a109d4fe52116c164",
+          "size": 143980,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
