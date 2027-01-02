@@ -192,13 +192,26 @@
       "description": "Get Discord's normal notification, banner and sound from chosen people (paste their IDs) or from everyone while your status is Do Not Disturb. Hold a DM, channel or server and choose Bypass Do Not Disturb, or manage the list in the plugin settings.",
       "author": "Z3EM_EGY",
       "channels": {
-        "latest": "1.0.1"
+        "latest": "1.0.2"
       },
       "versions": {
         "1.0.1": {
           "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.bypass-status@1.0.1.zip",
           "sha256": "bba2332ce5638da8b7691eb5d0d14a3c782a8119a60d1401926cf91cb6dea430",
           "size": 6455,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.2": {
+          "url": "https://z3em99.github.io/valenced-plugins/pool/com.z3em99.bypass-status@1.0.2.zip",
+          "sha256": "85baef1faf8e74da6a4ac6b7e2b0d0053f9c24b9639a6c2853cd7f4e373152bf",
+          "size": 6437,
           "dependencies": {
             "valenced.api": {
               "version": ">=1"
